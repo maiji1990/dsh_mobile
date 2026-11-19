@@ -352,3 +352,33 @@ Android 项目只在 `-p:DshDiagnostics=true` 时引用；普通 Release APK 不
 
 **真机状态：not-tested**。截至本节，能力 A/B 只有单元测试与 Release 隔离构建验证；没有新的真机 JSONL / profile，
 因此不得把本节的代码落地写成 Android 17 真机通过（AGENTS.md 规则 9）。
+
+## 16. E5 聚合口径修正（2026-11-19；与历史测试区分）
+
+上一轮分类器把 V8 的 `(program)` 伪帧直接标为 `v8-compile`，并把没有源码 URL 的全部栈帧并入
+`native-or-unknown`。**这两个标签都不能作为归因证据**。历史 2026-11-19 真机报告及 CSV/matrix
+保留原样，不覆盖、不伪造重算结果；旧报告的「编译 0.1%」「原生 67%」不能用于生产优化决策。
+
+修正后的离线报告分类为 `program-unattributed`、`explicit-native`、`unattributed-no-url`
+（`module-resolution` 和 `module-eval` 仍是启发式 leaf 分类）。同时新增
+`[unattributed caller contexts]`，利用 V8 的 `nodes[].children` 识别未归因叶子帧的
+**最近可分类调用者**，输出 `module-resolution` / `module-eval` / `app-initialization` /
+`no-classified-ancestor` 四个固定标签及数字。该关联**不能证明 CPU 消耗在调用者，也不能证明 PRoot I/O**；
+只用于确定下一步应深入查看哪类调用链，不与 primary categories 的耗时相加。
+
+原始 `.cpuprofile` 没有上传到 GitHub，因此 GitHub CI 无法重建修正后的真机分布。
+在之前的开发机 `artifacts/startup-profiles/` 保存原始 10 个 `.cpuprofile` 的前提下，
+使用**同一份 E5 JSONL** 与原始 profile 文件重新运行：
+
+```bash
+node tooling/web-startup-profile-report.mjs \
+  --log artifacts/e5/E5.jsonl \
+  --profiles artifacts/startup-profiles \
+  --out artifacts/e5/E5.reclassified.csv \
+  --summary artifacts/e5/E5.reclassified.summary.md \
+  --matrix artifacts/e5/E5.reclassified.matrix.json
+```
+
+只提交脱敏 CSV、summary、matrix；不要提交原始 `.cpuprofile`。如果目录或 JSONL 已丢失，
+明确标记 `not-reclassifiable`，不要从历史百分比反推新分类。**本修复只改离线解释，不改变 Web 启动、
+PRoot、Inspector、权限或用户会话，也不声称改善启动耗时。**
