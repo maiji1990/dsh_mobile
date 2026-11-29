@@ -420,6 +420,29 @@ public sealed class NpmRegistryPluginSearchServiceTests
     /// 并确认收窄空格的写法同样匹配——避免后人误以为字符串必须写成 <c>application/json;q=0.8</c>。
     /// </summary>
     [Fact]
+    public async Task GetLatestVersionsAsync_StaysOnOfficialRegistryHost()
+    {
+        Uri? captured = null;
+        using var handler = new StubHttpMessageHandler((request, _) =>
+        {
+            captured = request.RequestUri;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("""{"dist-tags":{"latest":"1.2.3"}}""", Encoding.UTF8, "application/json"),
+            });
+        });
+        using var service = new NpmRegistryPluginSearchService(handler);
+
+        var outcome = await service.GetLatestVersionsAsync(["some-plugin"]);
+
+        Assert.True(outcome.IsOk);
+        Assert.NotNull(captured);
+        Assert.Equal("https", captured!.Scheme);
+        Assert.Equal("registry.npmjs.org", captured.Host);
+        Assert.Equal("/some-plugin", captured.AbsolutePath);
+    }
+
+    [Fact]
     public async Task GetLatestVersionsAsync_AcceptHeaderWireFormat_IsSpaceAfterSemicolonWhileWhitespaceInsensitiveMatchAlsoHolds()
     {
         var acceptHeaders = new List<string>();

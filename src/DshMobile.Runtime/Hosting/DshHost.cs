@@ -45,10 +45,18 @@ public enum DshHostPhase
 public sealed record DshHostOptions(
     bool TrimmedWeb = false,
     Func<IDshTokenSource, Action<DshHostPhase>, StartupTrace?, CancellationToken, Task<DshHostResult>>? ProtocolHandshakeAsync = null,
-    Func<bool>? UseTrimmedWeb = null)
+    Func<bool>? UseTrimmedWeb = null,
+    DshMobile.Runtime.Network.GuestNetworkEnvironment? GuestNetwork = null)
 {
+    /// <summary>Resolved for every spawn, so a probe that finished just before a start is honoured without rebuilding the host.</summary>
+    public Func<DshMobile.Runtime.Network.GuestNetworkEnvironment?>? GuestNetworkProvider { get; init; }
+
     /// <summary>解析本次启动或原地重启实际生效的精简裁剪开关（优先读取动态委托，否则回退静态 <see cref="TrimmedWeb"/> 字段）。</summary>
     public bool ResolveTrimmedWeb() => UseTrimmedWeb?.Invoke() ?? TrimmedWeb;
+
+    /// <summary>The guest network environment for this spawn (provider first, then the static value).</summary>
+    public DshMobile.Runtime.Network.GuestNetworkEnvironment? ResolveGuestNetwork() =>
+        GuestNetworkProvider?.Invoke() ?? GuestNetwork;
 }
 
 /// <summary>Read-only in-memory view of the launch token for native DSH clients. The token never leaves the process.</summary>
@@ -622,7 +630,7 @@ public sealed class DshHost : IDshTokenSource, IDshHost
         UiToolsAtStart = DshMobile.Runtime.Automation.UiToolsRegistration.IsRegistered(_layout.UserDataDir);
         var argv = BuildDshArgv(_builder, _options, inPlaceRestart: true, out var effectiveTrimmedWeb);
         TrimmedWebAtStart = effectiveTrimmedWeb;
-        var env = _builder.Environment("dsh");
+        var env = _builder.Environment("dsh", _options.ResolveGuestNetwork());
         return SpawnDshProcess(argv, env, trace: null, onHintReady: null);
     }
 
@@ -634,7 +642,7 @@ public sealed class DshHost : IDshTokenSource, IDshHost
         var commandEnv = trace?.Measure("dsh.command_env");
         var argv = BuildDshArgv(_builder, _options, inPlaceRestart: false, out var effectiveTrimmedWeb);
         TrimmedWebAtStart = effectiveTrimmedWeb;
-        var env = _builder.Environment("dsh");
+        var env = _builder.Environment("dsh", _options.ResolveGuestNetwork());
         commandEnv?.End();
         return SpawnDshProcess(argv, env, trace, onHintReady);
     }

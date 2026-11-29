@@ -1,8 +1,10 @@
 using System.Diagnostics;
 using DshMobile.App.Files;
 using DshMobile.App.Governance;
+using DshMobile.App.Network;
 using DshMobile.App.Ui;
 using DshMobile.Application;
+using DshMobile.Application.Network;
 using DshMobile.Application.Runtime;
 using DshMobile.Application.Ui;
 using DshMobile.Core.Contracts;
@@ -12,6 +14,7 @@ using DshMobile.Native;
 using DshMobile.Runtime;
 using DshMobile.Runtime.Hosting;
 using DshMobile.Runtime.Layers;
+using DshMobile.Runtime.Network;
 using Microsoft.Extensions.DependencyInjection;
 using Log = Android.Util.Log;
 
@@ -50,10 +53,14 @@ public sealed class BridgeHost : IDisposable, IDiagnosticsLog
             .AddSingleton<DshMobile.Runtime.Layers.IBundledAssets>(new AndroidBundledAssets(_context.Assets!))
             .AddSingleton<IDiagnosticsLog>(this)
             .AddDshMobileApplication(Layout, runtimeOptions)
+            .AddDshMobileNetwork()
             .AddDshMobileUpdateCheck(new DshMobile.Application.Updates.UpdateCheckOptions(AppVersion(_context), DeviceAbi()), _http)
             .AddDshMobileUpdateInstall(_downloadHttp)
             .BuildServiceProvider();
         Runtime = _services.GetRequiredService<RuntimeCoordinator>();
+        Network = _services.GetRequiredService<NetworkSettingsCoordinator>();
+        _networkMonitor = new AndroidNetworkMonitor(_context, () => _ = Network.RefreshAsync(force: true, "network-change"));
+        _networkMonitor.Start();
         _localPortalProxy = new LoopbackPortalProxy(
             () => Runtime.Host?.Port,
             Runtime.HostTokenSource,
@@ -68,7 +75,10 @@ public sealed class BridgeHost : IDisposable, IDiagnosticsLog
         runtimeOptions.HostOptions = new DshMobile.Runtime.Hosting.DshHostOptions(
             TrimmedWeb: true,
             ProtocolHandshakeAsync: Agent.PerformStartupHandshakeAsync,
-            UseTrimmedWeb: ShouldUseTrimmedWeb);
+            UseTrimmedWeb: ShouldUseTrimmedWeb)
+        {
+            GuestNetworkProvider = () => Network.Environment,
+        };
         // An update the previous process did not finish is reported once (its layer was already restored by recovery).
         if (UpdateInstaller.SettleInterrupted() is { } interrupted)
         {
@@ -105,7 +115,7 @@ public sealed class BridgeHost : IDisposable, IDiagnosticsLog
     public DshMobile.Application.Updates.UpdateChecker Updates { get; }
 
     /// <summary>Large artifact downloads: no overall timeout (each download is cancellable), no auth headers.</summary>
-    private readonly HttpClient _downloadHttp = new() { Timeout = Timeout.InfiniteTimeSpan };
+    private readonly HttpClient _downloadHttp = NetworkHttpClientFactory.CreateClient(NetworkHttpClientFactory.CreateDownloadHandler());
 
     /// <summary>Online DSH layer update (vNext PR-05 / PR-06).</summary>
     public DshMobile.Application.Updates.UpdateCoordinator UpdateInstaller { get; }
@@ -145,6 +155,11 @@ public sealed class BridgeHost : IDisposable, IDiagnosticsLog
     public RuntimeLayout Layout { get; }
 
     public RuntimeCoordinator Runtime { get; }
+
+    /// <summary>ADR-0040: multi-source selection, settings state and the managed guest config (UI + start paths use it).</summary>
+    public NetworkSettingsCoordinator Network { get; }
+
+    private readonly AndroidNetworkMonitor _networkMonitor;
 
     public bool IsBusy => Volatile.Read(ref _busy) != 0;
 
@@ -465,6 +480,9 @@ public sealed class BridgeHost : IDisposable, IDiagnosticsLog
     /// 启动 DSH。5B：同一时刻只执行一次启动；后台预热进行中时用户点击启动会附着到同一次启动并等待结果
     /// （不吞点击、不并发起第二个 DSH）。显式用户启动会在成功后清除“用户已停止”锁存；静默预热不触碰它。
     /// </summary>
+    /// <summary>ADR-0040: probe (force on cold start, TTL otherwise) without blocking the caller.</summary>
+    public Task RefreshNetworkAsync(bool force, string trigger) => Network.RefreshAsync(force, trigger);
+
     public async Task RunStartAsync(bool silent = false)
     {
         var userInitiated = !silent;
@@ -518,6 +536,8 @@ public sealed class BridgeHost : IDisposable, IDiagnosticsLog
         try
         {
             trace.EmitSpan("ui.click_to_bridge", clicked);
+            // ADR-0040: pick a source (≤1.5 s) and refresh the managed guest files before DSH reads them.
+            await Network.EnsureReadyAsync(TimeSpan.FromMilliseconds(1500), ct).ConfigureAwait(false);
             var r = await Runtime.StartAsync(DshProfile.Web, ct, trace).ConfigureAwait(false);
             var s = r.Snapshot;
             Append(r.Ok
@@ -895,6 +915,7 @@ public sealed class BridgeHost : IDisposable, IDiagnosticsLog
         Agent.Dispose();
         _services.Dispose();
         _http.Dispose();
+        _networkMonitor.Dispose();
         _downloadHttp.Dispose();
     }
 }
