@@ -190,6 +190,37 @@ public sealed class PluginSduiViewModelTests
     }
 
     [Fact]
+    public async Task InitializeAsync_BusinessStateFailure_RendersNeutralEmptyState()
+    {
+        var gateway = new FakeSduiGateway
+        {
+            FailuresByEndpoint = new Dictionary<string, DshFailure>(StringComparer.Ordinal)
+            {
+                [ModelsEndpoint] = new(DshFailureCode.Unavailable, "opencode-go/usage-unavailable"),
+                [UsageEndpoint] = new(DshFailureCode.InvalidState, "gateway/input-invalid"),
+            },
+        };
+        await using var viewModel = new PluginSduiViewModel(gateway);
+
+        await viewModel.InitializeAsync(BuildDocument(), DocumentSource);
+
+        var errors = viewModel.State.RenderItems.OfType<SduiSourceErrorRenderItem>().ToArray();
+        Assert.Equal(2, errors.Length);
+
+        // 业务状态：中性文案，不展示技术错误码，也不显示“加载失败”。
+        var business = Assert.Single(errors, error => error.SourceId == "models");
+        Assert.True(business.IsBusinessState);
+        Assert.DoesNotContain("加载失败", business.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("usage-unavailable", business.Message, StringComparison.Ordinal);
+
+        // 协议/输入错误：仍按技术诊断展示，便于排查。
+        var protocol = Assert.Single(errors, error => error.SourceId == "usage");
+        Assert.False(protocol.IsBusinessState);
+        Assert.Contains("加载失败", protocol.Message, StringComparison.Ordinal);
+        Assert.Contains("gateway/input-invalid", protocol.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task InitializeAsync_FailingSource_DoesNotThrowAndEmitsErrorItem()
     {
         var gateway = new FakeSduiGateway();
@@ -937,6 +968,9 @@ public sealed class PluginSduiViewModelTests
         /// <summary>按端点覆盖 RPC 返回值，用于验证动作结果行与自动摘要。</summary>
         public IReadOnlyDictionary<string, JsonElement>? RpcResultsByEndpoint { get; init; }
 
+        /// <summary>按端点指定失败码，用于验证业务/空态与协议错误的区分。</summary>
+        public IReadOnlyDictionary<string, DshFailure>? FailuresByEndpoint { get; init; }
+
         /// <summary>覆盖 describe 返回的 Schemastery schema；用于“无可配置字段则跳过自动挂载”。</summary>
         public string? SettingsSchemaJson { get; init; }
 
@@ -1026,6 +1060,11 @@ public sealed class PluginSduiViewModelTests
                 return Outcome<JsonElement>.Fail(
                     DshFailureCode.Unavailable,
                     PluginSduiViewModel.SourceFailedDiagnostic);
+            }
+
+            if (FailuresByEndpoint is { } failures && failures.TryGetValue(endpoint, out var failure))
+            {
+                return Outcome<JsonElement>.Fail(failure.Code, failure.DiagnosticKey);
             }
 
             if (RpcResultsByEndpoint is { } overrides && overrides.TryGetValue(endpoint, out var overridden))

@@ -184,6 +184,9 @@ Host 侧新增只读能力 `sduiDescribe/describe`（Host-only Cordis 插件，`
 | `plugin_sdui.derive_empty` | 契约可读但没有可展示端点 | 该插件没有可声明的数据或操作 |
 | `plugin_sdui.derive_invalid` | 派生文档未过校验 | 生成的界面定义不完整（含前 3 条校验错误） |
 | `plugin_sdui.probe_failed` | 全部数据源试跑失败 | 插件接口当前不可用 |
+| `<插件命名空间>/*-unavailable` / `*-not-configured` / `*-unauthorized` / `*-empty` | 插件自身报告的业务/空态（未配置凭据、无权限、暂无数据），不是契约或协议错误 | 中性卡片「暂无可用数据」+ 可读解释（不展示技术错误码，不再显示红色「数据加载失败」） |
+
+业务/空态判定按诊断键**后缀**匹配（`usage-unavailable` 也算），协议层（`gateway/`、`typert/`、`transport`）与面板自身诊断（`plugin_sdui.` / `sdui.`）保持技术展示；实现复用既有 `SduiSourceErrorRenderItem` 与错误卡布局，只切换标题与容器色，**不新增 ViewType 或 XML**。
 
 所有失败都必须可见、可重试，且提供「用浏览器打开」。
 

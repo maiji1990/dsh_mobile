@@ -835,6 +835,8 @@ internal sealed class PluginSduiAdapter : RecyclerView.Adapter
     /// <summary>数据源失败诊断卡；单源失败只显示页内提示，不影响其余区块。</summary>
     private sealed class SourceErrorHolder(View itemView) : SduiHolderBase(itemView)
     {
+        private readonly MaterialCardView _card =
+            itemView.FindViewById<MaterialCardView>(Resource.Id.sdui_source_err_card)!;
         private readonly TextView _title =
             itemView.FindViewById<TextView>(Resource.Id.sdui_source_err_title)!;
         private readonly TextView _message =
@@ -842,8 +844,30 @@ internal sealed class PluginSduiAdapter : RecyclerView.Adapter
 
         public void Bind(SduiSourceErrorRenderItem item)
         {
-            _title.Text = ItemView.Context!.GetString(Resource.String.plugin_sdui_source_err_title);
+            var context = ItemView.Context!;
+            // 业务/空态（未配置、无权限、暂无数据）用中性容器色与「暂无可用数据」，
+            // 不再把配置问题显示成红色的「数据加载失败」。
+            _title.Text = context.GetString(item.IsBusinessState
+                ? Resource.String.plugin_sdui_source_empty_title
+                : Resource.String.plugin_sdui_source_err_title);
             _message.Text = item.Message;
+
+            var (containerAttr, onContainerAttr, strokeAttr) = item.IsBusinessState
+                ? (
+                    Resource.Attribute.colorSurfaceContainerHighest,
+                    Resource.Attribute.colorOnSurfaceVariant,
+                    Resource.Attribute.colorOutlineVariant)
+                : (
+                    Resource.Attribute.colorErrorContainer,
+                    Resource.Attribute.colorOnErrorContainer,
+                    Resource.Attribute.colorError);
+
+            var container = new Android.Graphics.Color(Rows.Color(_card, containerAttr));
+            var onContainer = new Android.Graphics.Color(Rows.Color(_card, onContainerAttr));
+            _card.SetCardBackgroundColor(container);
+            _card.StrokeColor = Rows.Color(_card, strokeAttr);
+            _title.SetTextColor(onContainer);
+            _message.SetTextColor(onContainer);
         }
     }
 
