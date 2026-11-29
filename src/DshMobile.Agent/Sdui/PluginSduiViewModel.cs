@@ -169,8 +169,9 @@ public sealed record PendingSduiFormRequest(
     string ActionId,
     string? Title,
     IReadOnlyList<PendingSduiFormFieldView> Fields,
-    string SubmitActionId,
-    JsonElement? ItemContext);
+    string? SubmitActionId,
+    JsonElement? ItemContext,
+    string? SubmitSourceId = null);
 
 /// <summary>待二次确认后打开的外部链接。</summary>
 public sealed record PendingSduiExternalUrl(string ActionId, string Url);
@@ -214,6 +215,12 @@ public sealed record PluginSduiUiState(
 
     /// <summary>动作反馈序号：每次 RPC 动作完成（成功或失败）自增，供宿主播放一次性反馈动画。</summary>
     public long ActionFeedbackSequence { get; init; }
+
+    /// <summary>后台只读试跑状态（ADR-0042）：running / all_failed；为空表示未探测或探测成功。</summary>
+    public string? ProbeState { get; init; }
+
+    /// <summary>后台试跑中协议失败的数据源数量（仅用于页级说明）。</summary>
+    public int ProbeFailureCount { get; init; }
 
     /// <summary>初始空状态。</summary>
     public static readonly PluginSduiUiState Empty = new(
@@ -323,9 +330,25 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
     private int _autoLoadRefreshInFlight;
 
     /// <summary>创建 ViewModel；网关用于扩展 RPC、官方 settings 与 describe 调用。</summary>
-    public PluginSduiViewModel(IDshGateway gateway)
+    /// <summary>后台试跑进行中的状态值。</summary>
+    public const string ProbeStateRunning = "running";
+
+    /// <summary>后台试跑全部失败的状态值。</summary>
+    public const string ProbeStateAllFailed = "all_failed";
+
+    private readonly PluginProbeCoordinator? _probeCoordinator;
+    private string? _probePackage;
+    private string? _probeVersion;
+    private string? _probeDocumentKey;
+
+    public PluginSduiViewModel(IDshGateway gateway, PluginProbeCoordinator? probeCoordinator = null)
     {
         _gateway = gateway ?? throw new ArgumentNullException(nameof(gateway));
+        _probeCoordinator = probeCoordinator;
+        if (_probeCoordinator is not null)
+        {
+            _probeCoordinator.StateChanged += OnProbeStateChanged;
+        }
     }
 
     /// <summary>当前不可变状态快照。</summary>
@@ -413,11 +436,81 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
                 .ToArray();
             await RefreshSourcesCoreAsync(autoLoadIds, ct).ConfigureAwait(false);
             StartTimers(effectiveDocument);
+            StartProbe(document);
         }
         finally
         {
             UpdateState(current => current with { IsLoading = false });
         }
+    }
+
+    /// <summary>ADR-0042：文档就绪后启动/复用后台探测，并用现有快照回填页级状态。</summary>
+    private void StartProbe(PluginSduiDocument document)
+    {
+        if (_probeCoordinator is null || string.IsNullOrWhiteSpace(document.PluginPackage))
+        {
+            return;
+        }
+
+        _probePackage = document.PluginPackage;
+        _probeVersion = document.PluginVersion;
+        _probeDocumentKey = PluginProbeCoordinator.DocumentKey(document);
+        ApplyProbeSnapshot(_probeCoordinator.Start(_probePackage, _probeVersion, document));
+    }
+
+    /// <summary>协调器回调可能在后台线程：只做加锁状态更新与重建，事件由宿主切主线程。</summary>
+    private void OnProbeStateChanged(PluginProbeSnapshot snapshot)
+    {
+        if (Volatile.Read(ref _disposed) != 0)
+        {
+            return;
+        }
+
+        if (!string.Equals(snapshot.PackageName, _probePackage, StringComparison.Ordinal) ||
+            !string.Equals(snapshot.DocumentKey, _probeDocumentKey, StringComparison.Ordinal))
+        {
+            // 迟到的探测结果（文档/版本已变化）绝不覆盖当前面板。
+            return;
+        }
+
+        ApplyProbeSnapshot(snapshot);
+        RebuildRenderItems();
+    }
+
+    private void ApplyProbeSnapshot(PluginProbeSnapshot snapshot)
+    {
+        var state = snapshot.State switch
+        {
+            PluginProbeState.Running => ProbeStateRunning,
+            PluginProbeState.AllFailed => ProbeStateAllFailed,
+            _ => null,
+        };
+        UpdateState(current => current with
+        {
+            ProbeState = state,
+            ProbeFailureCount = snapshot.FailureCount,
+        });
+    }
+
+    /// <summary>用户点击页级「重试」：强制重跑后台探测，不重新派生、不改缓存。</summary>
+    public Task<Outcome<Unit>> RetryProbeAsync()
+    {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+        var document = GetDocument();
+        if (_probeCoordinator is null || document is null)
+        {
+            return Task.FromResult(Outcome<Unit>.Fail(
+                DshFailureCode.Unsupported,
+                "plugin_sdui.probe_unavailable"));
+        }
+
+        ApplyProbeSnapshot(_probeCoordinator.Start(
+            document.PluginPackage ?? string.Empty,
+            document.PluginVersion,
+            document,
+            force: true));
+        RebuildRenderItems();
+        return Task.FromResult(Outcome<Unit>.Ok(Unit.Value));
     }
 
     /// <summary>切换标签页并重建渲染项；未知标签页 ID 会发布稳定诊断。</summary>
@@ -608,10 +701,7 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
         try
         {
             var document = GetDocument();
-            var submit = document?.Actions?.FirstOrDefault(action =>
-                string.Equals(action.Id, request.SubmitActionId, StringComparison.Ordinal));
-            if (submit is null ||
-                submit.Kind is not (SduiActionKinds.Rpc or SduiActionKinds.SettingsMutate))
+            if (document is null)
             {
                 return FailInvalid(FormSubmitMissingDiagnostic);
             }
@@ -628,6 +718,21 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
                 FailureCode = null,
                 DiagnosticKey = null,
             });
+
+            // ADR-0043：Tier 2 的「查询表单」提交到手动数据源，而不是动作。
+            if (!string.IsNullOrWhiteSpace(request.SubmitSourceId))
+            {
+                return await ExecuteSourceQueryAsync(document, request.SubmitSourceId!, form.Value, ct)
+                    .ConfigureAwait(false);
+            }
+
+            var submit = document.Actions?.FirstOrDefault(action =>
+                string.Equals(action.Id, request.SubmitActionId, StringComparison.Ordinal));
+            if (submit is null ||
+                submit.Kind is not (SduiActionKinds.Rpc or SduiActionKinds.SettingsMutate))
+            {
+                return FailInvalid(FormSubmitMissingDiagnostic);
+            }
 
             var outcome = submit.Kind == SduiActionKinds.Rpc
                 ? await ExecuteRpcActionAsync(submit, request.ItemContext, form, ct).ConfigureAwait(false)
@@ -842,6 +947,77 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// ADR-0043：用表单值物化手动源的 <c>argsTemplate</c>，调用只读 RPC 并把结果写回该源。
+    /// 表单值只存在于本次调用栈；成功/失败都走既有的源状态与渲染重建。
+    /// </summary>
+    private async Task<Outcome<Unit>> ExecuteSourceQueryAsync(
+        PluginSduiDocument document,
+        string sourceId,
+        JsonElement form,
+        CancellationToken ct)
+    {
+        var source = document.Sources?.FirstOrDefault(item =>
+            string.Equals(item.Id, sourceId, StringComparison.Ordinal));
+        if (source is null ||
+            !string.Equals(source.Kind, SduiDataSourceKinds.Rpc, StringComparison.Ordinal) ||
+            source.AutoLoad ||
+            string.IsNullOrWhiteSpace(source.Endpoint))
+        {
+            return FailInvalid(FormSubmitMissingDiagnostic);
+        }
+
+        var context = CreateContext(item: null, form, result: null);
+        var args = PluginSduiEvaluator.MaterializeTemplate(source.ArgsTemplate, context) ?? CreateEmptyObject();
+
+        Outcome<JsonElement> outcome;
+        try
+        {
+            outcome = await _gateway.InvokePluginRpcAsync(source.Endpoint!, args, ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _ = ex;
+            outcome = Outcome<JsonElement>.Fail(DshFailureCode.Unavailable, ActionFailedDiagnostic);
+        }
+
+        if (outcome.IsOk && outcome.Value is { } value)
+        {
+            lock (_stateLock)
+            {
+                _sourceData[source.Id] = value.Clone();
+                _sourceErrors.Remove(source.Id);
+            }
+            UpdateState(current => current with
+            {
+                PendingFormRequest = null,
+                FailureCode = null,
+                DiagnosticKey = null,
+            });
+            RebuildRenderItems();
+            return Outcome<Unit>.Ok(Unit.Value);
+        }
+
+        var failure = outcome.Error ?? new DshFailure(DshFailureCode.Unavailable, ActionFailedDiagnostic);
+        lock (_stateLock)
+        {
+            _sourceErrors[source.Id] = failure.DiagnosticKey ?? SourceFailedDiagnostic;
+            _sourceData.Remove(source.Id);
+        }
+        UpdateState(current => current with
+        {
+            PendingFormRequest = null,
+            FailureCode = failure.Code.ToString(),
+            DiagnosticKey = failure.DiagnosticKey,
+        });
+        RebuildRenderItems();
+        return Outcome<Unit>.Fail(failure);
     }
 
     private async Task<Outcome<Unit>> ExecuteRpcActionAsync(
@@ -1170,7 +1346,8 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
 
     private Outcome<Unit> PublishFormRequest(SduiActionSpec action, JsonElement? itemContext)
     {
-        if (string.IsNullOrWhiteSpace(action.SubmitAction))
+        if (string.IsNullOrWhiteSpace(action.SubmitAction) &&
+            string.IsNullOrWhiteSpace(action.SubmitSource))
         {
             return FailInvalid(FormSubmitMissingDiagnostic);
         }
@@ -1192,8 +1369,9 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
             action.Id,
             action.Title,
             fields,
-            action.SubmitAction!.Trim(),
-            itemContext?.Clone());
+            action.SubmitAction?.Trim(),
+            itemContext?.Clone(),
+            action.SubmitSource?.Trim());
 
         UpdateState(current => current with
         {
@@ -1696,6 +1874,25 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
         {
             // 持久结果行置顶第 0 条：切页签/刷新后仍保留，直到下一次 RPC 动作覆盖。
             items.Add(lastActionResult);
+        }
+
+        // ADR-0042：后台探测全部失败时给出页级降级，而不是让用户对着一片空面板猜。
+        if (string.Equals(state.ProbeState, ProbeStateAllFailed, StringComparison.Ordinal))
+        {
+            items.Add(new SduiStatusBannerRenderItem(
+                "danger",
+                "插件接口当前不可用",
+                "只读试跑全部失败，面板数据可能不可用；可重试，或改用浏览器打开插件页面。"));
+            items.Add(new SduiActionBarRenderItem(
+            [
+                new SduiButtonView(
+                    "重试",
+                    "text",
+                    PluginProbeCoordinator.RetryActionId,
+                    Confirm: false,
+                    ConfirmTitle: null,
+                    ConfirmMessage: null),
+            ]));
         }
 
         // 业务状态卡可直接跳到同面板的配置页签；没有配置桥或已在该页时不显示入口。
@@ -2249,6 +2446,11 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
         }
 
         await _timerCts.CancelAsync().ConfigureAwait(false);
+
+        if (_probeCoordinator is not null)
+        {
+            _probeCoordinator.StateChanged -= OnProbeStateChanged;
+        }
 
         Task[] tasks;
         lock (_stateLock)

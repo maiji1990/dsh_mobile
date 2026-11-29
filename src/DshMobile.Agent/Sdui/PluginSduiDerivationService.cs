@@ -16,18 +16,25 @@ public sealed class PluginSduiDerivationService
     private readonly IDshGateway _gateway;
     private readonly PluginSduiStore _store;
     private readonly Action<string>? _note;
+    private readonly PluginProbeCoordinator? _probes;
 
     /// <summary>创建派生编排；复用同一个网关与版本化缓存存储。</summary>
     /// <param name="gateway">插件扩展 RPC 网关。</param>
     /// <param name="store">版本化缓存与只读包内文件读取。</param>
     /// <param name="note">可选诊断输出；为空时不产生日志。</param>
-    public PluginSduiDerivationService(IDshGateway gateway, PluginSduiStore store, Action<string>? note = null)
+    /// <param name="probeCoordinator">可选的应用级后台探测协调器（ADR-0042）；为空时保持同步试跑。</param>
+    public PluginSduiDerivationService(
+        IDshGateway gateway,
+        PluginSduiStore store,
+        Action<string>? note = null,
+        PluginProbeCoordinator? probeCoordinator = null)
     {
         ArgumentNullException.ThrowIfNull(gateway);
         ArgumentNullException.ThrowIfNull(store);
         _gateway = gateway;
         _store = store;
         _note = note;
+        _probes = probeCoordinator;
     }
 
     /// <summary>
@@ -74,7 +81,7 @@ public sealed class PluginSduiDerivationService
                 $"plugin_sdui.derive pkg={packageName} version={pluginVersion ?? "-"} found={result.Found} " +
                 $"source={result.Source ?? "-"} diag={result.DiagnosticKey ?? "-"} " +
                 $"describe={diagnostics.Describe} endpoints={diagnostics.Endpoints} " +
-                $"skipped={diagnostics.Skipped} ms={elapsed:F0}");
+                $"skipped={diagnostics.Skipped} probe={(_probes is null ? "sync" : "async")} ms={elapsed:F0}");
         }
 
         return result;
@@ -246,18 +253,23 @@ public sealed class PluginSduiDerivationService
                 derivation.ValidationErrors.Take(MaxSurfacedErrors).ToArray());
         }
 
-        // 4. 只读试跑：单源失败降级为诊断，全部失败才 fail-closed；actions 永不执行。
-        var probe = await PluginSduiProbe
-            .ProbeAsync(derivation.Document, _gateway, ct: ct)
-            .ConfigureAwait(false);
-        if (probe.AllFailed)
+        // 4. 只读试跑：ADR-0042 下由应用级协调器在落盘后异步执行（不挡首帧）；
+        //    没有协调器时保持同步门禁，供测试与不支持后台探测的组合根使用。
+        SduiProbeResult? probe = null;
+        if (_probes is null)
         {
-            return new PluginSduiLoadResult(
-                false,
-                derivation.Document,
-                source,
-                PluginSduiStore.ProbeFailedDiagnostic,
-                probe.Diagnostics);
+            probe = await PluginSduiProbe
+                .ProbeAsync(derivation.Document, _gateway, ct: ct)
+                .ConfigureAwait(false);
+            if (probe.AllFailed)
+            {
+                return new PluginSduiLoadResult(
+                    false,
+                    derivation.Document,
+                    source,
+                    PluginSduiStore.ProbeFailedDiagnostic,
+                    probe.Diagnostics);
+            }
         }
 
         // 5. 落盘：复用版本化缓存，失败即返回存储层稳定诊断。本次结果保留实际派生来源，
@@ -281,6 +293,12 @@ public sealed class PluginSduiDerivationService
                 source,
                 saved.DiagnosticKey ?? PluginSduiStore.CacheWriteFailedDiagnostic,
                 saved.ValidationErrors);
+        }
+
+        // 落盘后再启动后台探测：首帧不等待任何插件 RPC；结果通过协调器回填。
+        if (_probes is not null)
+        {
+            _probes.Start(packageName, pluginVersion, saved.Document);
         }
 
         return new PluginSduiLoadResult(
@@ -368,20 +386,18 @@ public sealed class PluginSduiDerivationService
     }
 
     /// <summary>成功落盘时同样把单源试跑失败与契约截断作为诊断带回（文档仍然可用）。</summary>
-    private static List<string>? ProbeDiagnostics(SduiProbeResult probe, PluginContract contract)
-    {
-        return ProbeDiagnostics(probe, contract, skipped: []);
-    }
-
     /// <summary>成功落盘时的可展示明细：被跳过的端点在前，单源试跑失败与契约截断在后。</summary>
     private static List<string>? ProbeDiagnostics(
-        SduiProbeResult probe,
+        SduiProbeResult? probe,
         PluginContract contract,
         IReadOnlyList<string> skipped)
     {
         var diagnostics = new List<string>();
         diagnostics.AddRange(skipped);
-        diagnostics.AddRange(probe.Diagnostics);
+        if (probe is not null)
+        {
+            diagnostics.AddRange(probe.Diagnostics);
+        }
         if (contract.Truncated)
         {
             diagnostics.Add("契约因 512 KiB 上限被截断，派生结果可能不完整。");

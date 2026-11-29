@@ -291,8 +291,11 @@ public sealed class SduiActionSpec
     /// <summary>表单字段（<c>open_form</c>）。</summary>
     public IReadOnlyList<SduiFormField>? Fields { get; init; }
 
-    /// <summary>表单提交后执行的动作 ID（<c>open_form</c>）。</summary>
+    /// <summary>表单提交后执行的动作 ID（<c>open_form</c>；与 <see cref="SubmitSource"/> 严格二选一）。</summary>
     public string? SubmitAction { get; init; }
+
+    /// <summary>表单提交后查询的数据源 ID（<c>open_form</c>；目标必须是 <c>autoLoad=false</c> 的 rpc 源）。</summary>
+    public string? SubmitSource { get; init; }
 
     /// <summary>动作成功后需要刷新的数据源 ID 列表。</summary>
     public IReadOnlyList<string>? OnSuccessRefresh { get; init; }

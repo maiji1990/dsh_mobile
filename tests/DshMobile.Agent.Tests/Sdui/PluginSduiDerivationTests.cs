@@ -194,23 +194,35 @@ public sealed class PluginSduiDerivationTests : IDisposable
             new[] { "openCodeGoModels", "openCodeGoUsage", "openCodeGoAccounts" },
             document.Tabs.Select(tab => tab.Label).ToArray());
         Assert.Equal(
-            new[] { "openCodeGoModels_probe", "openCodeGoUsage_read", "settings" },
+            new[]
+            {
+                "openCodeGoModels_probe",
+                "openCodeGoUsage_read",
+                "openCodeGoUsage_readAccount",
+                "settings",
+            },
             document.Sources.Select(source => source.Id).ToArray());
-        Assert.All(
-            document.Sources.Where(source => source.Kind == SduiDataSourceKinds.Rpc),
-            source => Assert.True(source.AutoLoad));
         Assert.Equal("openCodeGoUsage/read", document.Sources[1].Endpoint);
-        Assert.Equal("opencode-go", document.Sources[2].Namespace);
-        Assert.Equal("settings", document.Sources[2].Id);
-
-        // 无参只读端点不生成参数模板；需要真实账号标识的 readAccount 不自动加载，只记诊断。
         Assert.Null(document.Sources[1].ArgsTemplate);
-        Assert.DoesNotContain(
-            document.Sources,
-            source => source.Endpoint == "openCodeGoUsage/readAccount");
-        Assert.Contains(
-            derivation.NonFatalDiagnostics,
-            detail => detail.Contains("openCodeGoUsage/readAccount", StringComparison.Ordinal));
+        Assert.Equal("settings", document.Sources[3].Id);
+
+        // Tier 2（readAccount）不再自动加载，改为「手动源 + 查询表单 + 结果区块」。
+        var readAccount = document.Sources[2];
+        Assert.Equal("openCodeGoUsage/readAccount", readAccount.Endpoint);
+        Assert.False(readAccount.AutoLoad);
+        Assert.Equal(
+            """{"ref":{"$bind":"form.ref","$default":""}}""",
+            readAccount.ArgsTemplate!.Value.GetRawText());
+        var queryForm = Assert.Single(
+            document.Actions,
+            action => action.Kind == SduiActionKinds.OpenForm &&
+                      action.SubmitSource == readAccount.Id);
+        Assert.Equal(readAccount.Id, queryForm.SubmitSource);
+        Assert.Null(queryForm.SubmitAction);
+        var refField = Assert.Single(queryForm.Fields!);
+        Assert.Equal("ref", refField.Key);
+        Assert.True(refField.Required);
+        Assert.Empty(derivation.NonFatalDiagnostics);
 
         // 外层必填对象、内层全可选（probe 同款）：合成为空对象，绝不写 optional 的假值。
         var probeArgs = document.Sources[0].ArgsTemplate!.Value;
@@ -223,7 +235,11 @@ public sealed class PluginSduiDerivationTests : IDisposable
         Assert.Equal("Read the current usage snapshot.", usageBlocks[0].Title);
 
         // 数值 + percent/limit 命名 → quota_bar，并带上同级的 reset/status 绑定。
-        var quotaBars = usageBlocks.Where(block => block.Type == SduiBlockTypes.QuotaBar).ToArray();
+        // 手动源 readAccount 也有自己的结果区块，这里只看 usage/read 的绑定。
+        var quotaBars = usageBlocks
+            .Where(block => block.Type == SduiBlockTypes.QuotaBar &&
+                            block.PercentBind?.StartsWith("sources.openCodeGoUsage_read.", StringComparison.Ordinal) == true)
+            .ToArray();
         Assert.Equal(2, quotaBars.Length);
         Assert.Contains(
             quotaBars,
@@ -239,7 +255,10 @@ public sealed class PluginSduiDerivationTests : IDisposable
         Assert.Equal("item.status", list.ItemBadgeBind);
 
         // 对象标量 → key_value_list，format 按命名映射（*Micros → microCentsUsd，*At → relativeTime）。
-        var keyValues = Assert.Single(usageBlocks.Where(block => block.Type == SduiBlockTypes.KeyValueList));
+        var keyValues = Assert.Single(usageBlocks.Where(block =>
+            block.Type == SduiBlockTypes.KeyValueList &&
+            block.Items?.Any(item =>
+                item.ValueBind?.StartsWith("sources.openCodeGoUsage_read.", StringComparison.Ordinal) == true) == true));
         var kvItems = keyValues.Items!;
         Assert.Contains(kvItems, item => item.Label == "Plan" && item.ValueBind == "sources.openCodeGoUsage_read.plan");
         Assert.Contains(
@@ -270,7 +289,8 @@ public sealed class PluginSduiDerivationTests : IDisposable
         Assert.Equal("danger", deleteButton.Style);
 
         // 输入对象 → open_form；submitAction 指回同一端点；密码字段 + required 枚举 select。
-        var form = Assert.Single(document.Actions.Where(action => action.Kind == SduiActionKinds.OpenForm));
+        var form = Assert.Single(document.Actions.Where(action =>
+            action.Kind == SduiActionKinds.OpenForm && action.SubmitAction is not null));
         Assert.Equal("openCodeGoAccounts_addAccount_form", form.Id);
         Assert.Equal(new[] { "apiKey", "accountRef", "label" }, form.Fields!.Select(field => field.Key).ToArray());
         Assert.Equal(SduiFormFieldTypes.Password, form.Fields![0].Type);
@@ -559,7 +579,7 @@ public sealed class PluginSduiDerivationTests : IDisposable
     }
 
     [Fact]
-    public void Deriver_RequiredIdentifierWithoutDefault_IsNotAutoLoaded()
+    public void Deriver_RequiredIdentifierWithoutDefault_CreatesOnDemandForm()
     {
         var contract = Contract(new PluginContractEndpoint
         {
@@ -580,16 +600,27 @@ public sealed class PluginSduiDerivationTests : IDisposable
 
         var derivation = PluginSduiDeriver.Derive(contract);
 
-        // 整份文档只剩说明页：按空面板处理（derive_empty），但仍保留缺失字段诊断。
-        Assert.True(derivation.IsEmpty);
-        Assert.Empty(derivation.Document.Sources);
+        Assert.True(derivation.IsValid, string.Join("；", derivation.ValidationErrors));
+        Assert.False(derivation.IsEmpty);
+        // 绝不合成 "" 去自动调用：生成 autoLoad=false 的源，由用户填参数后查询。
+        var source = Assert.Single(derivation.Document.Sources);
+        Assert.False(source.AutoLoad);
+        Assert.Equal(
+            """{"accountRef":{"$bind":"form.accountRef","$default":""}}""",
+            source.ArgsTemplate!.Value.GetRawText());
+
+        var form = Assert.Single(derivation.Document.Actions);
+        Assert.Equal(SduiActionKinds.OpenForm, form.Kind);
+        Assert.Equal(source.Id, form.SubmitSource);
+        Assert.Null(form.SubmitAction);
+        var field = Assert.Single(form.Fields!);
+        Assert.Equal("accountRef", field.Key);
+        Assert.True(field.Required);
+
         var tab = Assert.Single(derivation.Document.Tabs);
-        Assert.Contains(
-            tab.Blocks,
-            block => block.Type == SduiBlockTypes.StatusBanner && block.Title == "此页数据需要额外参数");
-        var diagnostic = Assert.Single(derivation.NonFatalDiagnostics);
-        Assert.Contains("accountRef", diagnostic, StringComparison.Ordinal);
-        Assert.Contains("没有默认值", diagnostic, StringComparison.Ordinal);
+        Assert.Contains(tab.Blocks, block => block.Type == SduiBlockTypes.ActionBar);
+        Assert.Contains(tab.Blocks, block => block.Type == SduiBlockTypes.KeyValueList);
+        Assert.Empty(derivation.NonFatalDiagnostics);
     }
 
     [Fact]
@@ -623,7 +654,7 @@ public sealed class PluginSduiDerivationTests : IDisposable
     }
 
     [Fact]
-    public void Deriver_NamespaceWithOnlySkippedEndpoints_KeepsExplainerTab()
+    public void Deriver_NamespacesWithOnlyOnDemandEndpoints_CreateFormsInsteadOfExplainer()
     {
         var contract = Contract(
             new PluginContractEndpoint
@@ -685,24 +716,106 @@ public sealed class PluginSduiDerivationTests : IDisposable
 
         Assert.True(derivation.IsValid, string.Join("；", derivation.ValidationErrors));
         Assert.False(derivation.IsEmpty);
-        var source = Assert.Single(derivation.Document.Sources);
-        Assert.Equal("models/read", source.Endpoint);
+        Assert.Equal(3, derivation.Document.Sources.Count);
+        Assert.Equal(1, derivation.Document.Sources.Count(source => source.AutoLoad));
+        Assert.Equal(2, derivation.Document.Sources.Count(source => !source.AutoLoad));
+        Assert.Contains(derivation.Document.Sources, source => source.Endpoint == "models/read");
 
-        // 只有 settings/模型这类内容时，两个被跳过的 namespace 仍保留说明页，而不是静默消失。
+        // 两个只有 Tier 2 端点的 namespace 也生成查询表单，而不是只剩一条说明横幅。
         Assert.Equal(3, derivation.Document.Tabs.Count);
-        var explainerTabs = derivation.Document.Tabs
-            .Where(tab => tab.Blocks.Any(
-                block => block.Type == SduiBlockTypes.StatusBanner && block.Title == "此页数据需要额外参数"))
+        var queryActions = derivation.Document.Actions
+            .Where(action => action.Kind == SduiActionKinds.OpenForm && action.SubmitSource is not null)
             .ToArray();
-        Assert.Equal(2, explainerTabs.Length);
-        Assert.Equal(2, derivation.NonFatalDiagnostics.Count);
+        Assert.Equal(2, queryActions.Length);
+        Assert.DoesNotContain(
+            derivation.Document.Tabs.SelectMany(tab => tab.Blocks),
+            block => block.Type == SduiBlockTypes.StatusBanner && block.Title == "此页数据需要额外参数");
+        Assert.Empty(derivation.NonFatalDiagnostics);
     }
 
     [Fact]
-    public void Deriver_VersionIsPinnedToTwo_ForCacheInvalidation()
+    public void Deriver_VersionIsPinnedToThree_ForCacheInvalidation()
     {
         // 缓存按 deriverVersion 失效；规则变更必须改这里并同步 ADR/黄金向量。
-        Assert.Equal(2, PluginSduiDeriver.DeriverVersion);
+        Assert.Equal(3, PluginSduiDeriver.DeriverVersion);
+    }
+
+    [Fact]
+    public async Task Probe_SkipsManualSources()
+    {
+        var document = Document(
+            sources:
+            [
+                RpcSource("auto", "ns/auto"),
+                new SduiDataSource
+                {
+                    Id = "manual",
+                    Kind = SduiDataSourceKinds.Rpc,
+                    Endpoint = "ns/manual",
+                    AutoLoad = false,
+                },
+            ]);
+        var gateway = new FakeDerivationGateway();
+
+        var probe = await PluginSduiProbe.ProbeAsync(document, gateway);
+
+        Assert.Equal(1, probe.RpcSourceCount);
+        Assert.Equal(new[] { "ns/auto" }, gateway.RpcEndpoints.ToArray());
+    }
+
+    [Fact]
+    public async Task Probe_BoundedConcurrency_ProbesInParallelWithoutExceedingLimit()
+    {
+        var document = Document(
+            sources:
+            [
+                RpcSource("s1", "ns/m1"),
+                RpcSource("s2", "ns/m2"),
+                RpcSource("s3", "ns/m3"),
+                RpcSource("s4", "ns/m4"),
+                RpcSource("s5", "ns/m5"),
+            ]);
+        var gateway = new ConcurrencyGateway { Delay = TimeSpan.FromMilliseconds(40) };
+
+        var probe = await PluginSduiProbe.ProbeAsync(document, gateway, maxConcurrency: 3);
+
+        Assert.Equal(5, probe.RpcSourceCount);
+        Assert.Equal(0, probe.FailureCount);
+        Assert.False(probe.AllFailed);
+        Assert.InRange(gateway.MaxConcurrent, 2, 3);
+    }
+
+    [Fact]
+    public async Task Service_WithProbeCoordinator_SavesBeforeProbeCompletes()
+    {
+        var store = CreateStore();
+        var rpcGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var gateway = new FakeDerivationGateway
+        {
+            DescribeResult = LoadFixtureDescribe(),
+            RpcGate = rpcGate,
+        };
+        using var coordinator = new PluginProbeCoordinator(gateway);
+        var service = new PluginSduiDerivationService(gateway, store, note: null, probeCoordinator: coordinator);
+
+        var result = await service.DeriveAsync(PackageName, PackageVersion).WaitAsync(TimeSpan.FromSeconds(3));
+
+        // 首帧不等探测：落盘已完成，探测仍卡在闸门。
+        Assert.True(result.Found);
+        Assert.NotNull(store.TryGetCacheFilePath(PackageName, PackageVersion));
+        var running = coordinator.TryGet(PackageName, PackageVersion);
+        Assert.NotNull(running);
+        Assert.Equal(PluginProbeState.Running, running!.State);
+
+        rpcGate.SetResult();
+        for (var attempt = 0; attempt < 100 && coordinator.TryGet(PackageName, PackageVersion)?.State == PluginProbeState.Running; attempt++)
+        {
+            await Task.Delay(20);
+        }
+
+        var completed = coordinator.TryGet(PackageName, PackageVersion);
+        Assert.NotNull(completed);
+        Assert.NotEqual(PluginProbeState.Running, completed!.State);
     }
 
     [Fact]
@@ -1058,14 +1171,23 @@ public sealed class PluginSduiDerivationTests : IDisposable
             },
             gateway.RpcEndpoints.ToArray());
 
-        // 需要真实账号标识的端点不生成 autoLoad 源；.d.ts 补齐的 Schema 让 probe 合成为空对象。
-        Assert.DoesNotContain(
+        // 需要真实账号标识的端点不自动加载，改为手动源 + 查询表单；.d.ts 补齐的 Schema 让 probe 合成为空对象。
+        var readAccountSource = Assert.Single(
             result.Document.Sources,
-            source => source.Endpoint is "opencodeGoUsage/readAccount" or "opencodeGoAnalytics/read");
+            source => source.Endpoint == "opencodeGoUsage/readAccount");
+        Assert.False(readAccountSource.AutoLoad);
+        var analyticsSource = Assert.Single(
+            result.Document.Sources,
+            source => source.Endpoint == "opencodeGoAnalytics/read");
+        Assert.False(analyticsSource.AutoLoad);
         Assert.Contains(
-            result.ValidationErrors!,
-            detail => detail.Contains("opencodeGoUsage/readAccount", StringComparison.Ordinal) ||
-                      detail.Contains("opencodeGoAnalytics/read", StringComparison.Ordinal));
+            result.Document.Actions,
+            action => action.Kind == SduiActionKinds.OpenForm &&
+                      action.SubmitSource == readAccountSource.Id);
+        Assert.Contains(
+            result.Document.Actions,
+            action => action.Kind == SduiActionKinds.OpenForm &&
+                      action.SubmitSource == analyticsSource.Id);
 
         var cachePath = store.TryGetCacheFilePath(PackageName, PackageVersion);
         Assert.NotNull(cachePath);
@@ -1441,6 +1563,46 @@ public sealed class PluginSduiDerivationTests : IDisposable
     }
 
     /// <summary>可控的派生网关桩：固定 describe 结果、按序消费试跑响应并记录实际调用的端点。</summary>
+    private sealed class ConcurrencyGateway : DefaultDshGateway
+    {
+        private int _current;
+        private int _max;
+
+        public TimeSpan Delay { get; init; } = TimeSpan.FromMilliseconds(30);
+
+        public int MaxConcurrent => Volatile.Read(ref _max);
+
+        public override async Task<Outcome<JsonElement>> InvokePluginRpcAsync(
+            string endpoint,
+            JsonElement args,
+            CancellationToken ct = default)
+        {
+            var current = Interlocked.Increment(ref _current);
+            UpdateMax(current);
+            try
+            {
+                await Task.Delay(Delay, ct).ConfigureAwait(false);
+                return Outcome<JsonElement>.Ok(Parse("{}"));
+            }
+            finally
+            {
+                Interlocked.Decrement(ref _current);
+            }
+        }
+
+        private void UpdateMax(int current)
+        {
+            while (true)
+            {
+                var observed = Volatile.Read(ref _max);
+                if (current <= observed || Interlocked.CompareExchange(ref _max, current, observed) == observed)
+                {
+                    return;
+                }
+            }
+        }
+    }
+
     private sealed class FakeDerivationGateway : DefaultDshGateway
     {
         public SduiDescribeResult? DescribeResult { get; init; }
@@ -1450,6 +1612,9 @@ public sealed class PluginSduiDerivationTests : IDisposable
         public Queue<Outcome<JsonElement>>? RpcResults { get; init; }
 
         public TimeSpan RpcDelay { get; init; }
+
+        /// <summary>非空时 RPC 调用阻塞到测试释放，用于验证异步探测不挡首帧。</summary>
+        public TaskCompletionSource? RpcGate { get; init; }
 
         public int DescribeCalls { get; private set; }
 
@@ -1479,6 +1644,11 @@ public sealed class PluginSduiDerivationTests : IDisposable
             if (RpcDelay > TimeSpan.Zero)
             {
                 await Task.Delay(RpcDelay, ct).ConfigureAwait(false);
+            }
+
+            if (RpcGate is { } gate)
+            {
+                await gate.Task.WaitAsync(TimeSpan.FromSeconds(10), ct).ConfigureAwait(false);
             }
 
             if (RpcResults is { Count: > 0 } results)
