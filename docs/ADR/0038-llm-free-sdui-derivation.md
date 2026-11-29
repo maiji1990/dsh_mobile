@@ -127,6 +127,20 @@ Host 侧新增只读能力 `sduiDescribe/describe`（Host-only Cordis 插件，`
 | `required` + 枚举 | 必填 + `select`，`$default` 取首项 |
 | `*Cents/*Micros`、`*At/*Time`、`*Percent` | `format` 取 `microCentsUsd` / `relativeTime` / `number` |
 
+**只读端点的入参分级（2026-11-29，`deriverVersion = 2`）**
+
+只读动词不能无条件变成 `autoLoad` 数据源：真机上 `analytics/read`、`usage/readAccount` 因为必需账号标识被合成成空字符串，试跑与首屏都拿 `""` 硬调，得到 `gateway/input-invalid` 的假“不可用”。规则改为：
+
+| 分级 | 判定 | 产出 |
+|---|---|---|
+| **Tier 1 AutoLoadable** | 无必填参数；或每个必填参数的 Schema 能确定性合成：`default` / `const` / 非空 `enum` 取首项；对象只递归合成其 `required` 子属性（如 `probe` 的 `{"input":{}}`） | 生成 `autoLoad` 源，参与只读试跑；**可选参数一律省略** |
+| **Tier 2 OnDemand** | 存在无默认值的必填标量/数组/多态：不猜 `""` / `0` / `false` | 不生成源、不参与试跑；记录稳定诊断（含缺失字段名）；该 namespace 若没有其它内容，保留一个「此页数据需要额外参数」说明横幅 |
+| **Tier 3 Unsatisfiable** | 必填参数没有可读 Schema（opaque） | 不生成源；记录「缺少可读 Schema」诊断 |
+
+- 整份文档只剩说明横幅、没有任何非横幅区块时，按 **derive_empty** 处理，不落一份什么都看不到的缓存；
+- 分级只影响只读源；变更动作的 `PayloadTemplate` 仍走原逻辑，避免改变写操作入参；
+- 需要按需查询的 Tier 2 端点（填参数后手动触发）不在本版范围内，见「未决问题」。
+
 硬约束（不变）：
 
 - 产出一律通过 `PluginSduiValidator`：tabs 1..8、blocks ≤64、sources ≤16、actions ≤32、`refreshIntervalSec ≥15`、`*Bind` 至少两段、`open_form.submitAction` 必须引用既有 action；
@@ -224,7 +238,7 @@ Host 侧新增只读能力 `sduiDescribe/describe`（Host-only Cordis 插件，`
 2. **覆盖率取决于契约可读性**：无 `.d.ts` 且未导出 `./typert` 的包，只能靠作者清单或直接不支持。
 3. **上游耦合**：describe 依赖 `ctx.typert`（上游内部 API），需钉 DSH 版本并加契约测试；升级时先跑对照。
 4. **标签本地化**：JSDoc 多为英文，中文界面会出现英文标签；只能靠内置词典或作者清单改善。
-5. **业务前置条件**不可知：只能靠试跑诊断暴露，不能提前阻止。
+5. **业务前置条件**中的「静态参数」已能在派生期拦截（见决策 3 分级），但**可观测状态**（未配置密钥、账号列表为空）与**隐式业务前置**（外部订阅、初始化顺序）仍不可知：只能靠运行时暴露。Tier 2 端点目前只是跳过并提示，不能填写参数后查询。
 6. **首次派生仍不是「毫秒级」**：只读试跑会真实调用每个 rpc 数据源（顺序执行，最多 16 个）。真机实测首次派生 **2.8–5.7 s**；加入「单源 4 s / 整体 10 s」预算后仍为 **4.2 s**（`opencodeGoModels/probe` 单次就接近 4 s）。因此「首次 <500 ms」只在缓存命中/重开时成立；若要进一步压缩，应把试跑移出关键路径（先落盘、后台补诊断），那需要单独决策并改「全失败才 fail-closed」的时序。
 
 ---
@@ -234,6 +248,7 @@ Host 侧新增只读能力 `sduiDescribe/describe`（Host-only Cordis 插件，`
 **托管测试（实际执行，2026-11-29）**
 
 - `PluginSduiDerivationTests`：describe fixture → 黄金文档（`Deriver_DescribeFixture_ProducesValidGoldenDocument`）；确定性、契约指纹、未知动词/opaque 不造块、保留命名空间与非法段丢弃、tab 截断、非法包名不假装成功；
+- 入参分级 6 例：外层必填对象内层全可选 → `{"input":{}}`；必填枚举取首项；必填标识无默认值 → 不建源 + 说明页 + 诊断；可选 opaque 仍自动加载；只剩说明页 → `derive_empty`；`deriverVersion` 钉在 2；
 - `PluginSduiProbeTests`（同名文件内）：单端点失败仅诊断、全失败 fail-closed、业务/传输错误静默、**永不执行 action 端点**；
 - `PluginSduiStoreTests`（`PluginSduiCoreTests` 内）：来源元数据、`deriverVersion`/契约哈希失效、legacy 缓存兼容；
 - `PluginDtsContractReaderTests`：`dsh-opencode-go@0.5.2` 等价声明的 7 端点、缺 Typert 命名空间、畸形声明、不支持类型保持 opaque、JSDoc 投影、**只补缺失 Schema 不改写 wire**；

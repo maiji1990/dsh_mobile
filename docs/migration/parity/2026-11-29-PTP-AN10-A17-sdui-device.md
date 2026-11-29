@@ -123,6 +123,14 @@ Models：真实模型列表（HungerG Free、DeepSeek V4.1 Flash 1017、DeepSeek
 - **首次派生时延**：4.2 s（预算后），未达到原 <500 ms 目标；见 §2.3。
 - **Actions**：`opencodeGoAccounts/execute` 不在动词白名单，面板没有动作按钮；未执行任何写操作。
 
+## 3.1 后续修复（`deriverVersion` 2，未上机）
+
+本页 §2.4 的两条 `gateway/input-invalid` 已在派生期修复：需要真实账号标识的只读端点不再生成 `autoLoad` 源，也不再拿 `""` 硬调；`probe` 的入参从「写满 optional 空串」收敛为 `{"input":{}}`。预期下次上机：
+
+- `analytics/read`、`usage/readAccount` 两张红卡消失，Analytics 变成「此页数据需要额外参数」说明页；
+- `usage/read` 仍显示 `opencode-go/usage-unavailable`（未配置 API key，属业务状态，本轮不动）；
+- 首次派生仍约 4 s（`models/probe` 仍是 Tier 1 且最慢），不要把「红卡消失」当成「性能问题已解」。
+
 ## 4. 证据文件
 
 ```text

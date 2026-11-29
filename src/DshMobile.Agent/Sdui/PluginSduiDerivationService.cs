@@ -41,6 +41,9 @@ public sealed class PluginSduiDerivationService
 
         /// <summary>中间契约的端点数量。</summary>
         public int Endpoints { get; set; }
+
+        /// <summary>因入参不可合成而被跳过的只读端点数量。</summary>
+        public int Skipped { get; set; }
     }
 
     /// <summary>
@@ -70,7 +73,8 @@ public sealed class PluginSduiDerivationService
             _note.Invoke(
                 $"plugin_sdui.derive pkg={packageName} version={pluginVersion ?? "-"} found={result.Found} " +
                 $"source={result.Source ?? "-"} diag={result.DiagnosticKey ?? "-"} " +
-                $"describe={diagnostics.Describe} endpoints={diagnostics.Endpoints} ms={elapsed:F0}");
+                $"describe={diagnostics.Describe} endpoints={diagnostics.Endpoints} " +
+                $"skipped={diagnostics.Skipped} ms={elapsed:F0}");
         }
 
         return result;
@@ -213,6 +217,7 @@ public sealed class PluginSduiDerivationService
         }
 
         derivation ??= PluginSduiDeriver.Derive(contract, settingsNamespace);
+        diagnostics.Skipped = derivation.NonFatalDiagnostics.Count;
         if (derivation.IsEmpty)
         {
             if (contract.Endpoints.Count == 0 && describeNotInstrumented)
@@ -223,10 +228,12 @@ public sealed class PluginSduiDerivationService
                     ValidationErrors: Details(dtsDetail, contract.Diagnostics));
             }
 
+            var details = EmptyContractDetails(contract, dtsDetail);
+            details.AddRange(derivation.NonFatalDiagnostics);
             return new PluginSduiLoadResult(
                 false,
                 DiagnosticKey: PluginSduiStore.DeriveEmptyDiagnostic,
-                ValidationErrors: EmptyContractDetails(contract, dtsDetail));
+                ValidationErrors: details);
         }
 
         if (!derivation.IsValid)
@@ -241,7 +248,7 @@ public sealed class PluginSduiDerivationService
 
         // 4. 只读试跑：单源失败降级为诊断，全部失败才 fail-closed；actions 永不执行。
         var probe = await PluginSduiProbe
-            .ProbeAsync(derivation.Document, _gateway, ct)
+            .ProbeAsync(derivation.Document, _gateway, ct: ct)
             .ConfigureAwait(false);
         if (probe.AllFailed)
         {
@@ -281,7 +288,7 @@ public sealed class PluginSduiDerivationService
             saved.Document,
             source,
             null,
-            ProbeDiagnostics(probe, contract));
+            ProbeDiagnostics(probe, contract, derivation.NonFatalDiagnostics));
     }
 
     /// <summary>契约里仍有 opaque 参数或缺失结果 Schema 时，值得用包内 .d.ts 再补一次。</summary>
@@ -363,7 +370,17 @@ public sealed class PluginSduiDerivationService
     /// <summary>成功落盘时同样把单源试跑失败与契约截断作为诊断带回（文档仍然可用）。</summary>
     private static List<string>? ProbeDiagnostics(SduiProbeResult probe, PluginContract contract)
     {
+        return ProbeDiagnostics(probe, contract, skipped: []);
+    }
+
+    /// <summary>成功落盘时的可展示明细：被跳过的端点在前，单源试跑失败与契约截断在后。</summary>
+    private static List<string>? ProbeDiagnostics(
+        SduiProbeResult probe,
+        PluginContract contract,
+        IReadOnlyList<string> skipped)
+    {
         var diagnostics = new List<string>();
+        diagnostics.AddRange(skipped);
         diagnostics.AddRange(probe.Diagnostics);
         if (contract.Truncated)
         {

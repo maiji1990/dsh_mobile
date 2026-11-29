@@ -33,15 +33,15 @@ public static class PluginSduiProbe
     /// <summary>试跑整份文档的 rpc 数据源；取消令牌原样透传。</summary>
     /// <param name="document">已通过校验的派生文档。</param>
     /// <param name="gateway">插件扩展 RPC 网关。</param>
-    /// <param name="ct">取消令牌。</param>
     /// <param name="perSourceTimeout">单次调用上限；为空时用 <see cref="DefaultPerSourceTimeout"/>。</param>
     /// <param name="totalBudget">整次试跑预算；为空时用 <see cref="DefaultTotalBudget"/>。</param>
+    /// <param name="ct">取消令牌。</param>
     public static async Task<SduiProbeResult> ProbeAsync(
         PluginSduiDocument? document,
         IDshGateway gateway,
-        CancellationToken ct = default,
         TimeSpan? perSourceTimeout = null,
-        TimeSpan? totalBudget = null)
+        TimeSpan? totalBudget = null,
+        CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(gateway);
         if (document?.Sources is not { Count: > 0 } sources)

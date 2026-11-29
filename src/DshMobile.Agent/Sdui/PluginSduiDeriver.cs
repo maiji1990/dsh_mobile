@@ -10,10 +10,14 @@ namespace DshMobile.Agent.Sdui;
 public sealed record SduiDerivationResult(
     bool IsEmpty,
     PluginSduiDocument Document,
-    IReadOnlyList<string> ValidationErrors)
+    IReadOnlyList<string> ValidationErrors,
+    IReadOnlyList<string>? Diagnostics = null)
 {
     /// <summary>非空且通过 <see cref="PluginSduiValidator"/> 时为真。</summary>
     public bool IsValid => !IsEmpty && ValidationErrors.Count == 0;
+
+    /// <summary>非致命诊断：被跳过的端点与原因（不含插件内容，可展示）。</summary>
+    public IReadOnlyList<string> NonFatalDiagnostics => Diagnostics ?? [];
 }
 
 /// <summary>
@@ -29,8 +33,11 @@ public sealed record SduiDerivationResult(
 /// </summary>
 public static class PluginSduiDeriver
 {
-    /// <summary>派生规则版本；规则变更时递增，供缓存失效与黄金向量核对。</summary>
-    public const int DeriverVersion = 1;
+    /// <summary>
+    /// 派生规则版本；规则变更时递增，供缓存失效与黄金向量核对。
+    /// v2（2026-11-29）：只读端点按「入参可确定性合成」分级，含无默认值必填参数的端点不再自动加载。
+    /// </summary>
+    public const int DeriverVersion = 2;
 
     private const int MaxKeyValueItems = 8;
     private const int MaxQuotaBarsPerEndpoint = 3;
@@ -83,6 +90,7 @@ public static class PluginSduiDeriver
 
             var blocks = new List<SduiBlockSpec>();
             var tabSourceIds = new List<string>();
+            var skippedFields = new List<string>();
             var bannerText = readEndpoints
                 .Select(endpoint => endpoint.Description)
                 .FirstOrDefault(description => !string.IsNullOrWhiteSpace(description))
@@ -101,12 +109,29 @@ public static class PluginSduiDeriver
 
             foreach (var endpoint in readEndpoints)
             {
-                AddReadEndpoint(builder, endpoint, blocks, tabSourceIds);
+                AddReadEndpoint(builder, endpoint, blocks, tabSourceIds, skippedFields);
             }
 
             foreach (var endpoint in mutatingEndpoints)
             {
                 AddMutatingEndpoint(builder, endpoint, blocks, tabSourceIds);
+            }
+
+            // 该 namespace 只有需要参数的只读端点：保留一页说明，而不是让 Tab 静默消失。
+            if (skippedFields.Count > 0 && tabSourceIds.Count == 0)
+            {
+                builder.TryAddBlock(blocks, new SduiBlockSpec
+                {
+                    Type = SduiBlockTypes.StatusBanner,
+                    Tone = "info",
+                    Title = "此页数据需要额外参数",
+                    Subtitle = Shorten(
+                        string.Concat(
+                            "需要：",
+                            string.Join("、", skippedFields.Distinct(StringComparer.Ordinal)),
+                            "；当前版本暂不支持按需查询。"),
+                        240),
+                });
             }
 
             if (blocks.Count == 0)
@@ -180,14 +205,18 @@ public static class PluginSduiDeriver
             Actions = builder.Actions,
         };
 
-        var isEmpty = builder.Tabs.Count == 0;
+        var diagnostics = builder.Diagnostics.Count == 0 ? null : builder.Diagnostics.ToArray();
+        // 只剩说明横幅、没有任何可展示数据或动作时，按空面板处理（避免落一份“什么都看不到”的缓存）。
+        var hasContentBlock = builder.Tabs.Any(
+            tab => tab.Blocks.Any(block => block.Type != SduiBlockTypes.StatusBanner));
+        var isEmpty = builder.Tabs.Count == 0 || !hasContentBlock;
         if (isEmpty)
         {
-            return new SduiDerivationResult(true, document, []);
+            return new SduiDerivationResult(true, document, [], diagnostics);
         }
 
         var validation = PluginSduiValidator.Validate(document);
-        return new SduiDerivationResult(false, document, validation.Errors);
+        return new SduiDerivationResult(false, document, validation.Errors, diagnostics);
     }
 
     /// <summary>只读动词：只允许作为自动加载的 sources。</summary>
@@ -232,21 +261,35 @@ public static class PluginSduiDeriver
         Builder builder,
         PluginContractEndpoint endpoint,
         List<SduiBlockSpec> blocks,
-        List<string> tabSourceIds)
+        List<string> tabSourceIds,
+        List<string> skippedFields)
     {
         if (builder.Sources.Count >= PluginSduiValidator.MaxSources)
         {
             return;
         }
 
-        var argsTemplate = BuildDefaultPayload(endpoint);
+        // 只读端点先过「入参可确定性合成」分级：需要真实业务参数却合成不出来时，
+        // 不生成 autoLoad 源（否则首屏和试跑都会拿空参数硬调，制造假“不可用”）。
+        var classification = ClassifyReadEndpoint(endpoint);
+        if (classification.Tier != ReadEndpointTier.AutoLoadable)
+        {
+            var fields = string.Join("、", classification.MissingFields);
+            skippedFields.AddRange(classification.MissingFields);
+            builder.Diagnostics.Add(classification.Tier == ReadEndpointTier.Unsatisfiable
+                ? string.Concat(endpoint.Endpoint, " 已跳过自动加载：必填参数 ", fields, " 缺少可读 Schema。")
+                : string.Concat(endpoint.Endpoint, " 已跳过自动加载：必填参数 ", fields,
+                    " 没有默认值，当前版本暂不支持按需查询。"));
+            return;
+        }
+
         var sourceId = builder.NextSourceId(string.Concat(endpoint.Namespace, "_", endpoint.Method));
         builder.Sources.Add(new SduiDataSource
         {
             Id = sourceId,
             Kind = SduiDataSourceKinds.Rpc,
             Endpoint = endpoint.Endpoint,
-            ArgsTemplate = argsTemplate,
+            ArgsTemplate = classification.Payload,
             AutoLoad = true,
         });
         tabSourceIds.Add(sourceId);
@@ -584,6 +627,208 @@ public static class PluginSduiDeriver
     }
 
     /// <summary>按参数 Schema 生成只读数据源/动作的参数模板；只写 json 参数，lookup 身份绝不伪造。</summary>
+    /// <summary>只读端点的自动加载分级。</summary>
+    internal enum ReadEndpointTier
+    {
+        /// <summary>入参可确定性合成（无必填参数，或必填参数均有默认值/枚举/可递归合成的对象）。</summary>
+        AutoLoadable,
+
+        /// <summary>存在无默认值的必填参数：当前版本不支持按需查询，跳过自动加载。</summary>
+        OnDemand,
+
+        /// <summary>必填参数没有可读 Schema：无法确定性构造合法入参。</summary>
+        Unsatisfiable,
+    }
+
+    /// <summary>分级结果；<see cref="Payload"/> 仅在 <see cref="ReadEndpointTier.AutoLoadable"/> 时非空。</summary>
+    internal sealed record ReadEndpointClassification(
+        ReadEndpointTier Tier,
+        JsonElement? Payload,
+        IReadOnlyList<string> MissingFields);
+
+    /// <summary>
+    /// 判定只读端点的入参能否在派生期确定性合成：只写 <c>required</c> 参数，且仅接受
+    /// <c>default</c> / <c>const</c> / <c>enum</c> 或「所有必填子属性均可合成」的对象。
+    /// 可选参数一律省略；绝不凭空写 <c>""</c> / <c>0</c> / <c>false</c> 冒充业务值。
+    /// </summary>
+    internal static ReadEndpointClassification ClassifyReadEndpoint(PluginContractEndpoint endpoint)
+    {
+        var required = endpoint.Parameters
+            .Where(parameter => parameter is not null &&
+                                parameter.Source == SduiParameterSources.Json &&
+                                parameter.Required)
+            .ToArray();
+        var missing = new List<string>();
+        var unsatisfiable = false;
+        var payload = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
+        foreach (var parameter in required)
+        {
+            var wire = parameter.Wire;
+            if (!IsSafeWireName(wire))
+            {
+                missing.Add(wire);
+                continue;
+            }
+
+            if (parameter.Opaque || parameter.JsonSchema is not { ValueKind: JsonValueKind.Object } schema)
+            {
+                unsatisfiable = true;
+                missing.Add(wire!);
+                continue;
+            }
+
+            if (!TrySynthesizeRequired(schema, wire!, out var value, out var missingPath))
+            {
+                // 报告最深一层缺失字段（如 query.accountRef），而不是只说外层 wire。
+                missing.Add(missingPath ?? wire!);
+                continue;
+            }
+
+            payload[wire!] = value;
+        }
+
+        if (missing.Count > 0)
+        {
+            return new ReadEndpointClassification(
+                unsatisfiable ? ReadEndpointTier.Unsatisfiable : ReadEndpointTier.OnDemand,
+                null,
+                missing);
+        }
+
+        if (endpoint.Parameters.All(parameter => parameter.Source != SduiParameterSources.Json))
+        {
+            return new ReadEndpointClassification(ReadEndpointTier.AutoLoadable, null, []);
+        }
+
+        return new ReadEndpointClassification(
+            ReadEndpointTier.AutoLoadable,
+            SerializePayload(payload),
+            []);
+    }
+
+    /// <summary>
+    /// 为必填参数合成一个「最小合法值」：只接受契约明确声明的 default / const / enum，
+    /// 或递归构造只含必填子属性的对象（如 probe 的 <c>{ "input": {} }</c>）。
+    /// </summary>
+    private static bool TrySynthesizeRequired(
+        JsonElement schema,
+        string path,
+        out JsonElement value,
+        out string? missingPath,
+        int depth = 0)
+    {
+        value = default;
+        missingPath = path;
+        if (depth > 3 || schema.ValueKind != JsonValueKind.Object)
+        {
+            return false;
+        }
+
+        if (schema.TryGetProperty("default", out var defaultValue) &&
+            defaultValue.ValueKind is not (JsonValueKind.Undefined or JsonValueKind.Null))
+        {
+            value = defaultValue.Clone();
+            missingPath = null;
+            return true;
+        }
+
+        if (schema.TryGetProperty("const", out var constValue) &&
+            constValue.ValueKind is not (JsonValueKind.Undefined or JsonValueKind.Null))
+        {
+            value = constValue.Clone();
+            missingPath = null;
+            return true;
+        }
+
+        if (schema.TryGetProperty("enum", out var enumValues) &&
+            enumValues.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var candidate in enumValues.EnumerateArray())
+            {
+                if (candidate.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null
+                    or JsonValueKind.Object or JsonValueKind.Array)
+                {
+                    continue;
+                }
+
+                value = candidate.Clone();
+                missingPath = null;
+                return true;
+            }
+        }
+
+        var type = SchemaType(schema);
+        var isObject = type == "object" ||
+                       (type.Length == 0 &&
+                        (schema.TryGetProperty("properties", out _) || schema.TryGetProperty("required", out _)));
+        if (!isObject)
+        {
+            // 无默认值的 string / number / boolean / array：拒绝凭空造值。
+            return false;
+        }
+
+        var properties = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
+        foreach (var requiredName in ReadRequiredNames(schema))
+        {
+            var childPath = string.Concat(path, ".", requiredName);
+            if (!IsSafePropertyName(requiredName) ||
+                FindPropertySchema(schema, requiredName) is not { } propertySchema)
+            {
+                missingPath = childPath;
+                return false;
+            }
+
+            if (!TrySynthesizeRequired(propertySchema, childPath, out var childValue, out var childMissing, depth + 1))
+            {
+                missingPath = childMissing ?? childPath;
+                return false;
+            }
+
+            properties[requiredName] = childValue;
+        }
+
+        value = SerializePayload(properties);
+        missingPath = null;
+        return true;
+    }
+
+    private static List<string> ReadRequiredNames(JsonElement schema)
+    {
+        if (!schema.TryGetProperty("required", out var required) || required.ValueKind != JsonValueKind.Array)
+        {
+            return [];
+        }
+
+        var names = new List<string>();
+        foreach (var item in required.EnumerateArray())
+        {
+            if (item.ValueKind == JsonValueKind.String && item.GetString() is { Length: > 0 } name)
+            {
+                names.Add(name);
+            }
+        }
+
+        return names;
+    }
+
+    private static JsonElement SerializePayload(Dictionary<string, JsonElement> payload)
+    {
+        var buffer = new ArrayBufferWriter<byte>(256);
+        using (var writer = new Utf8JsonWriter(buffer))
+        {
+            writer.WriteStartObject();
+            foreach (var (name, value) in payload)
+            {
+                writer.WritePropertyName(name);
+                value.WriteTo(writer);
+            }
+            writer.WriteEndObject();
+        }
+
+        using var document = JsonDocument.Parse(buffer.WrittenMemory);
+        return document.RootElement.Clone();
+    }
+
     private static JsonElement? BuildDefaultPayload(PluginContractEndpoint endpoint)
     {
         var parameters = endpoint.Parameters
@@ -1039,6 +1284,9 @@ public static class PluginSduiDeriver
         public List<SduiActionSpec> Actions { get; } = [];
 
         public List<SduiTabSpec> Tabs { get; } = [];
+
+        /// <summary>非致命诊断：被跳过的端点与原因（可展示，不含插件内容）。</summary>
+        public List<string> Diagnostics { get; } = [];
 
         public int BlockCount { get; set; }
 
