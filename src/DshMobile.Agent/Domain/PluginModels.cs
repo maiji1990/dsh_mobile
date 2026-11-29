@@ -311,6 +311,12 @@ public sealed record PluginLocalPackageDetailView(
     bool HasBundleManifest = false,
     bool HasCustomWebUi = false);
 
+/// <summary>
+/// 一个已安装包内 <c>lib/types/**/*.d.ts</c> 的只读内容。路径相对包根目录；
+/// 由运行时在 <c>node_modules</c> 安全边界内枚举并限长读取，解析器不跟随 import、不访问文件系统。
+/// </summary>
+public sealed record PluginDtsSourceFile(string RelativePath, string Content);
+
 /// <summary>官方 Schemastery 配置字段映射类型（受控 L2，绝不自创专有 Schema）。</summary>
 public enum PluginConfigFieldKind
 {
@@ -418,7 +424,8 @@ public sealed record PluginEntryView(
     string? Availability = null,
     string? LatestVersion = null,
     bool HasUpdate = false,
-    bool CanUpgrade = false);
+    bool CanUpgrade = false,
+    string? BundleName = null);
 
 /// <summary>L0 插件目录聚合快照。</summary>
 public sealed record PluginInventorySnapshotResult(
@@ -470,6 +477,15 @@ public interface IPluginOperations
 
     Task<Outcome<PluginLocalPackageDetailView>> ReadLocalPackageDetailAsync(string packageName, string language, CancellationToken ct = default) =>
         Task.FromResult(Outcome<PluginLocalPackageDetailView>.Fail(DshFailureCode.Unsupported, "plugins.local_detail_unavailable"));
+
+    /// <summary>
+    /// ADR-0038 输入 B：只读本地已安装包 <c>lib/types/**/*.d.ts</c>，供离线契约派生使用。
+    /// 默认实现 fail-closed，由运行时桥接层覆盖为安全边界内的限长读取。
+    /// </summary>
+    Task<Outcome<IReadOnlyList<PluginDtsSourceFile>>> ReadLocalDtsContractsAsync(string packageName, CancellationToken ct = default) =>
+        Task.FromResult(Outcome<IReadOnlyList<PluginDtsSourceFile>>.Fail(
+            DshFailureCode.Unsupported,
+            "plugins.local_dts_unavailable"));
 
     /// <summary>
     /// Slice 1A：只读本地已安装包的 <c>dshmobile.sdui.json</c> 扩展清单。

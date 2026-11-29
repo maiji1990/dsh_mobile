@@ -1,4 +1,5 @@
 using System.Text.Json;
+using DshMobile.Agent.Sdui;
 
 namespace DshMobile.Agent.Domain;
 
@@ -77,6 +78,14 @@ public interface IPluginExtensionGateway
         string endpoint,
         JsonElement args,
         CancellationToken ct = default);
+
+    /// <summary>
+    /// 只读读取插件公开契约（ADR-0038 B2）：Host-only 的 <c>sduiDescribe/describe</c>，
+    /// 该命名空间属于保留集合，第三方 SDUI 文档永远不能调用。未实现时 fail-closed。
+    /// </summary>
+    Task<Outcome<SduiDescribeResult>> DescribePluginContractAsync(
+        string packageName,
+        CancellationToken ct = default);
 }
 
 /// <summary>Live session follow stream & forwarded Host event stream facet.</summary>
@@ -152,6 +161,7 @@ public abstract class DefaultDshGateway : IDshGateway
     public virtual Task<Outcome<SettingsNamespaceView>> MutateSettingsAsync(string ns, IReadOnlyList<SettingsPathOp> ops, long? expectedRevision = null, CancellationToken ct = default) => Unavailable<SettingsNamespaceView>();
     public virtual Task<Outcome<SettingsNamespaceView>> ReplaceSettingsAsync(string ns, JsonElement section, long? expectedRevision = null, CancellationToken ct = default) => Unavailable<SettingsNamespaceView>();
     public virtual Task<Outcome<JsonElement>> InvokePluginRpcAsync(string endpoint, JsonElement args, CancellationToken ct = default) => Unavailable<JsonElement>();
+    public virtual Task<Outcome<SduiDescribeResult>> DescribePluginContractAsync(string packageName, CancellationToken ct = default) => Unavailable<SduiDescribeResult>();
     public virtual Task<Outcome<IAsyncDisposable>> FollowSessionAsync(string sessionId, Func<SessionFollowUpdate, ValueTask> onUpdate, int? maxMessages = null, bool activate = true, CancellationToken ct = default) => Unavailable<IAsyncDisposable>();
     public virtual Task<Outcome<IAsyncDisposable>> FollowWorkspaceAsync(Func<WorkspaceFollowFrame, ValueTask> onFrame, CancellationToken ct = default) => Unavailable<IAsyncDisposable>();
 }

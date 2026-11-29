@@ -161,6 +161,93 @@ public sealed class PluginInventoryServiceTests
         Assert.True(service.RequiresDshRestart);
     }
 
+    [Fact]
+    public async Task LoadInventoryAsync_CacheEnabled_ReusesSnapshot_UntilInvalidated()
+    {
+        var gateway = new StubGateway
+        {
+            Entries = [new PluginInventoryEntryView("include:third-party", ThirdPartyPackage, true, "active")],
+        };
+        var service = new PluginInventoryService(gateway, new StubOperations(), cacheEnabled: true);
+
+        Assert.True((await service.LoadInventoryAsync()).IsOk);
+        Assert.True((await service.LoadInventoryAsync()).IsOk);
+        // 30 秒窗口内「列表 → 详情」只跑一次 guest CLI / 清单 RPC。
+        Assert.Equal(1, gateway.InventoryCalls);
+
+        service.InvalidateInventory();
+        Assert.True((await service.LoadInventoryAsync()).IsOk);
+        Assert.Equal(2, gateway.InventoryCalls);
+    }
+
+    [Fact]
+    public async Task LoadInventoryAsync_CacheDisabled_AlwaysRefetches()
+    {
+        var gateway = new StubGateway();
+        var service = new PluginInventoryService(gateway, new StubOperations());
+
+        await service.LoadInventoryAsync();
+        await service.LoadInventoryAsync();
+
+        Assert.Equal(2, gateway.InventoryCalls);
+    }
+
+    [Fact]
+    public async Task LoadInventoryAsync_ConcurrentCallers_ShareOneGatewayRoundTrip()
+    {
+        var gateway = new StubGateway
+        {
+            InventoryGate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously),
+        };
+        var service = new PluginInventoryService(gateway, new StubOperations(), cacheEnabled: true);
+
+        var first = service.LoadInventoryAsync();
+        var second = service.LoadInventoryAsync();
+        gateway.InventoryGate!.SetResult(true);
+
+        var results = await Task.WhenAll(first, second);
+
+        Assert.All(results, result => Assert.True(result.IsOk));
+        Assert.Equal(1, gateway.InventoryCalls);
+    }
+
+    [Fact]
+    public async Task LoadInventoryAsync_CallerCancellation_DoesNotPoisonSharedSnapshot()
+    {
+        using var cts = new CancellationTokenSource();
+        var gateway = new StubGateway
+        {
+            InventoryGate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously),
+        };
+        var service = new PluginInventoryService(gateway, new StubOperations(), cacheEnabled: true);
+
+        var cancelled = service.LoadInventoryAsync(ct: cts.Token);
+        cts.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cancelled);
+
+        // 页面销毁只结束自己的等待：共享任务继续完成并写入快照，后续调用不再重跑。
+        gateway.InventoryGate!.SetResult(true);
+        var next = await service.LoadInventoryAsync();
+
+        Assert.True(next.IsOk);
+        Assert.Equal(1, gateway.InventoryCalls);
+    }
+
+    [Fact]
+    public async Task GetSettingsSnapshotAsync_CacheEnabled_ReusesSnapshot_AndRestartInvalidates()
+    {
+        var gateway = new StubGateway();
+        var service = new PluginInventoryService(gateway, new StubOperations(), cacheEnabled: true);
+
+        Assert.True((await service.GetSettingsSnapshotAsync()).IsOk);
+        Assert.True((await service.GetSettingsSnapshotAsync()).IsOk);
+        Assert.Equal(1, gateway.SettingsCalls);
+
+        service.NotifyHostRestarted();
+        Assert.True((await service.GetSettingsSnapshotAsync()).IsOk);
+        Assert.Equal(2, gateway.SettingsCalls);
+    }
+
     private static PluginBundleInfoView CreateBundle(string name, string availability, bool removable) => new(
         Name: name,
         Official: false,
@@ -179,12 +266,30 @@ public sealed class PluginInventoryServiceTests
     {
         public IReadOnlyList<PluginInventoryEntryView> Entries { get; init; } = [];
         public IReadOnlyList<PluginBundleInfoView> Bundles { get; init; } = [];
+        public TaskCompletionSource<bool>? InventoryGate { get; init; }
+        public int InventoryCalls { get; private set; }
+        public int SettingsCalls { get; private set; }
 
-        public override Task<Outcome<PluginInventoryView>> GetPluginInventoryAsync(CancellationToken ct = default) =>
-            Task.FromResult(Outcome<PluginInventoryView>.Ok(new PluginInventoryView(false, Entries)));
+        public override async Task<Outcome<PluginInventoryView>> GetPluginInventoryAsync(CancellationToken ct = default)
+        {
+            InventoryCalls++;
+            if (InventoryGate is { } gate)
+            {
+                await gate.Task.WaitAsync(ct).ConfigureAwait(false);
+            }
+
+            return Outcome<PluginInventoryView>.Ok(new PluginInventoryView(false, Entries));
+        }
 
         public override Task<Outcome<IReadOnlyList<PluginBundleInfoView>>> ListPluginBundlesAsync(CancellationToken ct = default) =>
             Task.FromResult(Outcome<IReadOnlyList<PluginBundleInfoView>>.Ok(Bundles));
+
+        public override Task<Outcome<SettingsDescribeSnapshotView>> DescribeSettingsAsync(CancellationToken ct = default)
+        {
+            SettingsCalls++;
+            return Task.FromResult(Outcome<SettingsDescribeSnapshotView>.Ok(
+                new SettingsDescribeSnapshotView(Writable: true, HasDocument: true, [])));
+        }
     }
 
     private sealed class StubOperations : IPluginOperations

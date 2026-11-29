@@ -33,6 +33,8 @@ public static partial class PluginRpcEndpointValidator
         "connection",
         "webserver",
         "typert",
+        // ADR-0038：Host-only 契约反射通道。第三方 SDUI 文档永远不能探测内部能力。
+        "sduiDescribe",
     };
 
     [GeneratedRegex(@"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$", RegexOptions.CultureInvariant)]

@@ -724,6 +724,83 @@ public sealed class GuestPluginServiceTests : IDisposable
         Assert.DoesNotContain(oversized[..64], result.Diagnostic!, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void ReadLocalDtsContracts_ReadsOnlyTypesAndPrioritizesContracts()
+    {
+        var layout = CreateLayout();
+        var packageDir = Path.Combine(GuestPluginService.WebProfileNodeModulesHostDir(layout), "dts-demo");
+        Directory.CreateDirectory(Path.Combine(packageDir, "lib", "types", "client"));
+        File.WriteAllText(
+            Path.Combine(packageDir, "lib", "types", "contracts.d.ts"),
+            "export interface Contract { value: string; }");
+        File.WriteAllText(
+            Path.Combine(packageDir, "lib", "types", "client", "extra.d.ts"),
+            "export interface Extra { value: number; }");
+        File.WriteAllText(
+            Path.Combine(packageDir, "lib", "root.d.ts"),
+            "export interface OutsideTypes { secret: string; }");
+        File.WriteAllText(
+            Path.Combine(packageDir, "lib", "types", "notes.txt"),
+            "not a declaration");
+
+        var svc = new GuestPluginService(layout);
+        var result = svc.ReadLocalDtsContracts("dts-demo");
+
+        Assert.True(result.Ok);
+        Assert.Equal(RuntimeErrorCodes.Ok, result.Code);
+        Assert.Equal(2, result.Files.Count);
+        Assert.Equal("lib/types/contracts.d.ts", result.Files[0].RelativePath);
+        Assert.Equal("lib/types/client/extra.d.ts", result.Files[1].RelativePath);
+        Assert.DoesNotContain(result.Files, file => file.RelativePath.Contains("root.d.ts", StringComparison.Ordinal));
+        Assert.DoesNotContain(result.Files, file => file.RelativePath.Contains("notes.txt", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void ReadLocalDtsContracts_RejectsSymlinkEscapingPackageBoundary()
+    {
+        var layout = CreateLayout();
+        var packageDir = Path.Combine(GuestPluginService.WebProfileNodeModulesHostDir(layout), "dts-escape");
+        var typesDir = Path.Combine(packageDir, "lib", "types");
+        Directory.CreateDirectory(typesDir);
+
+        var outsideDir = Path.Combine(_dir, "outside-dts");
+        Directory.CreateDirectory(outsideDir);
+        var secretPath = Path.Combine(outsideDir, "secret.d.ts");
+        File.WriteAllText(secretPath, "export interface Secret { token: string; }");
+
+        CreateDirectoryLinkForTest(
+            Path.Combine(typesDir, "secret.d.ts"),
+            relativeTarget: Path.GetRelativePath(typesDir, secretPath),
+            absoluteTarget: secretPath);
+
+        var svc = new GuestPluginService(layout);
+        var result = svc.ReadLocalDtsContracts("dts-escape");
+
+        Assert.False(result.Ok);
+        Assert.Empty(result.Files);
+        Assert.DoesNotContain("token", string.Join('\n', result.Files.Select(file => file.Content)), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ReadLocalDtsContracts_RejectsFileOver256KiB()
+    {
+        var layout = CreateLayout();
+        var packageDir = Path.Combine(GuestPluginService.WebProfileNodeModulesHostDir(layout), "dts-oversized");
+        var typesDir = Path.Combine(packageDir, "lib", "types");
+        Directory.CreateDirectory(typesDir);
+        File.WriteAllText(
+            Path.Combine(typesDir, "contracts.d.ts"),
+            new string('x', GuestPluginService.MaxLocalDtsFileBytes + 1),
+            new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+
+        var svc = new GuestPluginService(layout);
+        var result = svc.ReadLocalDtsContracts("dts-oversized");
+
+        Assert.False(result.Ok);
+        Assert.Equal(GuestPluginService.DtsTooLargeCode, result.Code);
+        Assert.Empty(result.Files);
+    }
+
     private static void CreateDirectoryLinkForTest(string linkPath, string relativeTarget, string absoluteTarget)
     {
         try

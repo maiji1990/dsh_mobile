@@ -444,9 +444,12 @@ internal sealed class PluginSduiActivity : AppCompatActivity, IPluginSduiAdapter
             }
 
             _loadErrorText = null;
+            // 命中版本化缓存时用文档持久化的 source 还原真实派生来源（ADR-0038 决策 5）；
+            // legacy 缓存没有元数据时仍按 cache 展示。
+            var source = PluginSduiStore.ResolveDisplaySource(loadResult.Source, loadResult.Document.Source);
             await _viewModel.InitializeAsync(
                     loadResult.Document,
-                    loadResult.Source ?? PluginSduiStore.CacheSource,
+                    source,
                     ct)
                 .ConfigureAwait(false);
             Volatile.Write(ref _hasLoadedDocument, true);
@@ -558,6 +561,8 @@ internal sealed class PluginSduiActivity : AppCompatActivity, IPluginSduiAdapter
         {
             PluginSduiStore.CacheSource => GetString(Resource.String.plugin_sdui_source_cache),
             PluginSduiStore.ManifestSource => GetString(Resource.String.plugin_sdui_source_manifest),
+            PluginSduiStore.DescribeSource => GetString(Resource.String.plugin_sdui_source_derived),
+            PluginSduiStore.DtsSource => GetString(Resource.String.plugin_sdui_source_derived_dts),
             _ => null,
         };
     }

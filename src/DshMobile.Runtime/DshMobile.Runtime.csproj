@@ -28,6 +28,9 @@
     <EmbeddedResource Include="Guest/Assets/xdg-user-dir" LogicalName="DshMobile.Guest.xdg-user-dir" />
     <!-- ADR-0022: release-manifest public keys, shared with release-publish.yml (ReleaseTrust.BuiltIn). -->
     <EmbeddedResource Include="Updates/release-trusted-keys.txt" LogicalName="DshMobile.Updates.release-trusted-keys.txt" />
+    <!-- ADR-0038 B2: Host-only sduiDescribe/describe Cordis plugin, installed into the web profile at runtime. -->
+    <EmbeddedResource Include="../../runtime-bundle/plugins/dshmobile-sdui-describe/package.json" LogicalName="DshMobile.SduiDescribe.package.json" />
+    <EmbeddedResource Include="../../runtime-bundle/plugins/dshmobile-sdui-describe/index.js" LogicalName="DshMobile.SduiDescribe.index.js" />
   </ItemGroup>
 
   <ItemGroup>

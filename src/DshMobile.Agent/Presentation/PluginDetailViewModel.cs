@@ -1,4 +1,5 @@
 using System.Text.Json;
+using DshMobile.Agent.Diagnostics;
 using DshMobile.Agent.Domain;
 using DshMobile.Agent.Engines;
 
@@ -48,7 +49,8 @@ public sealed record PluginDetailUiState(
     string? FeedbackDiagnostic = null,
     bool HasUpdate = false,
     bool CanUpgrade = false,
-    string? Availability = null)
+    string? Availability = null,
+    bool IsPartial = false)
 {
     public IReadOnlyList<string> Keywords { get; init; } = [];
     public IReadOnlyList<string> AvailableVersions { get; init; } = [];
@@ -88,6 +90,8 @@ public sealed class PluginDetailViewModel : IAsyncDisposable
     private readonly PluginInventoryService _inventoryService;
     private readonly IPluginOperations _operations;
     private readonly IPluginCatalogSearch _catalogSearch;
+    private readonly IPluginCatalogCache _catalogCache;
+    private readonly Action<string>? _note;
     private readonly Lock _stateLock = new();
     private readonly SemaphoreSlim _opGate = new(1, 1);
 
@@ -101,12 +105,16 @@ public sealed class PluginDetailViewModel : IAsyncDisposable
         IDshGateway gateway,
         PluginInventoryService inventoryService,
         IPluginOperations? operations = null,
-        IPluginCatalogSearch? catalogSearch = null)
+        IPluginCatalogSearch? catalogSearch = null,
+        Action<string>? note = null,
+        IPluginCatalogCache? catalogCache = null)
     {
         _gateway = gateway ?? throw new ArgumentNullException(nameof(gateway));
         _inventoryService = inventoryService ?? throw new ArgumentNullException(nameof(inventoryService));
         _operations = operations ?? NoopPluginOperations.Instance;
         _catalogSearch = catalogSearch ?? NoopPluginCatalogSearch.Instance;
+        _catalogCache = catalogCache ?? NullPluginCatalogCache.Instance;
+        _note = note;
         _state = PluginDetailUiState.Empty with
         {
             IsFullWebUiCompatEnabled = _inventoryService.IsFullWebUiCompatEnabled,
@@ -682,14 +690,18 @@ public sealed class PluginDetailViewModel : IAsyncDisposable
         CancellationToken ct)
     {
         PluginEntryView? matchedEntry = null;
+        // A0：把“进页面到首屏”的每一段等待写成一行 perf 日志，供真机定位瓶颈。
+        var timing = new StageTimer("plugin_detail", _note);
         var invOutcome = await _inventoryService.LoadInventoryAsync(includeCliPackages: true, ct).ConfigureAwait(false);
         if (invOutcome.IsOk && invOutcome.Value is not null)
         {
             matchedEntry = FindMatchingEntry(invOutcome.Value.Entries, target);
         }
+        timing.Mark("inventory");
 
         if (matchedEntry is null)
         {
+            timing.Mark("inventory_miss");
             // 若在当前运行清单未找到（例如刚被卸载），尝试按远端包详情降级展示
             if (PluginPackageValidator.IsValidPackageName(target) && _catalogSearch is not NoopPluginCatalogSearch)
             {
@@ -743,24 +755,9 @@ public sealed class PluginDetailViewModel : IAsyncDisposable
         string? docOrigin = null;
         string? docPath = null;
 
-        // 1. 优先从宿主 pluginManager/readBundleDetail 读取 Bundle 文档
-        var bundleName = await ResolveMatchingBundleNameAsync(matchedEntry, packageName, ct).ConfigureAwait(false);
-        if (!string.IsNullOrWhiteSpace(bundleName))
-        {
-            var detailOutcome = await _gateway.ReadBundleDetailAsync(bundleName!, language, ct).ConfigureAwait(false);
-            if (detailOutcome.IsOk && detailOutcome.Value is { Found: true } bundleDetail &&
-                !string.IsNullOrWhiteSpace(bundleDetail.Markdown))
-            {
-                markdown = bundleDetail.Markdown;
-                docOrigin = string.Equals(bundleDetail.Origin, "locale", StringComparison.OrdinalIgnoreCase)
-                    ? "bundle-locale"
-                    : "bundle-readme";
-                docPath = bundleDetail.Path;
-            }
-        }
-
-        // 2. 回退：通过受控 IPluginOperations 只读本地包详情（package.json / locale / README）
-        if (string.IsNullOrWhiteSpace(markdown) && PluginPackageValidator.IsValidPackageName(packageName))
+        // A1：本地包详情是纯宿主文件读取（毫秒级），先用它填满首屏，
+        // 再补 bundle 文档与 npm 元数据；用户不再盯着整页 spinner 等网络。
+        if (PluginPackageValidator.IsValidPackageName(packageName))
         {
             var localOutcome = await _operations.ReadLocalPackageDetailAsync(packageName, language, ct).ConfigureAwait(false);
             if (localOutcome.IsOk && localOutcome.Value is { } localDetail)
@@ -784,28 +781,73 @@ public sealed class PluginDetailViewModel : IAsyncDisposable
                 hasCustomWebUi = hasCustomWebUi || localDetail.HasCustomWebUi;
             }
         }
+        timing.Mark("local");
+
+        // 首屏：标题/版本/描述/文档已可用即发布，后续阶段只增量补齐。
+        PublishState(s => s with
+        {
+            IsLoading = false,
+            IsPartial = true,
+            IsInstalled = true,
+            Title = title,
+            PackageName = packageName,
+            EntryId = matchedEntry.EntryId,
+            ModuleName = matchedEntry.ModuleName,
+            Version = version,
+            Description = description,
+            MarkdownDocument = markdown,
+            DocumentOrigin = docOrigin,
+            DocumentPath = docPath,
+            Enabled = matchedEntry.Enabled,
+            FiberPhase = matchedEntry.FiberPhase,
+            DiagnosticSummary = matchedEntry.DiagnosticSummary,
+            HasCustomWebUi = hasCustomWebUi,
+            HasBundleManifest = hasBundleManifest,
+            IsTrimmedByNativeMode = matchedEntry.IsTrimmedByNativeMode,
+            IsProtected = matchedEntry.IsProtected,
+            CanToggle = matchedEntry.CanToggle,
+            CanUninstall = matchedEntry.CanUninstall,
+            Availability = matchedEntry.Availability,
+            Author = author,
+            License = license,
+            HomepageUrl = homepageUrl,
+            RepositoryUrl = repositoryUrl,
+            NpmUrl = npmUrl,
+            IsFullWebUiCompatEnabled = _inventoryService.IsFullWebUiCompatEnabled,
+            RequiresDshRestart = _inventoryService.RequiresDshRestart,
+            FailureCode = null,
+            FeedbackDiagnostic = null,
+        });
+        timing.Mark("partial");
+
+        // A3：bundle 名称优先复用清单结果，避免第二次 pluginManager/listBundles。
+        var bundleName = !string.IsNullOrWhiteSpace(matchedEntry.BundleName)
+            ? matchedEntry.BundleName
+            : await ResolveMatchingBundleNameAsync(matchedEntry, packageName, ct).ConfigureAwait(false);
+        if (!string.IsNullOrWhiteSpace(bundleName))
+        {
+            var detailOutcome = await _gateway.ReadBundleDetailAsync(bundleName!, language, ct).ConfigureAwait(false);
+            if (detailOutcome.IsOk && detailOutcome.Value is { Found: true } bundleDetail &&
+                !string.IsNullOrWhiteSpace(bundleDetail.Markdown))
+            {
+                markdown = bundleDetail.Markdown;
+                docOrigin = string.Equals(bundleDetail.Origin, "locale", StringComparison.OrdinalIgnoreCase)
+                    ? "bundle-locale"
+                    : "bundle-readme";
+                docPath = bundleDetail.Path;
+            }
+        }
+
+        timing.Mark("bundle");
 
         // 3. 无论本地是否已有文档，都查询 npm Registry 获取最新版本与补充元数据：
         //    仅当本地仍无文档时才把远端 README 作为兜底，绝不覆盖已命中的本地文档；网络失败静默降级。
         if (_catalogSearch is not NoopPluginCatalogSearch &&
             PluginPackageValidator.IsValidPackageName(packageName))
         {
-            Outcome<PluginCatalogDetailView>? catalogOutcome = null;
-            try
-            {
-                catalogOutcome = await _catalogSearch.GetPackageDetailAsync(packageName, ct).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException)
-            {
-                // 调用方取消：必须原样抛出，绝不被降级吞掉。
-                throw;
-            }
-            catch (Exception exception) when (exception is not OperationCanceledException)
-            {
-                // 远端元数据只是增强信息：网络或解析失败时保持本地文档与既有字段不变。
-                catalogOutcome = null;
-            }
-
+            // A4：成功详情 15 分钟 TTL，超时短 TTL 负缓存；远端元数据只是增强信息，
+            // 网络/解析失败时保持本地文档与既有字段不变（但调用方取消必须原样抛出）。
+            var catalogOutcome = await GetCatalogDetailAsync(packageName, ct).ConfigureAwait(false);
             if (catalogOutcome is { IsOk: true, Value: { } catalogDetail })
             {
                 if (string.IsNullOrWhiteSpace(markdown) && !string.IsNullOrWhiteSpace(catalogDetail.ReadmeMarkdown))
@@ -829,8 +871,11 @@ public sealed class PluginDetailViewModel : IAsyncDisposable
             }
         }
 
+        timing.Mark("catalog");
+
         // 4. 加载官方 settings/describe 实时配置视图
         var settingsInfo = await TryLoadSettingsForEntryAsync(matchedEntry, language, ct).ConfigureAwait(false);
+        timing.Mark("settings");
 
         var availability = matchedEntry.Availability;
         var hasUpdate = PluginVersionComparer.IsUpdateAvailable(version, latestCatalogVersion);
@@ -896,13 +941,65 @@ public sealed class PluginDetailViewModel : IAsyncDisposable
         });
     }
 
+    /// <summary>
+    /// npm 元数据的统一读取路径：成功详情与超时负缓存都先查本地；
+    /// 只有真正超时才写短 TTL 负缓存，用户/调用方取消不写，其它失败如实返回且不缓存。
+    /// </summary>
+    private async Task<Outcome<PluginCatalogDetailView>> GetCatalogDetailAsync(
+        string packageName,
+        CancellationToken ct)
+    {
+        var cached = _catalogCache.TryGet(packageName);
+        if (cached is not null)
+        {
+            return Outcome<PluginCatalogDetailView>.Ok(cached);
+        }
+
+        var cachedFailure = _catalogCache.TryGetFailure(packageName);
+        if (cachedFailure is not null)
+        {
+            return Outcome<PluginCatalogDetailView>.Fail(cachedFailure);
+        }
+
+        Outcome<PluginCatalogDetailView> outcome;
+        try
+        {
+            outcome = await _catalogSearch.GetPackageDetailAsync(packageName, ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            // 调用方取消：必须原样抛出，绝不被降级吞掉，也绝不写负缓存。
+            throw;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // 远端元数据只是增强信息：未预期异常收敛为稳定失败，不阻断本地详情；取消原样抛出。
+            return Outcome<PluginCatalogDetailView>.Fail(
+                DshFailureCode.Unavailable,
+                "plugins.catalog_detail_unavailable");
+        }
+
+        if (outcome is { IsOk: true, Value: { } freshCatalog })
+        {
+            _catalogCache.Set(packageName, freshCatalog);
+        }
+        else if (outcome.Error is { Code: DshFailureCode.Timeout } timeout && !ct.IsCancellationRequested)
+        {
+            _catalogCache.SetFailure(packageName, timeout);
+        }
+
+        return outcome;
+    }
+
     private async Task LoadCatalogCoreAsync(
         string packageName,
         string language,
         string? statusKeyOnSuccess,
         CancellationToken ct)
     {
-        var detailOutcome = await _catalogSearch.GetPackageDetailAsync(packageName, ct).ConfigureAwait(false);
+        var timing = new StageTimer("plugin_detail.catalog", _note);
+        var detailOutcome = await GetCatalogDetailAsync(packageName, ct).ConfigureAwait(false);
+        timing.Mark("npm");
         if (!detailOutcome.IsOk)
         {
             var failure = detailOutcome.Error!;
@@ -932,10 +1029,12 @@ public sealed class PluginDetailViewModel : IAsyncDisposable
         {
             localEntry = FindMatchingEntry(invOutcome.Value.Entries, detail.PackageName);
         }
+        timing.Mark("inventory");
 
         var settingsInfo = localEntry is not null
             ? await TryLoadSettingsForEntryAsync(localEntry, language, ct).ConfigureAwait(false)
             : LoadedSettingsInfo.Empty;
+        timing.Mark("settings");
 
         var shortTitle = PluginDisplayFormatter.FormatCatalog(new PluginCatalogEntryView(
             PackageName: detail.PackageName,
@@ -1112,7 +1211,7 @@ public sealed class PluginDetailViewModel : IAsyncDisposable
         string language,
         CancellationToken ct)
     {
-        var describeOutcome = await _gateway.DescribeSettingsAsync(ct).ConfigureAwait(false);
+        var describeOutcome = await _inventoryService.GetSettingsSnapshotAsync(ct).ConfigureAwait(false);
         if (!describeOutcome.IsOk || describeOutcome.Value is null)
         {
             return LoadedSettingsInfo.Empty;
@@ -1175,7 +1274,7 @@ public sealed class PluginDetailViewModel : IAsyncDisposable
         string language,
         CancellationToken ct)
     {
-        var describeOutcome = await _gateway.DescribeSettingsAsync(ct).ConfigureAwait(false);
+        var describeOutcome = await _inventoryService.GetSettingsSnapshotAsync(ct).ConfigureAwait(false);
         if (!describeOutcome.IsOk || describeOutcome.Value is null)
         {
             return LoadedSettingsInfo.Empty;

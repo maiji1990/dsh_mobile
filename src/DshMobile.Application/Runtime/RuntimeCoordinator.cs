@@ -1084,19 +1084,31 @@ public sealed class RuntimeCoordinator : IDisposable
     }
 
     /// <summary>
+    /// ADR-0038：把随包分发的 <c>sduiDescribe</c> 接口描述插件装进 web profile（幂等）。
+    /// 写入后需要重启 DSH 才会被组合加载；调用方负责提示用户重启。
+    /// </summary>
+    public SduiDescribeInstallResult EnsureSduiDescribeInstalled() =>
+        SduiDescribePluginInstaller.EnsureInstalled(_layout);
+
+    /// <summary>
     /// PR-07（N-07-01）：受控读取 <c>web</c> profile 已装插件包列表（<c>dsh plugin --profile web list --json --depth 0</c>）。
     /// </summary>
     public async Task<GuestPluginListResult> ListProfilePluginsAsync(CancellationToken ct)
     {
+        // A0：区分“排队等全局操作门”与“guest CLI 真正执行”的耗时；后者是详情页秒级延迟的主嫌。
+        var waitClock = Stopwatch.GetTimestamp();
         await _op.WaitAsync(ct).ConfigureAwait(false);
         try
         {
+            var gateMs = Stopwatch.GetElapsedTime(waitClock).TotalMilliseconds;
+            var execClock = Stopwatch.GetTimestamp();
             await EnsureGuestAssetsAsync(ct).ConfigureAwait(false);
             var svc = CreateGuestPluginService();
             var result = await svc.ListInstalledAsync(ct).ConfigureAwait(false);
+            var execMs = Stopwatch.GetElapsedTime(execClock).TotalMilliseconds;
             _log.Note(result.Ok
-                ? $"plugins list: {result.Packages.Count} packages"
-                : $"plugins list FAILED {result.Code}");
+                ? $"plugins list: {result.Packages.Count} packages (gate {gateMs:F0} ms, exec {execMs:F0} ms)"
+                : $"plugins list FAILED {result.Code} (gate {gateMs:F0} ms, exec {execMs:F0} ms)");
             return result;
         }
         finally
@@ -1254,6 +1266,18 @@ public sealed class RuntimeCoordinator : IDisposable
         ct.ThrowIfCancellationRequested();
         var svc = CreateGuestPluginService();
         return Task.FromResult(svc.ReadLocalSduiManifest(packageName, ct));
+    }
+
+    /// <summary>
+    /// ADR-0038 输入 B：在安全路径边界内只读本地已安装包的 <c>lib/types/**/*.d.ts</c>，不启动 guest 进程。
+    /// </summary>
+    public Task<GuestLocalDtsResult> ReadLocalPluginDtsContractsAsync(
+        string packageName,
+        CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        var svc = CreateGuestPluginService();
+        return Task.FromResult(svc.ReadLocalDtsContracts(packageName, ct));
     }
 
     private GuestPluginService CreateGuestPluginService() => new(_layout, _options.GuestShellRunner);

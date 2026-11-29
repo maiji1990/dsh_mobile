@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using DshMobile.Agent.Domain;
+using DshMobile.Agent.Sdui;
 using DshMobile.Agent.Transport;
 
 namespace DshMobile.Agent.Protocol;
@@ -1057,6 +1058,47 @@ public sealed class RemoteDshGatewayClient : DefaultDshGateway, IDisposable
             ? RemoteWireCodec.EmptyArgs
             : args;
         return await CallRawAsync(endpoint.Trim(), normalizedArgs, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// ADR-0038 B2：调用 Host-only 的 <c>sduiDescribe/describe</c> 读取插件公开契约。
+    /// 该端点属于保留命名空间，只有本方法能发起调用；第三方 SDUI 文档永远无法引用它。
+    /// </summary>
+    public override async Task<Outcome<SduiDescribeResult>> DescribePluginContractAsync(
+        string packageName,
+        CancellationToken ct = default)
+    {
+        if (!PluginPackageValidator.IsValidPackageName(packageName))
+        {
+            return Outcome<SduiDescribeResult>.Fail(
+                DshFailureCode.InvalidState,
+                PluginSduiStore.InvalidPackageDiagnostic);
+        }
+
+        var args = JsonSerializer.SerializeToElement(
+            new SduiDescribeRequest(packageName.Trim()),
+            PluginSduiJsonContext.Default.SduiDescribeRequest);
+        var rpc = await CallRawAsync("sduiDescribe/describe", args, ct).ConfigureAwait(false);
+        if (!rpc.IsOk)
+        {
+            return Outcome<SduiDescribeResult>.Fail(rpc.Error!);
+        }
+
+        var dtoOutcome = DeserializeValue(
+            rpc.Value,
+            PluginSduiJsonContext.Default.SduiDescribeResult,
+            "plugin_sdui.describe_decode");
+        if (!dtoOutcome.IsOk)
+        {
+            return Outcome<SduiDescribeResult>.Fail(dtoOutcome.Error!);
+        }
+
+        var dto = dtoOutcome.Value!;
+        return string.Equals(dto.Package, packageName.Trim(), StringComparison.Ordinal)
+            ? Outcome<SduiDescribeResult>.Ok(dto)
+            : Outcome<SduiDescribeResult>.Fail(
+                DshFailureCode.ProtocolMismatch,
+                "plugin_sdui.describe_package_mismatch");
     }
 
     private static SettingsNamespaceView MapSettingsNamespace(WireSettingsNamespaceView wire) =>

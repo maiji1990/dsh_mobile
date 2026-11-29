@@ -15,6 +15,7 @@ using DshMobile.App.Chat;
 using DshMobile.App.Plugins.Sdui;
 using DshMobile.App.Ui;
 using DshMobile.Runtime.Hosting;
+using DshMobile.Runtime.Plugins;
 using Google.Android.Material.AppBar;
 using Google.Android.Material.Button;
 using Google.Android.Material.Dialog;
@@ -89,7 +90,7 @@ public sealed class PluginDetailFragment : Fragment
     private string? _sduiLoadedKey;
     private string? _sduiErrorText;
     private int _sduiStatusRes;
-    private bool _sduiGenerating;
+    private bool _sduiDeriving;
 
     private View _configCard = null!;
     private View _configLiveBadge = null!;
@@ -225,7 +226,7 @@ public sealed class PluginDetailFragment : Fragment
         _upgradeButton.Click += (_, _) => ConfirmUpgradeCurrentPlugin();
         _webUiActionButton.Click += (_, _) => HandleWebUiGuideAction();
         _sduiPrimaryButton.Click += (_, _) => HandleSduiPrimaryAction();
-        _sduiRegenerateButton.Click += (_, _) => _ = GenerateSduiAsync();
+        _sduiRegenerateButton.Click += (_, _) => _ = DeriveSduiAsync();
         _sduiClearButton.Click += (_, _) => _ = ClearSduiCacheAsync();
         _configResetAllButton.Click += (_, _) => ConfirmResetAllSettings();
 
@@ -238,11 +239,6 @@ public sealed class PluginDetailFragment : Fragment
         base.OnStart();
         _viewModel.StateChanged += OnStateChanged;
         _bridge.Changed += OnBridgeChanged;
-        _bridge.Agent.PluginSduiGenerationCoordinator.StateChanged += OnSduiGenerationStateChanged;
-        // 进入页面先同步一次应用级协调器快照，恢复上次未完成的生成中状态。
-        SyncSduiGenerationSnapshot(
-            _bridge.Agent.PluginSduiGenerationCoordinator.GetSnapshot(_viewModel.State.PackageName),
-            reloadWhenCompleted: false);
         Render(_viewModel.State);
         _ = LoadDetailAsync();
     }
@@ -255,17 +251,14 @@ public sealed class PluginDetailFragment : Fragment
             return;
         }
 
-        // 从息屏、后台或原生 SDUI 面板返回时，以协调器快照恢复按钮并在结果过期时重读缓存。
-        SyncSduiGenerationSnapshot(
-            _bridge.Agent.PluginSduiGenerationCoordinator.GetSnapshot(_viewModel.State.PackageName),
-            reloadWhenCompleted: true);
+        // 从息屏、后台或原生 SDUI 面板返回时重绘一次卡片；派生结果只存在于版本化缓存，重新读取即可。
+        ScheduleRender();
     }
 
     public override void OnStop()
     {
         _viewModel.StateChanged -= OnStateChanged;
         _bridge.Changed -= OnBridgeChanged;
-        _bridge.Agent.PluginSduiGenerationCoordinator.StateChanged -= OnSduiGenerationStateChanged;
         base.OnStop();
     }
 
@@ -342,91 +335,13 @@ public sealed class PluginDetailFragment : Fragment
         }
     }
 
-    /// <summary>
-    /// 应用级协调器状态变化回调：事件可能来自后台线程，统一切回主线程后再触碰视图字段，
-    /// 且只处理当前页面正在查看的插件包。
-    /// </summary>
-    private void OnSduiGenerationStateChanged(PluginSduiGenerationSnapshot snapshot)
-    {
-        if (!IsAdded || View is null)
-        {
-            return;
-        }
-
-        Activity?.RunOnUiThread(() =>
-        {
-            if (!IsAdded || View is null || _viewModel is null)
-            {
-                return;
-            }
-
-            // 生成刚完成时由同步逻辑按当前包名+版本重读缓存，刷新卡片正文与按钮。
-            SyncSduiGenerationSnapshot(snapshot, reloadWhenCompleted: false);
-        });
-    }
-
-    /// <summary>
-    /// 把协调器快照同步到 SDUI 卡片：恢复生成中标记与最终结果；
-    /// 生成刚从进行中转为完成（或 <paramref name="reloadWhenCompleted"/> 下结果已过期）时重读缓存。
-    /// </summary>
-    private void SyncSduiGenerationSnapshot(PluginSduiGenerationSnapshot snapshot, bool reloadWhenCompleted)
-    {
-        var state = _viewModel.State;
-        if (string.IsNullOrWhiteSpace(state.PackageName) ||
-            !string.Equals(snapshot.PackageName, state.PackageName, StringComparison.Ordinal))
-        {
-            return;
-        }
-
-        var wasGenerating = _sduiGenerating;
-        _sduiGenerating = snapshot.IsGenerating;
-
-        if (!snapshot.IsGenerating && snapshot.Result is { } result)
-        {
-            var stale = reloadWhenCompleted && IsSduiResultStale(result);
-            _sduiResult = result;
-            _sduiStatusRes = 0;
-            _sduiErrorText = null;
-            ScheduleRender();
-
-            // 仅成功产物需要重读缓存；失败结果直接按稳定诊断展示，不重复请求。
-            if (result.Found && (wasGenerating || stale))
-            {
-                _ = LoadSduiAsync(state.PackageName, state.Version);
-            }
-
-            return;
-        }
-
-        ScheduleRender();
-    }
-
-    /// <summary>判断协调器结果是否已与卡片不同：包名@版本键、命中状态或文档来源/版本任一变化即视为过期。</summary>
-    private bool IsSduiResultStale(PluginSduiLoadResult result)
-    {
-        var state = _viewModel.State;
-        var key = $"{state.PackageName}@{state.Version}";
-        if (!string.Equals(_sduiLoadedKey, key, StringComparison.Ordinal))
-        {
-            return true;
-        }
-        if (_sduiResult is not { } current || current.Found != result.Found)
-        {
-            return true;
-        }
-        if (!current.Found)
-        {
-            return false;
-        }
-        return !string.Equals(current.Source, result.Source, StringComparison.Ordinal) ||
-               !string.Equals(current.Document?.PluginVersion, result.Document?.PluginVersion, StringComparison.Ordinal);
-    }
-
     private void Render(PluginDetailUiState state)
     {
         var context = RequireContext();
         var hostReady = _bridge.Runtime.Host?.State == DshHostState.Ready;
-        var busy = state.IsLoading || state.IsSavingConfig || state.IsMutating || state.IsRestarting || _bridge.IsBusy;
+        // A1：IsPartial 表示「首屏已可用，元数据仍在补」，不能当阻塞态挡住整页。
+        var busy = (state.IsLoading && !state.IsPartial) || state.IsSavingConfig || state.IsMutating ||
+                   state.IsRestarting || _bridge.IsBusy;
 
         _progress.Visibility = busy ? ViewStates.Visible : ViewStates.Gone;
         var refreshMenuItem = _toolbar.Menu?.FindItem(Resource.Id.plugin_detail_action_refresh);
@@ -729,7 +644,7 @@ public sealed class PluginDetailFragment : Fragment
         }
 
         _sduiCard.Visibility = ViewStates.Visible;
-        var busy = _sduiGenerating || state.IsLoading;
+        var busy = _sduiDeriving || state.IsLoading;
         var key = $"{state.PackageName}@{state.Version}";
         if (!string.Equals(_sduiLoadedKey, key, StringComparison.Ordinal))
         {
@@ -751,9 +666,9 @@ public sealed class PluginDetailFragment : Fragment
             ? Resource.String.plugin_detail_sdui_open_btn
             : Resource.String.plugin_detail_sdui_generate_btn);
 
-        if (_sduiGenerating)
+        if (_sduiDeriving)
         {
-            _sduiBodyView.SetText(Resource.String.plugin_detail_sdui_generating);
+            _sduiBodyView.SetText(Resource.String.plugin_detail_sdui_deriving);
         }
         else if (_sduiStatusRes != 0)
         {
@@ -778,17 +693,49 @@ public sealed class PluginDetailFragment : Fragment
             var version = !string.IsNullOrWhiteSpace(document.PluginVersion)
                 ? document.PluginVersion.Trim()
                 : (!string.IsNullOrWhiteSpace(fallbackVersion) ? fallbackVersion.Trim() : "—");
-            var fromCache = string.Equals(result.Source, PluginSduiStore.CacheSource, StringComparison.Ordinal);
-            var source = GetString(fromCache
-                ? Resource.String.plugin_detail_sdui_source_cache
-                : Resource.String.plugin_detail_sdui_source_manifest);
-            _sduiBodyView.Text = Rows.Fmt(
-                context,
-                fromCache
-                    ? Resource.String.plugin_detail_sdui_cached_fmt
-                    : Resource.String.plugin_detail_sdui_manifest_fmt,
-                version,
-                source);
+
+            // 命中版本化缓存时，用文档持久化的 source 还原真实派生来源（ADR-0038 决策 5）；
+            // legacy 缓存没有元数据时仍显示“版本化缓存”，不冒充 derived-*。
+            var source = PluginSduiStore.ResolveDisplaySource(result.Source, document.Source);
+
+            if (string.Equals(result.Source, PluginSduiStore.CacheSource, StringComparison.Ordinal))
+            {
+                var sourceLabel = source switch
+                {
+                    PluginSduiStore.ManifestSource => Resource.String.plugin_detail_sdui_source_manifest,
+                    PluginSduiStore.DescribeSource => Resource.String.plugin_detail_sdui_source_derived,
+                    PluginSduiStore.DtsSource => Resource.String.plugin_detail_sdui_source_derived_dts,
+                    _ => Resource.String.plugin_detail_sdui_source_cache,
+                };
+                _sduiBodyView.Text = Rows.Fmt(
+                    context,
+                    Resource.String.plugin_detail_sdui_cached_fmt,
+                    version,
+                    GetString(sourceLabel));
+            }
+            else if (string.Equals(source, PluginSduiStore.ManifestSource, StringComparison.Ordinal))
+            {
+                _sduiBodyView.Text = Rows.Fmt(
+                    context,
+                    Resource.String.plugin_detail_sdui_manifest_fmt,
+                    version,
+                    GetString(Resource.String.plugin_detail_sdui_source_manifest));
+            }
+            else if (string.Equals(source, PluginSduiStore.DtsSource, StringComparison.Ordinal))
+            {
+                _sduiBodyView.Text = Rows.Fmt(
+                    context,
+                    Resource.String.plugin_detail_sdui_derived_dts_fmt,
+                    version);
+            }
+            else
+            {
+                _sduiBodyView.Text = Rows.Fmt(
+                    context,
+                    Resource.String.plugin_detail_sdui_derived_fmt,
+                    version,
+                    GetString(Resource.String.plugin_detail_sdui_source_derived));
+            }
             return;
         }
 
@@ -844,20 +791,20 @@ public sealed class PluginDetailFragment : Fragment
 
     private static string? MapSduiDiagnostic(Context context, string diagnosticKey) => diagnosticKey switch
     {
-        PluginSduiGeneratorService.GeneratorUnavailableDiagnostic =>
-            context.GetString(Resource.String.plugin_detail_sdui_err_generator_unavailable),
-        PluginSduiGeneratorService.GenerationTimeoutDiagnostic =>
-            context.GetString(Resource.String.plugin_detail_sdui_err_generation_timeout),
-        PluginSduiGeneratorService.InputRequiredDiagnostic =>
-            context.GetString(Resource.String.plugin_detail_sdui_err_input_required),
-        PluginSduiGeneratorService.SchemaInvalidDiagnostic =>
-            context.GetString(Resource.String.plugin_detail_sdui_err_schema_invalid),
-        PluginSduiGeneratorService.EmptyOutputDiagnostic =>
-            context.GetString(Resource.String.plugin_detail_sdui_err_empty_output),
+        PluginSduiStore.DescribeUnavailableDiagnostic =>
+            context.GetString(Resource.String.plugin_detail_sdui_err_describe_unavailable),
+        PluginSduiStore.PackageNotActiveDiagnostic =>
+            context.GetString(Resource.String.plugin_detail_sdui_err_package_not_active),
+        PluginSduiStore.DeriveEmptyDiagnostic =>
+            context.GetString(Resource.String.plugin_detail_sdui_err_derive_empty),
+        PluginSduiStore.DeriveInvalidDiagnostic =>
+            context.GetString(Resource.String.plugin_detail_sdui_err_derive_invalid),
+        PluginSduiStore.ProbeFailedDiagnostic =>
+            context.GetString(Resource.String.plugin_detail_sdui_err_probe_failed),
         PluginSduiStore.ManifestUnavailableDiagnostic or PluginSduiStore.NotFoundDiagnostic
             or "plugin_sdui.manifest_missing" =>
             context.GetString(Resource.String.plugin_detail_sdui_err_manifest_unavailable),
-        PluginSduiStore.InvalidDocumentDiagnostic =>
+        PluginSduiStore.InvalidDocumentDiagnostic or PluginSduiStore.InvalidJsonDiagnostic =>
             context.GetString(Resource.String.plugin_detail_sdui_err_invalid_document),
         _ => null,
     };
@@ -893,7 +840,7 @@ public sealed class PluginDetailFragment : Fragment
     }
 
     /// <summary>
-    /// 主按钮：已有文档时打开 SDUI 原生面板页；没有文档时直接触发生成。
+    /// 主按钮：已有文档时打开 SDUI 原生面板页；没有文档时直接触发契约派生。
     /// </summary>
     private void HandleSduiPrimaryAction()
     {
@@ -904,15 +851,18 @@ public sealed class PluginDetailFragment : Fragment
             return;
         }
 
-        _ = GenerateSduiAsync();
+        _ = DeriveSduiAsync();
     }
 
-    /// <summary>让 Agent 只读分析插件并生成 SDUI 文档；成功与失败都落到卡片正文或诊断文本。</summary>
-    private async Task GenerateSduiAsync()
+    /// <summary>
+    /// 由插件公开契约派生 SDUI 文档（ADR-0038）：一次 describe + 本地派生 + 只读试跑，
+    /// 全程零模型依赖、毫秒级完成；任何失败都落到稳定诊断键，绝不伪造面板。
+    /// </summary>
+    private async Task DeriveSduiAsync()
     {
         var state = _viewModel.State;
         var packageName = state.PackageName;
-        if (_sduiGenerating || string.IsNullOrWhiteSpace(packageName))
+        if (_sduiDeriving || string.IsNullOrWhiteSpace(packageName))
         {
             return;
         }
@@ -924,58 +874,54 @@ public sealed class PluginDetailFragment : Fragment
             return;
         }
 
-        _sduiGenerating = true;
+        _sduiDeriving = true;
         _sduiStatusRes = 0;
         _sduiErrorText = null;
         ScheduleRender();
 
+        // 随包分发的接口描述插件是 describe 通道的前提：每次派生前先保证已安装（幂等、毫秒级）。
+        // 只有内容或补丁条目真的变化时才需要重启 DSH；此时如实提示，但本次仍按可用来源派生。
+        // 文件 I/O 放到后台线程，不在 UI 线程等待 profile 读写。
+        var install = await Task.Run(_bridge.Runtime.EnsureSduiDescribeInstalled, CancellationToken.None)
+            .ConfigureAwait(false);
+        var describeRestartRequired = install.Status == SduiDescribeInstallStatus.InstalledRestartRequired;
+
+        // 派生是本地编排（一次 RPC + 本地映射），页面销毁即取消，不留下后台任务。
         var ct = _viewLifecycleCts?.Token ?? CancellationToken.None;
         try
         {
-            // 生成由应用级协调器持有生命周期：不传页面令牌，页面销毁不会取消后台生成；
-            // 同一包名已有在途任务时直接加入并共享结果。
-            var snapshot = await _bridge.Agent.PluginSduiGenerationCoordinator
-                .StartOrJoinAsync(packageName, state.Version, state.SettingsNamespace)
+            var result = await _bridge.Agent.PluginSduiDerivation
+                .DeriveAsync(packageName, state.Version, state.SettingsNamespace, ct)
                 .ConfigureAwait(false);
             if (ct.IsCancellationRequested)
             {
                 return;
             }
 
-            _sduiGenerating = snapshot.IsGenerating;
-            if (snapshot.Result is { } result)
-            {
-                _sduiResult = result;
-                _sduiStatusRes = 0;
-                _sduiErrorText = null;
-            }
-
-            if (snapshot.Result is { Found: true })
-            {
-                // 生成成功后按同一「包名@版本」重读缓存，确保展示的是刚通过校验并落盘的文档。
-                _sduiStatusRes = Resource.String.plugin_detail_sdui_generated;
-                await LoadSduiAsync(packageName, state.Version).ConfigureAwait(false);
-            }
-            else
-            {
-                ScheduleRender();
-            }
+            _sduiResult = result;
+            _sduiStatusRes = result.Found ? Resource.String.plugin_detail_sdui_generated : 0;
+            // 组件刚写入/升级：本次结果仍可能是 .d.ts 兜底，文案必须与结果一致，不谎称“已可用”。
+            _sduiErrorText = describeRestartRequired
+                ? GetString(result.Found
+                    ? Resource.String.plugin_detail_sdui_err_describe_installed_partial
+                    : Resource.String.plugin_detail_sdui_err_describe_installed)
+                : null;
+            ScheduleRender();
         }
         catch (OperationCanceledException)
         {
-            // 页面销毁时仅停止本地等待，应用级协调器仍在后台完成生成。
+            // 页面销毁或切换插件导致取消：保持静默，缓存不做半成品写入。
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _sduiResult = new PluginSduiLoadResult(
                 false,
-                DiagnosticKey: PluginSduiGeneratorService.SaveFailedDiagnostic);
-            _sduiGenerating = false;
+                DiagnosticKey: PluginSduiStore.DescribeUnavailableDiagnostic);
             ScheduleRender();
         }
         finally
         {
-            _sduiGenerating = false;
+            _sduiDeriving = false;
         }
     }
 
@@ -984,7 +930,7 @@ public sealed class PluginDetailFragment : Fragment
     {
         var state = _viewModel.State;
         var packageName = state.PackageName;
-        if (_sduiGenerating || string.IsNullOrWhiteSpace(packageName))
+        if (_sduiDeriving || string.IsNullOrWhiteSpace(packageName))
         {
             return;
         }
@@ -995,8 +941,6 @@ public sealed class PluginDetailFragment : Fragment
             var cleared = await _bridge.Agent.PluginSduiStore
                 .ClearCachedAsync(packageName, ct)
                 .ConfigureAwait(false);
-            // 缓存已清除：同步清掉应用级协调器的旧快照，避免返回页面时又按旧结果重读。
-            _bridge.Agent.PluginSduiGenerationCoordinator.ClearSnapshot(packageName);
             var reloaded = await _bridge.Agent.PluginSduiStore
                 .LoadAsync(packageName, state.Version, ct)
                 .ConfigureAwait(false);

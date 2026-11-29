@@ -1,15 +1,13 @@
-using System.Buffers;
 using System.Globalization;
 using System.Text.Json;
 using DshMobile.Agent.Domain;
-using DshMobile.Agent.Engines;
 using DshMobile.Agent.Sdui;
 
 namespace DshMobile.Agent.Tests.Sdui;
 
 /// <summary>
-/// Slice 1B-2：SDUI 文档模型、校验器、求值器、版本化缓存与生成服务的核心单元测试。
-/// 覆盖完整 dsh-opencode-go 样式文档、安全拦截、格式化求值、缓存回退/失效/自愈，以及生成成功与失败路径。
+/// SDUI 文档模型、校验器、求值器与版本化缓存的核心单元测试（ADR-0038 后不再有 Agent 生成链路）。
+/// 覆盖完整 dsh-opencode-go 样式文档、安全拦截、格式化求值、缓存回退/失效/自愈与派生文档落盘约束。
 /// </summary>
 public sealed class PluginSduiCoreTests : IDisposable
 {
@@ -386,6 +384,142 @@ public sealed class PluginSduiCoreTests : IDisposable
     }
 
     [Fact]
+    public async Task Store_LegacyCacheWithoutMetadata_LoadsWithoutRewrite()
+    {
+        var store = CreateStore();
+        var saved = await store.SaveGeneratedAsync(CreateValidDocument(), PackageName, PackageVersion);
+        Assert.True(saved.Found);
+
+        var cachePath = store.TryGetCacheFilePath(PackageName, PackageVersion);
+        Assert.NotNull(cachePath);
+        var before = await File.ReadAllTextAsync(cachePath);
+        Assert.DoesNotContain("\"source\"", before, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"deriverVersion\"", before, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"contractHash\"", before, StringComparison.Ordinal);
+
+        // 无元数据旧缓存：即使调用方持有当前指纹也不删除、不重写，按 legacy 接受。
+        var loaded = await store.LoadAsync(
+            PackageName,
+            PackageVersion,
+            currentContractHash: new string('a', 64));
+
+        Assert.True(loaded.Found);
+        Assert.Equal(PluginSduiStore.CacheSource, loaded.Source);
+        Assert.Null(loaded.Document!.Source);
+        Assert.Null(loaded.Document.DeriverVersion);
+        Assert.Null(loaded.Document.ContractHash);
+        Assert.Equal(before, await File.ReadAllTextAsync(cachePath));
+    }
+
+    [Fact]
+    public async Task Store_ManifestCachePersistsManifestSource_NotDerivedSource()
+    {
+        // 清单即使自带来路不明的 source，也必须被物理来源 manifest 覆盖。
+        var manifestDocument = CreateValidDocument();
+        manifestDocument.Source = PluginSduiStore.DtsSource;
+        manifestDocument.DeriverVersion = 999;
+        manifestDocument.ContractHash = new string('f', 64);
+        var manifest = JsonSerializer.Serialize(manifestDocument, PluginSduiJsonContext.Default.PluginSduiDocument);
+        var store = CreateStore(manifest);
+
+        var first = await store.LoadAsync(PackageName, PackageVersion);
+        Assert.True(first.Found);
+        Assert.Equal(PluginSduiStore.ManifestSource, first.Source);
+        Assert.Equal(PluginSduiStore.ManifestSource, first.Document!.Source);
+
+        var cachePath = store.TryGetCacheFilePath(PackageName, PackageVersion);
+        Assert.NotNull(cachePath);
+        var json = await File.ReadAllTextAsync(cachePath);
+        Assert.Contains("\"source\":\"manifest\"", json, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"deriverVersion\"", json, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"contractHash\"", json, StringComparison.Ordinal);
+
+        var cached = await store.LoadAsync(PackageName, PackageVersion);
+        Assert.True(cached.Found);
+        Assert.Equal(PluginSduiStore.CacheSource, cached.Source);
+        Assert.Equal(PluginSduiStore.ManifestSource, cached.Document!.Source);
+    }
+
+    [Theory]
+    [InlineData(PluginSduiStore.CacheSource, PluginSduiStore.DtsSource, PluginSduiStore.DtsSource)]
+    [InlineData(PluginSduiStore.CacheSource, PluginSduiStore.DescribeSource, PluginSduiStore.DescribeSource)]
+    [InlineData(PluginSduiStore.CacheSource, PluginSduiStore.ManifestSource, PluginSduiStore.ManifestSource)]
+    [InlineData(PluginSduiStore.CacheSource, null, PluginSduiStore.CacheSource)]
+    [InlineData(PluginSduiStore.CacheSource, "forged-source", PluginSduiStore.CacheSource)]
+    [InlineData(PluginSduiStore.DtsSource, null, PluginSduiStore.DtsSource)]
+    public void ResolveDisplaySource_UsesPersistedSourceOnlyForCacheHits(
+        string? resultSource,
+        string? documentSource,
+        string expected)
+    {
+        Assert.Equal(expected, PluginSduiStore.ResolveDisplaySource(resultSource, documentSource));
+    }
+
+    [Fact]
+    public async Task Store_DeriverVersionMismatch_InvalidatesMetadataCacheAndFallsBackToManifest()
+    {
+        var manifest = JsonSerializer.Serialize(CreateValidDocument(), PluginSduiJsonContext.Default.PluginSduiDocument);
+        var store = CreateStore(manifest);
+
+        var saved = await store.SaveGeneratedAsync(
+            CreateValidDocument(),
+            PackageName,
+            PackageVersion,
+            source: PluginSduiStore.DescribeSource,
+            deriverVersion: 0,
+            contractHash: new string('a', 64));
+        Assert.True(saved.Found);
+
+        var loaded = await store.LoadAsync(PackageName, PackageVersion);
+
+        Assert.True(loaded.Found);
+        Assert.Equal(PluginSduiStore.ManifestSource, loaded.Source);
+        var cachePath = store.TryGetCacheFilePath(PackageName, PackageVersion);
+        Assert.NotNull(cachePath);
+        Assert.Contains("\"source\":\"manifest\"", await File.ReadAllTextAsync(cachePath), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Store_ContractHashMismatch_InvalidatesOnlyWhenCacheAndCurrentFingerprintBothExist()
+    {
+        var currentHash = new string('a', 64);
+        var store = CreateStore();
+        var saved = await store.SaveGeneratedAsync(
+            CreateValidDocument(),
+            PackageName,
+            PackageVersion,
+            source: PluginSduiStore.DtsSource,
+            deriverVersion: PluginSduiDeriver.DeriverVersion,
+            contractHash: currentHash);
+        Assert.True(saved.Found);
+
+        // 调用方持有当前契约指纹且不一致：旧派生缓存失效。
+        var stale = await store.LoadAsync(
+            PackageName,
+            PackageVersion,
+            currentContractHash: new string('b', 64));
+        Assert.False(stale.Found);
+        var cachePath = store.TryGetCacheFilePath(PackageName, PackageVersion);
+        Assert.NotNull(cachePath);
+        Assert.False(File.Exists(cachePath));
+
+        // 同一指纹重新命中，来源元数据仍可辨认。
+        saved = await store.SaveGeneratedAsync(
+            CreateValidDocument(),
+            PackageName,
+            PackageVersion,
+            source: PluginSduiStore.DtsSource,
+            deriverVersion: PluginSduiDeriver.DeriverVersion,
+            contractHash: currentHash);
+        Assert.True(saved.Found);
+        var hit = await store.LoadAsync(PackageName, PackageVersion, currentContractHash: currentHash);
+        Assert.True(hit.Found);
+        Assert.Equal(PluginSduiStore.CacheSource, hit.Source);
+        Assert.Equal(PluginSduiStore.DtsSource, hit.Document!.Source);
+        Assert.Equal(currentHash, hit.Document.ContractHash);
+    }
+
+    [Fact]
     public async Task SaveGenerated_RejectsMismatchedPackageAndDoesNotWriteCache()
     {
         var store = CreateStore();
@@ -396,497 +530,6 @@ public sealed class PluginSduiCoreTests : IDisposable
         Assert.Equal(PluginSduiStore.InvalidDocumentDiagnostic, result.DiagnosticKey);
         var cachePath = store.TryGetCacheFilePath(PackageName, PackageVersion);
         Assert.False(File.Exists(cachePath));
-    }
-
-    [Fact]
-    public async Task Generator_SavesFencedJsonAndHidesAndArchivesSession()
-    {
-        var validJson = JsonSerializer.Serialize(CreateValidDocument(), PluginSduiJsonContext.Default.PluginSduiDocument);
-        var gateway = new FakeSduiGateway
-        {
-            AssistantText = "已完成分析：\n```json\n" + validJson + "\n```\n",
-        };
-        var hiddenStore = new HiddenSessionStore(_tempDir);
-        var store = CreateStore();
-        var service = new PluginSduiGeneratorService(gateway, store, hiddenStore, TimeSpan.FromSeconds(5));
-
-        var outcome = await service.GenerateAsync(PackageName, PackageVersion, "opencode-go");
-
-        Assert.True(outcome.IsOk, outcome.Error?.DiagnosticKey);
-        Assert.NotNull(outcome.Value);
-        Assert.Equal(PackageName, outcome.Value!.PluginPackage);
-        Assert.Equal(PackageVersion, outcome.Value.PluginVersion);
-
-        Assert.True(hiddenStore.IsHidden(FakeSduiGateway.SessionId));
-        Assert.Contains(FakeSduiGateway.SessionId, gateway.ArchivedSessionIds);
-        Assert.Equal(1, gateway.CreateCalls);
-
-        var prompt = Assert.Single(gateway.SentPrompts).Text;
-        Assert.Contains("node_modules/" + PackageName, prompt, StringComparison.Ordinal);
-        Assert.Contains("schemaVersion", prompt, StringComparison.Ordinal);
-        Assert.Contains("submitAction", prompt, StringComparison.Ordinal);
-        Assert.Contains("$bind", prompt, StringComparison.Ordinal);
-        Assert.Contains("$gen", prompt, StringComparison.Ordinal);
-        Assert.Contains("credentials", prompt, StringComparison.Ordinal);
-
-        var cachePath = store.TryGetCacheFilePath(PackageName, PackageVersion);
-        Assert.NotNull(cachePath);
-        Assert.True(File.Exists(cachePath));
-    }
-
-    [Fact]
-    public async Task Generator_RetriesOnceInSameSessionWhenFirstOutputFailsValidation()
-    {
-        var invalidJson = JsonSerializer.Serialize(
-            CreateValidDocument(actionEndpoint: "credentials/set"),
-            PluginSduiJsonContext.Default.PluginSduiDocument);
-        var validJson = JsonSerializer.Serialize(CreateValidDocument(), PluginSduiJsonContext.Default.PluginSduiDocument);
-        var gateway = new FakeSduiGateway
-        {
-            AssistantTexts = [invalidJson, validJson],
-        };
-        var hiddenStore = new HiddenSessionStore(_tempDir);
-        var store = CreateStore();
-        var service = new PluginSduiGeneratorService(gateway, store, hiddenStore, TimeSpan.FromSeconds(5));
-
-        var result = await service.GenerateDetailedAsync(PackageName, PackageVersion, "opencode-go");
-
-        Assert.True(result.Found, result.DiagnosticKey);
-        Assert.NotNull(result.Document);
-        Assert.Equal(PackageName, result.Document!.PluginPackage);
-        Assert.Equal(2, gateway.SentPrompts.Count);
-        Assert.All(gateway.SentPrompts, prompt => Assert.Equal(FakeSduiGateway.SessionId, prompt.SessionId));
-        Assert.Equal(1, gateway.CreateCalls);
-        Assert.Equal(2, gateway.LoadEventsCalls);
-        Assert.Contains("actions[", gateway.SentPrompts[1].Text, StringComparison.Ordinal);
-        Assert.Contains("endpoint", gateway.SentPrompts[1].Text, StringComparison.Ordinal);
-        Assert.Contains(FakeSduiGateway.SessionId, gateway.ArchivedSessionIds);
-
-        var cachePath = store.TryGetCacheFilePath(PackageName, PackageVersion);
-        Assert.NotNull(cachePath);
-        Assert.True(File.Exists(cachePath));
-    }
-
-    [Fact]
-    public async Task Generator_ReturnsParseFailureForInvalidJsonAndWritesNothing()
-    {
-        var gateway = new FakeSduiGateway
-        {
-            AssistantText = "```json\n{ this is not json }\n```",
-        };
-        var hiddenStore = new HiddenSessionStore(_tempDir);
-        var store = CreateStore();
-        var service = new PluginSduiGeneratorService(gateway, store, hiddenStore, TimeSpan.FromSeconds(5));
-
-        var outcome = await service.GenerateAsync(PackageName, PackageVersion);
-
-        Assert.False(outcome.IsOk);
-        Assert.Equal(PluginSduiGeneratorService.JsonParseFailedDiagnostic, outcome.Error!.DiagnosticKey);
-        Assert.True(hiddenStore.IsHidden(FakeSduiGateway.SessionId));
-        Assert.Contains(FakeSduiGateway.SessionId, gateway.ArchivedSessionIds);
-
-        var cachePath = store.TryGetCacheFilePath(PackageName, PackageVersion);
-        Assert.False(File.Exists(cachePath));
-    }
-
-    [Fact]
-    public async Task Generator_ReturnsSchemaFailureForReservedEndpointAndWritesNothing()
-    {
-        var invalidDocument = CreateValidDocument(actionEndpoint: "credentials/set");
-        var invalidJson = JsonSerializer.Serialize(invalidDocument, PluginSduiJsonContext.Default.PluginSduiDocument);
-        var gateway = new FakeSduiGateway
-        {
-            AssistantText = "```json\n" + invalidJson + "\n```",
-        };
-        var hiddenStore = new HiddenSessionStore(_tempDir);
-        var store = CreateStore();
-        var service = new PluginSduiGeneratorService(gateway, store, hiddenStore, TimeSpan.FromSeconds(5));
-
-        var outcome = await service.GenerateAsync(PackageName, PackageVersion);
-
-        Assert.False(outcome.IsOk);
-        Assert.Equal(PluginSduiGeneratorService.SchemaInvalidDiagnostic, outcome.Error!.DiagnosticKey);
-        Assert.Contains(FakeSduiGateway.SessionId, gateway.ArchivedSessionIds);
-
-        var cachePath = store.TryGetCacheFilePath(PackageName, PackageVersion);
-        Assert.False(File.Exists(cachePath));
-    }
-
-    [Fact]
-    public async Task Generator_FailsClosedWhenPromptCapabilityIsMissing()
-    {
-        var gateway = new FakeSduiGateway { PromptCapability = false };
-        var store = CreateStore();
-        var service = new PluginSduiGeneratorService(gateway, store);
-
-        var outcome = await service.GenerateAsync(PackageName);
-
-        Assert.False(outcome.IsOk);
-        Assert.Equal(PluginSduiGeneratorService.GeneratorUnavailableDiagnostic, outcome.Error!.DiagnosticKey);
-        Assert.Equal(0, gateway.CreateCalls);
-    }
-
-    [Fact]
-    public async Task Generator_CancelsAndFailsWhenInputIsRequired()
-    {
-        var gateway = new FakeSduiGateway
-        {
-            AssistantText = "```json\n{}\n```",
-            WaitKind = SessionWaitOutcomeKind.InputRequired,
-        };
-        var hiddenStore = new HiddenSessionStore(_tempDir);
-        var store = CreateStore();
-        var service = new PluginSduiGeneratorService(gateway, store, hiddenStore, TimeSpan.FromSeconds(5));
-
-        var outcome = await service.GenerateAsync(PackageName);
-
-        Assert.False(outcome.IsOk);
-        Assert.Equal(PluginSduiGeneratorService.InputRequiredDiagnostic, outcome.Error!.DiagnosticKey);
-        Assert.Equal(1, gateway.CancelCalls);
-        Assert.Contains(FakeSduiGateway.SessionId, gateway.ArchivedSessionIds);
-    }
-
-    [Fact]
-    public async Task Generator_ReturnsAgentReportedErrorImmediatelyWithoutRepairOrCache()
-    {
-        var gateway = new FakeSduiGateway
-        {
-            AssistantText = """{"error":"package not found"}""",
-        };
-        var hiddenStore = new HiddenSessionStore(_tempDir);
-        var store = CreateStore();
-        var service = new PluginSduiGeneratorService(gateway, store, hiddenStore, TimeSpan.FromSeconds(5));
-
-        var result = await service.GenerateDetailedAsync(PackageName, PackageVersion, "opencode-go");
-
-        Assert.False(result.Found);
-        Assert.Equal(PluginSduiGeneratorService.AgentReportedErrorDiagnostic, result.DiagnosticKey);
-        var validationError = Assert.Single(result.ValidationErrors!);
-        Assert.Contains("package not found", validationError, StringComparison.Ordinal);
-
-        // 显式报错不是 Schema 问题：不追加纠偏轮次，也不写入缓存。
-        Assert.Single(gateway.SentPrompts);
-        Assert.Equal(1, gateway.LoadEventsCalls);
-        Assert.Equal(1, gateway.CreateCalls);
-        Assert.Contains(FakeSduiGateway.SessionId, gateway.ArchivedSessionIds);
-
-        var cachePath = store.TryGetCacheFilePath(PackageName, PackageVersion);
-        Assert.False(File.Exists(cachePath));
-    }
-
-    [Fact]
-    public async Task Generator_ProbeInputInvalidTriggersRepairInSameSessionAndSaves()
-    {
-        var validJson = JsonSerializer.Serialize(
-            CreateValidDocument(sourceArgsTemplate: ParseElement(
-                """{"input":{"range":{"$bind":"ui.range","$default":"7d"}}}""")),
-            PluginSduiJsonContext.Default.PluginSduiDocument);
-        var gateway = new FakeSduiGateway
-        {
-            AssistantText = "```json\n" + validJson + "\n```",
-            PluginRpcResults = new Queue<Outcome<JsonElement>>(new[]
-            {
-                Outcome<JsonElement>.Fail(DshFailureCode.Unsupported, "gateway/input-invalid"),
-                Outcome<JsonElement>.Ok(ParseElement("""{"usage":1}""")),
-            }),
-        };
-        var hiddenStore = new HiddenSessionStore(_tempDir);
-        var store = CreateStore();
-        var service = new PluginSduiGeneratorService(gateway, store, hiddenStore, TimeSpan.FromSeconds(5));
-
-        var result = await service.GenerateDetailedAsync(PackageName, PackageVersion, "opencode-go");
-
-        Assert.True(result.Found, result.DiagnosticKey);
-        Assert.Equal(1, gateway.CreateCalls);
-        Assert.Equal(2, gateway.SentPrompts.Count);
-        Assert.Contains("gateway/input-invalid", gateway.SentPrompts[1].Text, StringComparison.Ordinal);
-        Assert.Contains("$default", gateway.SentPrompts[1].Text, StringComparison.Ordinal);
-        Assert.Equal(2, gateway.PluginRpcCalls.Count);
-        Assert.All(gateway.PluginRpcCalls, call => Assert.Equal("openCodeGo/usage", call.Endpoint));
-        Assert.Equal(
-            "7d",
-            gateway.PluginRpcCalls[0].Args.GetProperty("input").GetProperty("range").GetString());
-        Assert.True(hiddenStore.IsHidden(FakeSduiGateway.SessionId));
-        Assert.Contains(FakeSduiGateway.SessionId, gateway.ArchivedSessionIds);
-
-        var cachePath = store.TryGetCacheFilePath(PackageName, PackageVersion);
-        Assert.NotNull(cachePath);
-        Assert.True(File.Exists(cachePath));
-    }
-
-    [Fact]
-    public async Task Generator_ProbeBusinessErrorDoesNotRepairAndSaves()
-    {
-        var validJson = JsonSerializer.Serialize(
-            CreateValidDocument(),
-            PluginSduiJsonContext.Default.PluginSduiDocument);
-        var gateway = new FakeSduiGateway
-        {
-            AssistantText = "```json\n" + validJson + "\n```",
-            PluginRpcResults = new Queue<Outcome<JsonElement>>(new[]
-            {
-                Outcome<JsonElement>.Fail(DshFailureCode.Unsupported, "opencode-go/usage-unavailable"),
-            }),
-        };
-        var store = CreateStore();
-        var service = new PluginSduiGeneratorService(gateway, store, new HiddenSessionStore(_tempDir), TimeSpan.FromSeconds(5));
-
-        var result = await service.GenerateDetailedAsync(PackageName, PackageVersion, "opencode-go");
-
-        Assert.True(result.Found, result.DiagnosticKey);
-        Assert.Single(gateway.SentPrompts);
-        Assert.Single(gateway.PluginRpcCalls);
-        Assert.Equal(1, gateway.LoadEventsCalls);
-
-        var cachePath = store.TryGetCacheFilePath(PackageName, PackageVersion);
-        Assert.NotNull(cachePath);
-        Assert.True(File.Exists(cachePath));
-    }
-
-    [Fact]
-    public async Task Generator_ProbeNeverInvokesActionEndpoints()
-    {
-        const string ActionEndpoint = "opencodeGoAccounts/execute";
-        var validJson = JsonSerializer.Serialize(
-            CreateValidDocument(actionEndpoint: ActionEndpoint),
-            PluginSduiJsonContext.Default.PluginSduiDocument);
-        var gateway = new FakeSduiGateway
-        {
-            AssistantText = "```json\n" + validJson + "\n```",
-            PluginRpcResults = new Queue<Outcome<JsonElement>>(new[]
-            {
-                Outcome<JsonElement>.Ok(ParseElement("""{"usage":1}""")),
-            }),
-        };
-        var store = CreateStore();
-        var service = new PluginSduiGeneratorService(gateway, store, new HiddenSessionStore(_tempDir), TimeSpan.FromSeconds(5));
-
-        var result = await service.GenerateDetailedAsync(PackageName, PackageVersion, "opencode-go");
-
-        Assert.True(result.Found, result.DiagnosticKey);
-        var call = Assert.Single(gateway.PluginRpcCalls);
-        Assert.Equal("openCodeGo/usage", call.Endpoint);
-        Assert.DoesNotContain(gateway.PluginRpcCalls, entry => entry.Endpoint == ActionEndpoint);
-    }
-
-    [Fact]
-    public async Task Generator_ProbeKeepsFailingAfterMaxRepairRoundsAndDoesNotWriteCache()
-    {
-        var validJson = JsonSerializer.Serialize(
-            CreateValidDocument(),
-            PluginSduiJsonContext.Default.PluginSduiDocument);
-        var gateway = new FakeSduiGateway
-        {
-            AssistantText = "```json\n" + validJson + "\n```",
-            PluginRpcResults = new Queue<Outcome<JsonElement>>(new[]
-            {
-                Outcome<JsonElement>.Fail(DshFailureCode.Unsupported, "gateway/input-invalid"),
-                Outcome<JsonElement>.Fail(DshFailureCode.Unsupported, "gateway/invalid-input"),
-                Outcome<JsonElement>.Fail(DshFailureCode.Unsupported, "gateway/validation-failed"),
-            }),
-        };
-        var store = CreateStore();
-        var service = new PluginSduiGeneratorService(gateway, store, new HiddenSessionStore(_tempDir), TimeSpan.FromSeconds(5));
-
-        var result = await service.GenerateDetailedAsync(PackageName, PackageVersion, "opencode-go");
-
-        Assert.False(result.Found);
-        Assert.Equal(PluginSduiGeneratorService.ProbeFailedDiagnostic, result.DiagnosticKey);
-        Assert.NotNull(result.ValidationErrors);
-        Assert.NotEmpty(result.ValidationErrors!);
-        Assert.Equal(3, gateway.SentPrompts.Count);
-        Assert.Equal(3, gateway.PluginRpcCalls.Count);
-        Assert.Contains(FakeSduiGateway.SessionId, gateway.ArchivedSessionIds);
-
-        var cachePath = store.TryGetCacheFilePath(PackageName, PackageVersion);
-        Assert.False(File.Exists(cachePath));
-    }
-
-    [Fact]
-    public async Task GenerationCoordinator_CompletesAfterPageDetached_AndSnapshotExposesSuccess()
-    {
-        var validJson = JsonSerializer.Serialize(CreateValidDocument(), PluginSduiJsonContext.Default.PluginSduiDocument);
-        var gateway = new FakeSduiGateway
-        {
-            AssistantText = "```json\n" + validJson + "\n```",
-            CreateDelay = TimeSpan.FromMilliseconds(100),
-        };
-        var store = CreateStore();
-        using var coordinator = new PluginSduiGenerationCoordinator(
-            gateway,
-            store,
-            new HiddenSessionStore(_tempDir),
-            TimeSpan.FromSeconds(10));
-        var events = new List<PluginSduiGenerationSnapshot>();
-        coordinator.StateChanged += snapshot =>
-        {
-            lock (events)
-            {
-                events.Add(snapshot);
-            }
-        };
-
-        // 页面只发起生成后即“分离”：不等待、不取消协调器任务，后台仍应继续完成。
-        var task = coordinator.StartOrJoinAsync(PackageName, PackageVersion, "opencode-go");
-        var inFlight = coordinator.GetSnapshot(PackageName);
-        Assert.True(inFlight.IsGenerating);
-        Assert.Null(inFlight.Result);
-
-        var completed = await task.WaitAsync(TimeSpan.FromSeconds(10));
-
-        Assert.False(completed.IsGenerating);
-        Assert.NotNull(completed.Result);
-        Assert.True(completed.Result!.Found, completed.Result.DiagnosticKey);
-        Assert.Equal(PackageName, completed.Result.Document!.PluginPackage);
-        Assert.Equal(PluginSduiStore.CacheSource, completed.Result.Source);
-        Assert.NotNull(completed.UpdatedAtUtc);
-
-        var snapshot = coordinator.GetSnapshot(PackageName);
-        Assert.False(snapshot.IsGenerating);
-        Assert.True(snapshot.Result!.Found);
-        Assert.NotNull(snapshot.UpdatedAtUtc);
-        Assert.True(File.Exists(store.TryGetCacheFilePath(PackageName, PackageVersion)));
-
-        PluginSduiGenerationSnapshot[] published;
-        lock (events)
-        {
-            published = events.ToArray();
-        }
-
-        Assert.NotEmpty(published);
-        Assert.True(published[0].IsGenerating);
-        Assert.False(published[^1].IsGenerating);
-        Assert.True(published[^1].Result!.Found);
-    }
-
-    [Fact]
-    public async Task GenerationCoordinator_ConcurrentStartOrJoinSharesOneTaskAndOneHelperSession()
-    {
-        var validJson = JsonSerializer.Serialize(CreateValidDocument(), PluginSduiJsonContext.Default.PluginSduiDocument);
-        var gateway = new FakeSduiGateway
-        {
-            AssistantText = "```json\n" + validJson + "\n```",
-            CreateDelay = TimeSpan.FromMilliseconds(100),
-        };
-        var store = CreateStore();
-        using var coordinator = new PluginSduiGenerationCoordinator(
-            gateway,
-            store,
-            new HiddenSessionStore(_tempDir),
-            TimeSpan.FromSeconds(10));
-
-        var first = coordinator.StartOrJoinAsync(PackageName, PackageVersion, "opencode-go");
-        var second = coordinator.StartOrJoinAsync(PackageName, PackageVersion, "opencode-go");
-
-        Assert.Same(first, second);
-
-        var results = await Task.WhenAll(first, second).WaitAsync(TimeSpan.FromSeconds(10));
-
-        Assert.All(results, result => Assert.True(result.Result!.Found));
-        Assert.Equal(1, gateway.CreateCalls);
-        Assert.Single(gateway.SentPrompts);
-        Assert.Contains(FakeSduiGateway.SessionId, gateway.ArchivedSessionIds);
-    }
-
-    [Fact]
-    public async Task GenerationCoordinator_ClearSnapshotResetsOnlyTargetPackage()
-    {
-        const string otherPackage = "dsh-other-plugin";
-        var firstJson = JsonSerializer.Serialize(CreateValidDocument(), PluginSduiJsonContext.Default.PluginSduiDocument);
-        var secondJson = JsonSerializer.Serialize(
-            CreateValidDocument(packageName: otherPackage),
-            PluginSduiJsonContext.Default.PluginSduiDocument);
-        var gateway = new FakeSduiGateway
-        {
-            AssistantTexts = [firstJson, secondJson],
-        };
-        var store = CreateStore();
-        using var coordinator = new PluginSduiGenerationCoordinator(
-            gateway,
-            store,
-            new HiddenSessionStore(_tempDir),
-            TimeSpan.FromSeconds(10));
-
-        var first = await coordinator.StartOrJoinAsync(PackageName, PackageVersion).WaitAsync(TimeSpan.FromSeconds(10));
-        var second = await coordinator.StartOrJoinAsync(otherPackage, PackageVersion).WaitAsync(TimeSpan.FromSeconds(10));
-        Assert.True(first.Result!.Found);
-        Assert.True(second.Result!.Found);
-
-        PluginSduiGenerationSnapshot? clearedEvent = null;
-        coordinator.StateChanged += snapshot =>
-        {
-            if (string.Equals(snapshot.PackageName, PackageName, StringComparison.Ordinal) &&
-                snapshot.Result is null)
-            {
-                clearedEvent = snapshot;
-            }
-        };
-
-        coordinator.ClearSnapshot(PackageName);
-
-        var cleared = coordinator.GetSnapshot(PackageName);
-        Assert.False(cleared.IsGenerating);
-        Assert.Null(cleared.Result);
-        Assert.NotNull(clearedEvent);
-        Assert.False(clearedEvent!.IsGenerating);
-        Assert.Null(clearedEvent.Result);
-
-        // 其它包的快照完全不受影响。
-        var untouched = coordinator.GetSnapshot(otherPackage);
-        Assert.False(untouched.IsGenerating);
-        Assert.True(untouched.Result!.Found);
-        Assert.Equal(otherPackage, untouched.Result.Document!.PluginPackage);
-    }
-
-    [Fact]
-    public async Task GenerationCoordinator_ConvergesUnexpectedExceptionToStableDiagnostic()
-    {
-        var gateway = new FakeSduiGateway { ThrowOnCreate = true };
-        var store = CreateStore();
-        using var coordinator = new PluginSduiGenerationCoordinator(
-            gateway,
-            store,
-            new HiddenSessionStore(_tempDir),
-            TimeSpan.FromSeconds(10));
-
-        var snapshot = await coordinator.StartOrJoinAsync(PackageName, PackageVersion)
-            .WaitAsync(TimeSpan.FromSeconds(10));
-
-        Assert.False(snapshot.IsGenerating);
-        Assert.NotNull(snapshot.Result);
-        Assert.False(snapshot.Result!.Found);
-        Assert.Equal(PluginSduiGeneratorService.WaitFailedDiagnostic, snapshot.Result.DiagnosticKey);
-        Assert.Null(snapshot.Result.Document);
-        Assert.Null(snapshot.Result.ValidationErrors);
-        Assert.DoesNotContain(
-            "secret internal gateway failure",
-            JsonSerializer.Serialize(snapshot),
-            StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public async Task GenerationCoordinator_DisposeCancelsInFlightGenerationAndSettlesSnapshot()
-    {
-        var gateway = new FakeSduiGateway { CreateDelay = TimeSpan.FromSeconds(30) };
-        var store = CreateStore();
-        var coordinator = new PluginSduiGenerationCoordinator(
-            gateway,
-            store,
-            new HiddenSessionStore(_tempDir),
-            TimeSpan.FromSeconds(30));
-
-        var task = coordinator.StartOrJoinAsync(PackageName, PackageVersion);
-        Assert.True(coordinator.GetSnapshot(PackageName).IsGenerating);
-
-        coordinator.Dispose();
-
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            async () => await task.WaitAsync(TimeSpan.FromSeconds(10)));
-
-        var snapshot = coordinator.GetSnapshot(PackageName);
-        Assert.False(snapshot.IsGenerating);
-        Assert.Null(snapshot.Result);
-        Assert.NotNull(snapshot.UpdatedAtUtc);
     }
 
     private PluginSduiStore CreateStore(string? manifestJson = null) =>
@@ -1125,146 +768,5 @@ public sealed class PluginSduiCoreTests : IDisposable
 
         public Task<Outcome<Unit>> RestartDshHostAsync(CancellationToken ct = default) =>
             Task.FromResult(Outcome<Unit>.Fail(DshFailureCode.Unsupported, "plugins.restart_unavailable"));
-    }
-
-    /// <summary>可控的 DSH 网关桩：固定返回一条助手文本，并记录会话创建、提示词、取消与归档调用。</summary>
-    private sealed class FakeSduiGateway : DefaultDshGateway
-    {
-        public const string SessionId = "sdui-helper-session";
-
-        public bool PromptCapability { get; init; } = true;
-
-        public string AssistantText { get; init; } = string.Empty;
-
-        public IReadOnlyList<string> AssistantTexts { get; init; } = [];
-
-        public SessionWaitOutcomeKind WaitKind { get; init; } = SessionWaitOutcomeKind.Idle;
-
-        /// <summary>创建辅助会话的额外延迟，用于观察在途任务与并发合并。</summary>
-        public TimeSpan CreateDelay { get; init; }
-
-        /// <summary>模拟网关内部未预期异常，验证协调器收敛为稳定诊断。</summary>
-        public bool ThrowOnCreate { get; init; }
-
-        public int CreateCalls { get; private set; }
-
-        public int LoadEventsCalls { get; private set; }
-
-        public int CancelCalls { get; private set; }
-
-        public List<PromptSendRequest> SentPrompts { get; } = [];
-
-        public List<string> ArchivedSessionIds { get; } = [];
-
-        /// <summary>按调用顺序消费插件 RPC 试跑响应；为空时返回 <see cref="DshFailureCode.Unavailable"/>。</summary>
-        public Queue<Outcome<JsonElement>>? PluginRpcResults { get; init; }
-
-        /// <summary>记录试跑实际调用的端点与参数，用于验证只读数据源范围。</summary>
-        public List<(string Endpoint, JsonElement Args)> PluginRpcCalls { get; } = [];
-
-        public override DshCapabilities Capabilities => DshCapabilities.Empty with { Prompt = PromptCapability };
-
-        public override async Task<Outcome<string>> CreateOrResumeSessionAsync(
-            CreateOrResumeSessionRequest request,
-            CancellationToken ct = default)
-        {
-            CreateCalls++;
-            if (CreateDelay > TimeSpan.Zero)
-            {
-                await Task.Delay(CreateDelay, ct).ConfigureAwait(false);
-            }
-
-            if (ThrowOnCreate)
-            {
-                throw new InvalidOperationException("secret internal gateway failure must not leak");
-            }
-
-            return Outcome<string>.Ok(SessionId);
-        }
-
-        public override Task<Outcome<Unit>> SendPromptAsync(PromptSendRequest request, CancellationToken ct = default)
-        {
-            SentPrompts.Add(request);
-            return Task.FromResult(Outcome<Unit>.Ok(Unit.Value));
-        }
-
-        public override Task<Outcome<SessionWaitResultView>> WaitForSessionAsync(
-            string sessionId,
-            TimeSpan? timeout = null,
-            long? afterSeq = null,
-            CancellationToken ct = default) =>
-            Task.FromResult(Outcome<SessionWaitResultView>.Ok(new SessionWaitResultView(WaitKind)));
-
-        public override Task<Outcome<SessionPageView>> LoadSessionEventsAsync(
-            string sessionId,
-            long? throughSeq = null,
-            long? beforeSeq = null,
-            int? maxMessages = null,
-            CancellationToken ct = default)
-        {
-            var sequenceIndex = LoadEventsCalls;
-            LoadEventsCalls++;
-            var text = AssistantTexts.Count == 0
-                ? AssistantText
-                : AssistantTexts[Math.Min(sequenceIndex, AssistantTexts.Count - 1)];
-            var wireEvent = new SessionWireEventView(
-                "assistant/message",
-                1,
-                DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
-                BuildAssistantMessageData(text));
-            return Task.FromResult(Outcome<SessionPageView>.Ok(new SessionPageView([wireEvent], false, 1)));
-        }
-
-        public override Task<Outcome<Unit>> CancelTurnAsync(string sessionId, CancellationToken ct = default)
-        {
-            CancelCalls++;
-            return Task.FromResult(Outcome<Unit>.Ok(Unit.Value));
-        }
-
-        public override Task<Outcome<IReadOnlyList<string>>> ArchiveSessionAsync(
-            string sessionId,
-            bool stopActivity = false,
-            CancellationToken ct = default)
-        {
-            ArchivedSessionIds.Add(sessionId);
-            return Task.FromResult(Outcome<IReadOnlyList<string>>.Ok([sessionId]));
-        }
-
-        public override Task<Outcome<JsonElement>> InvokePluginRpcAsync(
-            string endpoint,
-            JsonElement args,
-            CancellationToken ct = default)
-        {
-            PluginRpcCalls.Add((endpoint, args.Clone()));
-            if (PluginRpcResults is { Count: > 0 } results)
-            {
-                return Task.FromResult(results.Dequeue());
-            }
-
-            // 默认模拟网关未实现插件 RPC；试跑应视其为不可用而不是输入契约错误。
-            return Task.FromResult(
-                Outcome<JsonElement>.Fail(DshFailureCode.Unavailable, "test.rpc_unavailable"));
-        }
-
-        private static JsonElement BuildAssistantMessageData(string text)
-        {
-            var buffer = new ArrayBufferWriter<byte>();
-            using (var writer = new Utf8JsonWriter(buffer))
-            {
-                writer.WriteStartObject();
-                writer.WriteStartObject("message");
-                writer.WriteStartArray("content");
-                writer.WriteStartObject();
-                writer.WriteString("type", "text");
-                writer.WriteString("text", text);
-                writer.WriteEndObject();
-                writer.WriteEndArray();
-                writer.WriteEndObject();
-                writer.WriteEndObject();
-            }
-
-            using var document = JsonDocument.Parse(buffer.WrittenMemory);
-            return document.RootElement.Clone();
-        }
     }
 }

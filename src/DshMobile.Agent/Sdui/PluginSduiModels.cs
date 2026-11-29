@@ -39,6 +39,18 @@ public sealed class PluginSduiDocument
 
     /// <summary>可被区块引用的动作声明，最多 32 个。</summary>
     public IReadOnlyList<SduiActionSpec> Actions { get; init; } = [];
+
+    // ADR-0038 决策 5：以下三项为可选缓存元数据，旧缓存缺失时按 legacy 处理（不删除、不重写）。
+    // 仅由缓存写入路径填充；插件包内置清单里即使出现同名字段也不可信，读取清单时会强制改写为 manifest。
+
+    /// <summary>文档来源：<c>cache</c> / <c>manifest</c> / <c>derived-describe</c> / <c>derived-dts</c>；缺失表示旧缓存。</summary>
+    public string? Source { get; set; }
+
+    /// <summary>生成该派生文档的派生器版本；缺失表示旧缓存，不参与版本失效判断。</summary>
+    public int? DeriverVersion { get; set; }
+
+    /// <summary>生成该文档时的中间契约 SHA-256（小写十六进制）；缺失表示旧缓存。</summary>
+    public string? ContractHash { get; set; }
 }
 
 /// <summary>数据源声明：RPC 扩展端点或插件配置命名空间，两者互斥。</summary>
