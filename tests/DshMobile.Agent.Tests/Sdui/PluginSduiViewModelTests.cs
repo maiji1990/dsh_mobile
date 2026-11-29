@@ -190,7 +190,7 @@ public sealed class PluginSduiViewModelTests
     }
 
     [Fact]
-    public async Task InitializeAsync_BusinessStateFailure_RendersNeutralEmptyState()
+    public async Task InitializeAsync_BusinessStateFailure_RendersNeutralEmptyStateWithSettingsShortcut()
     {
         var gateway = new FakeSduiGateway
         {
@@ -202,22 +202,31 @@ public sealed class PluginSduiViewModelTests
         };
         await using var viewModel = new PluginSduiViewModel(gateway);
 
-        await viewModel.InitializeAsync(BuildDocument(), DocumentSource);
+        await viewModel.InitializeAsync(BuildBusinessStateDocument(), DocumentSource);
 
         var errors = viewModel.State.RenderItems.OfType<SduiSourceErrorRenderItem>().ToArray();
         Assert.Equal(2, errors.Length);
 
-        // 业务状态：中性文案，不展示技术错误码，也不显示“加载失败”。
+        // 业务状态：中性文案，不展示技术错误码，也不显示“加载失败”；提供「去配置」目标页签。
         var business = Assert.Single(errors, error => error.SourceId == "models");
         Assert.True(business.IsBusinessState);
         Assert.DoesNotContain("加载失败", business.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("usage-unavailable", business.Message, StringComparison.Ordinal);
+        Assert.Equal("settings", business.SettingsTabId);
 
-        // 协议/输入错误：仍按技术诊断展示，便于排查。
+        // 协议/输入错误：仍按技术诊断展示，且不提供配置跳转。
         var protocol = Assert.Single(errors, error => error.SourceId == "usage");
         Assert.False(protocol.IsBusinessState);
+        Assert.Null(protocol.SettingsTabId);
         Assert.Contains("加载失败", protocol.Message, StringComparison.Ordinal);
         Assert.Contains("gateway/input-invalid", protocol.Message, StringComparison.Ordinal);
+
+        // 已经停在配置页签时不再提示“去配置”。
+        viewModel.SelectTab("settings");
+        Assert.Equal("settings", viewModel.State.ActiveTabId);
+        Assert.All(
+            viewModel.State.RenderItems.OfType<SduiSourceErrorRenderItem>(),
+            error => Assert.Null(error.SettingsTabId));
     }
 
     [Fact]
@@ -719,6 +728,59 @@ public sealed class PluginSduiViewModelTests
         using var document = JsonDocument.Parse(json);
         return document.RootElement.Clone();
     }
+
+    /// <summary>两个页签：usage 为当前页，settings 含配置桥；用于验证业务状态的「去配置」目标。</summary>
+    private static PluginSduiDocument BuildBusinessStateDocument() => new()
+    {
+        SchemaVersion = PluginSduiValidator.CurrentSchemaVersion,
+        PluginPackage = "dsh-opencode-go",
+        PluginVersion = "1.2.3",
+        Title = "业务状态面板",
+        SettingsNamespace = SettingsNamespace,
+        Sources =
+        [
+            new SduiDataSource
+            {
+                Id = "usage",
+                Kind = SduiDataSourceKinds.Rpc,
+                Endpoint = UsageEndpoint,
+                ArgsTemplate = ParseElement("""{"input":{}}"""),
+            },
+            new SduiDataSource
+            {
+                Id = "models",
+                Kind = SduiDataSourceKinds.Rpc,
+                Endpoint = ModelsEndpoint,
+                ArgsTemplate = ParseElement("""{"input":{}}"""),
+            },
+        ],
+        Tabs =
+        [
+            new SduiTabSpec
+            {
+                Id = "usage",
+                Label = "Usage",
+                Blocks =
+                [
+                    new SduiBlockSpec { Type = SduiBlockTypes.StatusBanner, Title = "Usage" },
+                ],
+            },
+            new SduiTabSpec
+            {
+                Id = "settings",
+                Label = "配置",
+                Blocks =
+                [
+                    new SduiBlockSpec
+                    {
+                        Type = SduiBlockTypes.SettingsBridge,
+                        Namespace = SettingsNamespace,
+                        Title = "配置",
+                    },
+                ],
+            },
+        ],
+    };
 
     private static PluginSduiDocument BuildDocument()
     {

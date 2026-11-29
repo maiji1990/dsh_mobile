@@ -197,6 +197,18 @@ internal sealed class PluginSduiActivity : AppCompatActivity, IPluginSduiAdapter
         PluginBrowserDialogs.ConfirmAndOpenExternalHttpsUrl(this, _root, url);
 
     /// <inheritdoc />
+    public void OnOpenSettingsTab(string tabId)
+    {
+        if (_viewModel is null)
+        {
+            return;
+        }
+
+        // 业务状态卡的「去配置」：切到含 settings_bridge 的页签，交给 ViewModel 重建渲染项与页签选中态。
+        _viewModel.SelectTab(tabId);
+    }
+
+    /// <inheritdoc />
     public void OnConfigBoolean(string settingsNamespace, PluginConfigFieldView field, bool value) =>
         _ = _viewModel.SaveSettingsBridgeFieldAsync(settingsNamespace, field, value ? "true" : "false");
 

@@ -43,6 +43,9 @@ internal interface IPluginSduiAdapterCallbacks
 
     /// <summary>官方配置桥字段请求恢复默认值。</summary>
     void OnConfigReset(string settingsNamespace, PluginConfigFieldView field);
+
+    /// <summary>业务状态卡的「去配置」：切换到含配置桥的页签。</summary>
+    void OnOpenSettingsTab(string tabId);
 }
 
 /// <summary>
@@ -165,7 +168,7 @@ internal sealed class PluginSduiAdapter : RecyclerView.Adapter
             ViewTypeConfigJson => new JsonFieldHolder(itemView, _callbacks),
             ViewTypeConfigText => new TextFieldHolder(itemView, _callbacks),
             ViewTypeActionResult => new ActionResultHolder(itemView),
-            _ => new SourceErrorHolder(itemView),
+            _ => new SourceErrorHolder(itemView, _callbacks),
         };
     }
 
@@ -833,18 +836,37 @@ internal sealed class PluginSduiAdapter : RecyclerView.Adapter
     }
 
     /// <summary>数据源失败诊断卡；单源失败只显示页内提示，不影响其余区块。</summary>
-    private sealed class SourceErrorHolder(View itemView) : SduiHolderBase(itemView)
+    private sealed class SourceErrorHolder : SduiHolderBase
     {
-        private readonly MaterialCardView _card =
-            itemView.FindViewById<MaterialCardView>(Resource.Id.sdui_source_err_card)!;
-        private readonly TextView _title =
-            itemView.FindViewById<TextView>(Resource.Id.sdui_source_err_title)!;
-        private readonly TextView _message =
-            itemView.FindViewById<TextView>(Resource.Id.sdui_source_err_msg)!;
+        private readonly IPluginSduiAdapterCallbacks _callbacks;
+        private readonly MaterialCardView _card;
+        private readonly TextView _title;
+        private readonly TextView _message;
+        private readonly MaterialButton _action;
+        private string? _settingsTabId;
+
+        public SourceErrorHolder(View itemView, IPluginSduiAdapterCallbacks callbacks)
+            : base(itemView)
+        {
+            _callbacks = callbacks;
+            _card = itemView.FindViewById<MaterialCardView>(Resource.Id.sdui_source_err_card)!;
+            _title = itemView.FindViewById<TextView>(Resource.Id.sdui_source_err_title)!;
+            _message = itemView.FindViewById<TextView>(Resource.Id.sdui_source_err_msg)!;
+            _action = itemView.FindViewById<MaterialButton>(Resource.Id.sdui_source_err_action)!;
+            _action.Click += (_, _) =>
+            {
+                if (_settingsTabId is { } tabId)
+                {
+                    _callbacks.OnOpenSettingsTab(tabId);
+                }
+            };
+        }
 
         public void Bind(SduiSourceErrorRenderItem item)
         {
             var context = ItemView.Context!;
+            _settingsTabId = item.SettingsTabId;
+            _action.Visibility = item.SettingsTabId is null ? ViewStates.Gone : ViewStates.Visible;
             // 业务/空态（未配置、无权限、暂无数据）用中性容器色与「暂无可用数据」，
             // 不再把配置问题显示成红色的「数据加载失败」。
             _title.Text = context.GetString(item.IsBusinessState

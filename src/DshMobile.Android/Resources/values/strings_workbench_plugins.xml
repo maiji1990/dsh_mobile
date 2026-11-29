@@ -145,6 +145,7 @@
     <string name="plugin_sdui_empty_text">当前没有可显示的数据</string>
     <string name="plugin_sdui_source_err_title">数据加载失败</string>
     <string name="plugin_sdui_source_empty_title">暂无可用数据</string>
+    <string name="plugin_sdui_source_empty_action">去配置</string>
     <string name="plugin_sdui_source_err_msg">请稍后重试，或确认插件仍在运行</string>
     <string name="plugin_sdui_action_result_title">上次操作结果</string>
     <string name="plugin_sdui_action_result_ok">成功</string>

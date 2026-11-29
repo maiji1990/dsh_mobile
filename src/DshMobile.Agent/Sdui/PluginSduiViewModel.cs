@@ -130,6 +130,12 @@ public sealed record SduiSourceErrorRenderItem(string SourceId, string Diagnosti
     /// 不再显示「数据加载失败」等技术诊断。
     /// </summary>
     public bool IsBusinessState { get; init; }
+
+    /// <summary>
+    /// 业务状态可直接前往的配置页签（含 <c>settings_bridge</c> 的 tab）；
+    /// 为空表示没有可跳转的配置页或已在该页，宿主隐藏「去配置」。
+    /// </summary>
+    public string? SettingsTabId { get; init; }
 }
 
 /// <summary>
@@ -1692,6 +1698,10 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
             items.Add(lastActionResult);
         }
 
+        // 业务状态卡可直接跳到同面板的配置页签；没有配置桥或已在该页时不显示入口。
+        var settingsTabId = document.Tabs?
+            .FirstOrDefault(tab => tab.Blocks?.Any(block =>
+                string.Equals(block.Type, SduiBlockTypes.SettingsBridge, StringComparison.Ordinal)) == true)?.Id;
         foreach (var pair in errors.OrderBy(entry => entry.Key, StringComparer.Ordinal))
         {
             var businessState = IsBusinessStateDiagnostic(pair.Value);
@@ -1703,6 +1713,10 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
                     : $"数据源 {pair.Key} 加载失败，请稍后重试（{pair.Value}）。")
             {
                 IsBusinessState = businessState,
+                SettingsTabId = businessState &&
+                                !string.Equals(settingsTabId, state.ActiveTabId, StringComparison.Ordinal)
+                    ? settingsTabId
+                    : null,
             });
         }
 
