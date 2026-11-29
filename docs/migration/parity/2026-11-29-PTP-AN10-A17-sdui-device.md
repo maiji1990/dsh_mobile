@@ -123,13 +123,36 @@ Models：真实模型列表（HungerG Free、DeepSeek V4.1 Flash 1017、DeepSeek
 - **首次派生时延**：4.2 s（预算后），未达到原 <500 ms 目标；见 §2.3。
 - **Actions**：`opencodeGoAccounts/execute` 不在动词白名单，面板没有动作按钮；未执行任何写操作。
 
-## 3.1 后续修复（`deriverVersion` 2，未上机）
+## 2.6 入参分级复测（`deriverVersion` 2，2026-11-29 22:04）
 
-本页 §2.4 的两条 `gateway/input-invalid` 已在派生期修复：需要真实账号标识的只读端点不再生成 `autoLoad` 源，也不再拿 `""` 硬调；`probe` 的入参从「写满 optional 空串」收敛为 `{"input":{}}`。预期下次上机：
+同一设备、同一插件，重装含分级规则的 Debug 包后复测。缓存按版本自动失效（详情页直接回到「尚未生成原生面板」），重新派生：
 
-- `analytics/read`、`usage/readAccount` 两张红卡消失，Analytics 变成「此页数据需要额外参数」说明页；
-- `usage/read` 仍显示 `opencode-go/usage-unavailable`（未配置 API key，属业务状态，本轮不动）；
-- 首次派生仍约 4 s（`models/probe` 仍是 Tier 1 且最慢），不要把「红卡消失」当成「性能问题已解」。
+```text
+22:04:19.329  plugin_sdui.derive pkg=dsh-opencode-go version=0.5.2 found=True source=derived-dts              diag=- describe=ok:7 endpoints=7 skipped=2 ms=5250
+```
+
+落盘文档（`files/user-data/.dsh/dshmobile/sdui-cache/dsh-opencode-go@0.5.2.json`）：
+
+```text
+deriverVersion: 2
+sources: opencodeGoUsage/read, opencodeGoModels/read, opencodeGoModels/probe, settings
+tabs:    opencodeGoUsage[key_value_list,settings_bridge]
+         opencodeGoModels[list_section,key_value_list]
+         opencodeGoAnalytics[status_banner]
+```
+
+面板现场：
+
+- **两张 `gateway/input-invalid` 红卡消失**（`analytics/read`、`usage/readAccount` 不再自动加载），只剩 1 张 `opencode-go/usage-unavailable`（未配置 API key，业务状态，按设计保留）；
+- Analytics tab 显示「此页数据需要额外参数 / 需要：query.accountRef；当前版本暂不支持按需查询。」（`status_banner`，无假数据）；
+- Models tab 仍渲染真实模型列表；
+- 首次派生 **5250 ms**，与修复前同量级——最慢的 `models/probe` 仍是 Tier 1，红卡消失不代表性能问题已解。
+
+截图：`06_panel_after_tier_gating.png`、`07_analytics_needs_params.png`、`08_models_after_tier_gating.png`。
+
+## 3.1 后续修复（`deriverVersion` 2）
+
+本页 §2.4 的两条 `gateway/input-invalid` 已在派生期修复：需要真实账号标识的只读端点不再生成 `autoLoad` 源，也不再拿 `""` 硬调；`probe` 的入参从「写满 optional 空串」收敛为 `{"input":{}}`。真机复测见 §2.6。
 
 ## 4. 证据文件
 
