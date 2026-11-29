@@ -1,7 +1,9 @@
 # ADR-0028：移除原生终端页与原生插件页
 
 - 状态：已接受（2026-11-17；项目负责人决定 App 不再自带终端页与插件页：插件管理交回 DSH，App 只做运行环境与应用外壳。
-  **终端移除有 Android 17 arm64 真机验收**，插件页移除后的页面复测待做）
+  **终端移除有 Android 17 arm64 真机验收**，插件页移除后的页面复测待做）。**2026-11-29 起「终端页移除」部分由
+  [ADR-0041](0041-native-terminal-termux-port.md) 部分取代**：终端恢复为「更多」内的二级页面，不恢复第四栏；
+  插件页移除与其余决策仍有效。
 - 关联：[ADR-0021](0021-product-ui-material3.md)（产品界面与导航框架；其中「4 栏、含终端栏」部分由本 ADR 取代，其余仍有效）；
   [ADR-0025](0025-terminal-v2-flow-control-and-links.md)（终端 V2，随页面删除失效，留作历史）；
   [ADR-0018](0018-remove-dshbox.md)（App 只剩 C# 实现）、[ADR-0027](0027-remove-bundled-dsh-import-instead.md)
