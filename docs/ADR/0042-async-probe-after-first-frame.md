@@ -1,6 +1,6 @@
 # ADR-0042：只读试跑异步化——先落盘渲染，后台做健康检查
 
-- **状态**：提议（草稿，2026-11-29），未实施；与 [ADR-0043](0043-ondemand-query-for-tier-two-endpoints.md) 二选一，先做 C1a（并发试跑）再决定是否进入本 ADR
+- **状态**：已接受并实施（2026-11-30）；C1a（有界并发 3）与 C1b（落盘后异步探测、页级降级）均落地；**Android 真机待验收**（Honor 安装需指纹确认，本轮未完成安装）
 - **关联**：[ADR-0038](0038-llm-free-sdui-derivation.md)（决策 4 试跑、决策 5 缓存元数据、负面 #6）、[ADR-0039](0039-plugin-detail-first-screen-fast-path.md)（首屏与可观测性）、[ADR-0043](0043-ondemand-query-for-tier-two-endpoints.md)
 - **依据**：`PluginSduiProbe`（单源 4 s / 整体 10 s 预算）、`PluginSduiDerivationService`（同步试跑后才落盘）、`PluginSduiViewModel`（源状态与渲染项）、`PluginSduiStore`（版本化缓存与来源元数据）、`AgentConnectionScope`（应用级作用域）
 - **实测基线**：真机 PTP-AN10 / Android 17，`dsh-opencode-go@0.5.2` 首次派生 **2829 / 5250 / 4194 ms**，面板本身毫秒级可渲染；最慢的是 `opencodeGoModels/probe`（单次接近 4 s 预算）
@@ -49,18 +49,22 @@ describe → .d.ts 补齐 → Derive → Validate → 落盘（来源/版本/哈
 
 ### 2. 全失败的语义改为「页级降级」，不删缓存
 
+**实施细节**：页级横幅为 `SduiStatusBannerRenderItem(tone=danger)` + 一个复用既有 `action_bar` 的「重试」按钮（保留动作 ID `plugin_sdui.retry_probe`，只在渲染层解释，不进入文档 actions）。
+
 - 试跑完成时若 `AllFailed`（全部 rpc 源均为协议/输入错误），`PluginSduiUiState` 置 `ProbeState = Failed`，面板顶部显示**页级**横幅「插件接口当前不可用」+ 「重试」+ 「用浏览器打开」（ADR-0036 出口）；
 - 不删除缓存、不改写文档、不伪造数据；
 - 单个源失败仍按现有逻辑显示在源卡片上（业务状态用中性卡，协议错误用红色卡）；
 - 用户点「重试」只重跑 probe，不重新派生、不重新 describe。
 
-### 3. 探测结果不写入缓存（推荐方案）
+### 3. 探测结果不写入缓存（推荐方案，已按此实施）
 
 - 探测结果只保存在**进程内**的 `PluginProbeState`（按 `<包名>@<版本>` + `generation` 做键），重开面板时后台重新探测；
 - 理由：健康状态有时效性，写进 512 KiB 缓存会让「上次探测成功」掩盖「这次插件崩了」，也会引入新的缓存失效维度；
 - 备选（未采纳）：在文档里增加可选 `probe: { at, status, failures }` 元数据。若后续证明「每次打开都重探」太贵，可再单独立项。
 
 ### 4. 生命周期与竞态
+
+**实施细节**：完成结果在进程内复用 10 分钟（`PluginProbeCoordinator.DefaultCompletedTtl`），`force` 只忽略完成结果、不重复在途任务；DSH 代际变化时清空全部快照。
 
 - **单飞**：同一 `<包名>@<版本>` 同时只有一个探测任务；并发打开/重试复用同一个任务；
 - **失效**：插件版本变化、DSH 重启（`NotifyHostRestarted` 同源）、卸载/禁用时丢弃探测状态；

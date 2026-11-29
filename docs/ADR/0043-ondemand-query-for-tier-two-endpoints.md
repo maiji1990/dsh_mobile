@@ -1,6 +1,6 @@
 # ADR-0043：Tier 2 只读端点的按需查询（表单驱动数据源）
 
-- **状态**：提议（草稿，2026-11-29），未实施；与 [ADR-0042](0042-async-probe-after-first-frame.md) 二选一
+- **状态**：已接受并实施（2026-11-30，`deriverVersion=3`）；**Android 真机待验收**（Honor 安装需指纹确认，本轮未完成安装）
 - **关联**：[ADR-0038](0038-llm-free-sdui-derivation.md)（决策 3 入参分级、决策 4 试跑、决策 6 业务空态）、[ADR-0042](0042-async-probe-after-first-frame.md)、[ADR-0036](0036-in-app-custom-tabs-and-loopback-portal-proxy.md)（WebUI 出口）
 - **依据**：`PluginSduiDeriver`（Tier 2 目前只跳过 + 说明页）、`SduiDataSource.AutoLoad`（字段已存在，默认 true，派生器只发 true）、`SduiEvalContext.Form` / `BuildFormPayload`（既有 `$bind` + `$default` 表单绑定）、`PluginSduiValidator`、`PluginSduiViewModel.SubmitFormAsync`（目前只能提交到 action）、`item_sdui_source_error.xml`
 - **真机依据**：`opencodeGoAnalytics/read`（`query.accountRef` 必填）与 `opencodeGoUsage/readAccount`（`ref` 必填）在分级后显示「此页数据需要额外参数」，用户无法查询
@@ -67,7 +67,7 @@ ADR-0038 的入参分级把只读端点分成 Tier 1/2/3，只有 Tier 1 自动�
 }
 ```
 
-### 2. 派生器（`deriverVersion` 2 → 3）
+### 2. 派生器（`deriverVersion` 2 → 3，已实施）
 
 - 先为 Tier 1 分配 `sources`（≤16）与 `blocks`（≤64）配额，再处理 Tier 2；
 - Tier 2 端点生成**三件套**：手动源 + `action_bar(open_form.submitSource)` + 结果展示块（`key_value_list` / `list_section` / `metric_grid`，按结果 Schema）；
@@ -79,7 +79,7 @@ ADR-0038 的入参分级把只读端点分成 Tier 1/2/3，只有 Tier 1 自动�
 - 仍保留 Tier 2 的说明横幅，但改为挂在表单按钮下方（解释为什么需要填参数）；
 - Tier 3（必填 opaque）维持跳过；只读端点仍然全部过 `PluginRpcEndpointValidator`。
 
-### 3. `PluginSduiValidator` 新规则（fail-closed）
+### 3. `PluginSduiValidator` 新规则（fail-closed，已实施 8 类）
 
 | 编号 | 规则 |
 |---|---|
@@ -95,6 +95,8 @@ ADR-0038 的入参分级把只读端点分成 Tier 1/2/3，只有 Tier 1 自动�
 错误文案沿用「中文原因 + 稳定码后缀」，由现有 `plugin_sdui.derive_invalid` 展示前 3 条。
 
 ### 4. ViewModel 与渲染
+
+**实施细节**：`PendingSduiFormRequest` 增加 `SubmitSourceId`；`SubmitFormAsync` 分支到新 `ExecuteSourceQueryAsync`（物化 `argsTemplate` → 调用只读 RPC → 写回源状态 → 重建渲染项）。表单值仍只在调用栈内。
 
 - 首屏只加载 `AutoLoad == true` 的源；手动源初始为 `Idle`，不触发请求、不报红；
 - `SubmitFormAsync` 增加 `submitSource` 分支：用表单值构造 `form` JSON → 物化目标源的 `argsTemplate` → 调 `InvokePluginRpcAsync` → 成功写 `_sourceData[sourceId]`、失败按 ADR-0038 决策 6 分类（业务/空态 vs 协议错误）→ `RebuildRenderItems`；
