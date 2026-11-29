@@ -86,6 +86,24 @@ internal sealed class RuntimePluginOperations(
             : Outcome<string>.Fail(DshFailureCode.ProtocolMismatch, "plugin_sdui.manifest_missing");
     }
 
+    public async Task<Outcome<IReadOnlyList<PluginDtsSourceFile>>> ReadLocalDtsContractsAsync(
+        string packageName,
+        CancellationToken ct = default)
+    {
+        var result = await runtime.ReadLocalPluginDtsContractsAsync(packageName, ct).ConfigureAwait(false);
+        if (!result.Ok)
+        {
+            return Outcome<IReadOnlyList<PluginDtsSourceFile>>.Fail(
+                MapCode(result.Code),
+                result.Diagnostic ?? result.Code);
+        }
+
+        return Outcome<IReadOnlyList<PluginDtsSourceFile>>.Ok(
+            result.Files
+                .Select(file => new PluginDtsSourceFile(file.RelativePath, file.Content))
+                .ToArray());
+    }
+
     public async Task<Outcome<Unit>> InstallPackageAsync(string packageSpec, CancellationToken ct = default)
     {
         var result = await runtime.InstallProfilePluginAsync(packageSpec, ct).ConfigureAwait(false);
@@ -135,6 +153,8 @@ internal sealed class RuntimePluginOperations(
         GuestPluginService.PackageNotFoundCode => DshFailureCode.Unavailable,
         GuestPluginService.ShippedPackageCode => DshFailureCode.InvalidState,
         GuestPluginService.SduiManifestTooLargeCode => DshFailureCode.InvalidState,
+        GuestPluginService.DtsNotFoundCode => DshFailureCode.Unavailable,
+        GuestPluginService.DtsTooLargeCode => DshFailureCode.InvalidState,
         _ => DshFailureCode.ProcessExited,
     };
 }

@@ -69,6 +69,16 @@ public sealed record GuestLocalSduiManifestResult(
     string? JsonContent = null,
     string? Diagnostic = null);
 
+/// <summary>包内一个 <c>.d.ts</c> 声明文件的只读内容和相对路径（相对包根目录）。</summary>
+public sealed record GuestLocalDtsFile(string RelativePath, string Content);
+
+/// <summary>包内 <c>lib/types/**/*.d.ts</c> 的受控只读读取结果（ADR-0038 输入 B）。</summary>
+public sealed record GuestLocalDtsResult(
+    bool Ok,
+    string Code,
+    IReadOnlyList<GuestLocalDtsFile> Files,
+    string? Diagnostic = null);
+
 /// <summary>
 /// Runtime 侧受控插件管理执行器（PR-07, N-07-01；ADR-0034 增强）：
 /// L0 复用 <c>dsh plugin --profile web list --json --depth 0</c> 与边界内安全符号链接解析补充完整包元信息与本地详情文档；
@@ -101,6 +111,21 @@ public sealed class GuestPluginService
 
     /// <summary>本地 SDUI 清单超过大小上限时的稳定错误码。</summary>
     public const string SduiManifestTooLargeCode = "PLUGIN_SDUI_MANIFEST_TOO_LARGE";
+
+    /// <summary>单次契约派生允许读取的 <c>.d.ts</c> 文件数上限。</summary>
+    public const int MaxLocalDtsFiles = 64;
+
+    /// <summary>单个 <c>.d.ts</c> 文件的字节上限（256 KiB）。</summary>
+    public const int MaxLocalDtsFileBytes = 256 * 1024;
+
+    /// <summary>一次读取的 <c>.d.ts</c> 总字节上限（2 MiB）。</summary>
+    public const long MaxLocalDtsTotalBytes = 2L * 1024 * 1024;
+
+    /// <summary>包内没有可读的 <c>lib/types/**/*.d.ts</c> 时的稳定错误码。</summary>
+    public const string DtsNotFoundCode = "PLUGIN_DTS_NOT_FOUND";
+
+    /// <summary>包内声明文件数量或大小超过上限时的稳定错误码。</summary>
+    public const string DtsTooLargeCode = "PLUGIN_DTS_TOO_LARGE";
 
     /// <summary>目标包随 DSH 层内置发布、不得在 web profile 中覆盖升级时的稳定错误码。</summary>
     public const string ShippedPackageCode = "PLUGIN_SHIPPED_PACKAGE";
@@ -396,6 +421,181 @@ public sealed class GuestPluginService
             false,
             PackageNotFoundCode,
             Diagnostic: "dshmobile.sdui.json not found in local profile or runtime layer");
+    }
+
+    /// <summary>
+    /// ADR-0038 输入 B：在 <c>node_modules</c> 安全边界内只读包内 <c>lib/types/**/*.d.ts</c>。
+    /// 只读取包根下的声明目录，不跟随 import、不联网、不执行包代码；文件数/单文件/总量均限长，
+    /// 任一超限 fail-closed，避免把截断或越界内容交给派生器。
+    /// </summary>
+    public GuestLocalDtsResult ReadLocalDtsContracts(string packageName, CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        var trimmedName = packageName?.Trim();
+        if (!PluginCommandRules.IsValidPackageName(trimmedName))
+        {
+            return new GuestLocalDtsResult(false, RuntimeErrorCodes.BadRequest, [], "invalid package name");
+        }
+
+        var packageSegments = trimmedName!.Split('/');
+        foreach (var nodeModulesDir in new[]
+                 {
+                     WebProfileNodeModulesHostDir(_layout),
+                     DshRuntimeNodeModulesHostDir(_layout),
+                 })
+        {
+            ct.ThrowIfCancellationRequested();
+            var packageRoot = TryResolvePathWithinBoundary(nodeModulesDir, packageSegments, expectDirectory: true);
+            if (packageRoot is null)
+            {
+                continue;
+            }
+
+            var typesDir = TryResolvePathWithinBoundary(packageRoot, ["lib", "types"], expectDirectory: true);
+            if (typesDir is null)
+            {
+                return new GuestLocalDtsResult(
+                    false,
+                    DtsNotFoundCode,
+                    [],
+                    "lib/types/*.d.ts not found in local package");
+            }
+
+            var discovered = new List<(string RelativePath, string FullPath)>();
+            var pending = new Stack<(string Directory, string RelativeDirectory)>();
+            pending.Push((typesDir, "lib/types"));
+            while (pending.Count > 0)
+            {
+                ct.ThrowIfCancellationRequested();
+                var (directory, relativeDirectory) = pending.Pop();
+                DirectoryInfo info;
+                try
+                {
+                    info = new DirectoryInfo(directory);
+                    if (!info.Exists)
+                    {
+                        continue;
+                    }
+
+                    foreach (var file in info.EnumerateFiles("*.d.ts", SearchOption.TopDirectoryOnly))
+                    {
+                        var relativePath = string.Concat(relativeDirectory, "/", file.Name);
+                        var segments = relativePath.Split('/');
+                        // 再按包根边界复核一次，拒绝 lib/types 内部指向包外的文件符号链接。
+                        var resolved = TryResolvePathWithinBoundary(packageRoot, segments, expectDirectory: false);
+                        if (resolved is not null)
+                        {
+                            discovered.Add((relativePath, resolved));
+                        }
+                    }
+
+                    foreach (var subdirectory in info.EnumerateDirectories("*", SearchOption.TopDirectoryOnly))
+                    {
+                        if (subdirectory.LinkTarget is not null ||
+                            subdirectory.Name.StartsWith('.') ||
+                            string.Equals(subdirectory.Name, "node_modules", StringComparison.Ordinal))
+                        {
+                            continue;
+                        }
+
+                        pending.Push((subdirectory.FullName, string.Concat(relativeDirectory, "/", subdirectory.Name)));
+                    }
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    return new GuestLocalDtsResult(
+                        false,
+                        RuntimeErrorCodes.Upstream,
+                        [],
+                        "declaration directory could not be read");
+                }
+            }
+
+            if (discovered.Count == 0)
+            {
+                return new GuestLocalDtsResult(
+                    false,
+                    DtsNotFoundCode,
+                    [],
+                    "no .d.ts files under lib/types");
+            }
+
+            if (discovered.Count > MaxLocalDtsFiles)
+            {
+                return new GuestLocalDtsResult(
+                    false,
+                    DtsTooLargeCode,
+                    [],
+                    "too many .d.ts files under lib/types");
+            }
+
+            discovered.Sort(static (left, right) =>
+            {
+                var leftContracts = string.Equals(
+                    Path.GetFileName(left.RelativePath), "contracts.d.ts", StringComparison.OrdinalIgnoreCase);
+                var rightContracts = string.Equals(
+                    Path.GetFileName(right.RelativePath), "contracts.d.ts", StringComparison.OrdinalIgnoreCase);
+                if (leftContracts != rightContracts)
+                {
+                    return leftContracts ? -1 : 1;
+                }
+
+                var leftDepth = left.RelativePath.Count(character => character == '/');
+                var rightDepth = right.RelativePath.Count(character => character == '/');
+                return leftDepth != rightDepth
+                    ? leftDepth.CompareTo(rightDepth)
+                    : string.CompareOrdinal(left.RelativePath, right.RelativePath);
+            });
+
+            var files = new List<GuestLocalDtsFile>(discovered.Count);
+            long totalBytes = 0;
+            foreach (var (relativePath, fullPath) in discovered)
+            {
+                ct.ThrowIfCancellationRequested();
+                long length;
+                try
+                {
+                    length = new FileInfo(fullPath).Length;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    return new GuestLocalDtsResult(
+                        false,
+                        RuntimeErrorCodes.Upstream,
+                        [],
+                        "declaration file metadata could not be read");
+                }
+
+                totalBytes += length;
+                if (length > MaxLocalDtsFileBytes || totalBytes > MaxLocalDtsTotalBytes)
+                {
+                    return new GuestLocalDtsResult(
+                        false,
+                        DtsTooLargeCode,
+                        [],
+                        "declaration files exceed the read limit");
+                }
+
+                if (!TryReadBoundedUtf8Text(fullPath, MaxLocalDtsFileBytes, out var content))
+                {
+                    return new GuestLocalDtsResult(
+                        false,
+                        RuntimeErrorCodes.Upstream,
+                        [],
+                        "declaration file could not be read");
+                }
+
+                files.Add(new GuestLocalDtsFile(relativePath, content));
+            }
+
+            return new GuestLocalDtsResult(true, RuntimeErrorCodes.Ok, files);
+        }
+
+        return new GuestLocalDtsResult(
+            false,
+            PackageNotFoundCode,
+            [],
+            "package not found in local profile or runtime layer");
     }
 
     /// <summary>解析 <c>dsh plugin list --json --depth 0</c> 的 pnpm JSON 输出，容忍前导告警行。</summary>

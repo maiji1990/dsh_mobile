@@ -93,32 +93,38 @@
     <string name="plugin_detail_webui_action_start">启动 DSH 使完整 WebUI 生效</string>
     <string name="plugin_detail_webui_action_open_browser">在应用内浏览器（Custom Tabs）中打开完整 WebUI</string>
 
-    <!-- 实验性原生插件面板（SDUI，Slice 2A；默认关闭，仅开发者选项显式开启后展示） -->
+    <!-- 实验性原生插件面板（SDUI，ADR-0038 契约派生；零模型依赖，默认关闭，仅开发者选项显式开启后展示） -->
     <string name="plugin_detail_sdui_title">原生插件面板（实验）</string>
-    <string name="plugin_detail_sdui_body">开启实验开关后，可为支持扩展 RPC 的第三方插件提取并原生渲染 SDUI 面板；尚未读取缓存。</string>
+    <string name="plugin_detail_sdui_body">开启实验开关后，可从插件公开接口契约派生并原生渲染 SDUI 面板；尚未读取缓存。</string>
     <string name="plugin_detail_sdui_loading">正在读取 SDUI 缓存…</string>
-    <string name="plugin_detail_sdui_not_generated">尚未生成原生面板缓存。可让 Agent 只读分析该插件后生成，生成过程不会修改插件文件。</string>
+    <string name="plugin_detail_sdui_not_generated">尚未生成原生面板。可从插件接口契约派生；派生只读调用插件接口，不会修改插件文件。</string>
     <string name="plugin_detail_sdui_cached_fmt">已生成原生面板缓存（插件 v%1$s，来源：%2$s）。</string>
     <string name="plugin_detail_sdui_manifest_fmt">插件内置 SDUI 清单可用（插件 v%1$s，来源：%2$s）。</string>
+    <string name="plugin_detail_sdui_derived_fmt">已由接口契约派生原生面板（插件 v%1$s，来源：%2$s）。</string>
+    <string name="plugin_detail_sdui_derived_dts_fmt">已由包内类型声明（.d.ts）派生原生面板（插件 v%1$s）。</string>
     <string name="plugin_detail_sdui_source_cache">版本化缓存</string>
     <string name="plugin_detail_sdui_source_manifest">包内置清单</string>
+    <string name="plugin_detail_sdui_source_derived">契约派生</string>
+    <string name="plugin_detail_sdui_source_derived_dts">包内类型声明（.d.ts）派生</string>
+    <string name="plugin_detail_sdui_err_describe_installed">已安装接口描述组件；重启 DSH 后即可生成原生面板。</string>
+    <string name="plugin_detail_sdui_err_describe_installed_partial">已安装接口描述组件；当前面板由包内类型声明派生，重启 DSH 后可改用接口契约。</string>
     <string name="plugin_detail_sdui_generate_btn">生成原生面板</string>
     <string name="plugin_detail_sdui_open_btn">打开原生面板</string>
-    <string name="plugin_detail_sdui_regen_btn">重新生成</string>
+    <string name="plugin_detail_sdui_regen_btn">重新派生</string>
     <string name="plugin_detail_sdui_clear_btn">清除缓存</string>
-    <string name="plugin_detail_sdui_generating">正在让 Agent 只读分析插件并生成原生面板，可能需要数十秒…</string>
-    <string name="plugin_detail_sdui_generated">原生面板已生成并写入版本化缓存。</string>
+    <string name="plugin_detail_sdui_deriving">正在从插件接口契约派生原生面板…</string>
+    <string name="plugin_detail_sdui_generated">原生面板已派生并写入版本化缓存。</string>
     <string name="plugin_detail_sdui_cleared">已清除该插件的 SDUI 缓存。</string>
     <string name="plugin_detail_sdui_clear_none">没有可清除的 SDUI 缓存。</string>
     <string name="plugin_detail_sdui_open_pending">原生面板页将在下一阶段（Slice 2B）接入。</string>
-    <string name="plugin_detail_sdui_host_required">需先启动 DSH 才能让 Agent 分析插件并生成原生面板。</string>
+    <string name="plugin_detail_sdui_host_required">需先启动 DSH 才能从插件接口契约派生原生面板。</string>
     <string name="plugin_detail_sdui_diagnostic_fmt">诊断：%1$s</string>
-    <string name="plugin_detail_sdui_err_generator_unavailable">生成服务不可用：网关未连接或未声明 Prompt 能力。</string>
-    <string name="plugin_detail_sdui_err_generation_timeout">生成超时，未得到完整文档。</string>
-    <string name="plugin_detail_sdui_err_input_required">Agent 请求用户输入，已取消本轮生成。</string>
-    <string name="plugin_detail_sdui_err_schema_invalid">生成的 SDUI 文档未通过安全校验。</string>
-    <string name="plugin_detail_sdui_err_empty_output">Agent 未返回有效文档。</string>
-    <string name="plugin_detail_sdui_err_manifest_unavailable">未找到可用的 SDUI 清单或缓存，可尝试重新生成。</string>
+    <string name="plugin_detail_sdui_err_describe_unavailable">当前环境不支持自动描述该插件（describe 通道不可用或插件未导出契约），可用浏览器打开插件页面。</string>
+    <string name="plugin_detail_sdui_err_package_not_active">启用插件后可生成原生面板。</string>
+    <string name="plugin_detail_sdui_err_derive_empty">该插件没有可声明的数据或操作。</string>
+    <string name="plugin_detail_sdui_err_derive_invalid">生成的界面定义不完整。</string>
+    <string name="plugin_detail_sdui_err_probe_failed">插件接口当前不可用，已拒绝保存空面板。</string>
+    <string name="plugin_detail_sdui_err_manifest_unavailable">未找到可用的 SDUI 清单或缓存，可尝试重新派生。</string>
     <string name="plugin_detail_sdui_err_invalid_document">SDUI 文档未通过安全校验，已拒绝渲染。</string>
 
     <!-- SDUI 原生面板页（Slice 2B-1：全静态 XML 布局，原生渲染零动态拼装） -->
@@ -127,6 +133,8 @@
     <string name="plugin_sdui_loading">正在加载原生面板…</string>
     <string name="plugin_sdui_source_cache">来源：本地缓存</string>
     <string name="plugin_sdui_source_manifest">来源：插件包内置</string>
+    <string name="plugin_sdui_source_derived">来源：接口契约派生</string>
+    <string name="plugin_sdui_source_derived_dts">来源：包内类型声明（.d.ts）</string>
     <string name="plugin_sdui_feedback_refreshing">正在刷新数据…</string>
     <string name="plugin_sdui_feedback_refreshed">数据已刷新</string>
     <string name="plugin_sdui_more_actions">更多</string>

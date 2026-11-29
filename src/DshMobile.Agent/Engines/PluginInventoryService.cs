@@ -1,3 +1,4 @@
+using DshMobile.Agent.Diagnostics;
 using DshMobile.Agent.Domain;
 
 namespace DshMobile.Agent.Engines;
@@ -14,17 +15,36 @@ public sealed class PluginInventoryService
     private readonly IPluginGateway _pluginGateway;
     private readonly IPluginOperations _operations;
     private readonly IPluginCatalogSearch _catalogSearch;
+    private readonly Action<string>? _note;
+    private readonly bool _cacheEnabled;
     private readonly Lock _restartLock = new();
+    private readonly Lock _cacheLock = new();
+    private Task<Outcome<PluginInventorySnapshotResult>>? _inflightInventory;
+    private PluginInventorySnapshotResult? _cachedInventory;
+    private DateTimeOffset _cachedInventoryAt;
+    private Task<Outcome<SettingsDescribeSnapshotView>>? _inflightSettings;
+    private SettingsDescribeSnapshotView? _cachedSettings;
+    private DateTimeOffset _cachedSettingsAt;
     private bool _requiresDshRestart;
+
+    /// <summary>清单快照的复用窗口：足够覆盖「列表 → 详情」的一次跳转，又不会长时间掩盖插件变更。</summary>
+    private static readonly TimeSpan InventoryCacheTtl = TimeSpan.FromSeconds(30);
+
+    /// <summary><c>settings/describe</c> 快照的复用窗口（与清单同窗口，避免同一页重复调用）。</summary>
+    private static readonly TimeSpan SettingsCacheTtl = TimeSpan.FromSeconds(30);
 
     public PluginInventoryService(
         IPluginGateway pluginGateway,
         IPluginOperations? operations = null,
-        IPluginCatalogSearch? catalogSearch = null)
+        IPluginCatalogSearch? catalogSearch = null,
+        Action<string>? note = null,
+        bool cacheEnabled = false)
     {
         _pluginGateway = pluginGateway ?? throw new ArgumentNullException(nameof(pluginGateway));
         _operations = operations ?? NoopPluginOperations.Instance;
         _catalogSearch = catalogSearch ?? NoopPluginCatalogSearch.Instance;
+        _note = note;
+        _cacheEnabled = cacheEnabled;
     }
 
     /// <summary>当前宿主是否已启用「完整 WebUI 与页面插件兼容模式」（ADR-0034）。</summary>
@@ -42,21 +62,151 @@ public sealed class PluginInventoryService
         }
     }
 
-    /// <summary>宿主完成新一轮启动/握手后清除「需要重启 DSH 生效」标记。</summary>
+    /// <summary>宿主完成新一轮启动/握手后清除「需要重启 DSH 生效」标记，并丢弃旧清单快照。</summary>
     public void NotifyHostRestarted()
     {
         lock (_restartLock)
         {
             _requiresDshRestart = false;
         }
+        InvalidateInventory();
     }
 
-    /// <summary>L0：读取插件运行时清单并可选通过受控 CLI 补充包版本与安装态。</summary>
-    public async Task<Outcome<PluginInventorySnapshotResult>> LoadInventoryAsync(
+    /// <summary>丢弃清单与配置快照；下一次读取重新走网关与 guest CLI。</summary>
+    public void InvalidateInventory()
+    {
+        lock (_cacheLock)
+        {
+            _inflightInventory = null;
+            _cachedInventory = null;
+            _cachedInventoryAt = default;
+            _inflightSettings = null;
+            _cachedSettings = null;
+            _cachedSettingsAt = default;
+        }
+    }
+
+    /// <summary>
+    /// L0（A2）：带 30 秒快照与在途合并的清单读取。调用方取消只结束自己的等待，
+    /// 共享任务继续完成并写入快照，避免一个页面销毁拖垮其他页面的等待。
+    /// </summary>
+    public Task<Outcome<PluginInventorySnapshotResult>> LoadInventoryAsync(
         bool includeCliPackages = true,
         CancellationToken ct = default)
     {
+        if (!_cacheEnabled)
+        {
+            return LoadInventoryCoreAsync(includeCliPackages, ct);
+        }
+        if (!includeCliPackages)
+        {
+            return LoadInventoryCoreAsync(includeCliPackages: false, CancellationToken.None);
+        }
+
+        Task<Outcome<PluginInventorySnapshotResult>> task;
+        lock (_cacheLock)
+        {
+            if (_inflightInventory is not null)
+            {
+                task = _inflightInventory;
+            }
+            else if (_cachedInventory is { } cached &&
+                     DateTimeOffset.UtcNow - _cachedInventoryAt < InventoryCacheTtl)
+            {
+                return Task.FromResult(Outcome<PluginInventorySnapshotResult>.Ok(cached));
+            }
+            else
+            {
+                task = LoadInventoryCoreAsync(includeCliPackages: true, CancellationToken.None);
+                _inflightInventory = task;
+                _ = task.ContinueWith(
+                    completed =>
+                    {
+                        lock (_cacheLock)
+                        {
+                            if (ReferenceEquals(_inflightInventory, completed))
+                            {
+                                _inflightInventory = null;
+                            }
+                            if (completed.Status == TaskStatus.RanToCompletion && completed.Result.IsOk &&
+                                completed.Result.Value is { } snapshot)
+                            {
+                                _cachedInventory = snapshot;
+                                _cachedInventoryAt = DateTimeOffset.UtcNow;
+                            }
+                        }
+                    },
+                    CancellationToken.None,
+                    TaskContinuationOptions.ExecuteSynchronously,
+                    TaskScheduler.Default);
+            }
+        }
+
+        return task.WaitAsync(ct);
+    }
+
+    /// <summary>
+    /// 官方 <c>settings/describe</c> 快照（A3）：清单加载与详情页配置区共用同一份结果，
+    /// 避免同一页面重复一次网关调用。
+    /// </summary>
+    public Task<Outcome<SettingsDescribeSnapshotView>> GetSettingsSnapshotAsync(CancellationToken ct = default)
+    {
+        if (!_cacheEnabled)
+        {
+            return _pluginGateway.DescribeSettingsAsync(ct);
+        }
+
+        Task<Outcome<SettingsDescribeSnapshotView>> task;
+        lock (_cacheLock)
+        {
+            if (_inflightSettings is not null)
+            {
+                task = _inflightSettings;
+            }
+            else if (_cachedSettings is { } cached &&
+                     DateTimeOffset.UtcNow - _cachedSettingsAt < SettingsCacheTtl)
+            {
+                return Task.FromResult(Outcome<SettingsDescribeSnapshotView>.Ok(cached));
+            }
+            else
+            {
+                task = _pluginGateway.DescribeSettingsAsync(CancellationToken.None);
+                _inflightSettings = task;
+                _ = task.ContinueWith(
+                    completed =>
+                    {
+                        lock (_cacheLock)
+                        {
+                            if (ReferenceEquals(_inflightSettings, completed))
+                            {
+                                _inflightSettings = null;
+                            }
+                            if (completed.Status == TaskStatus.RanToCompletion && completed.Result.IsOk &&
+                                completed.Result.Value is { } snapshot)
+                            {
+                                _cachedSettings = snapshot;
+                                _cachedSettingsAt = DateTimeOffset.UtcNow;
+                            }
+                        }
+                    },
+                    CancellationToken.None,
+                    TaskContinuationOptions.ExecuteSynchronously,
+                    TaskScheduler.Default);
+            }
+        }
+
+        return task.WaitAsync(ct);
+    }
+
+    /// <summary>L0 核心：读取插件运行时清单并可选通过受控 CLI 补充包版本与安装态。</summary>
+    private async Task<Outcome<PluginInventorySnapshotResult>> LoadInventoryCoreAsync(
+        bool includeCliPackages = true,
+        CancellationToken ct = default)
+    {
+        // A0：清单加载由 4 个串行来源合并，逐段计时才能判断慢在网关、Bundle 元数据还是 guest CLI。
+        var timing = new StageTimer("plugin_inventory", _note);
         var invOutcome = await _pluginGateway.GetPluginInventoryAsync(ct).ConfigureAwait(false);
+        timing.Mark("gateway");
         if (!invOutcome.IsOk)
         {
             var err = RedactFailure(invOutcome.Error!);
@@ -66,6 +216,7 @@ public sealed class PluginInventoryService
         var inventory = invOutcome.Value!;
         // 非阻塞读取 bundle 元数据：失败或宿主不支持时静默降级，仅用“是否在 profile 中声明”推断可用性。
         var bundleInfoByName = await TryLoadBundleInfoAsync(ct).ConfigureAwait(false);
+        timing.Mark("bundles");
         IReadOnlyList<PluginInstalledPackageView> installed = [];
         string? warning = null;
 
@@ -82,6 +233,8 @@ public sealed class PluginInventoryService
             }
         }
 
+        timing.Mark("cli");
+
         var installedByName = new Dictionary<string, PluginInstalledPackageView>(StringComparer.Ordinal);
         foreach (var pkg in installed)
         {
@@ -90,6 +243,7 @@ public sealed class PluginInventoryService
 
         // 尝试拉取官方 settings/describe 标注可实时配置的插件命名空间（失败或不支持时静默忽略，不阻断清单加载）。
         var configurableNamespaces = await TryLoadConfigurableNamespacesAsync(ct).ConfigureAwait(false);
+        timing.Mark("settings");
         var fullWebUiCompat = _operations.IsFullWebUiCompatEnabled;
         var nativeTrimmedEntryIds = fullWebUiCompat
             ? null
@@ -149,6 +303,7 @@ public sealed class PluginInventoryService
                 IsTrimmedByNativeMode: isTrimmedByNativeMode,
                 HasConfigurableSettings: settingsNamespace is not null,
                 SettingsNamespace: settingsNamespace,
+                BundleName: bundleInfo?.Name,
                 Author: pkgInfo?.Author,
                 License: pkgInfo?.License,
                 HomepageUrl: pkgInfo?.HomepageUrl,
@@ -190,6 +345,7 @@ public sealed class PluginInventoryService
                 IsTrimmedByNativeMode: false,
                 HasConfigurableSettings: false,
                 SettingsNamespace: null,
+                BundleName: bundleInfo?.Name,
                 Author: pkg.Author,
                 License: pkg.License,
                 HomepageUrl: pkg.HomepageUrl,
@@ -213,6 +369,7 @@ public sealed class PluginInventoryService
             return Outcome<PluginMutationResult>.Fail(DshFailureCode.InvalidState, "plugin.invalid_package_spec");
         }
 
+        InvalidateInventory();
         var outcome = await _operations.InstallPackageAsync(trimmed!, ct).ConfigureAwait(false);
         if (!outcome.IsOk)
         {
@@ -239,6 +396,7 @@ public sealed class PluginInventoryService
             return Outcome<PluginMutationResult>.Fail(DshFailureCode.InvalidState, "plugin.protected_package");
         }
 
+        InvalidateInventory();
         var outcome = await _operations.UninstallPackageAsync(trimmed!, ct).ConfigureAwait(false);
         if (!outcome.IsOk)
         {
@@ -270,6 +428,7 @@ public sealed class PluginInventoryService
             return Outcome<PluginMutationResult>.Fail(DshFailureCode.InvalidState, "plugin.protected_entry");
         }
 
+        InvalidateInventory();
         var outcome = await _operations.SetPluginEnabledAsync(trimmedId!, trimmedModule, enabled, ct).ConfigureAwait(false);
         if (!outcome.IsOk)
         {
@@ -415,6 +574,7 @@ public sealed class PluginInventoryService
             return Outcome<PluginMutationResult>.Fail(DshFailureCode.InvalidState, "plugin.invalid_upgrade_version");
         }
 
+        InvalidateInventory();
         var outcome = await _operations
             .UpgradePackageAsync(trimmedPackageName!, trimmedTargetVersion!, ct)
             .ConfigureAwait(false);
@@ -482,7 +642,7 @@ public sealed class PluginInventoryService
     private async Task<HashSet<string>> TryLoadConfigurableNamespacesAsync(CancellationToken ct)
     {
         var namespaces = new HashSet<string>(StringComparer.Ordinal);
-        var describeOutcome = await _pluginGateway.DescribeSettingsAsync(ct).ConfigureAwait(false);
+        var describeOutcome = await GetSettingsSnapshotAsync(ct).ConfigureAwait(false);
         if (!describeOutcome.IsOk || describeOutcome.Value is null)
         {
             return namespaces;

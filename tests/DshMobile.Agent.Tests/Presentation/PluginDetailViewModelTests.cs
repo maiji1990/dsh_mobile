@@ -2,6 +2,7 @@ using System.Text.Json;
 using DshMobile.Agent.Domain;
 using DshMobile.Agent.Engines;
 using DshMobile.Agent.Presentation;
+using Microsoft.Extensions.Time.Testing;
 
 namespace DshMobile.Agent.Tests.Presentation;
 
@@ -71,6 +72,138 @@ public sealed class PluginDetailViewModelTests
         Assert.False(vm.State.CanUninstall);
         Assert.False(vm.State.HasSettings);
         Assert.Equal("@thirdparty/not-installed@1.0.0", vm.State.RecommendedInstallSpec);
+    }
+
+    [Fact]
+    public async Task LoadCatalogAsync_SuccessDetail_IsReusedForFifteenMinutes()
+    {
+        var time = new FakeTimeProvider();
+        var cache = new PluginCatalogCache(timeProvider: time);
+        var gw = new FakeDetailGateway();
+        var ops = new FakeDetailOperations();
+        var catalog = new FakeDetailCatalogSearch();
+        var invService = new PluginInventoryService(gw, ops);
+        await using var vm = new PluginDetailViewModel(gw, invService, ops, catalog, catalogCache: cache);
+
+        await vm.LoadCatalogAsync("@thirdparty/demo-plugin");
+        Assert.Equal(1, catalog.DetailCalls);
+        Assert.Equal("2.0.0", vm.State.LatestCatalogVersion);
+
+        // 15 分钟窗口内直接复用成功详情，不重复请求 registry。
+        await vm.LoadCatalogAsync("@thirdparty/demo-plugin");
+        Assert.Equal(1, catalog.DetailCalls);
+
+        time.Advance(TimeSpan.FromMinutes(15) + TimeSpan.FromSeconds(1));
+        await vm.LoadCatalogAsync("@thirdparty/demo-plugin");
+        Assert.Equal(2, catalog.DetailCalls);
+    }
+
+    [Fact]
+    public async Task LoadCatalogAsync_NpmTimeout_UsesShortNegativeCache_AndRetriesAfterExpiry()
+    {
+        var time = new FakeTimeProvider();
+        var cache = new PluginCatalogCache(
+            failureTtl: TimeSpan.FromSeconds(30),
+            timeProvider: time);
+        var gw = new FakeDetailGateway();
+        var ops = new FakeDetailOperations();
+        var catalog = new FakeDetailCatalogSearch { FailAsTimeout = true };
+        var invService = new PluginInventoryService(gw, ops);
+        await using var vm = new PluginDetailViewModel(gw, invService, ops, catalog, catalogCache: cache);
+
+        await vm.LoadCatalogAsync("@thirdparty/demo-plugin");
+        Assert.Equal(DshFailureCode.Timeout.ToString(), vm.State.FailureCode);
+        Assert.Equal("plugins.catalog_detail_timeout", vm.State.FeedbackDiagnostic);
+        Assert.Equal(1, catalog.DetailCalls);
+
+        // 短 TTL 内命中负缓存：不重复等待 registry，失败仍如实返回。
+        await vm.LoadCatalogAsync("@thirdparty/demo-plugin");
+        Assert.Equal(1, catalog.DetailCalls);
+        Assert.Equal(DshFailureCode.Timeout.ToString(), vm.State.FailureCode);
+        Assert.Equal("plugins.catalog_detail_timeout", vm.State.FeedbackDiagnostic);
+
+        // 过期后允许复查。
+        time.Advance(TimeSpan.FromSeconds(31));
+        await vm.LoadCatalogAsync("@thirdparty/demo-plugin");
+        Assert.Equal(2, catalog.DetailCalls);
+    }
+
+    [Fact]
+    public async Task LoadCatalogAsync_CallerCancellation_DoesNotWriteNegativeCache()
+    {
+        var cache = new PluginCatalogCache();
+        var gw = new FakeDetailGateway();
+        var ops = new FakeDetailOperations();
+        var catalog = new FakeDetailCatalogSearch { CancelOnce = true };
+        var invService = new PluginInventoryService(gw, ops);
+        await using var vm = new PluginDetailViewModel(gw, invService, ops, catalog, catalogCache: cache);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => vm.LoadCatalogAsync("@thirdparty/demo-plugin"));
+
+        Assert.Null(cache.TryGetFailure("@thirdparty/demo-plugin"));
+
+        await vm.LoadCatalogAsync("@thirdparty/demo-plugin");
+        Assert.Equal(2, catalog.DetailCalls);
+        Assert.True(vm.State.IsInstalled);
+    }
+
+    [Fact]
+    public async Task LoadInstalledAsync_PublishesFirstScreen_WhileBundleDocumentIsStillLoading()
+    {
+        var gw = new FakeDetailGateway
+        {
+            BundleDetailResult = new(Found: true, Origin: "bundle", Path: "README.md", Markdown: "# Bundle README"),
+        };
+        var ops = new FakeDetailOperations { LocalDetailMarkdown = "# Local README" };
+        var catalog = new FakeDetailCatalogSearch();
+        var invService = new PluginInventoryService(gw, ops);
+        await using var vm = new PluginDetailViewModel(gw, invService, ops, catalog, catalogCache: new PluginCatalogCache());
+
+        var partial = new TaskCompletionSource<PluginDetailUiState>(TaskCreationOptions.RunContinuationsAsynchronously);
+        vm.StateChanged += state =>
+        {
+            if (state.IsPartial)
+            {
+                partial.TrySetResult(state);
+            }
+        };
+        gw.BundleGate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var load = vm.LoadInstalledAsync("@thirdparty/demo-plugin");
+
+        // 本地包详情（毫秒级）读完后即发布首屏：不再等 bundle / npm。
+        var first = await partial.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.False(first.IsLoading);
+        Assert.True(first.IsInstalled);
+        Assert.Equal("@thirdparty/demo-plugin", first.PackageName);
+        Assert.Equal("# Local README", first.MarkdownDocument);
+        Assert.Equal("local-readme", first.DocumentOrigin);
+        Assert.False(load.IsCompleted);
+
+        gw.BundleGate.SetResult(true);
+        await load.WaitAsync(TimeSpan.FromSeconds(5));
+
+        // 补齐阶段只增量替换文档字段，最终状态不再是「部分」。
+        Assert.False(vm.State.IsPartial);
+        Assert.False(vm.State.IsLoading);
+        Assert.Equal("# Bundle README", vm.State.MarkdownDocument);
+        Assert.Equal("bundle-readme", vm.State.DocumentOrigin);
+    }
+
+    [Fact]
+    public async Task LoadInstalledAsync_SharesSettingsSnapshot_BetweenDetailLoads()
+    {
+        var gw = new FakeDetailGateway();
+        var ops = new FakeDetailOperations { LocalDetailMarkdown = "# README" };
+        var invService = new PluginInventoryService(gw, ops, cacheEnabled: true);
+        await using var vm = new PluginDetailViewModel(gw, invService, ops);
+
+        await vm.LoadInstalledAsync("@thirdparty/demo-plugin");
+        await vm.LoadInstalledAsync("@thirdparty/demo-plugin");
+
+        // 同一 30 秒窗口内两次详情加载共用一份 settings/describe 快照。
+        Assert.Equal(1, gw.SettingsDescribeCalls);
     }
 
     [Fact]
@@ -284,6 +417,8 @@ public sealed class PluginDetailViewModelTests
         public long? LastMutateExpectedRevision { get; private set; }
         public IReadOnlyList<SettingsPathOp>? LastMutateOps { get; private set; }
         public int ReplaceCallCount { get; private set; }
+        public int SettingsDescribeCalls { get; private set; }
+        public TaskCompletionSource<bool>? BundleGate { get; set; }
 
         public override DshCapabilities Capabilities => new(
             Prompt: true,
@@ -340,12 +475,22 @@ public sealed class PluginDetailViewModelTests
             return Task.FromResult(Outcome<IReadOnlyList<PluginBundleInfoView>>.Ok(bundles));
         }
 
-        public override Task<Outcome<PluginBundleDetailView>> ReadBundleDetailAsync(string bundleName, string language, CancellationToken ct = default) =>
-            Task.FromResult(Outcome<PluginBundleDetailView>.Ok(BundleDetailResult));
+        public override async Task<Outcome<PluginBundleDetailView>> ReadBundleDetailAsync(string bundleName, string language, CancellationToken ct = default)
+        {
+            if (BundleGate is { } gate)
+            {
+                await gate.Task.WaitAsync(ct).ConfigureAwait(false);
+            }
 
-        public override Task<Outcome<SettingsDescribeSnapshotView>> DescribeSettingsAsync(CancellationToken ct = default) =>
-            Task.FromResult(Outcome<SettingsDescribeSnapshotView>.Ok(
+            return Outcome<PluginBundleDetailView>.Ok(BundleDetailResult);
+        }
+
+        public override Task<Outcome<SettingsDescribeSnapshotView>> DescribeSettingsAsync(CancellationToken ct = default)
+        {
+            SettingsDescribeCalls++;
+            return Task.FromResult(Outcome<SettingsDescribeSnapshotView>.Ok(
                 new SettingsDescribeSnapshotView(Writable: true, HasDocument: true, [BuildCurrentNsView()])));
+        }
 
         public override Task<Outcome<SettingsNamespaceView>> MutateSettingsAsync(
             string ns,
@@ -510,11 +655,24 @@ public sealed class PluginDetailViewModelTests
             Task.FromResult(Outcome<PluginCatalogSearchResult>.Ok(new PluginCatalogSearchResult([], 0)));
 
         public Outcome<PluginCatalogDetailView>? DetailOutcome { get; set; }
+        public bool FailAsTimeout { get; set; }
+        public bool CancelOnce { get; set; }
         public int DetailCalls { get; private set; }
 
         public Task<Outcome<PluginCatalogDetailView>> GetPackageDetailAsync(string packageName, CancellationToken ct = default)
         {
             DetailCalls++;
+            if (CancelOnce && DetailCalls == 1)
+            {
+                return Task.FromException<Outcome<PluginCatalogDetailView>>(new OperationCanceledException());
+            }
+            if (FailAsTimeout)
+            {
+                return Task.FromResult(Outcome<PluginCatalogDetailView>.Fail(
+                    DshFailureCode.Timeout,
+                    "plugins.catalog_detail_timeout",
+                    retryable: true));
+            }
             if (DetailOutcome is { } predefined)
             {
                 return Task.FromResult(predefined);

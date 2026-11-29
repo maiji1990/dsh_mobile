@@ -5,8 +5,10 @@ using DshMobile.Agent.Domain;
 namespace DshMobile.Agent.Sdui;
 
 /// <summary>
-/// 一次 SDUI 文档加载的结果。<see cref="Source"/> 为 <c>cache</c> 或 <c>manifest</c>，
-/// 失败时 <see cref="DiagnosticKey"/> 给出稳定诊断键，<see cref="ValidationErrors"/> 给出可展示的中文原因。
+/// 一次 SDUI 文档加载的结果。<see cref="Source"/> 为 <c>cache</c> / <c>manifest</c> /
+/// <c>derived-describe</c> / <c>derived-dts</c>；命中版本化缓存时 <see cref="PluginSduiDocument.Source"/>
+/// 保留落盘时的真实派生来源。失败时 <see cref="DiagnosticKey"/> 给出稳定诊断键，
+/// <see cref="ValidationErrors"/> 给出可展示的中文原因。
 /// </summary>
 public sealed record PluginSduiLoadResult(
     bool Found,
@@ -35,6 +37,31 @@ public sealed class PluginSduiStore
     /// <summary>结果来源：包内置清单。</summary>
     public const string ManifestSource = "manifest";
 
+    /// <summary>结果来源：本次由 describe 契约派生（尚未落盘或刚落盘）。</summary>
+    public const string DescribeSource = "derived-describe";
+
+    /// <summary>结果来源：由包内 <c>.d.ts</c> 契约派生（离线兜底，ADR-0038 决策 2 输入 B）。</summary>
+    public const string DtsSource = "derived-dts";
+
+    /// <summary>判断来源值是否属于 ADR-0038 已定义的四种来源。</summary>
+    public static bool IsKnownSource(string? source) =>
+        source is CacheSource or ManifestSource or DescribeSource or DtsSource;
+
+    /// <summary>
+    /// 展示用来源：命中版本化缓存时优先采用文档持久化的真实派生来源；
+    /// legacy 缓存没有元数据（或元数据未知）时回退到调用方来源，再回退到 cache。
+    /// </summary>
+    public static string ResolveDisplaySource(string? resultSource, string? documentSource)
+    {
+        if (string.Equals(resultSource, CacheSource, StringComparison.Ordinal) &&
+            IsKnownSource(documentSource))
+        {
+            return documentSource!;
+        }
+
+        return string.IsNullOrWhiteSpace(resultSource) ? CacheSource : resultSource;
+    }
+
     /// <summary>诊断键：包名非法。</summary>
     public const string InvalidPackageDiagnostic = "plugin_sdui.invalid_package";
 
@@ -52,6 +79,21 @@ public sealed class PluginSduiStore
 
     /// <summary>诊断键：缓存与内置清单均不存在。</summary>
     public const string NotFoundDiagnostic = "plugin_sdui.not_found";
+
+    /// <summary>诊断键：describe 通道不可用（未部署、未启用或包未导出 typert）。</summary>
+    public const string DescribeUnavailableDiagnostic = "plugin_sdui.describe_unavailable";
+
+    /// <summary>诊断键：插件未启用，契约不可读。</summary>
+    public const string PackageNotActiveDiagnostic = "plugin_sdui.package_not_active";
+
+    /// <summary>诊断键：契约可读但没有可展示端点。</summary>
+    public const string DeriveEmptyDiagnostic = "plugin_sdui.derive_empty";
+
+    /// <summary>诊断键：派生文档未通过安全校验。</summary>
+    public const string DeriveInvalidDiagnostic = "plugin_sdui.derive_invalid";
+
+    /// <summary>诊断键：全部 rpc 数据源只读试跑失败（fail-closed，不落盘）。</summary>
+    public const string ProbeFailedDiagnostic = "plugin_sdui.probe_failed";
 
     /// <summary>诊断键：生成文档超出单个缓存文件大小上限。</summary>
     public const string DocumentTooLargeDiagnostic = "plugin_sdui.document_too_large";
@@ -73,6 +115,15 @@ public sealed class PluginSduiStore
 
     /// <summary>实际使用的版本化缓存目录。</summary>
     public string CacheDirectory => _cacheRootDirectory;
+
+    /// <summary>
+    /// ADR-0038 输入 B：读取包内 <c>lib/types/**/*.d.ts</c>。读取边界与限长由宿主侧实现，
+    /// 本方法只转发；未注入运行时桥接时返回稳定 fail-closed。
+    /// </summary>
+    public Task<Outcome<IReadOnlyList<PluginDtsSourceFile>>> ReadLocalDtsContractsAsync(
+        string packageName,
+        CancellationToken ct = default) =>
+        _pluginOperations.ReadLocalDtsContractsAsync(packageName, ct);
 
     /// <summary>
     /// 计算某个包与版本对应的缓存文件绝对路径；包名非法或路径越界时返回 <see langword="null"/>。
@@ -99,9 +150,24 @@ public sealed class PluginSduiStore
     /// 加载插件 SDUI 文档：缓存优先，未命中/损坏/版本不匹配时回退到包内置清单；
     /// 内置清单校验通过后按版本原子写回缓存。任何失败都返回稳定诊断键，绝不伪造文档。
     /// </summary>
-    public async Task<PluginSduiLoadResult> LoadAsync(
+    public Task<PluginSduiLoadResult> LoadAsync(
         string packageName,
         string? pluginVersion = null,
+        CancellationToken ct = default) =>
+        LoadAsync(packageName, pluginVersion, currentContractHash: null, ct: ct);
+
+    /// <summary>
+    /// 带当前契约指纹的缓存加载：仅当缓存自身带有 <c>contractHash</c> 时用于失效判断。
+    /// 纯缓存首屏没有当前契约时必须留空，绝不为此触发 describe、npm 或 guest CLI。
+    /// </summary>
+    /// <param name="packageName">npm 包名。</param>
+    /// <param name="pluginVersion">目标插件版本；缓存键的一部分。</param>
+    /// <param name="currentContractHash">调用方已持有的当前契约指纹；空表示无法比较（legacy 命中照常返回）。</param>
+    /// <param name="ct">取消令牌。</param>
+    public async Task<PluginSduiLoadResult> LoadAsync(
+        string packageName,
+        string? pluginVersion,
+        string? currentContractHash,
         CancellationToken ct = default)
     {
         if (!PluginPackageValidator.IsValidPackageName(packageName))
@@ -115,7 +181,9 @@ public sealed class PluginSduiStore
             var cachePath = TryGetCacheFilePath(packageName, requestedVersion);
             if (cachePath is not null)
             {
-                var cachedDocument = await TryReadCacheAsync(cachePath, packageName, requestedVersion, ct).ConfigureAwait(false);
+                var cachedDocument = await TryReadCacheAsync(
+                        cachePath, packageName, requestedVersion, currentContractHash, ct)
+                    .ConfigureAwait(false);
                 if (cachedDocument is not null)
                 {
                     return new PluginSduiLoadResult(true, cachedDocument, CacheSource);
@@ -151,6 +219,12 @@ public sealed class PluginSduiStore
         {
             return new PluginSduiLoadResult(false, DiagnosticKey: InvalidJsonDiagnostic);
         }
+
+        // 清单是本次读取的物理来源：即便清单 JSON 自带 source/deriverVersion/contractHash，
+        // 也不能冒充派生缓存或触发派生器版本失效。
+        document.Source = ManifestSource;
+        document.DeriverVersion = null;
+        document.ContractHash = null;
 
         var validation = PluginSduiValidator.Validate(document);
         if (!validation.IsValid)
@@ -188,12 +262,28 @@ public sealed class PluginSduiStore
     /// </summary>
     /// <param name="document">待保存的 SDUI 文档。</param>
     /// <param name="expectedPackageName">期望的 npm 包名，必须与文档中的 <c>pluginPackage</c> 完全一致。</param>
+    public Task<PluginSduiLoadResult> SaveGeneratedAsync(
+        PluginSduiDocument document,
+        string expectedPackageName,
+        string? expectedVersion = null,
+        CancellationToken ct = default) =>
+        SaveGeneratedAsync(document, expectedPackageName, expectedVersion, source: null, deriverVersion: null, contractHash: null, ct: ct);
+
+    /// <summary>
+    /// 保存并持久化 ADR-0038 决策 5 的来源元数据。元数据为空时不改写文档已有值。
+    /// </summary>
     /// <param name="expectedVersion">目标版本；为空时使用文档自身的 <c>pluginVersion</c>。</param>
+    /// <param name="source">文档真实来源元数据；为空时不改动文档已有的 source。</param>
+    /// <param name="deriverVersion">派生器版本元数据；为空时不改动文档已有的 deriverVersion。</param>
+    /// <param name="contractHash">中间契约指纹元数据；为空时不改动文档已有的 contractHash。</param>
     /// <param name="ct">取消令牌。</param>
     public async Task<PluginSduiLoadResult> SaveGeneratedAsync(
         PluginSduiDocument document,
         string expectedPackageName,
-        string? expectedVersion = null,
+        string? expectedVersion,
+        string? source,
+        int? deriverVersion,
+        string? contractHash,
         CancellationToken ct = default)
     {
         if (!PluginPackageValidator.IsValidPackageName(expectedPackageName))
@@ -220,6 +310,19 @@ public sealed class PluginSduiStore
                 null,
                 InvalidDocumentDiagnostic,
                 [$"pluginPackage 与目标包名不一致：{document.PluginPackage}。"]);
+        }
+
+        if (!string.IsNullOrWhiteSpace(source))
+        {
+            document.Source = source.Trim();
+        }
+        if (deriverVersion is { } version)
+        {
+            document.DeriverVersion = version;
+        }
+        if (!string.IsNullOrWhiteSpace(contractHash))
+        {
+            document.ContractHash = contractHash.Trim();
         }
 
         var targetVersion = !string.IsNullOrWhiteSpace(expectedVersion)
@@ -298,6 +401,7 @@ public sealed class PluginSduiStore
         string cachePath,
         string packageName,
         string expectedVersion,
+        string? currentContractHash,
         CancellationToken ct)
     {
         try
@@ -320,6 +424,23 @@ public sealed class PluginSduiStore
                 !string.Equals(document.PluginPackage, packageName, StringComparison.Ordinal) ||
                 !string.Equals(document.PluginVersion, expectedVersion, StringComparison.Ordinal) ||
                 !PluginSduiValidator.Validate(document).IsValid)
+            {
+                DeleteQuietly(cachePath);
+                return null;
+            }
+
+            // 元数据失效（ADR-0038 决策 5）：仅当缓存自己带元数据时才判断。
+            // 无元数据的旧缓存不删除、不重写，按 legacy 接受（无法可靠判断它由哪个派生器版本生成）。
+            if (document.DeriverVersion is { } cachedVersion &&
+                cachedVersion != PluginSduiDeriver.DeriverVersion)
+            {
+                DeleteQuietly(cachePath);
+                return null;
+            }
+
+            if (!string.IsNullOrWhiteSpace(currentContractHash) &&
+                !string.IsNullOrWhiteSpace(document.ContractHash) &&
+                !PluginContractFingerprint.IsCurrent(document.ContractHash, currentContractHash))
             {
                 DeleteQuietly(cachePath);
                 return null;

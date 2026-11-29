@@ -32,6 +32,7 @@ public sealed class AgentConnectionScope : IDisposable
     private readonly RuntimePluginOperations _pluginOperations;
     private readonly PluginInventoryService _pluginInventoryService;
     private readonly NpmRegistryPluginSearchService _pluginCatalogSearch;
+    private readonly PluginCatalogCache _catalogCache = new();
     private readonly RuntimeLayout _layout;
     private readonly Action<string> _log;
     private readonly WorkLeaseManager? _leases;
@@ -86,10 +87,12 @@ public sealed class AgentConnectionScope : IDisposable
             restartHostAsync ?? (ct => runtime.RestartWebHostAsync(ct)));
         // 实验性 SDUI：缓存根目录固定为 user-data/.dsh/dshmobile，存储内部再追加 sdui-cache/。
         PluginSduiStore = new PluginSduiStore(Path.Combine(layout.UserDataDir, ".dsh", "dshmobile"), _pluginOperations);
-        // 应用级生成协调器：跨页面复用后台生成任务，页面销毁不再取消在途生成。
-        PluginSduiGenerationCoordinator = new PluginSduiGenerationCoordinator(_gateway, PluginSduiStore, _hiddenStore);
+        // ADR-0038：原生面板改为契约派生（零模型依赖），不再有应用级生成协调器。
+        PluginSduiDerivation = new PluginSduiDerivationService(_gateway, PluginSduiStore, _log);
         _pluginCatalogSearch = new NpmRegistryPluginSearchService();
-        _pluginInventoryService = new PluginInventoryService(_gateway, _pluginOperations, _pluginCatalogSearch);
+        // 生产组合根启用 30 秒清单/配置快照：列表 → 详情不再重复跑 guest CLI 与 settings/describe。
+        _pluginInventoryService = new PluginInventoryService(
+            _gateway, _pluginOperations, _pluginCatalogSearch, log, cacheEnabled: true);
         Plugins = new PluginsViewModel(_gateway, _pluginInventoryService, _pluginCatalogSearch);
         Inbox = new InboxViewModel(_requests, ResolveSessionTitle);
         RequestNotifications = new BackgroundRequestNotificationCoordinator(
@@ -114,20 +117,16 @@ public sealed class AgentConnectionScope : IDisposable
 
     /// <summary>按页面作用域创建插件详情与官方 <c>settings/*</c> 实时配置 ViewModel（ADR-0034）。</summary>
     public PluginDetailViewModel CreatePluginDetailViewModel() =>
-        new(_gateway, _pluginInventoryService, _pluginOperations, _pluginCatalogSearch);
+        new(_gateway, _pluginInventoryService, _pluginOperations, _pluginCatalogSearch, _log, _catalogCache);
 
     /// <summary>实验性插件 SDUI 文档存储（版本化缓存 + 包内置清单回退），供详情页与生成服务共享。</summary>
     public PluginSduiStore PluginSduiStore { get; }
 
     /// <summary>
-    /// 应用级插件 SDUI 生成协调器（第 4 项精修）：以包名为粒度合并并复用后台生成任务，
-    /// 页面销毁不取消生成；回到页面时从快照恢复按钮与结果状态。
+    /// 插件原生面板的契约派生编排（ADR-0038 B4）：缓存 → 内置清单 → <c>sduiDescribe/describe</c> → 派生 →
+    /// 只读试跑 → 版本化缓存。零模型依赖，页面销毁即取消当前派生。
     /// </summary>
-    public PluginSduiGenerationCoordinator PluginSduiGenerationCoordinator { get; }
-
-    /// <summary>按次创建插件 SDUI 文档生成服务；复用同一网关、缓存存储与本机隐藏会话表。</summary>
-    public PluginSduiGeneratorService CreatePluginSduiGeneratorService() =>
-        new(_gateway, PluginSduiStore, _hiddenStore);
+    public PluginSduiDerivationService PluginSduiDerivation { get; }
 
     /// <summary>按页面作用域创建插件 SDUI 渲染 ViewModel；调用方负责释放。</summary>
     public PluginSduiViewModel CreatePluginSduiViewModel() => new(_gateway);
@@ -467,8 +466,6 @@ public sealed class AgentConnectionScope : IDisposable
         _requests.RequestsChanged -= OnRequestsChanged;
         _connection.GenerationChanged -= OnGenerationChanged;
         _stoppingHook.Dispose();
-        // 先取消并收敛所有在途 SDUI 生成，避免作用域释放后仍有后台任务引用网关。
-        PluginSduiGenerationCoordinator.Dispose();
         lock (_leaseSyncGate)
         {
             UpdateLeaseSlot(ref _chatLease, false, WorkLeaseKind.Chat, "chat.turn");
