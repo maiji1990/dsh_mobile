@@ -307,6 +307,8 @@ PR-TERM-0（ADR / 许可 / 钉值）
 
 ### 4.5 PR-TERM-3：Runtime 契约 + Application 会话
 
+> **状态（2026-11-30，PR-TERM-3）**：`N-TERM3-01` ✅（`ITerminalPty` / `TerminalExit`，`ProotPtySession` 实现 `Pid` / `Completion`）；`N-TERM3-02` ✅（Application 侧单读泵 + 256 KiB 有界通道 + 独立 resize 泵；既有 `PtyStream` 已是长驻异步读，无需 `StartNew` 改造）；`N-TERM3-03` ✅（`TerminalSession`：状态机、`WriteAsync` 错误码、`RequestResize`、`CopyViewport`、`ReadLocked`、退出保留屏幕）；`N-TERM3-04` ✅（`TerminalSessions`：`term-N` 单调 id、`终端 N` 清空才重置、上限 4、关闭激活首个幸存者、`CloseAllAsync`）；`N-TERM3-05` ✅（`RuntimeCoordinator.OpenTerminalAsync` 在 `_op` 内确保资产 + spawn、`CloseTerminalAsync`、`Terminals`、`StopAsync` 先关会话）——开放路径为编译验证，真机 spawn 待 PR-TERM-5 Activity 接入；`N-TERM3-06` ✅（Application `Terminal` 12 例）。
+
 | 编号 | 任务 | 落点 | 验收 |
 |---|---|---|---|
 | N-TERM3-01 | `GuestPtySession` 增加 `Completion` / `ExitCode` / `Pid`；`ProotPtySession` 实现 | `RuntimeContracts.cs` / `ProotPtySession.cs` | Fake PTY 测试：正常退出、信号退出、dispose 幂等、无僵尸 |
