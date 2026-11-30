@@ -20,6 +20,7 @@ namespace DshMobile.App.Terminal;
 public sealed class TerminalView : View
 {
     private float _textSizeSp = 12f;
+    private TerminalTheme _theme = TerminalTheme.Dark;
     private static readonly TimeSpan Invalidations = TimeSpan.Zero;
 
     private readonly GestureDetector _gestures;
@@ -34,6 +35,7 @@ public sealed class TerminalView : View
     private int _selectionCaretColumn;
     private int _selectionCaretRow;
     private bool _dragging;
+    private int _draggingHandle; // 0 none, 1 selection start, 2 selection end
     private float _lastY;
 
     public TerminalView(Context context)
@@ -68,6 +70,9 @@ public sealed class TerminalView : View
     public event Action<string>? TextCopied;
 
     public TerminalSession? Session => _session;
+
+    /// <summary>Sticky CTRL from the extra-keys bar: a single typed letter becomes its control code (Ctrl-C = 0x03).</summary>
+    public bool CtrlActive { get; set; }
 
     public void Attach(TerminalSession session)
     {
@@ -152,6 +157,14 @@ public sealed class TerminalView : View
         Invalidate();
     }
 
+    /// <summary>Switches the colour theme (dark / light / OLED); ANSI colours are unchanged.</summary>
+    public void ApplyTheme(TerminalTheme theme)
+    {
+        _theme = theme;
+        _renderer?.ApplyTheme(theme);
+        Invalidate();
+    }
+
     /// <summary>Recomputes the grid for the current view size and forwards it to the session.</summary>
     public void ApplySize()
     {
@@ -220,6 +233,16 @@ public sealed class TerminalView : View
             case MotionEventActions.Down:
                 _lastY = e.GetY();
                 _dragging = false;
+                _draggingHandle = HitTestHandle((int)e.GetX(), (int)e.GetY());
+                if (_draggingHandle != 0)
+                {
+                    return true;
+                }
+
+                return true;
+
+            case MotionEventActions.Move when _selecting && _draggingHandle != 0:
+                MoveSelectionHandle((int)e.GetX(), (int)e.GetY());
                 return true;
 
             case MotionEventActions.Move when _selecting:
@@ -241,6 +264,12 @@ public sealed class TerminalView : View
             }
 
             case MotionEventActions.Up:
+                if (_draggingHandle != 0)
+                {
+                    _draggingHandle = 0;
+                    return true;
+                }
+
                 if (_selecting)
                 {
                     ExtendSelection((int)e.GetX(), (int)e.GetY());
@@ -263,6 +292,14 @@ public sealed class TerminalView : View
     {
         if (string.IsNullOrEmpty(text) || _session is not { } session)
         {
+            return;
+        }
+
+        if (CtrlActive && text.Length == 1 && char.IsAsciiLetter(text[0]))
+        {
+            // Ctrl-A..Ctrl-Z are the printable letter masked with 0x1f (Ctrl-C = 0x03, Ctrl-D = 0x04).
+            var control = (char)(char.ToUpperInvariant(text[0]) & 0x1f);
+            _ = session.WriteAsync(Encoding.UTF8.GetBytes([control]));
             return;
         }
 
@@ -319,6 +356,7 @@ public sealed class TerminalView : View
         }
 
         _renderer = new TerminalRenderer(Context!, _textSizeSp);
+        _renderer.ApplyTheme(_theme);
     }
 
     private void OnSessionChanged(TerminalSession session)
@@ -368,6 +406,50 @@ public sealed class TerminalView : View
         _selectionCaretRow = row;
         Invalidate();
         _actionMode ??= StartActionMode(new SelectionActionMode(this));
+    }
+
+    private int HitTestHandle(int x, int y)
+    {
+        if (!_selecting || _renderer is null)
+        {
+            return 0;
+        }
+
+        var start = _renderer.HandleCenter(SelectionStartColumn(), SelectionStartRow() + _scrollOffset, start: true);
+        var end = _renderer.HandleCenter(SelectionEndColumn(), SelectionEndRow() + _scrollOffset, start: false);
+        var threshold = _renderer.HandleRadius * 1.8f;
+        if (Distance(x, y, start) <= threshold)
+        {
+            return 1;
+        }
+
+        return Distance(x, y, end) <= threshold ? 2 : 0;
+    }
+
+    private static double Distance(int x, int y, (float X, float Y) point) =>
+        Math.Sqrt(Math.Pow(x - point.X, 2) + Math.Pow(y - point.Y, 2));
+
+    private void MoveSelectionHandle(int x, int y)
+    {
+        if (_renderer is null)
+        {
+            return;
+        }
+
+        var column = Math.Clamp(x / _renderer.CellWidth, 0, _renderer.Columns - 1);
+        var row = Math.Clamp(y / _renderer.CellHeight, 0, _renderer.Rows - 1) - _scrollOffset;
+        if (_draggingHandle == 1)
+        {
+            _selectionAnchorColumn = column;
+            _selectionAnchorRow = row;
+        }
+        else
+        {
+            _selectionCaretColumn = column;
+            _selectionCaretRow = row;
+        }
+
+        Invalidate();
     }
 
     private void ExtendSelection(int x, int y)

@@ -978,4 +978,6 @@
     <string name="terminal_key_pgdn">PGDN</string>
     <string name="terminal_key_minus">-</string>
     <string name="terminal_key_pipe">|</string>
+    <string name="terminal_theme">配色</string>
+    <string name="terminal_keys">键栏</string>
 </resources>
