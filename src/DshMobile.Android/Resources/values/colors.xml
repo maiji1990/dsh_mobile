@@ -80,4 +80,9 @@
   <color name="dshm_diff_hunk_bg">#DBEAFE</color>
   <color name="dshm_diff_hunk_fg">#1D4ED8</color>
   <bool name="dshm_light_bars">true</bool>
+    <!-- ADR-0040: 延迟胶囊文字色 -->
+    <color name="dshm_latency_fast_text">#166534</color>
+    <color name="dshm_latency_medium_text">#92400E</color>
+    <color name="dshm_latency_slow_text">#991B1B</color>
+    <color name="dshm_latency_unknown_text">#475569</color>
 </resources>

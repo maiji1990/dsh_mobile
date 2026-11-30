@@ -10,7 +10,7 @@ namespace DshMobile.Runtime.Updates;
 public sealed record VerifiedArtifact(ReleaseArtifact Artifact, string FilePath, string ManifestKeyId, DateTimeOffset ManifestGeneratedAt);
 
 /// <summary>Resume state of a partial download (written before the first byte, so a killed process can resume).</summary>
-public sealed record DownloadJournal(string Sha256, long Size, Uri Url, string? ETag, string? LastModified);
+public sealed record DownloadJournal(string Sha256, long Size, Uri Url, string? ETag, string? LastModified, string? SourceId = null);
 
 /// <summary>
 /// Private on-disk store of release artifacts (vNext PR-04), under <see cref="RuntimeLayout.UpdatesDir"/>
@@ -117,7 +117,7 @@ public sealed partial class ArtifactStore(RuntimeLayout layout)
             var r = doc.RootElement;
             string? Str(string name) => r.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
             return new DownloadJournal(Str("sha256") ?? "", r.TryGetProperty("size", out var s) && s.TryGetInt64(out var n) ? n : -1,
-                Uri.TryCreate(Str("url"), UriKind.Absolute, out var u) ? u : new Uri("about:blank"), Str("etag"), Str("lastModified"));
+                Uri.TryCreate(Str("url"), UriKind.Absolute, out var u) ? u : new Uri("about:blank"), Str("etag"), Str("lastModified"), Str("sourceId"));
         }
         catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException or InvalidOperationException)
         {
@@ -135,6 +135,10 @@ public sealed partial class ArtifactStore(RuntimeLayout layout)
             w.WriteString("sha256", j.Sha256);
             w.WriteNumber("size", j.Size);
             w.WriteString("url", j.Url.AbsoluteUri);
+            if (j.SourceId is not null)
+            {
+                w.WriteString("sourceId", j.SourceId);
+            }
             if (j.ETag is not null)
             {
                 w.WriteString("etag", j.ETag);

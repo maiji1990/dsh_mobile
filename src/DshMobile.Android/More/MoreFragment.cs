@@ -9,6 +9,7 @@ using DshMobile.App.Chats;
 using DshMobile.App.Credentials;
 using DshMobile.App.Developer;
 using DshMobile.App.Inbox;
+using DshMobile.App.Network;
 using DshMobile.App.Plugins;
 using DshMobile.App.Remote;
 using DshMobile.App.RuntimeUi;
@@ -98,6 +99,10 @@ public sealed class MoreFragment : Fragment, ITabRoot, HostQuickControlBottomShe
         _rowRemote = view.FindViewById(Resource.Id.more_row_remote)!;
         Rows.BindNavRow(_rowRemote, Resource.Drawable.ic_cloud, GetString(Resource.String.more_remote),
             subtitle: null, onClick: () => Open(typeof(RemoteActivity)));
+
+        var rowNetwork = view.FindViewById(Resource.Id.more_row_network)!;
+        Rows.BindNavRow(rowNetwork, Resource.Drawable.ic_lan, GetString(Resource.String.more_network),
+            subtitle: null, onClick: () => Open(typeof(NetworkSettingsActivity)));
 
         _rowRuntime = view.FindViewById(Resource.Id.more_row_runtime)!;
         Rows.BindNavRow(_rowRuntime, Resource.Drawable.ic_storage, GetString(Resource.String.more_runtime),

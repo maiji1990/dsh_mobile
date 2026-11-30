@@ -2,6 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
   <!-- Loopback health checks + DSH's own model/API traffic (TASK-004). -->
   <uses-permission android:name="android.permission.INTERNET" />
+  <!-- ADR-0040: default-network callbacks for source re-probing (declaration only; no runtime grant). -->
+  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
   <!--
     ADR-0032: Android 17 (API 37) gates local-network access behind this runtime permission for apps targeting 37+.
     Without it every LAN TCP connection from the app UID - including the PRoot guest's curl/ssh - times out, and

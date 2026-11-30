@@ -85,8 +85,8 @@ public sealed class NpmRegistryPluginSearchService : IPluginCatalogSearch, IDisp
             UriKind.Absolute);
 
         // 防御性主机与协议锁定：杜绝任何非官方 HTTPS 主机请求。
-        if (!string.Equals(requestUri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) ||
-            !string.Equals(requestUri.Host, RegistryHost, StringComparison.OrdinalIgnoreCase))
+        // ADR-0040 决策 8.5：插件搜索/详情/版本检查不走镜像；三处校验收敛到同一个断言，避免出现「第二套可信集合」。
+        if (!IsTrustedRegistryUri(requestUri))
         {
             return Outcome<PluginCatalogSearchResult>.Fail(
                 DshFailureCode.InvalidState,
@@ -219,8 +219,7 @@ public sealed class NpmRegistryPluginSearchService : IPluginCatalogSearch, IDisp
 
         var escapedName = Uri.EscapeDataString(trimmedName!);
         var requestUri = new Uri($"{PackageEndpointBase}/{escapedName}", UriKind.Absolute);
-        if (!string.Equals(requestUri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) ||
-            !string.Equals(requestUri.Host, RegistryHost, StringComparison.OrdinalIgnoreCase))
+        if (!IsTrustedRegistryUri(requestUri))
         {
             return Outcome<PluginCatalogDetailView>.Fail(
                 DshFailureCode.InvalidState,
