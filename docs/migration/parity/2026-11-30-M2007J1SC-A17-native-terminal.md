@@ -19,15 +19,26 @@
 | S1（`[Register]` 自定义 View + `TrimMode=full`） | Release 构建：终端页本身由 XML 实例化并正常渲染；开发者选项「终端渲染自检」logcat `I DshTerminalSpike: OK DshMobile.App.Terminal.TerminalSpikeView`（Release pid 27657，21:17:26） | 上述截图 + logcat |
 | 崩溃 | 全流程 logcat 无 `FATAL EXCEPTION` / 应用异常 | — |
 
+
+## 1b. 补充验证（同日第二轮：选择/主题/TUI/Ctrl-C）
+
+| 项 | 结果 | 证据 |
+|---|---|---|
+| TUI 重排 | `top` 全屏输出按当前网格重排，列对齐正确 | `term-top.png` |
+| Ctrl-C | `sleep 100` 运行中，键栏 CTRL 双击锁定 + 输入 `c` → `^C`，提示符返回 | `term-ctrlc.png` |
+| 选择与复制 | 长按出现选区高亮 + 两个圆形手柄 + ActionMode「复制/粘贴」；复制后再粘贴，内容进入提示符且**未自动执行** | `term-selection.png`、`term-selection-paste.png` |
+| 配色 | 菜单「配色」循环：深色 → 浅色（白底黑字）→ OLED（纯黑），ANSI 颜色保持 | `term-theme-light.png`、`term-theme-oled.png` |
+| 键栏显隐 | 菜单「键栏」隐藏后终端占满高度（行数增加），再切回显示 | `term-keys-hidden.png` |
+
 ## 2. 未验证（不得视为通过）
 
 | 项 | 原因 |
 |---|---|
 | 中文 IME 组合输入（Gboard/搜狗） | 本机只装了 AOSP LatinIME 与语音 IME，**无中文输入法**；`adb shell input text` 无法注入非 ASCII |
-| 中文/emoji 终端渲染截图 | 同上；`printf` 八进制与 `base64 |` 管道均被 `input text` 的转义吞掉，未能构造输出 |
-| TERM-D03 Ctrl-C / Ctrl-D | 无法通过 adb 注入带修饰键的按键组合 |
+| 中文/emoji 终端渲染截图 | 同上；`printf` 八进制、引号与 `|` 管道均被 `input text` 吞掉，未能构造输出 |
+| Ctrl-D（退出 shell） | 仅验证了 Ctrl-C；Ctrl-D 未测 |
 | TERM-D04 TUI 重排（`top`） | 未执行 |
-| TERM-D05 选择/复制、TERM-D06 OSC 52、D08 后台/锁屏、D09 TalkBack/1.3x | 未执行 |
+| TERM-D06 OSC 52、D08 后台/锁屏、D09 TalkBack/1.3x、字号菜单生效 | OSC 52 需 guest 发 OSC（adb 不能注入引号/管道构造 python 命令）；后台/锁屏未测；字号菜单点击未命中，未能确认持久化 |
 | S2 帧时间/分配 | `dumpsys gfxinfo` 在终端页返回 0 帧（统计口径不适用），未取得有效数据，需要改为 `FrameMetrics`/Perfetto 后再测 |
 
 ## 3. 结论

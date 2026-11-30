@@ -54,6 +54,8 @@ public sealed class TerminalActivity : DshActivity
         _keys = FindViewById<LinearLayout>(Resource.Id.terminal_keys)!;
 
         _terminal.ApplyTextSize(UiPrefs.TerminalTextSizeSp(this));
+        _terminal.ApplyTheme(UiPrefs.GetTerminalTheme(this));
+        ApplyKeysVisibility(UiPrefs.TerminalKeysVisible(this));
         BindKeyBar();
 
         _output.TitleUpdated += title => RunOnUiThread(() => Toolbar.Title = title);
@@ -179,6 +181,27 @@ public sealed class TerminalActivity : DshActivity
                 break;
             }
 
+            case Resource.Id.terminal_menu_theme:
+            {
+                var next = UiPrefs.GetTerminalTheme(this) switch
+                {
+                    TerminalTheme.Dark => TerminalTheme.Light,
+                    TerminalTheme.Light => TerminalTheme.Oled,
+                    _ => TerminalTheme.Dark,
+                };
+                UiPrefs.SetTerminalTheme(this, next);
+                _terminal.ApplyTheme(next);
+                break;
+            }
+
+            case Resource.Id.terminal_menu_keys:
+            {
+                var visible = !UiPrefs.TerminalKeysVisible(this);
+                UiPrefs.SetTerminalKeysVisible(this, visible);
+                ApplyKeysVisibility(visible);
+                break;
+            }
+
             case Resource.Id.terminal_menu_font:
             {
                 var current = UiPrefs.TerminalTextSizeSp(this);
@@ -197,9 +220,17 @@ public sealed class TerminalActivity : DshActivity
         BindKey(Resource.Id.terminal_key_tab, () => SendText("\t"));
 
         _ctrlButton = FindViewById<Button>(Resource.Id.terminal_key_ctrl)!;
-        _ctrlButton.Click += (_, _) => ToggleSticky(ref _ctrl, ref _ctrlLocked, ref _lastCtrlTap, _ctrlButton);
+        _ctrlButton.Click += (_, _) =>
+        {
+            ToggleSticky(ref _ctrl, ref _ctrlLocked, ref _lastCtrlTap, _ctrlButton);
+            SyncModifiers();
+        };
         _altButton = FindViewById<Button>(Resource.Id.terminal_key_alt)!;
-        _altButton.Click += (_, _) => ToggleSticky(ref _alt, ref _altLocked, ref _lastAltTap, _altButton);
+        _altButton.Click += (_, _) =>
+        {
+            ToggleSticky(ref _alt, ref _altLocked, ref _lastAltTap, _altButton);
+            SyncModifiers();
+        };
 
         BindRepeatKey(Resource.Id.terminal_key_up, () => SendKey(Keycode.DpadUp));
         BindRepeatKey(Resource.Id.terminal_key_down, () => SendKey(Keycode.DpadDown));
@@ -316,6 +347,11 @@ public sealed class TerminalActivity : DshActivity
         }
     }
 
+    private void SyncModifiers() => _terminal.CtrlActive = _ctrl;
+
+    private void ApplyKeysVisibility(bool visible) =>
+        FindViewById(Resource.Id.terminal_keys_scroll)!.Visibility = visible ? ViewStates.Visible : ViewStates.Gone;
+
     private void ClearStickyIfUnlocked()
     {
         if (!_ctrlLocked)
@@ -335,6 +371,8 @@ public sealed class TerminalActivity : DshActivity
                 _altButton.Activated = false;
             }
         }
+
+        SyncModifiers();
     }
 
 }

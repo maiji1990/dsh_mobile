@@ -1,4 +1,5 @@
 using Android.Content;
+using DshMobile.App.Terminal;
 using AndroidX.AppCompat.App;
 
 namespace DshMobile.App.Ui;
@@ -29,6 +30,42 @@ public static class UiPrefs
     private const string TerminalClipboardKey = "terminal_clipboard_enabled";
 
     private const string TerminalTextSizeKey = "terminal_text_size_sp";
+
+    private const string TerminalThemeKey = "terminal_theme";
+
+    private const string TerminalKeysVisibleKey = "terminal_keys_visible";
+
+    /// <summary>Terminal colour theme (ADR-0041 PR-TERM-5): dark (default), light, OLED black.</summary>
+    public static TerminalTheme GetTerminalTheme(Context context) =>
+        context.GetSharedPreferences(File, FileCreationMode.Private)!.GetString(TerminalThemeKey, "dark") switch
+        {
+            "light" => TerminalTheme.Light,
+            "oled" => TerminalTheme.Oled,
+            _ => TerminalTheme.Dark,
+        };
+
+    public static void SetTerminalTheme(Context context, TerminalTheme theme)
+    {
+        var editor = context.GetSharedPreferences(File, FileCreationMode.Private)!.Edit()!;
+        editor.PutString(TerminalThemeKey, theme switch
+        {
+            TerminalTheme.Light => "light",
+            TerminalTheme.Oled => "oled",
+            _ => "dark",
+        });
+        editor.Apply();
+    }
+
+    /// <summary>Extra-keys bar visibility (default on).</summary>
+    public static bool TerminalKeysVisible(Context context) =>
+        context.GetSharedPreferences(File, FileCreationMode.Private)!.GetBoolean(TerminalKeysVisibleKey, true);
+
+    public static void SetTerminalKeysVisible(Context context, bool visible)
+    {
+        var editor = context.GetSharedPreferences(File, FileCreationMode.Private)!.Edit()!;
+        editor.PutBoolean(TerminalKeysVisibleKey, visible);
+        editor.Apply();
+    }
 
     /// <summary>Terminal font size in sp (ADR-0041 PR-TERM-5: 8..24, default 12).</summary>
     public static float TerminalTextSizeSp(Context context) =>

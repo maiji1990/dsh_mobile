@@ -4,6 +4,8 @@
 状态取值：`未开始` / `接口已定义` / `影子比对中`（旧实现决策、C# 只读比对）/ `C# 默认（待删旧）` / `已完成（旧依赖已删）`。
 “已验证”只写有证据的：`向量`（`tests/TestVectors` 新旧双跑）/ `单测` / `真机`（附日志位置）。
 
+**2026-11-30 · 终端收尾 + 第二轮真机（[ADR-0041](ADR/0041-native-terminal-termux-port.md)）**：新增 Ctrl 字母映射（键栏 CTRL 粘滞/锁定后 a-z → 0x01..0x1a，用于 Ctrl-C/D）、选区手柄（渲染器绘制两个圆形手柄 + 触摸命中拖动）、配色主题（深/浅/OLED，仅默认前景/背景跟随主题，ANSI 颜色不变）与键栏显隐偏好（`UiPrefs.TerminalTheme` / `TerminalKeysVisible`，菜单「配色」「键栏」）。**真机验证**：`top` TUI 重排、Ctrl-C 中断 `sleep 100`、长按选区 + 手柄 + 复制/粘贴（粘贴不自动执行）、浅色/OLED 切换、键栏隐藏后行数增加。**未验证**：字号菜单点击未命中（持久化未确认）、OSC 52 设备端（adb 无法注入引号/管道构造 guest 命令）、后台/锁屏会话、1.3x 字号、宽字符选择。证据见 parity 记录。
+
 **2026-11-30 · PR-TERM-6（第一段）：SSH 交互 shell（[ADR-0045](ADR/0045-ssh-interactive-shell.md)，P1）**：新增 SshShellSession : ITerminalPty——ShellStream 作为字节流、resize 走 SSH window-change（ChangeWindowSize）、Pid = -1、连接中断完成 TerminalExit(null, null, Signaled: true)（UI 显示「已断开」，不伪装 exit 0），dispose 幂等；RemoteSshSession.OpenShell 与 RemoteSshConnector.OpenShellAsync 复用既有 Keystore 身份 + HostKeyPin（未知/变更密钥直接拒绝，不开通道）。**测试**：SshShellSessionTests 5 例。**未做（如实标注）**：远程目标选择 UI 与凭据引用（ADR-0045 非目标，P2）、真实远端 e2e（需远程主机）、端口转发/跳板机。
 
 **2026-11-30 · 原生终端真机证据（M2007J1SC / Android 17）**：Debug + Release（`TrimMode=full`，SHA-256 `BDB578F1B5C9A9CE28356C97414DEBDBCC97167EF68AA42830B166E5B679071F`）真机验证——更多 → 终端入口与返回、`root@localhost:~#` 登录 shell（`whoami`=root）、Gboard 与 adb 输入（`echo` 往返）、`ls --color` 调色板、80 列换行、旋转保留同一会话、`dd` 100 MiB ≈ 13.9 GB/s 无冻结、`stty size` 25×54 与可视网格一致、S1 `[Register]` 自定义 View 在 Release XML inflate 成功（logcat `DshTerminalSpike OK`）、全流程无 FATAL。**未验证（如实标注）**：中文 IME 组合（本机无中文输入法）、TUI（vim/htop）、选择/复制与 OSC 52、Ctrl-C/Ctrl-D、后台/锁屏会话、TalkBack/1.3x 字号、S2 帧时间（`dumpsys gfxinfo` 口径不适用）。证据：`docs/migration/parity/2026-11-30-M2007J1SC-A17-native-terminal.md`。
