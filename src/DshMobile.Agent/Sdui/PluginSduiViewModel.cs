@@ -124,6 +124,18 @@ public sealed record SduiSettingsBridgeFieldRenderItem(string Namespace, PluginC
 public sealed record SduiSourceErrorRenderItem(string SourceId, string DiagnosticKey, string Message) : SduiRenderItem
 {
     public override string ViewType => "source_error";
+
+    /// <summary>
+    /// 业务/空态而非协议错误（未配置凭据、无权限、暂无数据）：宿主用中性样式与可读文案展示，
+    /// 不再显示「数据加载失败」等技术诊断。
+    /// </summary>
+    public bool IsBusinessState { get; init; }
+
+    /// <summary>
+    /// 业务状态可直接前往的配置页签（含 <c>settings_bridge</c> 的 tab）；
+    /// 为空表示没有可跳转的配置页或已在该页，宿主隐藏「去配置」。
+    /// </summary>
+    public string? SettingsTabId { get; init; }
 }
 
 /// <summary>
@@ -227,6 +239,19 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
 {
     /// <summary>诊断键：数据源加载失败。</summary>
     public const string SourceFailedDiagnostic = "sdui.source_failed";
+
+    /// <summary>业务/空态诊断的稳定后缀：允许 business- 前缀，按后缀匹配。</summary>
+    private static readonly string[] BusinessStateSuffixes =
+    [
+        "unavailable",
+        "not-configured",
+        "not_configured",
+        "unauthorized",
+        "forbidden",
+        "empty",
+        "no-data",
+        "no_data",
+    ];
 
     /// <summary>诊断键：settings 数据源目标命名空间不存在。</summary>
     public const string SettingsNamespaceMissingDiagnostic = "sdui.settings_namespace_missing";
@@ -1562,6 +1587,62 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// 业务/空态诊断：&lt;namespace&gt;/&lt;reason&gt; 且 reason 表示未配置/无权限/暂无数据。
+    /// 协议层（gateway/、typert/、transport）与面板自身诊断（plugin_sdui. / sdui.）不计入。
+    /// </summary>
+    private static bool IsBusinessStateDiagnostic(string diagnosticKey)
+    {
+        if (string.IsNullOrWhiteSpace(diagnosticKey))
+        {
+            return false;
+        }
+
+        var key = diagnosticKey.Trim();
+        if (key.StartsWith("gateway/", StringComparison.OrdinalIgnoreCase) ||
+            key.StartsWith("typert/", StringComparison.OrdinalIgnoreCase) ||
+            key.StartsWith("transport", StringComparison.OrdinalIgnoreCase) ||
+            key.StartsWith("plugin_sdui.", StringComparison.OrdinalIgnoreCase) ||
+            key.StartsWith("sdui.", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        return MatchBusinessReason(BusinessReason(key)) is not null;
+    }
+
+    /// <summary>业务状态的中性文案：不展示技术错误码，也不建议“稍后重试”掩盖配置问题。</summary>
+    private static string BusinessStateMessage(string diagnosticKey) =>
+        MatchBusinessReason(BusinessReason(diagnosticKey)) switch
+        {
+            "unauthorized" or "forbidden" => "当前账号没有访问该数据的权限。请检查插件账号权限后重试。",
+            "not-configured" or "not_configured" => "该数据源需要的凭据尚未配置。请先在插件配置中完成设置。",
+            "empty" or "no-data" or "no_data" => "当前没有可显示的数据。",
+            _ => "暂时没有可用数据。可能尚未配置账号，或服务当前不可用。",
+        };
+
+    /// <summary>把 <c>usage-unavailable</c> 这类带业务前缀的 reason 归一为稳定后缀。</summary>
+    private static string? MatchBusinessReason(string reason)
+    {
+        foreach (var suffix in BusinessStateSuffixes)
+        {
+            if (string.Equals(reason, suffix, StringComparison.Ordinal) ||
+                reason.EndsWith(string.Concat("-", suffix), StringComparison.Ordinal))
+            {
+                return suffix;
+            }
+        }
+
+        return null;
+    }
+
+    private static string BusinessReason(string diagnosticKey)
+    {
+        var key = diagnosticKey.Trim();
+        var slash = key.LastIndexOf('/');
+        return (slash >= 0 ? key[(slash + 1)..] : key).ToLowerInvariant();
+    }
+
     private void ApplySettingsView(SettingsNamespaceView view)
     {
         lock (_stateLock)
@@ -1617,12 +1698,26 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
             items.Add(lastActionResult);
         }
 
+        // 业务状态卡可直接跳到同面板的配置页签；没有配置桥或已在该页时不显示入口。
+        var settingsTabId = document.Tabs?
+            .FirstOrDefault(tab => tab.Blocks?.Any(block =>
+                string.Equals(block.Type, SduiBlockTypes.SettingsBridge, StringComparison.Ordinal)) == true)?.Id;
         foreach (var pair in errors.OrderBy(entry => entry.Key, StringComparer.Ordinal))
         {
+            var businessState = IsBusinessStateDiagnostic(pair.Value);
             items.Add(new SduiSourceErrorRenderItem(
                 pair.Key,
                 pair.Value,
-                $"数据源 {pair.Key} 加载失败，请稍后重试（{pair.Value}）。"));
+                businessState
+                    ? BusinessStateMessage(pair.Value)
+                    : $"数据源 {pair.Key} 加载失败，请稍后重试（{pair.Value}）。")
+            {
+                IsBusinessState = businessState,
+                SettingsTabId = businessState &&
+                                !string.Equals(settingsTabId, state.ActiveTabId, StringComparison.Ordinal)
+                    ? settingsTabId
+                    : null,
+            });
         }
 
         var context = new SduiEvalContext

@@ -123,6 +123,56 @@ Models：真实模型列表（HungerG Free、DeepSeek V4.1 Flash 1017、DeepSeek
 - **首次派生时延**：4.2 s（预算后），未达到原 <500 ms 目标；见 §2.3。
 - **Actions**：`opencodeGoAccounts/execute` 不在动词白名单，面板没有动作按钮；未执行任何写操作。
 
+## 2.6 入参分级复测（`deriverVersion` 2，2026-11-29 22:04）
+
+同一设备、同一插件，重装含分级规则的 Debug 包后复测。缓存按版本自动失效（详情页直接回到「尚未生成原生面板」），重新派生：
+
+```text
+22:04:19.329  plugin_sdui.derive pkg=dsh-opencode-go version=0.5.2 found=True source=derived-dts              diag=- describe=ok:7 endpoints=7 skipped=2 ms=5250
+```
+
+落盘文档（`files/user-data/.dsh/dshmobile/sdui-cache/dsh-opencode-go@0.5.2.json`）：
+
+```text
+deriverVersion: 2
+sources: opencodeGoUsage/read, opencodeGoModels/read, opencodeGoModels/probe, settings
+tabs:    opencodeGoUsage[key_value_list,settings_bridge]
+         opencodeGoModels[list_section,key_value_list]
+         opencodeGoAnalytics[status_banner]
+```
+
+面板现场：
+
+- **两张 `gateway/input-invalid` 红卡消失**（`analytics/read`、`usage/readAccount` 不再自动加载），只剩 1 张 `opencode-go/usage-unavailable`（未配置 API key，业务状态，按设计保留）；
+- Analytics tab 显示「此页数据需要额外参数 / 需要：query.accountRef；当前版本暂不支持按需查询。」（`status_banner`，无假数据）；
+- Models tab 仍渲染真实模型列表；
+- 首次派生 **5250 ms**，与修复前同量级——最慢的 `models/probe` 仍是 Tier 1，红卡消失不代表性能问题已解。
+
+截图：`06_panel_after_tier_gating.png`、`07_analytics_needs_params.png`、`08_models_after_tier_gating.png`。
+
+## 2.7 业务/空态中性展示复测（2026-11-29 22:32）
+
+同一面板重新打开后，`opencode-go/usage-unavailable` 不再是红色「数据加载失败（opencode-go/usage-unavailable）」：
+
+```text
+暂无可用数据
+暂时没有可用数据。可能尚未配置账号，或服务当前不可用。
+```
+
+- 容器色为中性 surface（非 errorContainer），标题与正文均无技术错误码；
+- 协议/输入错误（如 `gateway/input-invalid`）仍走红色技术诊断，由 `PluginSduiViewModelTests.InitializeAsync_BusinessStateFailure_RendersNeutralEmptyStateWithSettingsShortcut` 锁定；
+- 截图：`09_business_empty_state.png`。
+
+### 「去配置」跳转复测（22:55）
+
+- Usage tab（本身含 `settings_bridge`）：业务卡**不显示**「去配置」（已在该页）；
+- 切到 Models tab：业务卡显示「去配置」；点击后**切回 Usage tab**，可见「配置 / opencode-go / Enabled …」，按钮消失；
+- 截图：`10_settings_shortcut_on_models.png`、`11_after_settings_jump.png`。
+
+## 3.1 后续修复（`deriverVersion` 2）
+
+本页 §2.4 的两条 `gateway/input-invalid` 已在派生期修复：需要真实账号标识的只读端点不再生成 `autoLoad` 源，也不再拿 `""` 硬调；`probe` 的入参从「写满 optional 空串」收敛为 `{"input":{}}`。真机复测见 §2.6。
+
 ## 4. 证据文件
 
 ```text

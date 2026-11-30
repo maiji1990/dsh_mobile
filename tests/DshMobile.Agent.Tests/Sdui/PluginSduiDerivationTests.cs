@@ -64,23 +64,7 @@ public sealed class PluginSduiDerivationTests : IDisposable
           "method": "read",
           "exportName": "read",
           "description": "Read the current usage snapshot.",
-          "parameters": [
-            {
-              "name": "query",
-              "wire": "query",
-              "source": "json",
-              "required": true,
-              "jsonSchema": {
-                "type": "object",
-                "required": [ "accountRef", "range" ],
-                "properties": {
-                  "accountRef": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
-                  "range": { "type": "string", "enum": [ "today", "7d", "30d", "90d" ] },
-                  "refresh": { "type": "boolean" }
-                }
-              }
-            }
-          ],
+          "parameters": [],
           "result": {
             "type": "object",
             "properties": {
@@ -100,6 +84,28 @@ public sealed class PluginSduiDerivationTests : IDisposable
                   }
                 }
               }
+            }
+          }
+        },
+        {
+          "namespace": "openCodeGoUsage",
+          "method": "readAccount",
+          "exportName": "readAccount",
+          "description": "Read usage for one account.",
+          "parameters": [
+            {
+              "name": "ref",
+              "wire": "ref",
+              "source": "json",
+              "required": true,
+              "jsonSchema": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" }
+            }
+          ],
+          "result": {
+            "type": "object",
+            "properties": {
+              "plan": { "type": "string" },
+              "usedPercent": { "type": "number" }
             }
           }
         },
@@ -197,11 +203,20 @@ public sealed class PluginSduiDerivationTests : IDisposable
         Assert.Equal("opencode-go", document.Sources[2].Namespace);
         Assert.Equal("settings", document.Sources[2].Id);
 
-        // 只读端点的参数模板按 wire 字段生成，绝不猜测业务参数。
-        var usageArgs = document.Sources[1].ArgsTemplate!.Value;
-        Assert.Equal(JsonValueKind.Object, usageArgs.GetProperty("query").ValueKind);
-        Assert.Equal(string.Empty, usageArgs.GetProperty("query").GetProperty("accountRef").GetString());
-        Assert.Equal("today", usageArgs.GetProperty("query").GetProperty("range").GetString());
+        // 无参只读端点不生成参数模板；需要真实账号标识的 readAccount 不自动加载，只记诊断。
+        Assert.Null(document.Sources[1].ArgsTemplate);
+        Assert.DoesNotContain(
+            document.Sources,
+            source => source.Endpoint == "openCodeGoUsage/readAccount");
+        Assert.Contains(
+            derivation.NonFatalDiagnostics,
+            detail => detail.Contains("openCodeGoUsage/readAccount", StringComparison.Ordinal));
+
+        // 外层必填对象、内层全可选（probe 同款）：合成为空对象，绝不写 optional 的假值。
+        var probeArgs = document.Sources[0].ArgsTemplate!.Value;
+        var probeInput = probeArgs.GetProperty("input");
+        Assert.Equal(JsonValueKind.Object, probeInput.ValueKind);
+        Assert.Empty(probeInput.EnumerateObject());
 
         var usageBlocks = document.Tabs[1].Blocks;
         Assert.Equal(SduiBlockTypes.StatusBanner, usageBlocks[0].Type);
@@ -466,6 +481,228 @@ public sealed class PluginSduiDerivationTests : IDisposable
         Assert.False(derivation.IsEmpty);
         Assert.False(derivation.IsValid);
         Assert.Contains(derivation.ValidationErrors, error => error.Contains("pluginPackage", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Deriver_RequiredObjectWithOnlyOptionalInnerProperties_IsAutoLoaded()
+    {
+        var contract = Contract(new PluginContractEndpoint
+        {
+            Namespace = "models",
+            Method = "probe",
+            Parameters =
+            [
+                new PluginContractParameter
+                {
+                    Name = "input",
+                    Wire = "input",
+                    Required = true,
+                    JsonSchema = Parse("""
+                    {
+                      "type": "object",
+                      "properties": {
+                        "baseURL": { "type": "string" },
+                        "refresh": { "type": "boolean" }
+                      }
+                    }
+                    """),
+                },
+            ],
+            Result = Parse("""
+            {
+              "type": "object",
+              "properties": {
+                "items": {
+                  "type": "array",
+                  "items": { "type": "object", "properties": { "id": { "type": "string" } } }
+                }
+              }
+            }
+            """),
+        });
+
+        var derivation = PluginSduiDeriver.Derive(contract);
+
+        Assert.True(derivation.IsValid, string.Join("；", derivation.ValidationErrors));
+        var source = Assert.Single(derivation.Document.Sources);
+        // 外层必填对象、内层全可选：合成为空对象，不写 optional 的空字符串/假布尔值。
+        Assert.Equal("""{"input":{}}""", source.ArgsTemplate!.Value.GetRawText());
+        Assert.Empty(derivation.NonFatalDiagnostics);
+    }
+
+    [Fact]
+    public void Deriver_RequiredEnum_SynthesizesFirstValue()
+    {
+        var contract = Contract(new PluginContractEndpoint
+        {
+            Namespace = "analytics",
+            Method = "read",
+            Parameters =
+            [
+                new PluginContractParameter
+                {
+                    Name = "window",
+                    Wire = "window",
+                    Required = true,
+                    JsonSchema = Parse("""{ "type": "string", "enum": [ "24h", "7d", "30d" ] }"""),
+                },
+            ],
+            Result = Parse("""{ "type": "object", "properties": { "requests": { "type": "number" } } }"""),
+        });
+
+        var derivation = PluginSduiDeriver.Derive(contract);
+
+        Assert.True(derivation.IsValid, string.Join("；", derivation.ValidationErrors));
+        var source = Assert.Single(derivation.Document.Sources);
+        Assert.Equal("""{"window":"24h"}""", source.ArgsTemplate!.Value.GetRawText());
+        Assert.Empty(derivation.NonFatalDiagnostics);
+    }
+
+    [Fact]
+    public void Deriver_RequiredIdentifierWithoutDefault_IsNotAutoLoaded()
+    {
+        var contract = Contract(new PluginContractEndpoint
+        {
+            Namespace = "usage",
+            Method = "readAccount",
+            Parameters =
+            [
+                new PluginContractParameter
+                {
+                    Name = "accountRef",
+                    Wire = "accountRef",
+                    Required = true,
+                    JsonSchema = Parse("""{ "type": "string" }"""),
+                },
+            ],
+            Result = Parse("""{ "type": "object", "properties": { "plan": { "type": "string" } } }"""),
+        });
+
+        var derivation = PluginSduiDeriver.Derive(contract);
+
+        // 整份文档只剩说明页：按空面板处理（derive_empty），但仍保留缺失字段诊断。
+        Assert.True(derivation.IsEmpty);
+        Assert.Empty(derivation.Document.Sources);
+        var tab = Assert.Single(derivation.Document.Tabs);
+        Assert.Contains(
+            tab.Blocks,
+            block => block.Type == SduiBlockTypes.StatusBanner && block.Title == "此页数据需要额外参数");
+        var diagnostic = Assert.Single(derivation.NonFatalDiagnostics);
+        Assert.Contains("accountRef", diagnostic, StringComparison.Ordinal);
+        Assert.Contains("没有默认值", diagnostic, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Deriver_OptionalOpaqueParameter_StillAutoLoads()
+    {
+        var contract = Contract(new PluginContractEndpoint
+        {
+            Namespace = "usage",
+            Method = "read",
+            Parameters =
+            [
+                new PluginContractParameter
+                {
+                    Name = "ref",
+                    Wire = "ref",
+                    Required = false,
+                    Opaque = true,
+                    JsonSchemaError = "codec_has_no_json_schema",
+                },
+            ],
+            Result = Parse("""{ "type": "object", "properties": { "plan": { "type": "string" } } }"""),
+        });
+
+        var derivation = PluginSduiDeriver.Derive(contract);
+
+        Assert.True(derivation.IsValid, string.Join("；", derivation.ValidationErrors));
+        var source = Assert.Single(derivation.Document.Sources);
+        // 可选 opaque 参数调用时省略即可，不降级端点。
+        Assert.Equal("{}", source.ArgsTemplate!.Value.GetRawText());
+        Assert.Empty(derivation.NonFatalDiagnostics);
+    }
+
+    [Fact]
+    public void Deriver_NamespaceWithOnlySkippedEndpoints_KeepsExplainerTab()
+    {
+        var contract = Contract(
+            new PluginContractEndpoint
+            {
+                Namespace = "usage",
+                Method = "readAccount",
+                Parameters =
+                [
+                    new PluginContractParameter
+                    {
+                        Name = "ref",
+                        Wire = "ref",
+                        Required = true,
+                        JsonSchema = Parse("""{ "type": "string" }"""),
+                    },
+                ],
+                Result = Parse("""{ "type": "object", "properties": { "plan": { "type": "string" } } }"""),
+            },
+            new PluginContractEndpoint
+            {
+                Namespace = "analytics",
+                Method = "read",
+                Parameters =
+                [
+                    new PluginContractParameter
+                    {
+                        Name = "query",
+                        Wire = "query",
+                        Required = true,
+                        JsonSchema = Parse("""
+                        {
+                          "type": "object",
+                          "required": [ "accountRef" ],
+                          "properties": { "accountRef": { "type": "string" } }
+                        }
+                        """),
+                    },
+                ],
+                Result = Parse("""{ "type": "object", "properties": { "requests": { "type": "number" } } }"""),
+            },
+            new PluginContractEndpoint
+            {
+                Namespace = "models",
+                Method = "read",
+                Result = Parse(""""
+                {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": { "type": "object", "properties": { "id": { "type": "string" } } }
+                    }
+                  }
+                }
+                """"),
+            });
+
+        var derivation = PluginSduiDeriver.Derive(contract);
+
+        Assert.True(derivation.IsValid, string.Join("；", derivation.ValidationErrors));
+        Assert.False(derivation.IsEmpty);
+        var source = Assert.Single(derivation.Document.Sources);
+        Assert.Equal("models/read", source.Endpoint);
+
+        // 只有 settings/模型这类内容时，两个被跳过的 namespace 仍保留说明页，而不是静默消失。
+        Assert.Equal(3, derivation.Document.Tabs.Count);
+        var explainerTabs = derivation.Document.Tabs
+            .Where(tab => tab.Blocks.Any(
+                block => block.Type == SduiBlockTypes.StatusBanner && block.Title == "此页数据需要额外参数"))
+            .ToArray();
+        Assert.Equal(2, explainerTabs.Length);
+        Assert.Equal(2, derivation.NonFatalDiagnostics.Count);
+    }
+
+    [Fact]
+    public void Deriver_VersionIsPinnedToTwo_ForCacheInvalidation()
+    {
+        // 缓存按 deriverVersion 失效；规则变更必须改这里并同步 ADR/黄金向量。
+        Assert.Equal(2, PluginSduiDeriver.DeriverVersion);
     }
 
     [Fact]
@@ -759,8 +996,9 @@ public sealed class PluginSduiDerivationTests : IDisposable
 
         Assert.True(result.Found);
         Assert.Equal(PluginSduiStore.DescribeSource, result.Source);
-        var diagnostic = Assert.Single(result.ValidationErrors!);
-        Assert.Contains("只读试跑失败", diagnostic, StringComparison.Ordinal);
+        Assert.Contains(
+            result.ValidationErrors!,
+            detail => detail.Contains("只读试跑失败", StringComparison.Ordinal));
         Assert.True(File.Exists(store.TryGetCacheFilePath(PackageName, PackageVersion)!));
     }
 
@@ -810,32 +1048,24 @@ public sealed class PluginSduiDerivationTests : IDisposable
             new[] { "opencodeGoModels", "opencodeGoUsage", "opencodeGoAnalytics" },
             result.Document.Tabs.Select(tab => tab.Label).ToArray());
 
-        // 只读试跑只打只读端点，且绝不执行 execute / exportCsv 这类动作。
+        // 只读试跑只打「入参可确定性合成」的只读端点；需要账号标识的端点被静态拦截，绝不空参硬调。
         Assert.Equal(
             new[]
             {
                 "opencodeGoModels/read",
                 "opencodeGoModels/probe",
                 "opencodeGoUsage/read",
-                "opencodeGoUsage/readAccount",
-                "opencodeGoAnalytics/read",
             },
             gateway.RpcEndpoints.ToArray());
 
-        // describe 的 wire 是权威；.d.ts 只补 Schema，并据此生成可确定默认值。
-        var readAccount = Assert.Single(
+        // 需要真实账号标识的端点不生成 autoLoad 源；.d.ts 补齐的 Schema 让 probe 合成为空对象。
+        Assert.DoesNotContain(
             result.Document.Sources,
-            source => source.Endpoint == "opencodeGoUsage/readAccount");
-        var reference = readAccount.ArgsTemplate!.Value.GetProperty("ref");
-        Assert.Equal(JsonValueKind.String, reference.ValueKind);
-        Assert.Equal(string.Empty, reference.GetString());
-
-        var analytics = Assert.Single(
-            result.Document.Sources,
-            source => source.Endpoint == "opencodeGoAnalytics/read");
-        var query = analytics.ArgsTemplate!.Value.GetProperty("query");
-        Assert.Equal(string.Empty, query.GetProperty("accountRef").GetString());
-        Assert.Equal("today", query.GetProperty("range").GetString());
+            source => source.Endpoint is "opencodeGoUsage/readAccount" or "opencodeGoAnalytics/read");
+        Assert.Contains(
+            result.ValidationErrors!,
+            detail => detail.Contains("opencodeGoUsage/readAccount", StringComparison.Ordinal) ||
+                      detail.Contains("opencodeGoAnalytics/read", StringComparison.Ordinal));
 
         var cachePath = store.TryGetCacheFilePath(PackageName, PackageVersion);
         Assert.NotNull(cachePath);
@@ -890,7 +1120,7 @@ public sealed class PluginSduiDerivationTests : IDisposable
     }
 
     [Fact]
-    public void Deriver_OpaqueParameter_IsNotPutIntoArgsTemplate()
+    public void Deriver_RequiredOpaqueParameter_SkipsEndpointInsteadOfEmptyArgs()
     {
         var contract = new PluginContract
         {
@@ -921,9 +1151,16 @@ public sealed class PluginSduiDerivationTests : IDisposable
 
         var derivation = PluginSduiDeriver.Derive(contract);
 
-        Assert.True(derivation.IsValid, string.Join("；", derivation.ValidationErrors));
-        var source = Assert.Single(derivation.Document.Sources);
-        Assert.Null(source.ArgsTemplate);
+        // 必填参数没有可读 Schema：不生成 autoLoad 源，也不留一个拿空参硬调的假数据源。
+        Assert.True(derivation.IsEmpty);
+        Assert.Empty(derivation.Document.Sources);
+        var tab = Assert.Single(derivation.Document.Tabs);
+        Assert.Contains(
+            tab.Blocks,
+            block => block.Type == SduiBlockTypes.StatusBanner && block.Title == "此页数据需要额外参数");
+        Assert.Contains(
+            derivation.NonFatalDiagnostics,
+            detail => detail.Contains("缺少可读 Schema", StringComparison.Ordinal));
     }
 
     [Fact]
