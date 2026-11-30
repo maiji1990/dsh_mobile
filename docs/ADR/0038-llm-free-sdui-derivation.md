@@ -184,6 +184,11 @@ Host 侧新增只读能力 `sduiDescribe/describe`（Host-only Cordis 插件，`
 | `plugin_sdui.derive_empty` | 契约可读但没有可展示端点 | 该插件没有可声明的数据或操作 |
 | `plugin_sdui.derive_invalid` | 派生文档未过校验 | 生成的界面定义不完整（含前 3 条校验错误） |
 | `plugin_sdui.probe_failed` | 全部数据源试跑失败 | 插件接口当前不可用 |
+| `<插件命名空间>/*-unavailable` / `*-not-configured` / `*-unauthorized` / `*-empty` | 插件自身报告的业务/空态（未配置凭据、无权限、暂无数据），不是契约或协议错误 | 中性卡片「暂无可用数据」+ 可读解释（不展示技术错误码，不再显示红色「数据加载失败」） |
+
+业务/空态判定按诊断键**后缀**匹配（`usage-unavailable` 也算），协议层（`gateway/`、`typert/`、`transport`）与面板自身诊断（`plugin_sdui.` / `sdui.`）保持技术展示；实现复用既有 `SduiSourceErrorRenderItem` 与错误卡布局，只切换标题、容器色与一个静态「去配置」按钮，**不新增 ViewType**。
+
+「去配置」指向文档中**含 `settings_bridge` 的页签**（ViewModel 在渲染项里给出 `SettingsTabId`），点击调用 `SelectTab` 切页；没有配置桥或已经在该页时不显示，避免无效跳转。协议错误卡不提供该入口。
 
 所有失败都必须可见、可重试，且提供「用浏览器打开」。
 
@@ -269,7 +274,7 @@ Host 侧新增只读能力 `sduiDescribe/describe`（Host-only Cordis 插件，`
 - **面板生成**：`dsh-opencode-go@0.5.2` 派生 `source=derived-dts`、3 tab、5 个只读 rpc 源 + settings；首次派生 **2.8–5.7 s**（预算后 **4.2 s**）。
 - **按端点降级**：
   - 分级前（`deriverVersion` 1）：`analytics/read` 与 `usage/readAccount` 返回 `gateway/input-invalid`、`usage/read` 返回业务错误 `opencode-go/usage-unavailable`，面板照常渲染；
-  - 分级后（`deriverVersion` 2，重装复测）：两个需要账号标识的端点被**静态跳过**（`skipped=2`），两张 `gateway/input-invalid` 红卡消失；Analytics tab 显示「此页数据需要额外参数 / 需要：query.accountRef」说明页；只剩 `usage-unavailable` 一张业务状态卡；Models tab 仍渲染真实模型列表。
+  - 分级后（`deriverVersion` 2，重装复测）：两个需要账号标识的端点被**静态跳过**（`skipped=2`），两张 `gateway/input-invalid` 红卡消失；Analytics tab 显示「此页数据需要额外参数 / 需要：query.accountRef」说明页；`usage-unavailable` 进一步改为中性「暂无可用数据」卡（非红色、无错误码），卡内「去配置」在非配置页签显示、点击切到配置页签后隐藏；Models tab 仍渲染真实模型列表。
 - **来源持久化**：重进详情页显示「已生成原生面板缓存（插件 v0.5.2，来源：包内类型声明（.d.ts）派生）」；缓存 JSON 带 `source/deriverVersion/contractHash`。
 - **缓存版本失效**：升级到 `deriverVersion=2` 后，真机旧缓存自动失效，详情页回到「尚未生成原生面板」并重建为 4 个数据源（usage/read、models/read、models/probe、settings）。
 - **未验**：飞行模式（B-2）、无契约插件的诊断路径（B-4）、密码/表单掩码（B-5，本面板无此类字段）。

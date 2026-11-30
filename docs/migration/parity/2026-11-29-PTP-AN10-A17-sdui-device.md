@@ -150,6 +150,25 @@ tabs:    opencodeGoUsage[key_value_list,settings_bridge]
 
 截图：`06_panel_after_tier_gating.png`、`07_analytics_needs_params.png`、`08_models_after_tier_gating.png`。
 
+## 2.7 业务/空态中性展示复测（2026-11-29 22:32）
+
+同一面板重新打开后，`opencode-go/usage-unavailable` 不再是红色「数据加载失败（opencode-go/usage-unavailable）」：
+
+```text
+暂无可用数据
+暂时没有可用数据。可能尚未配置账号，或服务当前不可用。
+```
+
+- 容器色为中性 surface（非 errorContainer），标题与正文均无技术错误码；
+- 协议/输入错误（如 `gateway/input-invalid`）仍走红色技术诊断，由 `PluginSduiViewModelTests.InitializeAsync_BusinessStateFailure_RendersNeutralEmptyStateWithSettingsShortcut` 锁定；
+- 截图：`09_business_empty_state.png`。
+
+### 「去配置」跳转复测（22:55）
+
+- Usage tab（本身含 `settings_bridge`）：业务卡**不显示**「去配置」（已在该页）；
+- 切到 Models tab：业务卡显示「去配置」；点击后**切回 Usage tab**，可见「配置 / opencode-go / Enabled …」，按钮消失；
+- 截图：`10_settings_shortcut_on_models.png`、`11_after_settings_jump.png`。
+
 ## 3.1 后续修复（`deriverVersion` 2）
 
 本页 §2.4 的两条 `gateway/input-invalid` 已在派生期修复：需要真实账号标识的只读端点不再生成 `autoLoad` 源，也不再拿 `""` 硬调；`probe` 的入参从「写满 optional 空串」收敛为 `{"input":{}}`。真机复测见 §2.6。
