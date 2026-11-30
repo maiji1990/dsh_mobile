@@ -1,32 +1,37 @@
 namespace DshMobile.Core.Terminal;
 
 /// <summary>
-/// Display width of a code point: 0 for combining/format/control characters, 2 for East Asian Wide/Fullwidth, 1 else.
+/// Display width of a code point, matching Termux's <c>WcWidth</c> (Unicode 15): 0 for zero-width/control characters,
+/// 2 for East Asian Wide/Fullwidth, 1 otherwise. Tables in <see cref="WcWidthTables"/> are generated from upstream.
 /// </summary>
-/// <remarks>
-/// PR-TERM-1 ships a compact range table that covers the cases the screen buffer needs (CJK, emoji, combining marks).
-/// PR-TERM-2 replaces it with the full Unicode 15 table and the pinned <c>WcWidthTest</c> set (ADR-0041 task N-TERM2-01).
-/// </remarks>
 public static class WcWidth
 {
     public static int Width(int codePoint)
     {
-        if (codePoint < 0)
+        // Upstream treats these explicit format characters as zero width before consulting the tables.
+        if (codePoint == 0
+            || codePoint == 0x034F
+            || (codePoint >= 0x200B && codePoint <= 0x200F)
+            || codePoint == 0x2028
+            || codePoint == 0x2029
+            || (codePoint >= 0x202A && codePoint <= 0x202E)
+            || (codePoint >= 0x2060 && codePoint <= 0x2063))
         {
             return 0;
         }
 
-        if (codePoint < 0x20 || (codePoint >= 0x7f && codePoint < 0xa0))
+        // C0/C1 controls are reported as 0 (upstream's Termux change from wcwidth's -1).
+        if (codePoint < 32 || (codePoint >= 0x7F && codePoint < 0xA0))
         {
             return 0;
         }
 
-        if (IsZeroWidth(codePoint))
+        if (WcWidthTables.InTable(WcWidthTables.ZeroWidth, codePoint))
         {
             return 0;
         }
 
-        return IsWide(codePoint) ? 2 : 1;
+        return WcWidthTables.InTable(WcWidthTables.WideEastAsian, codePoint) ? 2 : 1;
     }
 
     /// <summary>Width of the code point starting at <paramref name="index"/> (surrogate pairs are consumed).</summary>
@@ -42,34 +47,38 @@ public static class WcWidth
         return Width(c);
     }
 
-    private static bool IsZeroWidth(int cp) => cp is >= 0x0300 and <= 0x036f
-        or >= 0x0483 and <= 0x0489
-        or >= 0x0591 and <= 0x05bd or 0x05bf or >= 0x05c1 and <= 0x05c2 or >= 0x05c4 and <= 0x05c5 or 0x05c7
-        or >= 0x0610 and <= 0x061a or >= 0x064b and <= 0x065f or 0x0670 or >= 0x06d6 and <= 0x06dc
-        or >= 0x06df and <= 0x06e4 or >= 0x06e7 and <= 0x06e8 or >= 0x06ea and <= 0x06ed
-        or 0x0711 or >= 0x0730 and <= 0x074a or >= 0x07a6 and <= 0x07b0 or >= 0x07eb and <= 0x07f3
-        or >= 0x0900 and <= 0x0902 or 0x093a or 0x093c or >= 0x0941 and <= 0x0948 or 0x094d
-        or >= 0x0951 and <= 0x0954 or >= 0x1ab0 and <= 0x1aff or >= 0x1dc0 and <= 0x1dff
-        or >= 0x200b and <= 0x200f or >= 0x202a and <= 0x202e or >= 0x2060 and <= 0x2064
-        or >= 0x20d0 and <= 0x20f0 or >= 0xfe00 and <= 0xfe0f or >= 0xfe20 and <= 0xfe2f or 0xfeff
-        or >= 0xe0100 and <= 0xe01ef;
+    /// <summary>How many zero-width characters (combining marks etc.) the slice contains, as upstream counts them.</summary>
+    public static int ZeroWidthCharsCount(char[] text, int start, int end)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        if (start < 0 || start >= text.Length)
+        {
+            return 0;
+        }
 
-    private static bool IsWide(int cp) => cp is >= 0x1100 and <= 0x115f
-        or 0x2329 or 0x232a
-        or >= 0x2e80 and <= 0x303e
-        or >= 0x3041 and <= 0x33ff
-        or >= 0x3400 and <= 0x4dbf
-        or >= 0x4e00 and <= 0x9fff
-        or >= 0xa000 and <= 0xa4cf
-        or >= 0xa960 and <= 0xa97f
-        or >= 0xac00 and <= 0xd7a3
-        or >= 0xf900 and <= 0xfaff
-        or >= 0xfe10 and <= 0xfe19
-        or >= 0xfe30 and <= 0xfe6f
-        or >= 0xff00 and <= 0xff60
-        or >= 0xffe0 and <= 0xffe6
-        or >= 0x1b000 and <= 0x1b001
-        or >= 0x1f300 and <= 0x1f64f
-        or >= 0x1f900 and <= 0x1f9ff
-        or >= 0x20000 and <= 0x3fffd;
+        var count = 0;
+        for (var i = start; i < end && i < text.Length;)
+        {
+            if (char.IsHighSurrogate(text[i]) && i + 1 < text.Length)
+            {
+                if (Width(char.ConvertToUtf32(text[i], text[i + 1])) <= 0)
+                {
+                    count++;
+                }
+
+                i += 2;
+            }
+            else
+            {
+                if (Width(text[i]) <= 0)
+                {
+                    count++;
+                }
+
+                i++;
+            }
+        }
+
+        return count;
+    }
 }
