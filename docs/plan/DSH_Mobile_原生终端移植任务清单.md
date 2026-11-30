@@ -355,6 +355,8 @@ PR-TERM-0（ADR / 许可 / 钉值）
 
 ### 4.8 PR-TERM-6：SSH 交互 shell（P1，独立评审）
 
+> **状态（2026-11-30，PR-TERM-6 第一段）**：N-TERM6-01 ✅ [ADR-0045](../ADR/0045-ssh-interactive-shell.md)（复用 ADR-0012/0013 安全栈、主机密钥固定、私钥不导出、断开语义、非目标）。N-TERM6-02 ✅ SshShellSession : ITerminalPty（ShellStream + ChangeWindowSize，Pid = -1，断开完成 TerminalExit(null, null, Signaled: true) 而不是 exit 0）+ RemoteSshConnector.OpenShellAsync（主机密钥拒绝/认证失败返回稳定码，不开通道）。N-TERM6-03 ⏳ 远程目标选择 UI 与凭据引用未做（按 ADR-0045 非目标，P2）。N-TERM6-04 部分——SshShellSessionTests 5 例（resize 转发、拒绝非正尺寸、断开语义、无本地 pid、dispose 幂等）；**真实远端 e2e 未执行**（需可连的远程主机与已固定指纹）。
+
 | 编号 | 任务 | 落点 | 验收 |
 |---|---|---|---|
 | N-TERM6-01 | 安全与范围 ADR 补充（ADR-0012/0013 或 0041 附录）：主机密钥固定、禁导出私钥、租约与断线语义 | docs | 规则 11 不变 |
