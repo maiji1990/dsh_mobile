@@ -1,3 +1,4 @@
+using DshMobile.Application.Network;
 using DshMobile.Application.Runtime;
 using DshMobile.Application.Shadow;
 using DshMobile.Runtime;
@@ -37,6 +38,33 @@ public static class ServiceCollectionExtensions
     }
 
     /// <summary>
+    /// Multi-source network layer (ADR-0040): config store, prober, selection and the settings coordinator. Call after
+    /// <see cref="AddDshMobileApplication"/> (it needs <see cref="RuntimeLayout"/>, <see cref="TimeProvider"/> and the log).
+    /// </summary>
+    public static IServiceCollection AddDshMobileNetwork(this IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        services.AddSingleton(sp => new DshMobile.Runtime.Network.SourceConfigStore(sp.GetRequiredService<RuntimeLayout>()));
+        services.AddSingleton(sp => new DshMobile.Runtime.Network.SourceLatencyProber(
+            proxyProvider: () => sp.GetRequiredService<DshMobile.Runtime.Network.SourceConfigStore>().Read().Config.Proxy,
+            time: sp.GetRequiredService<TimeProvider>()));
+        services.AddSingleton(sp => new DshMobile.Runtime.Network.SourceSelectionService(
+            sp.GetRequiredService<DshMobile.Runtime.Network.SourceLatencyProber>(),
+            sp.GetRequiredService<DshMobile.Runtime.Network.SourceConfigStore>(),
+            sp.GetRequiredService<TimeProvider>(),
+            line => sp.GetRequiredService<IDiagnosticsLog>().Note(line)));
+        services.AddSingleton(sp => new NetworkSettingsCoordinator(
+            sp.GetRequiredService<DshMobile.Runtime.Network.SourceConfigStore>(),
+            sp.GetRequiredService<DshMobile.Runtime.Network.SourceSelectionService>(),
+            sp.GetRequiredService<RuntimeLayout>(),
+            sp.GetRequiredService<TimeProvider>(),
+            line => sp.GetRequiredService<IDiagnosticsLog>().Note(line)));
+        services.AddSingleton<DshMobile.Runtime.Updates.ISourceChainProvider>(sp =>
+            sp.GetRequiredService<DshMobile.Runtime.Network.SourceSelectionService>());
+        return services;
+    }
+
+    /// <summary>
     /// Read-only release discovery (vNext PR-02, ADR-0022): <see cref="Updates.UpdateChecker"/> over the built-in trust
     /// (<see cref="DshMobile.Runtime.Updates.ReleaseTrust.BuiltIn"/>) and the fixed channel URLs of
     /// <see cref="DshMobile.Runtime.Updates.ReleaseEndpoints"/>, fetched anonymously with <paramref name="http"/>.
@@ -61,12 +89,21 @@ public static class ServiceCollectionExtensions
     /// update store and <see cref="Updates.UpdateCoordinator"/>. <paramref name="downloadHttp"/> should have no overall
     /// timeout (large files; every download is cancellable). Call after <see cref="AddDshMobileApplication"/>.
     /// </summary>
-    public static IServiceCollection AddDshMobileUpdateInstall(this IServiceCollection services, HttpClient downloadHttp)
+    public static IServiceCollection AddDshMobileUpdateInstall(
+        this IServiceCollection services,
+        HttpClient downloadHttp,
+        DshMobile.Runtime.Updates.ISourceChainProvider? sources = null,
+        Action<string, string>? markBad = null)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(downloadHttp);
-        services.AddSingleton(sp => new DshMobile.Runtime.Updates.ArtifactDownloader(downloadHttp,
-            new DshMobile.Runtime.Updates.ArtifactStore(sp.GetRequiredService<RuntimeLayout>())));
+        services.AddSingleton(sp => new DshMobile.Runtime.Updates.ArtifactDownloader(
+            downloadHttp,
+            new DshMobile.Runtime.Updates.ArtifactStore(sp.GetRequiredService<RuntimeLayout>()),
+            sources: sources ?? sp.GetService<DshMobile.Runtime.Updates.ISourceChainProvider>(),
+            markBad: markBad ?? (sp.GetService<DshMobile.Runtime.Network.SourceSelectionService>() is { } selection
+                ? selection.MarkBad
+                : null)));
         services.AddSingleton(sp => new Updates.UpdateCoordinator(
             sp.GetRequiredService<RuntimeCoordinator>(),
             sp.GetRequiredService<DshMobile.Runtime.Updates.ArtifactDownloader>(),

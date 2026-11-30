@@ -254,9 +254,16 @@ public sealed class MainActivity : AppCompatActivity
         }
     }
 
+    private bool _networkColdStart = true;
+
     protected override void OnStart()
     {
         base.OnStart();
+        // ADR-0040: probe after the first frame only; force on the process' first OnStart, TTL afterwards.
+        var bridge = DshMobileApplication.Current.Bridge;
+        var coldStart = _networkColdStart;
+        _networkColdStart = false;
+        _ = bridge.RefreshNetworkAsync(coldStart, coldStart ? "cold-start" : "foreground");
         var agent = DshMobileApplication.Current.Bridge.Agent;
         var inbox = agent.Inbox;
         inbox.StateChanged += OnInboxStateChanged;

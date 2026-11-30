@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
+using DshMobile.Core.Network;
 using DshMobile.Runtime.Hosting;
 
 namespace DshMobile.Runtime.Updates;
@@ -25,6 +26,9 @@ public static class DownloadErrorCodes
     public const string Sha256Mismatch = "DOWNLOAD_SHA256_MISMATCH";
     public const string WriteFailed = "DOWNLOAD_WRITE_FAILED";
     public const string Cancelled = "DOWNLOAD_CANCELLED";
+
+    /// <summary>Every source of the chain failed; <see cref="DownloadResult.Message"/> carries the per-source codes (ADR-0040).</summary>
+    public const string AllSourcesFailed = "DOWNLOAD_ALL_SOURCES_FAILED";
 }
 
 /// <summary>Progress of one artifact: bytes on disk so far (including a resumed prefix) of <see cref="Total"/>.</summary>
@@ -33,25 +37,27 @@ public sealed record DownloadProgress(string Archive, long Received, long Total)
 /// <summary>Outcome of <see cref="ArtifactDownloader.DownloadAsync"/>; <see cref="File"/> only when <see cref="Ok"/>.</summary>
 public sealed record DownloadResult(bool Ok, string Code, string? Message, VerifiedArtifact? File, bool Resumed = false, bool FromCache = false)
 {
+    /// <summary>Per-source failures when a chain fell through (null when only one source was used).</summary>
+    public IReadOnlyList<SourceDiagnostic>? Diagnostics { get; init; }
+
     internal static DownloadResult Fail(string code, string message) => new(false, code, message, null);
 }
 
 /// <summary>
-/// Downloads one artifact of a <see cref="VerifiedRelease"/> into <see cref="ArtifactStore"/> (vNext PR-04). It never
-/// touches <c>runtime/runtime-current</c> or <c>user-data</c>, and nothing it produces is installable unless the whole
-/// file's size and SHA-256 equal the signed manifest's:
+/// Downloads one artifact of a <see cref="VerifiedRelease"/> into <see cref="ArtifactStore"/>, through the ordered
+/// source chain when one is supplied (ADR-0040 decision 5). Nothing it produces is installable unless the whole file's
+/// size and SHA-256 equal the signed manifest's:
 /// <list type="bullet">
 /// <item>only an artifact the verified manifest offers, with safe names, is fetched (<see cref="DownloadErrorCodes.NotOffered"/>);</item>
 /// <item>an already verified copy is re-hashed and returned without network;</item>
 /// <item>free space (remaining bytes + <see cref="SpaceReserve"/>) and the cache cap are checked before any byte is fetched;</item>
 /// <item>streaming to <c>partial/&lt;sha256&gt;.part</c>; the resume journal is written first, so a killed process resumes;</item>
-/// <item>resume = <c>Range: bytes=&lt;have&gt;-</c> + <c>If-Range</c> (ETag, else Last-Modified). Only a 206 whose
-/// Content-Range starts at exactly that offset and totals the manifest size is appended; a 200 (range ignored, or the
-/// entity changed) starts over from byte 0; nothing else is accepted;</item>
+/// <item>resume = <c>Range: bytes=&lt;have&gt;-</c>; <c>If-Range</c> only when the bytes on disk came from the same source;
+/// a new source is first asked (HEAD) whether it honours ranges and has the same length, else the download restarts at 0;</item>
 /// <item>every hop must stay https (the initial URL already is, by the manifest parser); a redirect off https fails;</item>
 /// <item>more bytes than the manifest size fail at once; a short body keeps the part for the next attempt;</item>
 /// <item>at the end the <b>entire</b> file is hashed from disk — a resumed prefix is never trusted — and only then
-/// renamed into <c>verified/</c>; a mismatch deletes it.</item>
+/// renamed into <c>verified/</c>; a mismatch deletes it and the next source is tried.</item>
 /// </list>
 /// One download at a time per downloader.
 /// </summary>
@@ -63,15 +69,29 @@ public sealed class ArtifactDownloader : IDisposable
     private readonly HttpClient _http;
     private readonly ArtifactStore _store;
     private readonly Func<string, long> _freeBytes;
+    private readonly ISourceChainProvider? _sources;
+    private readonly Action<string, string>? _markBad;
     private readonly SemaphoreSlim _one = new(1, 1);
 
     /// <param name="freeBytes">Free bytes on the file system of a path (-1 = unknown); production: <see cref="RuntimeStatusReader.FreeBytes"/>.</param>
-    public ArtifactDownloader(HttpClient http, ArtifactStore store, Func<string, long>? freeBytes = null)
+    /// <param name="sources">Ordered source chain; null keeps the official-only legacy behaviour.</param>
+    /// <param name="markBad">Called when a source served a file with the wrong SHA-256 (session blacklist).</param>
+    public ArtifactDownloader(
+        HttpClient http,
+        ArtifactStore store,
+        Func<string, long>? freeBytes = null,
+        ISourceChainProvider? sources = null,
+        Action<string, string>? markBad = null)
     {
         _http = http ?? throw new ArgumentNullException(nameof(http));
         _store = store ?? throw new ArgumentNullException(nameof(store));
         _freeBytes = freeBytes ?? RuntimeStatusReader.FreeBytes;
+        _sources = sources;
+        _markBad = markBad;
     }
+
+    /// <summary>How long a body read may stall before the attempt counts as interrupted (ADR-0040 decision 5).</summary>
+    public TimeSpan ReadIdleTimeout { get; init; } = TimeSpan.FromSeconds(25);
 
     public void Dispose() => _one.Dispose();
 
@@ -86,7 +106,37 @@ public sealed class ArtifactDownloader : IDisposable
         await _one.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            return await DownloadCoreAsync(release, artifact, progress, ct).ConfigureAwait(false);
+            if (_store.TryGetVerified(artifact, ct) is { } cached)
+            {
+                return new DownloadResult(true, RuntimeErrorCodes.Ok, null, cached, FromCache: true);
+            }
+            var chain = await ResolveChainAsync(artifact, ct).ConfigureAwait(false);
+            if (chain.Count == 0)
+            {
+                return DownloadResult.Fail(DownloadErrorCodes.NotOffered, "no source can represent " + artifact.Archive);
+            }
+            if (chain.Count == 1)
+            {
+                return await DownloadCoreAsync(release, artifact, chain[0], allowApiFallback: true, progress, ct).ConfigureAwait(false);
+            }
+
+            var diagnostics = new List<SourceDiagnostic>();
+            foreach (var source in chain)
+            {
+                ct.ThrowIfCancellationRequested();
+                var result = await DownloadCoreAsync(release, artifact, source, allowApiFallback: source.Endpoint.IsOfficial, progress, ct)
+                    .ConfigureAwait(false);
+                if (result.Ok || result.Code == DownloadErrorCodes.Cancelled || IsFatal(result.Code))
+                {
+                    return result with { Diagnostics = diagnostics };
+                }
+                if (result.Code == DownloadErrorCodes.Sha256Mismatch)
+                {
+                    _markBad?.Invoke(source.Endpoint.Id, "SHA256_MISMATCH");
+                }
+                diagnostics.Add(new SourceDiagnostic(source.Endpoint.Id, result.Code, result.Message));
+            }
+            return AllSourcesFailed(diagnostics);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -98,26 +148,106 @@ public sealed class ArtifactDownloader : IDisposable
         }
     }
 
-    /// <summary>A per-attempt budget: the direct release host gets <paramref name="budget"/> before the API fallback.</summary>
-    private static async Task<HttpResponseMessage> SendWithBudgetAsync(HttpClient http, HttpRequestMessage request, CancellationToken ct, TimeSpan budget)
+    /// <summary>Codes that no other source can fix (disk, cache, policy): stop the chain immediately.</summary>
+    private static bool IsFatal(string code) => code is DownloadErrorCodes.NotOffered or DownloadErrorCodes.InsufficientSpace
+        or DownloadErrorCodes.CacheFull or DownloadErrorCodes.WriteFailed;
+
+    private static DownloadResult AllSourcesFailed(List<SourceDiagnostic> diagnostics)
+    {
+        var detail = string.Join(", ", diagnostics.Select(d => d.SourceId + ": " + d.Code));
+        return DownloadResult.Fail(DownloadErrorCodes.AllSourcesFailed,
+            "all sources failed: [" + detail + "]") with { Diagnostics = diagnostics };
+    }
+
+    /// <summary>Provider order, then the official source if it is missing; unrepresentable or disabled endpoints are skipped.</summary>
+    private async Task<IReadOnlyList<DownloadSource>> ResolveChainAsync(ReleaseArtifact artifact, CancellationToken ct)
+    {
+        var endpoints = new List<SourceEndpoint>();
+        if (_sources is not null)
+        {
+            try
+            {
+                endpoints.AddRange(await _sources.GetChainAsync(SourceKind.GitHub, ct).ConfigureAwait(false));
+            }
+            catch (Exception e) when (e is not OperationCanceledException)
+            {
+                // A selection failure must not block a download: fall back to the official source below.
+            }
+        }
+        var chain = new List<DownloadSource>(endpoints.Count + 1);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var endpoint in endpoints)
+        {
+            if (!endpoint.Enabled)
+            {
+                continue;
+            }
+            if (endpoint.RequiresAuthentication && endpoint.Mode != SourceRouteMode.Direct)
+            {
+                continue;
+            }
+            if (SourceRoutingPolicy.TryBuildUrl(endpoint, artifact.Url, out var url, out _) && url is not null && seen.Add(url.AbsoluteUri))
+            {
+                chain.Add(new DownloadSource(endpoint, url));
+            }
+        }
+        if (!chain.Any(s => s.Endpoint.IsOfficial))
+        {
+            var official = BuiltInSources.GitHub[0];
+            if (SourceRoutingPolicy.TryBuildUrl(official, artifact.Url, out var url, out _) && url is not null && seen.Add(url.AbsoluteUri))
+            {
+                chain.Add(new DownloadSource(official, url));
+            }
+        }
+        return chain;
+    }
+
+    /// <summary>A per-attempt budget: the release host gets <paramref name="budget"/> before the API fallback.</summary>
+    private static async Task<HttpResponseMessage> SendWithBudgetAsync(HttpClient http, HttpRequestMessage request, TimeSpan budget, CancellationToken ct)
     {
         using var attempt = CancellationTokenSource.CreateLinkedTokenSource(ct);
         attempt.CancelAfter(budget);
         return await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, attempt.Token).ConfigureAwait(false);
     }
 
-    private async Task<DownloadResult> DownloadCoreAsync(VerifiedRelease release, ReleaseArtifact a, IProgress<DownloadProgress>? progress, CancellationToken ct)
+    /// <summary>
+    /// Whether <paramref name="url"/> can continue a partial file: it advertises byte ranges and (when it announces a
+    /// length) the same total size the manifest requires. Failure simply restarts the download from byte 0.
+    /// </summary>
+    private async Task<bool> CanResumeFromAsync(Uri url, long size, CancellationToken ct)
     {
-        if (_store.TryGetVerified(a, ct) is { } cached)
+        try
         {
-            return new DownloadResult(true, RuntimeErrorCodes.Ok, null, cached, FromCache: true);
+            using var request = new HttpRequestMessage(HttpMethod.Head, url);
+            using var response = await SendWithBudgetAsync(_http, request, GitHubAssetResolver.DirectAttemptTimeout, ct).ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode)
+            {
+                return false;
+            }
+            if (response.Content.Headers.ContentLength is { } length && length != size)
+            {
+                return false;
+            }
+            return response.Headers.AcceptRanges.Any(value => string.Equals(value, "bytes", StringComparison.OrdinalIgnoreCase));
         }
+        catch (Exception e) when (e is HttpRequestException || (e is OperationCanceledException && !ct.IsCancellationRequested))
+        {
+            return false;
+        }
+    }
 
-        // Resume only a part whose journal describes exactly this artifact.
+    private async Task<DownloadResult> DownloadCoreAsync(
+        VerifiedRelease release,
+        ReleaseArtifact a,
+        DownloadSource source,
+        bool allowApiFallback,
+        IProgress<DownloadProgress>? progress,
+        CancellationToken ct)
+    {
         var part = _store.PartFile(a);
         var journal = _store.ReadJournal(a);
         var have = File.Exists(part) ? new FileInfo(part).Length : 0;
-        if (journal is null || journal.Sha256 != a.Sha256 || journal.Size != a.Size || journal.Url != a.Url || have > a.Size)
+        if (journal is null || journal.Sha256 != a.Sha256 || journal.Size != a.Size || have > a.Size)
         {
             _store.DeletePartial(a);
             journal = null;
@@ -143,18 +273,30 @@ public sealed class ArtifactDownloader : IDisposable
             return DownloadResult.Fail(DownloadErrorCodes.CacheFull, $"{a.Archive} ({a.Size} bytes) does not fit the update cache ({_store.MaxCacheBytes} bytes)");
         }
 
-        var resumed = false;
+        // Resume only bytes this artifact already has; another source's validator is never reused (ADR-0040 decision 5).
+        var sameSource = journal is not null
+            && (string.Equals(journal.SourceId, source.Endpoint.Id, StringComparison.Ordinal)
+                || (journal.SourceId is null && journal.Url == source.Url));
+        if (have > 0 && !sameSource && !await CanResumeFromAsync(source.Url, a.Size, ct).ConfigureAwait(false))
+        {
+            have = 0;
+        }
+
+        var resumed = have > 0;
         if (have == a.Size)
         {
             resumed = true; // complete on disk already (killed after the last byte): just verify below
         }
         else
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, a.Url);
-            if (have > 0 && journal is not null && (journal.ETag ?? journal.LastModified) is { } validator)
+            using var request = new HttpRequestMessage(HttpMethod.Get, source.Url);
+            if (have > 0)
             {
                 request.Headers.Range = new RangeHeaderValue(have, null);
-                request.Headers.TryAddWithoutValidation("If-Range", validator);
+                if (sameSource && (journal!.ETag ?? journal.LastModified) is { } validator)
+                {
+                    request.Headers.TryAddWithoutValidation("If-Range", validator);
+                }
             }
             else
             {
@@ -163,13 +305,13 @@ public sealed class ArtifactDownloader : IDisposable
             HttpResponseMessage response;
             try
             {
-                response = await SendWithBudgetAsync(_http, request, ct, GitHubAssetResolver.DirectAttemptTimeout).ConfigureAwait(false);
+                response = await SendWithBudgetAsync(_http, request, GitHubAssetResolver.DirectAttemptTimeout, ct).ConfigureAwait(false);
             }
             catch (Exception e) when (e is HttpRequestException || (e is OperationCanceledException && !ct.IsCancellationRequested))
             {
                 // ADR-0022 amendment: the canonical host may be unreachable while api.github.com answers. Only a fresh
                 // download falls back (a resume keeps its Range/validator against the original URL).
-                var viaApi = have == 0 ? await GitHubAssetResolver.ResolveAsync(_http, a.Url, ct).ConfigureAwait(false) : null;
+                var viaApi = allowApiFallback && have == 0 ? await GitHubAssetResolver.ResolveAsync(_http, a.Url, ct).ConfigureAwait(false) : null;
                 if (viaApi is null)
                 {
                     return DownloadResult.Fail(DownloadErrorCodes.HttpFailed, $"{a.Url.Host}: {e.Message}");
@@ -206,6 +348,7 @@ public sealed class ArtifactDownloader : IDisposable
                 else if (response.StatusCode == HttpStatusCode.OK)
                 {
                     offset = 0; // full body: range ignored or the entity changed (If-Range) -> start over
+                    resumed = false;
                 }
                 else
                 {
@@ -217,9 +360,10 @@ public sealed class ArtifactDownloader : IDisposable
                     return DownloadResult.Fail(DownloadErrorCodes.SizeMismatch, $"server announces {len} bytes, the manifest needs {a.Size - offset} more");
                 }
                 // Journal first: a process killed mid-stream resumes from what is on disk.
-                _store.WriteJournal(new DownloadJournal(a.Sha256, a.Size, a.Url,
+                _store.WriteJournal(new DownloadJournal(a.Sha256, a.Size, source.Url,
                     response.Headers.ETag?.ToString(),
-                    response.Content.Headers.LastModified?.ToString("R", CultureInfo.InvariantCulture)));
+                    response.Content.Headers.LastModified?.ToString("R", CultureInfo.InvariantCulture),
+                    source.Endpoint.Id));
                 var r = await CopyAsync(response, part, offset, a, progress, ct).ConfigureAwait(false);
                 if (r is not null)
                 {
@@ -249,7 +393,7 @@ public sealed class ArtifactDownloader : IDisposable
     }
 
     /// <summary>Streams the body to <paramref name="part"/> at <paramref name="offset"/>; null when the expected size was reached.</summary>
-    private static async Task<DownloadResult?> CopyAsync(HttpResponseMessage response, string part, long offset, ReleaseArtifact a,
+    private async Task<DownloadResult?> CopyAsync(HttpResponseMessage response, string part, long offset, ReleaseArtifact a,
         IProgress<DownloadProgress>? progress, CancellationToken ct)
     {
         var received = offset;
@@ -264,9 +408,25 @@ public sealed class ArtifactDownloader : IDisposable
                     fs.SetLength(offset); // drop anything beyond the agreed offset
                     fs.Seek(offset, SeekOrigin.Begin);
                     var buffer = new byte[1 << 16];
-                    int n;
-                    while ((n = await body.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
+                    // The idle watchdog is re-armed before every read: a stalled stream fails, a slow one does not.
+                    using var idle = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    while (true)
                     {
+                        idle.CancelAfter(ReadIdleTimeout);
+                        int n;
+                        try
+                        {
+                            n = await body.ReadAsync(buffer.AsMemory(0, buffer.Length), idle.Token).ConfigureAwait(false);
+                        }
+                        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+                        {
+                            return DownloadResult.Fail(DownloadErrorCodes.Incomplete,
+                                $"{a.Archive}: no data for {ReadIdleTimeout.TotalSeconds:F0} s after {received} of {a.Size} bytes; resumes next time");
+                        }
+                        if (n <= 0)
+                        {
+                            break;
+                        }
                         if (received + n > a.Size)
                         {
                             return DownloadResult.Fail(DownloadErrorCodes.SizeMismatch, $"{a.Archive}: more than the manifest's {a.Size} bytes");
@@ -286,8 +446,6 @@ public sealed class ArtifactDownloader : IDisposable
         }
         catch (IOException e) when (e is not FileNotFoundException)
         {
-            // A read failure (connection reset) or a write failure (disk full): the bytes on disk are a correct prefix
-            // or get replaced on resume; either way the final whole-file hash decides.
             return DownloadResult.Fail(received < a.Size ? DownloadErrorCodes.Incomplete : DownloadErrorCodes.WriteFailed,
                 $"{a.Archive}: stopped after {received} of {a.Size} bytes ({e.Message}); resumes next time");
         }

@@ -4,6 +4,7 @@
 // on-device /proc/<pid>/cmdline comparison of the legacy guest command (argv, docs/COMPATIBILITY.md).
 
 using DshMobile.Runtime.Bundle;
+using DshMobile.Runtime.Network;
 
 namespace DshMobile.Runtime.Guest;
 
@@ -276,7 +277,10 @@ public sealed class ProotCommandBuilder(RuntimeLayout layout)
     }
 
     /// <summary><c>buildProotEnv(runtimeCurrentDir(), role)</c> for role <c>guest</c> or <c>dsh</c>.</summary>
-    public IReadOnlyDictionary<string, string> Environment(string role)
+    public IReadOnlyDictionary<string, string> Environment(string role) => Environment(role, null);
+
+    /// <summary>As <see cref="Environment(string)"/>, merging the managed npm / git / proxy environment (ADR-0040).</summary>
+    public IReadOnlyDictionary<string, string> Environment(string role, GuestNetworkEnvironment? network)
     {
         ArgumentException.ThrowIfNullOrEmpty(role);
         var tmpDir = Path.Combine(Current, "tmp", role);
@@ -292,7 +296,7 @@ public sealed class ProotCommandBuilder(RuntimeLayout layout)
         var profile = File.Exists(profilePath) ? RuntimeProfile.Parse(File.ReadAllText(profilePath)) : null;
         if (profile is null)
         {
-            return env.ToDictionary();
+            return Merge(env, network);
         }
         (string Key, string Value)[] substitutions =
         [
@@ -371,6 +375,19 @@ public sealed class ProotCommandBuilder(RuntimeLayout layout)
             env["NODE_COMPILE_CACHE"] = $"{RuntimeConstants.GuestCacheDir}/node-compile-cache";
             // PROOT_NO_CLOSE_INTERCEPT 保持诊断 opt-in、不进生产：跳过 close 拦截会同时放过 shadow_pipe_read_end
             // 与 netlink 清理路径（ADR-0030 决策 4）。
+        }
+        return Merge(env, network);
+    }
+
+    /// <summary>Applies the managed npm / git / proxy environment on top of the layer-provided one (ADR-0040 decision 6/7).</summary>
+    private static Dictionary<string, string> Merge(OrderedEnv env, GuestNetworkEnvironment? network)
+    {
+        if (network is not null)
+        {
+            foreach (var (key, value) in network.Build())
+            {
+                env[key] = value;
+            }
         }
         return env.ToDictionary();
     }

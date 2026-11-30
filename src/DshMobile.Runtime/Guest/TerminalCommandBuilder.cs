@@ -7,11 +7,12 @@
 // no share binds, no capability binds / PATH entries (all empty there). The legacy argv is the shadow baseline.
 
 using System.Text;
+using DshMobile.Runtime.Network;
 
 namespace DshMobile.Runtime.Guest;
 
 /// <summary>Argv and environment for the guest login shell used by the PTY self-test.</summary>
-public sealed class TerminalCommandBuilder(RuntimeLayout layout)
+public sealed class TerminalCommandBuilder(RuntimeLayout layout, GuestNetworkEnvironment? network = null)
 {
     /// <summary><c>LOGIN_FLAGS</c>: <c>--noprofile</c> keeps the base image's /etc/profile from replacing PATH.</summary>
     public static readonly IReadOnlyList<string> LoginFlags = ["--noprofile", "--login"];
@@ -93,8 +94,8 @@ public sealed class TerminalCommandBuilder(RuntimeLayout layout)
     public IReadOnlyList<string> Environment()
     {
         Directory.CreateDirectory(ProotTmpDir);
-        return
-        [
+        var env = new List<string>
+        {
             "LD_LIBRARY_PATH=" + _proot.ProotLibDir,
             "PROOT_LOADER=" + _proot.ProotLoaderFile,
             "PROOT_TMP_DIR=" + ProotTmpDir,
@@ -112,7 +113,15 @@ public sealed class TerminalCommandBuilder(RuntimeLayout layout)
             "DSH_HOME=/root/projects/.dsh",
             "DSH_BIN=" + RuntimeConstants.GuestDshBin,
             "DSH_PERMISSION_MODE=danger-full-access",
-        ];
+        };
+        if (network is not null)
+        {
+            foreach (var (key, value) in network.Build())
+            {
+                env.Add(key + "=" + value);
+            }
+        }
+        return env;
     }
 
     /// <summary><c>buildGuestPath</c> with no capability entries.</summary>
