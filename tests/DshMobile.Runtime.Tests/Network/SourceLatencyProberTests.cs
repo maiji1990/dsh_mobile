@@ -185,6 +185,27 @@ public sealed class SourceLatencyProberTests
     }
 
     [Fact]
+    public async Task LanDenied_ReportsStableCodeWithoutTouchingTheNetwork()
+    {
+        // ADR-0032: without ACCESS_LOCAL_NETWORK a private-address source must say why, not look like a timeout.
+        var endpoint = new SourceEndpoint("lan", "LAN 镜像", SourceKind.GitHub, "https://192.168.1.9/", SourceRouteMode.PrefixProxy);
+        string? seenHost = null;
+        using var prober = new SourceLatencyProber(
+            handler: new ThrowingHandler(new InvalidOperationException("the network must not be used")),
+            lanDenial: uri =>
+            {
+                seenHost = uri.Host;
+                return "LAN_PERMISSION_DENIED";
+            });
+
+        var result = await prober.ProbeAsync(endpoint, CancellationToken.None);
+
+        Assert.False(result.IsReachable);
+        Assert.Equal("LAN_PERMISSION_DENIED", result.ErrorCode);
+        Assert.Equal("192.168.1.9", seenHost);
+    }
+
+    [Fact]
     public async Task Transport_TlsFailure_MapsToStableCode()
     {
         using var prober = new SourceLatencyProber(handler: new ThrowingHandler(ThrowingHandler.Tls()));

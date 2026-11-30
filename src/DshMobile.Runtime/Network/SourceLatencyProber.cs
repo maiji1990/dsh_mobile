@@ -35,19 +35,26 @@ public sealed class SourceLatencyProber : ISourceProber, IDisposable
     private const string UserAgent = "DshMobile/1.0";
 
     private readonly Func<NetworkProxyConfig?> _proxyProvider;
+    private readonly Func<Uri, string?>? _lanDenial;
     private readonly HttpMessageHandler? _handler;
     private readonly TimeProvider _time;
     private readonly HttpClient? _client;
 
     /// <param name="proxy">Optional user proxy; probes measure the route the user actually has.</param>
     /// <param name="handler">Test seam; production passes null so every probe gets a fresh handler.</param>
+    /// <param name="lanDenial">
+    /// Optional LAN gate (ADR-0032): returns a stable code when this process may not open a socket to the URL's private
+    /// address (Android 17 <c>ACCESS_LOCAL_NETWORK</c> denied), so the UI reports the real cause instead of a timeout.
+    /// </param>
     public SourceLatencyProber(
         NetworkProxyConfig? proxy = null,
         HttpMessageHandler? handler = null,
         TimeProvider? time = null,
-        Func<NetworkProxyConfig?>? proxyProvider = null)
+        Func<NetworkProxyConfig?>? proxyProvider = null,
+        Func<Uri, string?>? lanDenial = null)
     {
         _proxyProvider = proxyProvider ?? (() => proxy);
+        _lanDenial = lanDenial;
         _handler = handler;
         _time = time ?? TimeProvider.System;
         if (handler is not null)
@@ -68,6 +75,12 @@ public sealed class SourceLatencyProber : ISourceProber, IDisposable
         if (!TryResolveUrl(endpoint, out var url, out var routeError))
         {
             return ProbeResult.Unreachable(endpoint, routeError!, probedAt);
+        }
+
+        if (_lanDenial is { } lanGate && Uri.TryCreate(url, UriKind.Absolute, out var probeUri)
+            && lanGate(probeUri) is { } lanDenied)
+        {
+            return ProbeResult.Unreachable(endpoint, lanDenied, probedAt);
         }
 
         var budget = endpoint.Kind == SourceKind.Npm ? NpmBudget : GitHubBudget;
