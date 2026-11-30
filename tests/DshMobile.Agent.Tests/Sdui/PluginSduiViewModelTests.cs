@@ -190,6 +190,82 @@ public sealed class PluginSduiViewModelTests
     }
 
     [Fact]
+    public async Task SubmitForm_WithSubmitSource_QueriesManualSourceAndRendersResult()
+    {
+        var gateway = new FakeSduiGateway
+        {
+            RpcResultsByEndpoint = new Dictionary<string, JsonElement>(StringComparer.Ordinal)
+            {
+                ["opencodeGoUsage/readAccount"] = ParseElement("""{"plan":"pro"}"""),
+            },
+        };
+        await using var viewModel = new PluginSduiViewModel(gateway);
+
+        await viewModel.InitializeAsync(BuildOnDemandDocument(), DocumentSource);
+
+        // 首屏不加载 autoLoad=false 的手动源。
+        Assert.Equal(0, gateway.InvokeCount("opencodeGoUsage/readAccount"));
+
+        await viewModel.InvokeButtonActionAsync("query");
+        var pending = viewModel.State.PendingFormRequest;
+        Assert.NotNull(pending);
+        Assert.Equal("q", pending!.SubmitSourceId);
+        Assert.Null(pending.SubmitActionId);
+
+        var outcome = await viewModel.SubmitFormAsync(
+            pending,
+            new Dictionary<string, string>(StringComparer.Ordinal) { ["ref"] = "acct1" });
+
+        Assert.True(outcome.IsOk);
+        Assert.Null(viewModel.State.PendingFormRequest);
+        Assert.Equal(1, gateway.InvokeCount("opencodeGoUsage/readAccount"));
+        var call = Assert.Single(
+            gateway.RpcCalls,
+            item => item.Endpoint == "opencodeGoUsage/readAccount");
+        Assert.Equal("""{"ref":"acct1"}""", call.Args.GetRawText());
+        Assert.Contains(
+            viewModel.State.RenderItems.OfType<SduiKeyValueListRenderItem>().SelectMany(item => item.Items),
+            entry => entry.Label == "套餐" && entry.ValueText == "pro");
+    }
+
+    [Fact]
+    public async Task InitializeAsync_ProbeAllFailed_RendersPageBannerAndRetry()
+    {
+        var gateway = new MutableFailureGateway();
+        using var coordinator = new PluginProbeCoordinator(gateway, completedTtl: TimeSpan.FromMinutes(10));
+        await using var viewModel = new PluginSduiViewModel(gateway, coordinator);
+
+        var failed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        viewModel.StateChanged += state =>
+        {
+            if (string.Equals(state.ProbeState, PluginSduiViewModel.ProbeStateAllFailed, StringComparison.Ordinal))
+            {
+                failed.TrySetResult();
+            }
+        };
+
+        await viewModel.InitializeAsync(BuildProbeDocument(), DocumentSource);
+        await failed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        var items = viewModel.State.RenderItems;
+        var banner = Assert.Single(items.OfType<SduiStatusBannerRenderItem>());
+        Assert.Equal("danger", banner.Tone);
+        var retry = Assert.Single(items.OfType<SduiActionBarRenderItem>());
+        Assert.Equal(PluginProbeCoordinator.RetryActionId, Assert.Single(retry.Actions).ActionId);
+
+        // 重试：网关恢复后页级降级消失，不重新派生、不改文档。
+        gateway.Fail = false;
+        await viewModel.RetryProbeAsync();
+        for (var attempt = 0; attempt < 100 && viewModel.State.ProbeState is not null; attempt++)
+        {
+            await Task.Delay(20);
+        }
+
+        Assert.Null(viewModel.State.ProbeState);
+        Assert.DoesNotContain(viewModel.State.RenderItems, item => item is SduiStatusBannerRenderItem);
+    }
+
+    [Fact]
     public async Task InitializeAsync_BusinessStateFailure_RendersNeutralEmptyStateWithSettingsShortcut()
     {
         var gateway = new FakeSduiGateway
@@ -727,6 +803,108 @@ public sealed class PluginSduiViewModelTests
     {
         using var document = JsonDocument.Parse(json);
         return document.RootElement.Clone();
+    }
+
+    private static PluginSduiDocument BuildOnDemandDocument() => new()
+    {
+        SchemaVersion = PluginSduiValidator.CurrentSchemaVersion,
+        PluginPackage = "dsh-opencode-go",
+        PluginVersion = "1.2.3",
+        Title = "按需查询",
+        Sources =
+        [
+            new SduiDataSource
+            {
+                Id = "q",
+                Kind = SduiDataSourceKinds.Rpc,
+                Endpoint = "opencodeGoUsage/readAccount",
+                ArgsTemplate = ParseElement("""{"ref":{"$bind":"form.ref","$default":""}}"""),
+                AutoLoad = false,
+            },
+        ],
+        Actions =
+        [
+            new SduiActionSpec
+            {
+                Id = "query",
+                Kind = SduiActionKinds.OpenForm,
+                Title = "查询",
+                SubmitSource = "q",
+                Fields =
+                [
+                    new SduiFormField
+                    {
+                        Key = "ref",
+                        Label = "Ref",
+                        Type = SduiFormFieldTypes.Text,
+                        Required = true,
+                    },
+                ],
+            },
+        ],
+        Tabs =
+        [
+            new SduiTabSpec
+            {
+                Id = "main",
+                Label = "Main",
+                Blocks =
+                [
+                    new SduiBlockSpec
+                    {
+                        Type = SduiBlockTypes.KeyValueList,
+                        Items = [new SduiMetricOrKvItem { Label = "套餐", ValueBind = "sources.q.plan" }],
+                    },
+                ],
+            },
+        ],
+    };
+
+    private static PluginSduiDocument BuildProbeDocument() => new()
+    {
+        SchemaVersion = PluginSduiValidator.CurrentSchemaVersion,
+        PluginPackage = "dsh-opencode-go",
+        PluginVersion = "1.0.0",
+        Title = "探测面板",
+        Sources =
+        [
+            new SduiDataSource
+            {
+                Id = "usage",
+                Kind = SduiDataSourceKinds.Rpc,
+                Endpoint = UsageEndpoint,
+                AutoLoad = true,
+            },
+        ],
+        Tabs =
+        [
+            new SduiTabSpec
+            {
+                Id = "main",
+                Label = "主面板",
+                Blocks =
+                [
+                    new SduiBlockSpec
+                    {
+                        Type = SduiBlockTypes.KeyValueList,
+                        Items = [new SduiMetricOrKvItem { Label = "套餐", ValueBind = "sources.usage.plan" }],
+                    },
+                ],
+            },
+        ],
+    };
+
+    private sealed class MutableFailureGateway : DefaultDshGateway
+    {
+        public bool Fail { get; set; } = true;
+
+        public override Task<Outcome<JsonElement>> InvokePluginRpcAsync(
+            string endpoint,
+            JsonElement args,
+            CancellationToken ct = default) =>
+            Task.FromResult(Fail
+                ? Outcome<JsonElement>.Fail(DshFailureCode.ProtocolMismatch, "gateway/input-invalid")
+                : Outcome<JsonElement>.Ok(ParseElement("""{"plan":"pro"}""")));
     }
 
     /// <summary>两个页签：usage 为当前页，settings 含配置桥；用于验证业务状态的「去配置」目标。</summary>

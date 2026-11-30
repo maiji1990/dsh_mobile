@@ -88,7 +88,10 @@ public sealed class AgentConnectionScope : IDisposable
         // 实验性 SDUI：缓存根目录固定为 user-data/.dsh/dshmobile，存储内部再追加 sdui-cache/。
         PluginSduiStore = new PluginSduiStore(Path.Combine(layout.UserDataDir, ".dsh", "dshmobile"), _pluginOperations);
         // ADR-0038：原生面板改为契约派生（零模型依赖），不再有应用级生成协调器。
-        PluginSduiDerivation = new PluginSduiDerivationService(_gateway, PluginSduiStore, _log);
+        // ADR-0042：应用级后台只读试跑；派生落盘后异步探测，页面销毁不取消。
+        PluginProbeCoordinator = new PluginProbeCoordinator(_gateway, _log);
+        PluginSduiDerivation = new PluginSduiDerivationService(
+            _gateway, PluginSduiStore, _log, PluginProbeCoordinator);
         _pluginCatalogSearch = new NpmRegistryPluginSearchService();
         // 生产组合根启用 30 秒清单/配置快照：列表 → 详情不再重复跑 guest CLI 与 settings/describe。
         _pluginInventoryService = new PluginInventoryService(
@@ -128,8 +131,11 @@ public sealed class AgentConnectionScope : IDisposable
     /// </summary>
     public PluginSduiDerivationService PluginSduiDerivation { get; }
 
+    /// <summary>应用级后台只读试跑协调器（ADR-0042），供派生编排与面板共享。</summary>
+    public PluginProbeCoordinator PluginProbeCoordinator { get; }
+
     /// <summary>按页面作用域创建插件 SDUI 渲染 ViewModel；调用方负责释放。</summary>
-    public PluginSduiViewModel CreatePluginSduiViewModel() => new(_gateway);
+    public PluginSduiViewModel CreatePluginSduiViewModel() => new(_gateway, PluginProbeCoordinator);
 
     public InboxViewModel Inbox { get; }
 
@@ -402,6 +408,9 @@ public sealed class AgentConnectionScope : IDisposable
         {
             Chat.UpdateConnectionIdentity(generation.ClientId);
         }
+
+        // DSH 重启/重连后插件状态可能变化：丢弃后台探测快照，下次打开面板重新探测。
+        PluginProbeCoordinator.Clear();
     }
 
     private void SyncLeases(ChatUiState chatState, int pendingRequestCount)
@@ -466,6 +475,7 @@ public sealed class AgentConnectionScope : IDisposable
         _requests.RequestsChanged -= OnRequestsChanged;
         _connection.GenerationChanged -= OnGenerationChanged;
         _stoppingHook.Dispose();
+        PluginProbeCoordinator.Dispose();
         lock (_leaseSyncGate)
         {
             UpdateLeaseSlot(ref _chatLease, false, WorkLeaseKind.Chat, "chat.turn");

@@ -94,6 +94,9 @@ public static partial class PluginSduiValidator
     [GeneratedRegex(@"^(sources|ui|item|form|result)(\.[A-Za-z0-9_-]+)+$", RegexOptions.CultureInvariant)]
     private static partial Regex BindPathRegex();
 
+    [GeneratedRegex(@"^[A-Za-z_][A-Za-z0-9_]*$", RegexOptions.CultureInvariant)]
+    private static partial Regex FieldKeyRegex();
+
     /// <summary>
     /// 校验整份 SDUI 文档。返回全部失败原因，便于诊断页一次性展示；任何一条失败即 <see cref="SduiValidationResult.IsValid"/> = false。
     /// </summary>
@@ -141,6 +144,7 @@ public static partial class PluginSduiValidator
         ValidateSources(sources, errors);
         ValidateActions(actions, errors);
         ValidateTabs(tabs, errors);
+        ValidateInteractiveSources(sources, actions, tabs, errors);
 
         return errors.Count == 0 ? SduiValidationResult.Success : SduiValidationResult.Failure(errors);
     }
@@ -285,6 +289,308 @@ public static partial class PluginSduiValidator
                 errors.Add($"{fieldLocation}.maxLength 必须为正数。");
             }
         }
+    }
+
+    /// <summary>
+    /// ADR-0043：`autoLoad=false` 手动源与 `open_form.submitSource` 的 fail-closed 规则。
+    /// 旧文档（无手动源/无 submitSource）不受影响。
+    /// </summary>
+    private static void ValidateInteractiveSources(
+        IReadOnlyList<SduiDataSource> sources,
+        IReadOnlyList<SduiActionSpec> actions,
+        IReadOnlyList<SduiTabSpec> tabs,
+        List<string> errors)
+    {
+        var sourceById = new Dictionary<string, SduiDataSource>(StringComparer.Ordinal);
+        var manualIds = new HashSet<string>(StringComparer.Ordinal);
+        for (var index = 0; index < sources.Count; index++)
+        {
+            var source = sources[index];
+            if (source is null || string.IsNullOrWhiteSpace(source.Id))
+            {
+                continue;
+            }
+
+            sourceById[source.Id] = source;
+            if (source.AutoLoad)
+            {
+                continue;
+            }
+
+            var location = $"sources[{index}]";
+            manualIds.Add(source.Id);
+            if (!string.Equals(source.Kind, SduiDataSourceKinds.Rpc, StringComparison.Ordinal))
+            {
+                errors.Add($"{location}.autoLoad=false 仅允许 rpc 数据源，实际为 {source.Kind}。");
+            }
+            if (source.RefreshIntervalSec is not null)
+            {
+                errors.Add($"{location}.autoLoad=false 的数据源不能设置 refreshIntervalSec。");
+            }
+        }
+
+        var formActions = new List<(SduiActionSpec Action, string Location)>();
+        for (var index = 0; index < actions.Count; index++)
+        {
+            var action = actions[index];
+            if (action is null || !string.Equals(action.Kind, SduiActionKinds.OpenForm, StringComparison.Ordinal))
+            {
+                if (action is not null && !string.IsNullOrWhiteSpace(action.SubmitSource))
+                {
+                    errors.Add($"actions[{index}].submitSource 只允许出现在 open_form 动作中。");
+                }
+                continue;
+            }
+
+            formActions.Add((action, $"actions[{index}]"));
+        }
+
+        var referencedManualSources = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var (action, location) in formActions)
+        {
+            var hasAction = !string.IsNullOrWhiteSpace(action.SubmitAction);
+            var hasSource = !string.IsNullOrWhiteSpace(action.SubmitSource);
+            if (hasAction == hasSource)
+            {
+                errors.Add($"{location} 必须且只能设置 submitAction 或 submitSource 之一。");
+                continue;
+            }
+
+            if (!hasSource)
+            {
+                continue;
+            }
+
+            var targetId = action.SubmitSource!.Trim();
+            if (!sourceById.TryGetValue(targetId, out var target))
+            {
+                errors.Add($"{location}.submitSource 指向不存在的数据源：{targetId}。");
+                continue;
+            }
+
+            if (!string.Equals(target.Kind, SduiDataSourceKinds.Rpc, StringComparison.Ordinal) ||
+                target.AutoLoad)
+            {
+                errors.Add($"{location}.submitSource 必须指向 autoLoad=false 的 rpc 数据源：{targetId}。");
+                continue;
+            }
+
+            referencedManualSources.Add(targetId);
+            var fields = action.Fields ?? [];
+            if (fields.Count == 0)
+            {
+                errors.Add($"{location}.fields 在 submitSource 表单中不能为空。");
+            }
+
+            var fieldKeys = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var field in fields)
+            {
+                if (field is null)
+                {
+                    continue;
+                }
+
+                var fieldLocation = $"{location}.fields[{field.Key}]";
+                if (!FieldKeyRegex().IsMatch(field.Key ?? string.Empty))
+                {
+                    errors.Add($"{fieldLocation}.key 必须是合法标识符。");
+                }
+                else if (!fieldKeys.Add(field.Key))
+                {
+                    errors.Add($"{fieldLocation}.key 重复：{field.Key}。");
+                }
+
+                if (!string.Equals(field.Type, SduiFormFieldTypes.Select, StringComparison.Ordinal))
+                {
+                    if (IsSecretFieldName(field.Key) &&
+                        field.Type is not (SduiFormFieldTypes.Password or SduiFormFieldTypes.SecretInput))
+                    {
+                        errors.Add($"{fieldLocation} 敏感字段必须使用 password/secret_input。");
+                    }
+                }
+                else if (field.Options is not { Count: > 0 })
+                {
+                    errors.Add($"{fieldLocation}.options 在 select 字段中不能为空。");
+                }
+                else if (field.DefaultValue is not null &&
+                         !field.Options.Any(option => string.Equals(option.Value, field.DefaultValue, StringComparison.Ordinal)))
+                {
+                    errors.Add($"{fieldLocation}.defaultValue 必须命中 options。");
+                }
+
+                if (field.Type is SduiFormFieldTypes.Password or SduiFormFieldTypes.SecretInput &&
+                    field.DefaultValue is not null)
+                {
+                    errors.Add($"{fieldLocation} 敏感字段禁止默认值。");
+                }
+            }
+
+            foreach (var formKey in EnumerateFormBinds(target.ArgsTemplate))
+            {
+                if (!fieldKeys.Contains(formKey))
+                {
+                    errors.Add($"{location} 未声明参数 {formKey}，但数据源模板引用了 form.{formKey}。");
+                }
+            }
+
+            if (!TabBindsSource(tabs, action.Id, targetId))
+            {
+                errors.Add($"{location}.submitSource 的结果没有在同一页签通过 *Bind 展示。");
+            }
+        }
+
+        foreach (var manualId in manualIds)
+        {
+            if (!referencedManualSources.Contains(manualId))
+            {
+                errors.Add($"手动数据源 {manualId} 没有任何 open_form.submitSource 引用。");
+            }
+        }
+
+        foreach (var source in sources)
+        {
+            if (source is null || !source.AutoLoad)
+            {
+                continue;
+            }
+
+            foreach (var bind in EnumerateBinds(source.ArgsTemplate))
+            {
+                if (!bind.StartsWith("sources.", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                var rest = bind["sources.".Length..];
+                var dot = rest.IndexOf('.', StringComparison.Ordinal);
+                var referencedId = dot < 0 ? rest : rest[..dot];
+                if (manualIds.Contains(referencedId))
+                {
+                    errors.Add($"自动数据源 {source.Id} 不能引用手动数据源 {referencedId}。");
+                }
+            }
+        }
+    }
+
+    private static IEnumerable<string> EnumerateFormBinds(JsonElement? template)
+    {
+        foreach (var bind in EnumerateBinds(template))
+        {
+            if (bind.StartsWith("form.", StringComparison.Ordinal) &&
+                bind.Length > "form.".Length)
+            {
+                yield return bind["form.".Length..];
+            }
+        }
+    }
+
+    private static IEnumerable<string> EnumerateBinds(JsonElement? template)
+    {
+        if (template is not { ValueKind: JsonValueKind.Object or JsonValueKind.Array } root)
+        {
+            yield break;
+        }
+
+        foreach (var bind in EnumerateBinds(root))
+        {
+            yield return bind;
+        }
+    }
+
+    private static IEnumerable<string> EnumerateBinds(JsonElement node)
+    {
+        switch (node.ValueKind)
+        {
+            case JsonValueKind.Object:
+                if (node.TryGetProperty("$bind", out var bind) &&
+                    bind.ValueKind == JsonValueKind.String &&
+                    bind.GetString() is { Length: > 0 } path)
+                {
+                    yield return path;
+                }
+                foreach (var property in node.EnumerateObject())
+                {
+                    if (property.NameEquals("$bind"))
+                    {
+                        continue;
+                    }
+                    foreach (var nested in EnumerateBinds(property.Value))
+                    {
+                        yield return nested;
+                    }
+                }
+                break;
+
+            case JsonValueKind.Array:
+                foreach (var item in node.EnumerateArray())
+                {
+                    foreach (var nested in EnumerateBinds(item))
+                    {
+                        yield return nested;
+                    }
+                }
+                break;
+        }
+    }
+
+    private static bool TabBindsSource(IReadOnlyList<SduiTabSpec> tabs, string actionId, string sourceId)
+    {
+        foreach (var tab in tabs)
+        {
+            var hasButton = (tab.Blocks ?? []).Any(block =>
+                block is not null &&
+                block.Actions is { } buttons &&
+                buttons.Any(button => button is not null &&
+                    string.Equals(button.ActionId, actionId, StringComparison.Ordinal)));
+            if (!hasButton)
+            {
+                continue;
+            }
+
+            if ((tab.Blocks ?? []).Any(block => block is not null && BlockBindsSource(block, sourceId)))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool BlockBindsSource(SduiBlockSpec block, string sourceId)
+    {
+        static bool Matches(string? bind, string id) =>
+            !string.IsNullOrWhiteSpace(bind) &&
+            (string.Equals(bind, string.Concat("sources.", id), StringComparison.Ordinal) ||
+             bind.StartsWith(string.Concat("sources.", id, "."), StringComparison.Ordinal));
+
+        if (Matches(block.ItemsBind, sourceId) ||
+            Matches(block.TitleBind, sourceId) ||
+            Matches(block.SubtitleBind, sourceId) ||
+            Matches(block.PercentBind, sourceId) ||
+            Matches(block.StatusBind, sourceId) ||
+            Matches(block.ResetAtBind, sourceId) ||
+            Matches(block.VisibleWhen?.Bind, sourceId))
+        {
+            return true;
+        }
+
+        return (block.Items ?? []).Any(item => item is not null && Matches(item.ValueBind, sourceId));
+    }
+
+    private static bool IsSecretFieldName(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return false;
+        }
+
+        var normalized = name.Trim().ToLowerInvariant();
+        return normalized.Contains("password", StringComparison.Ordinal) ||
+               normalized.Contains("passwd", StringComparison.Ordinal) ||
+               normalized.Contains("secret", StringComparison.Ordinal) ||
+               normalized.Contains("token", StringComparison.Ordinal) ||
+               normalized.Contains("apikey", StringComparison.Ordinal) ||
+               normalized.Contains("privatekey", StringComparison.Ordinal);
     }
 
     private static void ValidateTabs(IReadOnlyList<SduiTabSpec> tabs, List<string> errors)

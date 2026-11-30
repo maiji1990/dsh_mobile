@@ -36,8 +36,9 @@ public static class PluginSduiDeriver
     /// <summary>
     /// 派生规则版本；规则变更时递增，供缓存失效与黄金向量核对。
     /// v2（2026-11-29）：只读端点按「入参可确定性合成」分级，含无默认值必填参数的端点不再自动加载。
+    /// v3（2026-11-30）：Tier 2 端点生成「手动源 + 查询表单 + 结果区块」。
     /// </summary>
-    public const int DeriverVersion = 2;
+    public const int DeriverVersion = 3;
 
     private const int MaxKeyValueItems = 8;
     private const int MaxQuotaBarsPerEndpoint = 3;
@@ -269,20 +270,40 @@ public static class PluginSduiDeriver
             return;
         }
 
-        // 只读端点先过「入参可确定性合成」分级：需要真实业务参数却合成不出来时，
-        // 不生成 autoLoad 源（否则首屏和试跑都会拿空参数硬调，制造假“不可用”）。
         var classification = ClassifyReadEndpoint(endpoint);
-        if (classification.Tier != ReadEndpointTier.AutoLoadable)
+        if (classification.Tier == ReadEndpointTier.AutoLoadable)
         {
-            var fields = string.Join("、", classification.MissingFields);
-            skippedFields.AddRange(classification.MissingFields);
-            builder.Diagnostics.Add(classification.Tier == ReadEndpointTier.Unsatisfiable
-                ? string.Concat(endpoint.Endpoint, " 已跳过自动加载：必填参数 ", fields, " 缺少可读 Schema。")
-                : string.Concat(endpoint.Endpoint, " 已跳过自动加载：必填参数 ", fields,
-                    " 没有默认值，当前版本暂不支持按需查询。"));
+            AddAutoReadEndpoint(builder, endpoint, blocks, tabSourceIds, classification);
             return;
         }
 
+        string? reason = null;
+        if (classification.Tier == ReadEndpointTier.OnDemand &&
+            TryAddOnDemandEndpoint(builder, endpoint, blocks, out reason))
+        {
+            return;
+        }
+
+        var fields = string.Join("、", classification.MissingFields);
+        skippedFields.AddRange(classification.MissingFields);
+        builder.Diagnostics.Add(string.Concat(
+            endpoint.Endpoint,
+            " 已跳过：必填参数 ",
+            fields,
+            " ",
+            reason ?? (classification.Tier == ReadEndpointTier.Unsatisfiable
+                ? "缺少可读 Schema"
+                : "没有默认值且无法用表单表达"),
+            "。"));
+    }
+
+    private static void AddAutoReadEndpoint(
+        Builder builder,
+        PluginContractEndpoint endpoint,
+        List<SduiBlockSpec> blocks,
+        List<string> tabSourceIds,
+        ReadEndpointClassification classification)
+    {
         var sourceId = builder.NextSourceId(string.Concat(endpoint.Namespace, "_", endpoint.Method));
         builder.Sources.Add(new SduiDataSource
         {
@@ -293,24 +314,267 @@ public static class PluginSduiDeriver
             AutoLoad = true,
         });
         tabSourceIds.Add(sourceId);
+        AppendResultBlocks(builder, blocks, endpoint, sourceId);
+    }
 
+    /// <summary>
+    /// Tier 2：生成「手动源 + 查询表单 + 结果区块」三件套。配额不足时整端点原子跳过，
+    /// 绝不留下有源无表单或有表单无结果块的半残文档；返回 false 时 reason 说明原因。
+    /// </summary>
+    private static bool TryAddOnDemandEndpoint(
+        Builder builder,
+        PluginContractEndpoint endpoint,
+        List<SduiBlockSpec> blocks,
+        out string? reason)
+    {
+        reason = null;
+        if (builder.Actions.Count >= PluginSduiValidator.MaxActions)
+        {
+            reason = "动作配额不足";
+            return false;
+        }
+
+        if (!TryBuildOnDemandPlan(endpoint, out var plan, out reason) || plan is null)
+        {
+            return false;
+        }
+
+        var sourceId = builder.NextSourceId(string.Concat(endpoint.Namespace, "_", endpoint.Method));
+        var resultBlocks = BuildResultBlocks(endpoint, sourceId);
+        if (resultBlocks.Count == 0)
+        {
+            reason = "结果契约不可读，无法展示查询结果";
+            return false;
+        }
+
+        if (builder.BlockCount + blocks.Count + 1 + resultBlocks.Count >
+            PluginSduiValidator.MaxBlocksPerDocument)
+        {
+            reason = "区块配额不足";
+            return false;
+        }
+
+        builder.Sources.Add(new SduiDataSource
+        {
+            Id = sourceId,
+            Kind = SduiDataSourceKinds.Rpc,
+            Endpoint = endpoint.Endpoint,
+            ArgsTemplate = plan.ArgsTemplate,
+            AutoLoad = false,
+        });
+
+        var formId = builder.NextActionId(string.Concat(endpoint.Namespace, "_", endpoint.Method, "_query"));
+        builder.Actions.Add(new SduiActionSpec
+        {
+            Id = formId,
+            Kind = SduiActionKinds.OpenForm,
+            Title = TitleOrNull(endpoint.Description) ?? LabelFor(endpoint),
+            Fields = plan.Fields,
+            SubmitSource = sourceId,
+        });
+
+        builder.TryAddBlock(blocks, new SduiBlockSpec
+        {
+            Type = SduiBlockTypes.ActionBar,
+            Title = TitleOrNull(endpoint.Description),
+            Actions =
+            [
+                new SduiButtonItem
+                {
+                    Label = string.Concat("查询 ", LabelFor(endpoint)),
+                    Style = "primary",
+                    ActionId = formId,
+                },
+            ],
+        });
+        foreach (var block in resultBlocks)
+        {
+            builder.TryAddBlock(blocks, block);
+        }
+
+        return true;
+    }
+
+    /// <summary>Tier 2 的表单与参数模板：只覆盖顶层标量或单层对象里的必填标量，其余一律不猜。</summary>
+    private static bool TryBuildOnDemandPlan(
+        PluginContractEndpoint endpoint,
+        out OnDemandPlan? plan,
+        out string? reason)
+    {
+        plan = null;
+        reason = null;
+        var fields = new List<SduiFormField>();
+        var usedKeys = new HashSet<string>(StringComparer.Ordinal);
+        var args = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
+
+        foreach (var parameter in endpoint.Parameters)
+        {
+            if (parameter.Source != SduiParameterSources.Json || !parameter.Required)
+            {
+                continue;
+            }
+
+            if (parameter.Opaque || parameter.JsonSchema is not { ValueKind: JsonValueKind.Object } schema)
+            {
+                reason = string.Concat(parameter.Wire, " 缺少可读 Schema");
+                return false;
+            }
+
+            if (!IsSafeWireName(parameter.Wire))
+            {
+                reason = "参数名不是安全的 wire 字段";
+                return false;
+            }
+
+            var type = SchemaType(schema);
+            if (type is "string" or "number" or "integer" or "boolean")
+            {
+                var key = UniqueFieldKey(parameter.Wire!, usedKeys);
+                if (!TryBuildOnDemandField(key, schema, out var field, out reason) || field is null)
+                {
+                    return false;
+                }
+
+                fields.Add(field);
+                args[parameter.Wire!] = BuildFormBind(key, schema, field.IsSecret);
+                continue;
+            }
+
+            if (type != "object")
+            {
+                reason = string.Concat(parameter.Wire, " 不是可表单化的标量");
+                return false;
+            }
+
+            var requiredNames = ReadRequiredNames(schema);
+            if (requiredNames.Count == 0)
+            {
+                reason = string.Concat(parameter.Wire, " 没有可填写的必填属性");
+                return false;
+            }
+
+            var nested = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
+            foreach (var name in requiredNames)
+            {
+                if (!IsSafePropertyName(name) ||
+                    FindPropertySchema(schema, name) is not { } propertySchema)
+                {
+                    reason = string.Concat(parameter.Wire, ".", name, " 缺少可读 Schema");
+                    return false;
+                }
+
+                if (SchemaType(propertySchema) is not ("string" or "number" or "integer" or "boolean"))
+                {
+                    reason = string.Concat(parameter.Wire, ".", name, " 无法用表单表达");
+                    return false;
+                }
+
+                var key = UniqueFieldKey(name, usedKeys);
+                if (!TryBuildOnDemandField(key, propertySchema, out var field, out reason) || field is null)
+                {
+                    return false;
+                }
+
+                fields.Add(field);
+                nested[name] = BuildFormBind(key, propertySchema, field.IsSecret);
+            }
+
+            args[parameter.Wire!] = SerializePayload(nested);
+        }
+
+        if (fields.Count == 0)
+        {
+            reason = "没有可填写的必填参数";
+            return false;
+        }
+
+        plan = new OnDemandPlan(fields, SerializePayload(args));
+        return true;
+    }
+
+    private static bool TryBuildOnDemandField(
+        string key,
+        JsonElement schema,
+        out SduiFormField? field,
+        out string? reason)
+    {
+        field = BuildFormField(key, schema, required: true);
+        if (field is null)
+        {
+            reason = string.Concat(key, " 的字段类型无法用表单表达");
+            return false;
+        }
+
+        reason = null;
+        return true;
+    }
+
+    private static string UniqueFieldKey(string candidate, HashSet<string> used)
+    {
+        var key = candidate;
+        for (var suffix = 2; !used.Add(key); suffix++)
+        {
+            key = string.Concat(candidate, "_", suffix.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
+
+        return key;
+    }
+
+    /// <summary>表单字段绑定：{"$bind":"form.&lt;key&gt;","$default":…}；敏感字段不写默认值。</summary>
+    private static JsonElement BuildFormBind(string key, JsonElement schema, bool isSecret)
+    {
+        var buffer = new ArrayBufferWriter<byte>(64);
+        using (var writer = new Utf8JsonWriter(buffer))
+        {
+            writer.WriteStartObject();
+            writer.WriteString("$bind", string.Concat("form.", key));
+            if (!isSecret)
+            {
+                writer.WritePropertyName("$default");
+                WriteSchemaDefault(writer, schema);
+            }
+            writer.WriteEndObject();
+        }
+
+        using var document = JsonDocument.Parse(buffer.WrittenMemory);
+        return document.RootElement.Clone();
+    }
+
+    private static void AppendResultBlocks(
+        Builder builder,
+        List<SduiBlockSpec> blocks,
+        PluginContractEndpoint endpoint,
+        string sourceId)
+    {
+        foreach (var block in BuildResultBlocks(endpoint, sourceId))
+        {
+            if (!builder.TryAddBlock(blocks, block))
+            {
+                break;
+            }
+        }
+    }
+
+    /// <summary>按结果 Schema 生成展示区块（列表/额度/键值），调用方决定是否受配额限制。</summary>
+    private static List<SduiBlockSpec> BuildResultBlocks(PluginContractEndpoint endpoint, string sourceId)
+    {
+        var blocks = new List<SduiBlockSpec>();
         if (endpoint.Result is not { } result ||
             result.ValueKind is not (JsonValueKind.Object or JsonValueKind.Array))
         {
-            // 结果契约不可读：只挂数据源（供后续动作刷新/诊断），不伪造区块。
-            return;
+            return blocks;
         }
 
         if (result.ValueKind == JsonValueKind.Array)
         {
-            AddListSection(builder, blocks, sourceId, null, result, endpoint.Description);
-            return;
+            blocks.Add(BuildListSectionBlock(sourceId, null, result, endpoint.Description));
+            return blocks;
         }
 
         var properties = ReadProperties(result, max: 24);
         if (properties.Count == 0)
         {
-            return;
+            return blocks;
         }
 
         var quotaBars = 0;
@@ -331,7 +595,7 @@ public static class PluginSduiDeriver
                 BadgePropertyCandidates,
                 candidate => candidate.Name != property.Name && IsString(candidate.Schema));
 
-            var added = builder.TryAddBlock(blocks, new SduiBlockSpec
+            blocks.Add(new SduiBlockSpec
             {
                 Type = SduiBlockTypes.QuotaBar,
                 Label = Humanize(property.Name),
@@ -343,10 +607,7 @@ public static class PluginSduiDeriver
                     ? null
                     : string.Concat("sources.", sourceId, ".", resetProperty),
             });
-            if (added)
-            {
-                quotaBars++;
-            }
+            quotaBars++;
         }
 
         var lists = 0;
@@ -357,21 +618,12 @@ public static class PluginSduiDeriver
                 continue;
             }
 
-            if (AddListSection(
-                    builder,
-                    blocks,
-                    sourceId,
-                    property.Name,
-                    ItemSchema(property.Schema),
-                    endpoint.Description))
-            {
-                lists++;
-            }
-        }
-
-        if (builder.BlockCount >= PluginSduiValidator.MaxBlocksPerDocument)
-        {
-            return;
+            blocks.Add(BuildListSectionBlock(
+                sourceId,
+                property.Name,
+                ItemSchema(property.Schema),
+                endpoint.Description));
+            lists++;
         }
 
         var items = new List<SduiMetricOrKvItem>();
@@ -392,18 +644,19 @@ public static class PluginSduiDeriver
 
         if (items.Count > 0)
         {
-            builder.TryAddBlock(blocks, new SduiBlockSpec
+            blocks.Add(new SduiBlockSpec
             {
                 Type = SduiBlockTypes.KeyValueList,
                 Title = TitleOrNull(endpoint.Description),
                 Items = items,
             });
         }
+
+        return blocks;
     }
 
-    private static bool AddListSection(
-        Builder builder,
-        List<SduiBlockSpec> blocks,
+
+    private static SduiBlockSpec BuildListSectionBlock(
         string sourceId,
         string? propertyName,
         JsonElement? itemSchema,
@@ -431,7 +684,7 @@ public static class PluginSduiDeriver
             ProgressPropertyCandidates,
             candidate => IsNumeric(candidate.Schema));
 
-        return builder.TryAddBlock(blocks, new SduiBlockSpec
+        return new SduiBlockSpec
         {
             Type = SduiBlockTypes.ListSection,
             Title = TitleOrNull(description) ?? (propertyName is null ? null : Humanize(propertyName)),
@@ -441,7 +694,7 @@ public static class PluginSduiDeriver
             ItemSubtitleBind = subtitleProperty is null ? null : string.Concat("item.", subtitleProperty),
             ItemBadgeBind = badgeProperty is null ? null : string.Concat("item.", badgeProperty),
             ItemProgressBind = progressProperty is null ? null : string.Concat("item.", progressProperty),
-        });
+        };
     }
 
     private static void AddMutatingEndpoint(
@@ -533,7 +786,10 @@ public static class PluginSduiDeriver
                 break;
             }
 
-            var field = BuildFormField(property, requiredProperties.Contains(property.Name));
+            var field = BuildFormField(
+                property.Name,
+                property.Schema,
+                requiredProperties.Contains(property.Name));
             if (field is not null)
             {
                 fields.Add(field);
@@ -568,16 +824,15 @@ public static class PluginSduiDeriver
         return formAction;
     }
 
-    private static SduiFormField? BuildFormField(SchemaProperty property, bool required)
+    private static SduiFormField? BuildFormField(string name, JsonElement schema, bool required)
     {
-        var schema = property.Schema;
         var type = SchemaType(schema);
         if (type is not ("string" or "number" or "integer" or "boolean"))
         {
             return null;
         }
 
-        var isSecretField = ContainsAny(property.Name, SecretNameHints);
+        var isSecretField = ContainsAny(name, SecretNameHints);
         var enumValues = ReadEnumValues(schema);
         var fieldType = SduiFormFieldTypes.Text;
         IReadOnlyList<SduiOptionItem>? options = null;
@@ -609,31 +864,30 @@ public static class PluginSduiDeriver
             fieldType = SduiFormFieldTypes.Text;
         }
 
-        var label = Shorten(property.NameLabel(), MaxFieldLabelLength);
+        var label = Shorten(Humanize(name), MaxFieldLabelLength);
         return new SduiFormField
         {
-            Key = property.Name,
+            Key = name,
             Label = label,
             Type = fieldType,
             Required = required,
             MaxLength = ReadMaxLength(schema),
             Options = options,
             DefaultValue = defaultValue,
-            Placeholder = ShortenOrNull(property.Schema.TryGetProperty("description", out var description) &&
+            Placeholder = ShortenOrNull(schema.TryGetProperty("description", out var description) &&
                                         description.ValueKind == JsonValueKind.String
                 ? description.GetString()
                 : null, MaxPlaceholderLength),
         };
     }
 
-    /// <summary>按参数 Schema 生成只读数据源/动作的参数模板；只写 json 参数，lookup 身份绝不伪造。</summary>
     /// <summary>只读端点的自动加载分级。</summary>
     internal enum ReadEndpointTier
     {
         /// <summary>入参可确定性合成（无必填参数，或必填参数均有默认值/枚举/可递归合成的对象）。</summary>
         AutoLoadable,
 
-        /// <summary>存在无默认值的必填参数：当前版本不支持按需查询，跳过自动加载。</summary>
+        /// <summary>存在无默认值的必填参数：生成「手动源 + 查询表单」，不自动加载。</summary>
         OnDemand,
 
         /// <summary>必填参数没有可读 Schema：无法确定性构造合法入参。</summary>
@@ -645,6 +899,11 @@ public static class PluginSduiDeriver
         ReadEndpointTier Tier,
         JsonElement? Payload,
         IReadOnlyList<string> MissingFields);
+
+    /// <summary>Tier 2 的查询计划：表单字段与按 <c>form.*</c> 绑定的参数模板。</summary>
+    private sealed record OnDemandPlan(
+        IReadOnlyList<SduiFormField> Fields,
+        JsonElement ArgsTemplate);
 
     /// <summary>
     /// 判定只读端点的入参能否在派生期确定性合成：只写 <c>required</c> 参数，且仅接受

@@ -185,8 +185,17 @@ internal sealed class PluginSduiActivity : AppCompatActivity, IPluginSduiAdapter
     }
 
     /// <inheritdoc />
-    public void OnAction(string actionId, JsonElement? item) =>
+    public void OnAction(string actionId, JsonElement? item)
+    {
+        // ADR-0042：页级「重试」是渲染层内部动作，不属于文档 actions，直接交给探测协调器。
+        if (string.Equals(actionId, PluginProbeCoordinator.RetryActionId, StringComparison.Ordinal))
+        {
+            _ = _viewModel.RetryProbeAsync();
+            return;
+        }
+
         _ = _viewModel.InvokeButtonActionAsync(actionId, item);
+    }
 
     /// <inheritdoc />
     public void OnSegmentedChanged(string stateKey, string value, string? onChangeActionId) =>
