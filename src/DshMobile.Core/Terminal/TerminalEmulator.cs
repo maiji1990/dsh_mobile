@@ -49,6 +49,8 @@ public sealed class TerminalEmulator
     private bool _wrap = true;
     private bool _origin;
     private bool _cursorVisible = true;
+    private bool _cursorApplication;
+    private bool _keypadApplication;
     private bool _wrapPending;
     private string _title = string.Empty;
 
@@ -123,6 +125,12 @@ public sealed class TerminalEmulator
     public MouseTrackingMode MouseMode { get; private set; } = MouseTrackingMode.None;
 
     public bool MouseSgrProtocol { get; private set; }
+
+    /// <summary>DECSET 1: arrow/Home/End keys use the application cursor sequences (SS3 forms).</summary>
+    public bool CursorApplicationMode => _cursorApplication;
+
+    /// <summary>DECSET 66: the numeric keypad sends application keypad sequences.</summary>
+    public bool KeypadApplicationMode => _keypadApplication;
 
     public bool MouseUtf8Protocol { get; private set; }
 
@@ -836,6 +844,12 @@ public sealed class TerminalEmulator
 
             switch (mode)
             {
+                case 1:
+                    _cursorApplication = set;
+                    break;
+                case 66:
+                    _keypadApplication = set;
+                    break;
                 case 3:
                     if (set)
                     {
@@ -1354,6 +1368,8 @@ public sealed class TerminalEmulator
         _wrap = true;
         _origin = false;
         _cursorVisible = true;
+        _cursorApplication = false;
+        _keypadApplication = false;
         _wrapPending = false;
         ResetTabStops();
     }

@@ -76,6 +76,25 @@ public sealed class DeveloperActivity : DshActivity
         };
         FindViewById<MaterialButton>(Resource.Id.dev_log_clear_btn)!.Click += (_, _) => _bridge.ClearLog();
 
+        // S1 spike (ADR-0041 N-TERM4-01): prove XML inflation of the [Register] custom View in a trimmed Release build.
+        var spikeStatus = FindViewById<TextView>(Resource.Id.dev_terminal_spike_status)!;
+        FindViewById<MaterialButton>(Resource.Id.dev_terminal_spike_btn)!.Click += (_, _) =>
+        {
+            try
+            {
+                var inflated = LayoutInflater.From(this)!.Inflate(Resource.Layout.view_terminal_spike, null);
+                var ok = inflated is DshMobile.App.Terminal.TerminalSpikeView;
+                var message = (ok ? "OK " : "FAIL ") + inflated?.GetType().FullName;
+                spikeStatus.Text = message;
+                Android.Util.Log.Info("DshTerminalSpike", message);
+            }
+            catch (Exception e)
+            {
+                spikeStatus.Text = "FAIL " + e.GetType().Name;
+                Android.Util.Log.Error("DshTerminalSpike", e.ToString());
+            }
+        };
+
         Rows.BindActionRow(
             FindViewById(Resource.Id.dev_row_disable)!,
             Resource.Drawable.ic_close,

@@ -180,21 +180,27 @@ public sealed class TerminalSession : IAsyncDisposable
     }
 
     /// <summary>Consistent copy of the visible screen for the renderer.</summary>
-    public TerminalViewport CopyViewport()
+    /// <param name="firstRow">
+    /// Screen-relative first row; 0 is the top visible row and negative values scroll into the transcript (the view's
+    /// scrollback offset).
+    /// </param>
+    public TerminalViewport CopyViewport(int firstRow = 0)
     {
         lock (_gate)
         {
             var lines = new TerminalViewportRow[_emulator.Rows];
             for (var row = 0; row < _emulator.Rows; row++)
             {
-                var line = _emulator.Buffer.GetLine(row);
+                var line = _emulator.Buffer.GetLine(firstRow + row);
+                var cells = new string[_emulator.Columns];
                 var styles = new long[_emulator.Columns];
                 for (var column = 0; column < _emulator.Columns; column++)
                 {
+                    cells[column] = line?.GetCellText(column) ?? " ";
                     styles[column] = line?.GetStyle(column) ?? TextStyle.Normal;
                 }
 
-                lines[row] = new TerminalViewportRow(line?.GetText() ?? string.Empty, styles, line?.LineWrap ?? false);
+                lines[row] = new TerminalViewportRow(line?.GetText() ?? string.Empty, cells, styles, line?.LineWrap ?? false);
             }
 
             return new TerminalViewport(_emulator.Columns, _emulator.Rows, lines);
