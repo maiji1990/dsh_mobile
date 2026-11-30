@@ -293,6 +293,8 @@ PR-TERM-0（ADR / 许可 / 钉值）
 
 ### 4.4 PR-TERM-2：Core 宽度、键盘、OSC/DCS、选择
 
+> **状态（2026-11-30，PR-TERM-2 第一段）**：`N-TERM2-01` ✅——`WcWidth` 换为 **Unicode 15 全表**（`WcWidthTables` 由上游 `WcWidth.java` @ 5b657c6 生成：343 段零宽 + 121 段宽字符，二进制查找与上游一致；含 `ZeroWidthCharsCount`），15 例表针测试。`N-TERM2-02..05`（键盘 / OSC / 选择 / 剪贴板）待下一段。
+
 | 编号 | 任务 | 落点 | 验收 |
 |---|---|---|---|
 | N-TERM2-01 | `WcWidth` Unicode 15 表 | `WcWidth.cs` | `WcWidthTest` 全绿；CJK / emoji / 组合字符 / 零宽用例 |
