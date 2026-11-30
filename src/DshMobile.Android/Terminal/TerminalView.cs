@@ -127,6 +127,17 @@ public sealed class TerminalView : View
             return true;
         }
 
+        // Printable keys (hardware keyboard, adb input text): forward the character the key map produced.
+        if ((meta & (MetaKeyStates.CtrlOn | MetaKeyStates.AltOn)) == 0 && e.UnicodeChar > 0)
+        {
+            var printable = char.ConvertFromUtf32(e.UnicodeChar);
+            if (!char.IsControl(printable, 0))
+            {
+                SendText(printable);
+                return true;
+            }
+        }
+
         return base.OnKeyDown(keyCode, e);
     }
 
