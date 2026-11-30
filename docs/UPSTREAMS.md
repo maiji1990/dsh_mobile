@@ -158,6 +158,7 @@
 | 2026-11-18 | deepseek-ai/deepseek-harness | 0.2.2-rc.3 | 0.2.2-rc.4 | tag dsh-v0.2.2-rc.4 commit 3f321d32bfe382212a8ed8785c1d47a5a300aa23；npm-lock SHA256 070c7d1ba5ab7e30f2428a1ceab3956f911a3118efb2d6fca6b67254d4366195；profiles/MCP/真机待验 |
 | 2026-11-20 | deepseek-ai/deepseek-harness | 0.2.2-rc.4 | 0.2.2-rc.5 | tag dsh-v0.2.2-rc.5 commit 9c2670d3bce5275e0d1610272958121af87787bb；npm-lock SHA256 f8a2c78ce6a3df90d12246b251ae0b5c98804c7eabd58a8b1952d16fe32e1d4f；profiles/MCP/真机待验 |
 | 2026-11-22 | deepseek-ai/deepseek-harness | 0.2.2-rc.5 | 0.2.3-alpha.2 | tag dsh-v0.2.3-alpha.2 commit 4b399c39a6d1479cd84ca591b4d7c88e24d38a96；npm-lock SHA256 97b34f4304d000ee139a6284ec7eccbf07666cbdb8df01bfd063bfa8c82cf290；profiles/MCP/真机待验 |
+| 2026-11-29 | deepseek-ai/deepseek-harness | 0.2.3-alpha.2 | 0.2.3-alpha.3 | tag dsh-v0.2.3-alpha.3 commit 841f76d3c51966375ebed9b25512ebce4ac02079；npm-lock SHA256 b6be43eb53eb654fb149cd474e0c7349ea73693f880427c717dc31027e2f9834；profiles/MCP/真机待验 |
 
 ## 2026-11-16：本仓库自主发行与上游跟踪
 
