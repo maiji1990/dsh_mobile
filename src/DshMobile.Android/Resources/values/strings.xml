@@ -243,7 +243,7 @@
     <string name="developer_enabled">已开启开发者选项</string>
     <string name="developer_already">开发者选项已开启</string>
     <string name="developer_steps">再点 %1$d 次即可开启开发者选项</string>
-    <string name="licenses_body">DSH Mobile 以 GNU GPL-3.0 许可证发布。\n\n部分代码移植自 DSHBox（GPL-3.0）。运行环境中的 DeepSeek Harness 按其自身许可证分发，本应用不修改它。\n\n本应用包含或使用：\n• PRoot（GPL-2.0-or-later）\n• talloc（LGPL-3.0-or-later）\n• libandroid-shmem（BSD-3-Clause）\n• SSH.NET、BouncyCastle、ZstdSharp（MIT）\n• Shizuku API（MIT）\n• Material Components for Android（Apache-2.0）\n• Material Icons（Apache-2.0）\n\n完整清单与固定版本见源码仓库 docs/UPSTREAMS.md。</string>
+    <string name="licenses_body">DSH Mobile 以 GNU GPL-3.0 许可证发布。\n\n部分代码移植自 DSHBox（GPL-3.0）。运行环境中的 DeepSeek Harness 按其自身许可证分发，本应用不修改它。\n\n本应用包含或使用：\n• PRoot（GPL-2.0-or-later）\n• talloc（LGPL-3.0-or-later）\n• libandroid-shmem（BSD-3-Clause）\n• SSH.NET、BouncyCastle、ZstdSharp（MIT）\n• Shizuku API（MIT）\n• Material Components for Android（Apache-2.0）\n• Material Icons（Apache-2.0）\n• Termux terminal-emulator / terminal-view（Apache-2.0，移植自 termux/termux-app v0.118.3；含 AOSP 版权声明）\n\n完整清单与固定版本见源码仓库 docs/UPSTREAMS.md。</string>
 
     <string name="runtime_section_status">状态</string>
     <string name="runtime_section_actions">维护</string>

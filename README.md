@@ -220,4 +220,5 @@ node tooling/run-node-tests.mjs tests/guest
 - [DSHBox](https://github.com/WSK-build/DSHBox)（GPL-3.0）— 早期移植参考与已登记的 guest 垫片资产来源
 - [maiji1990/ui_mcp](https://github.com/maiji1990/ui_mcp) — `ui_*` 手机操控单一契约参考
 - [termux/proot](https://github.com/termux/proot)（GPL-2.0-or-later）、[Samba talloc](https://www.samba.org/ftp/talloc/)（LGPL-3.0-or-later）、[termux/libandroid-shmem](https://github.com/termux/libandroid-shmem)（BSD-3-Clause）
+- [termux/termux-app](https://github.com/termux/termux-app)（Apache-2.0，`v0.118.3`）的 `terminal-emulator` / `terminal-view` — 原生终端按 [ADR-0041](docs/ADR/0041-native-terminal-termux-port.md) 以 C# 移植引入（PR-TERM-1 起）
 - [Shizuku](https://github.com/RikkaApps/Shizuku-API)（MIT）、Material Components for Android / Material Icons（Apache-2.0）等第三方依赖

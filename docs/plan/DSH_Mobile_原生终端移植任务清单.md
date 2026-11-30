@@ -267,6 +267,8 @@ PR-TERM-0（ADR / 许可 / 钉值）
 
 ### 4.2 PR-TERM-0：决策与合规（无生产代码）
 
+> **状态（2026-11-30）**：`N-TERM0-01` ✅ ADR-0041；`N-TERM0-02` ✅ ADR-0028 / 0025 / 0021；`N-TERM0-03` ✅ UPSTREAMS（termux/termux-app `v0.118.3` `5b657c6`、Apache-2.0、`terminal-emulator` / `terminal-view`）+ README 第三方清单 + `licenses_body`；`N-TERM0-04` ✅ `TermuxPortPinTests` 钉 commit / 模块 / 许可证 / 文档。**PR-TERM-0 完成；代码从 PR-TERM-1 起。**
+
 | 编号 | 任务 | 落点 | 验收 |
 |---|---|---|---|
 | N-TERM0-01 | ADR-0041（已落盘，2026-11-29） | [ADR-0041](../ADR/0041-native-terminal-termux-port.md) | 记录 §0.1 五项决策、范围、非目标、安全边界、验收矩阵；补负责人批准记录 |

@@ -75,6 +75,7 @@
   「确认页在前台时写操作被拒」「伪造广播被丢弃」列入真机验收。批准 shell 类能力等于交出 shell 身份的能力，卡片须显示命令。
 - 隐私：`ui_snapshot` 结果（屏幕文本）会进入模型上下文；文档与界面需提示用户在敏感页面（密码、支付、聊天）不要批准读取。
 - 多源路由与代理（[ADR-0040](ADR/0040-multi-source-routing-and-startup-probing.md)，2026-11-29 已定案；**策略、测速引擎、下载回退、guest 配置同步与设置页已落地（PR-NET-1/2/3/4）；选源服务已接入下载器，真机未验证**）：默认仅 https（局域网明文开关默认关，D3 真机验证前不暴露）；鉴权请求强制直连、绝不经过公共反代（`SourceRoutingPolicy.AllowsForAuthenticatedRequest`）；运行层 / DSH 层仍以签名 + SHA-256 为唯一信任锚；npm 镜像只加速传输（包完整性来自镜像侧元数据，故自定义源二次确认 + 「仅官方源安装」开关）；受管 npm / git 配置只写 `user-data`、不含凭据；Host 与 Guest 双侧强制 `NO_PROXY` 回环排除。已知限制：用户已有 `~/.npmrc` 时 pnpm 的 registry 在 DSH 启动时快照。
+- 终端（[ADR-0041](ADR/0041-native-terminal-termux-port.md)，实施中）：登录 shell 保留 **root**（与 DSH 的 guest 信任边界一致，不新增宿主能力）；OSC 52 剪贴板默认允许但**上限 64 KiB、仅前台生效**，非法 Base64 忽略；终端只跑 PRoot 内 guest，不暴露宿主 shell；不引入新的 Android 权限。
 - M8：SBOM、密钥扫描、品牌资源扫描进入 Release CI。
 
 ## 漏洞报告

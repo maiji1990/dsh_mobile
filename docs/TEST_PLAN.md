@@ -1,6 +1,6 @@
 # 测试计划（TEST_PLAN）
 
-> **PR-10（[ADR-0018](ADR/0018-remove-dshbox.md)）后为历史文档**：涉及旧桥、DSHBox Kotlin 调用、旧终端与浏览器（TASK-011）的步骤已不适用；**原生终端页与原生插件页已按 [ADR-0028](ADR/0028-remove-native-terminal-and-plugin-pages.md) 移除（2026-11-17）**——TASK-008 终端、vNext PR-08 终端 V2 与 TASK-009 插件管理的步骤仅作历史，App 侧只保留开发者选项的「PTY 自检」；自动化测试入口见 `AGENTS.md`「构建」，其余真机步骤仍可用于 C# 实现的验收。
+> **PR-10（[ADR-0018](ADR/0018-remove-dshbox.md)）后为历史文档**：涉及旧桥、DSHBox Kotlin 调用、旧终端与浏览器（TASK-011）的步骤已不适用；**原生终端页与原生插件页已按 [ADR-0028](ADR/0028-remove-native-terminal-and-plugin-pages.md) 移除（2026-11-17）；其中终端自 2026-11-30 起改按 [ADR-0041](ADR/0041-native-terminal-termux-port.md) 以 C# 原生移植恢复，新增用例见下方「终端（ADR-0041 移植，实施中）」**——TASK-008 终端、vNext PR-08 终端 V2 与 TASK-009 插件管理的步骤仅作历史，App 侧只保留开发者选项的「PTY 自检」；自动化测试入口见 `AGENTS.md`「构建」，其余真机步骤仍可用于 C# 实现的验收。
 
 完整用例见方案第 15 节。此处记录已实现的测试与 M1 验收步骤。
 
@@ -72,6 +72,19 @@
 7. **大目录**：终端 `mkdir big && cd big && seq 1 30000 | xargs touch` → 进入 `big` 滚动流畅、排序 / 筛选可用；「搜索子文件夹」有结果数与是否截断。
 8. **回收站**：删除后 `run-as <applicationId> ls files/dshmobile-files-trash` 有批次目录；撤销后批次消失。
 9. 记录设备、Android 版本、App 版本、时间与截图；逐项写通过 / 失败 / 不适用及原因。
+
+## 终端（ADR-0041 移植，实施中）
+
+> PR-TERM-1 起代码落地；每个 PR 桌面必跑，真机项在 [ACCEPTANCE_TERMINAL](native/ACCEPTANCE_TERMINAL.md) 登记。
+
+- **T-01 分块不变性**：同一 100 MB 输出按 1..N 随机切分喂给 emulator，屏幕与整块喂入一致（属性测试）。
+- **T-02 UTF-8 边界**：多字节字符在任意偏移处切开不产生 U+FFFD。
+- **T-03 转义/CSI/SGR**：`TerminalTestHarness` 覆盖光标、擦除、插入删除、滚动区、tab、字符集、DEC 私有模式。
+- **T-04 resize/reflow/history**：随机 resize 不丢行列；alternate buffer 切换与 scrollback 上限 5000 行。
+- **T-05 宽度与键盘**：`WcWidth` Unicode 15 用例（CJK/emoji/组合/零宽）；`KeyHandler` 数值与 AOSP `KeyEvent` 钉值一致。
+- **T-06 OSC/DCS/APC**：OSC 0/1/2/4/10/11/12/52/104、DCS/APC、DA/DSR、鼠标上报；OSC 52 非法 Base64 忽略、上限 64 KiB、仅前台生效。
+- **T-07 选择与复制**：双向选择、按词边界、宽字符与换行。
+- **T-08 真机**：登录 shell（root）、`Ctrl-C`、窗口尺寸变化、横屏与 IME、100 MB 输出压测（`/dev/urandom | base64`）、无残留进程；证据见 ACCEPTANCE_TERMINAL。
 
 ## TASK-008 终端（已废弃，需真机）
 
