@@ -408,7 +408,7 @@ npm 的 globalconfig 默认是 `$PREFIX/etc/npmrc`；本项目 Node 在 guest �
   - 「运行环境 → 更新」卡片内加「网络源」快捷跳转。
   - 提交前跑 `XmlFirstUiGateTests` 确认没引入命令式控件。
 
-- [ ] **N-NET3-08｜真机验收（两条闭环 + 弱网 + 坏源）— 部分通过（[真机记录](../migration/parity/2026-11-30-PTP-AN10-A17-network-multisource.md)）；SHA 篡改 / 弱网 / 修复后复测未完成**
+- [ ] **N-NET3-08｜真机验收（两条闭环 + 弱网 + 坏源）— 部分通过（[真机记录](../migration/parity/2026-11-30-PTP-AN10-A17-network-multisource.md)；[2026-11-30 复测](../migration/parity/2026-11-30-M2007J1SC-A17-network-multisource-retest.md) 补了死源拒绝与 Wi-Fi 切换）；**仍缺：错 SHA / 坏镜像自动切源、弱网整形、`ACCESS_LOCAL_NETWORK` 未授权、guest 回读 / 用户 npmrc / .NET 明文**
   1. **冷启动弱网**：飞行模式开关、仅蜂窝、限速 200KB/s：首帧无回归、3.5s 内显示胜出源、日志有 `source-probe`；
   2. **Wi-Fi ↔ 5G 切换**：运行中切网，1.5s 防抖后重测；guest 内 `npm config get registry` 与 `git config --list` **立即**反映（不重启 DSH）；
   3. **坏镜像 / 坏 SHA**：手工构造超时前缀与错误 SHA 的镜像；观察 `DOWNLOAD_ALL_SOURCES_FAILED` / `DOWNLOAD_SHA256_MISMATCH` + `source-fallback` 日志 + 自动切下一源；
@@ -434,7 +434,7 @@ npm 的 globalconfig 默认是 `$PREFIX/etc/npmrc`；本项目 Node 在 guest �
 - [x] **N-NET4-03｜自定义源底部抽屉**：`CustomSourceBottomSheet`（`BottomSheetDialogFragment` + `sheet_custom_source.xml`）；分组 / 路由 / 名称 / URL / 认证开关；保存前先 `SourceRoutingPolicy` 校验再单源测速，失败显示稳定码。
 - [x] **N-NET4-04｜更多页入口**：`fragment_more.xml` 新增 `more_row_network` + `MoreFragment` 绑定（图标 `ic_lan`）。
 - [x] **N-NET4-05｜文案与可访问性**：43 条中文 `strings.xml`；刷新按钮 / 开关 `contentDescription`；`Edges` / `w600dp` 沿用既有体系。
-- [ ] **N-NET4-06｜真机验收（部分通过，设备掉线）**：见 [真机记录](../migration/parity/2026-11-30-PTP-AN10-A17-network-multisource.md)（冷启动、设置页、自定义源、死源拒绝、Wi-Fi 切换、guest 文件与 env 已验；最后两处修复未装复测）；APK 已产出 `src/DshMobile.Android/bin/Debug/net11.0-android/io.github.maiji1990.dshmobile-Signed.apk`（约 24.3 MB）；待设备重新连接后执行：
+- [x] **N-NET4-06｜真机验收（通过；2026-11-30 Xiaomi 复测补齐最后两处修复，见 [复测记录](../migration/parity/2026-11-30-M2007J1SC-A17-network-multisource-retest.md)）**：见 [真机记录](../migration/parity/2026-11-30-PTP-AN10-A17-network-multisource.md)（冷启动、设置页、自定义源、死源拒绝、Wi-Fi 切换、guest 文件与 env 已验；最后两处修复未装复测）；APK 已产出 `src/DshMobile.Android/bin/Debug/net11.0-android/io.github.maiji1990.dshmobile-Signed.apk`（约 24.3 MB）；待设备重新连接后执行：
   1. 安装并冷启动：首帧后出现 `source-probe trigger=cold-start`，启动无回归；
   2. 「更多 → 网络与镜像源」渲染、立即测速、延迟胶囊（弱网/超时为红）；
   3. 添加自定义源：非法地址拒绝、死地址测速失败、可用源保存并跨重启保留；
