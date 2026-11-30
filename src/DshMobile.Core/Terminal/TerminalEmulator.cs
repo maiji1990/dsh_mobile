@@ -282,6 +282,7 @@ public sealed class TerminalEmulator
 
         if (_wrapPending)
         {
+            _screen.GetLine(_cursorY)!.LineWrap = true;
             _cursorX = 0;
             LineFeed();
             _wrapPending = false;
@@ -291,6 +292,7 @@ public sealed class TerminalEmulator
         {
             if (_wrap)
             {
+                _screen.GetLine(_cursorY)!.LineWrap = true;
                 _cursorX = 0;
                 LineFeed();
             }
@@ -589,6 +591,9 @@ public sealed class TerminalEmulator
             case 'm':
                 SetGraphicsRendition();
                 break;
+            case 'n':
+                ReportDeviceStatus();
+                break;
             case 'r':
                 SetScrollRegion(Param(0, 1) - 1, Param(1, Rows) - 1);
                 break;
@@ -879,6 +884,23 @@ public sealed class TerminalEmulator
         _wrapPending = false;
     }
 
+    /// <summary>
+    /// DSR replies, matching upstream: <c>CSI 6 n</c> answers the DECXCPR form <c>ESC[?row;col;1R</c>; <c>CSI 5 n</c>
+    /// answers <c>ESC[0n</c>. The reply goes back through <see cref="TerminalOutput.Write(byte[], int, int)"/> (the PTY).
+    /// </summary>
+    private void ReportDeviceStatus()
+    {
+        var code = Param(0, 0);
+        if (code == 6)
+        {
+            _output.Write($"\u001b[?{_cursorY + 1};{_cursorX + 1};1R");
+        }
+        else if (code == 5)
+        {
+            _output.Write("\u001b[0n");
+        }
+    }
+
     private void SetGraphicsRendition()
     {
         if (_params.Count == 0)
@@ -1077,15 +1099,17 @@ public sealed class TerminalEmulator
         }
 
         _mainScreen ??= _screen;
-        _mainScreen.Rebuild(columns, rows + Scrollback, rows);
+        var cursorX = _cursorX;
+        var cursorY = _cursorY;
+        _mainScreen.Reflow(columns, rows, rows + Scrollback, ref cursorX, ref cursorY, _style);
         _alternate?.Rebuild(columns, rows, rows);
 
         Columns = columns;
         Rows = rows;
         _scrollTop = 0;
         _scrollBottom = rows - 1;
-        _cursorX = Math.Clamp(_cursorX, 0, columns - 1);
-        _cursorY = Math.Clamp(_cursorY, 0, rows - 1);
+        _cursorX = Math.Clamp(cursorX, 0, columns - 1);
+        _cursorY = Math.Clamp(cursorY, 0, rows - 1);
         _wrapPending = false;
         _screen = _alternateActive && _alternate is not null ? _alternate : _mainScreen;
     }
@@ -1113,6 +1137,9 @@ public sealed class TerminalEmulator
         _wrapPending = false;
         ResetTabStops();
     }
+
+    /// <summary>Whole transcript (scrollback included) as text; used by resize tests and diagnostics.</summary>
+    public string GetTranscriptText() => _screen.GetTranscriptText();
 
     /// <summary>Visible screen as text (one line per row, trailing blanks trimmed); used by tests and the PTY probe.</summary>
     public string GetScreenText()

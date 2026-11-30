@@ -136,6 +136,17 @@ public sealed class TerminalEmulatorTests
     }
 
     [Fact]
+    public void CharsetDesignation_IsConsumedWithoutPrintingTheDesignator()
+    {
+        // Upstream ignores charset selection ("enter/exit alt charset - ignore"); the designator itself must not print.
+        var emulator = Create(columns: 10, rows: 2);
+
+        emulator.Append("\u001b(0q\u000eX\u000fY");
+
+        Assert.Equal("qXY", emulator.GetScreenText().Split('\n')[0]);
+    }
+
+    [Fact]
     public void ChunkInvariance_OneByteAtATimeMatchesOneShot()
     {
         const string text = "abc\r\ndef\u001b[1;31mXYZ\u001b[0m\u4e2d\u6587";

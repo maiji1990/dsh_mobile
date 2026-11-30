@@ -278,7 +278,7 @@ PR-TERM-0（ADR / 许可 / 钉值）
 
 ### 4.3 PR-TERM-1：Core 解析与屏幕（最大切片）
 
-> **状态（2026-11-30，PR-TERM-1 第一段）**：`N-TERM1-01` ✅（`ITerminalOutput` / `TextStyle` / `TerminalColors` / 调色板与颜色解析）、`N-TERM1-02` ✅（`TerminalRow` / `TerminalBuffer`：宽字符、组合字符、resize、scrollback 5000）、`N-TERM1-03` ✅（增量 UTF-8，跨块切分不产生 U+FFFD）、`N-TERM1-04` ⏳（C0 / ESC / CSI / SGR / 滚动区 / 光标 / 擦除 / 插入删除完成；DEC 字符集与 DSR 应答未做）、`N-TERM1-05` ⏳（alternate buffer 与 history 完成；resize 不 reflow）、`N-TERM1-06` ⏳（`TerminalTestHarness` + 23 例含分块不变性；随机 resize 属性测试待补）。源码 `src/DshMobile.Core/Terminal/*.cs`，测试 `tests/DshMobile.Core.Tests/Terminal/*.cs`。
+> **状态（2026-11-30，PR-TERM-1 完成）**：`N-TERM1-01` ✅（`ITerminalOutput` / `TextStyle` / `TerminalColors` / 调色板与颜色解析）、`N-TERM1-02` ✅（`TerminalRow` / `TerminalBuffer`：宽字符、组合字符、resize、scrollback 5000）、`N-TERM1-03` ✅（增量 UTF-8，跨块切分不产生 U+FFFD）、`N-TERM1-04` ✅（C0 / ESC / CSI / SGR / 滚动区 / 光标 / 擦除 / 插入删除 / DSR 应答；**DEC 字符集按上游同样忽略**，只消费设计序列）、`N-TERM1-05` ✅（alternate buffer、history、resize **reflow**：折叠自动换行后按新宽度重排并保持光标）、`N-TERM1-06` ✅（`TerminalTestHarness` + 30 例：分块不变性、UTF-8 切分、DSR、reflow 往返、随机 resize 保持全部字符与光标在界内）。源码 `src/DshMobile.Core/Terminal/*.cs`，测试 `tests/DshMobile.Core.Tests/Terminal/*.cs`。
 
 | 编号 | 任务 | 落点 | 验收 |
 |---|---|---|---|

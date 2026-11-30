@@ -202,4 +202,170 @@ public sealed class TerminalBuffer
 
         return builder.ToString();
     }
+
+    /// <summary>
+    /// Reflows the transcript into a new geometry, joining auto-wrapped rows back into logical lines and re-wrapping
+    /// them at <paramref name="newColumns"/> (ADR-0041 task N-TERM1-05). The cursor is carried by character offset and
+    /// clamped into the new screen; scrollback beyond <paramref name="newTotalRows"/> is dropped from the front.
+    /// </summary>
+    public void Reflow(int newColumns, int newRows, int newTotalRows, ref int cursorX, ref int cursorY, long style)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(newColumns);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(newRows);
+        ArgumentOutOfRangeException.ThrowIfLessThan(newTotalRows, newRows);
+
+        // 1. Capture the old content as logical lines (auto-wrapped rows join their successor).
+        var groups = new List<string>();
+        var current = new System.Text.StringBuilder();
+        var cursorGroup = -1;
+        var cursorCharsInGroup = -1;
+        var screenStart = _lines.Count - ScreenRows;
+        for (var internalRow = 0; internalRow < _lines.Count; internalRow++)
+        {
+            var row = _lines[internalRow];
+            var externalRow = internalRow - screenStart;
+            var rowStart = current.Length;
+            var beforeCursor = 0;
+            var atCursorRow = externalRow == cursorY;
+            for (var x = 0; x < Columns; x++)
+            {
+                if (row.IsContinuation(x))
+                {
+                    continue;
+                }
+
+                var cell = row.GetCellText(x);
+                if (cell.Length == 0)
+                {
+                    cell = " ";
+                }
+
+                if (atCursorRow && x < cursorX)
+                {
+                    beforeCursor += cell.Length;
+                }
+
+                current.Append(cell);
+            }
+
+            if (atCursorRow)
+            {
+                // Previous rows of the same logical line (wrapped rows already appended to `current`) come first.
+                cursorGroup = groups.Count;
+                cursorCharsInGroup = rowStart + beforeCursor;
+            }
+
+            if (!row.LineWrap)
+            {
+                // Trailing blanks on a non-wrapped row are padding, not content.
+                groups.Add(current.ToString().TrimEnd());
+                current.Clear();
+            }
+        }
+
+        if (current.Length > 0)
+        {
+            groups.Add(current.ToString().TrimEnd());
+        }
+
+        // Blank rows at the bottom of the screen are padding: keep only those the cursor needs.
+        while (groups.Count > 0 && groups[^1].Length == 0 && groups.Count - 1 > cursorGroup)
+        {
+            groups.RemoveAt(groups.Count - 1);
+        }
+
+        if (cursorGroup < 0 && groups.Count > 0)
+        {
+            cursorGroup = groups.Count - 1;
+            cursorCharsInGroup = groups[^1].Length;
+        }
+
+        // 2. Re-wrap every logical line at the new width.
+        var rebuilt = new List<TerminalRow>();
+        var newCursorRow = -1;
+        var newCursorColumn = 0;
+        for (var groupIndex = 0; groupIndex < groups.Count; groupIndex++)
+        {
+            var text = groups[groupIndex];
+            if (text.Length == 0)
+            {
+                rebuilt.Add(new TerminalRow(newColumns, style));
+                if (groupIndex == cursorGroup && newCursorRow < 0)
+                {
+                    newCursorRow = rebuilt.Count - 1;
+                }
+
+                continue;
+            }
+
+            var row = new TerminalRow(newColumns, style);
+            rebuilt.Add(row);
+            var column = 0;
+            var isCursorGroup = groupIndex == cursorGroup;
+            var charsSeen = 0;
+            for (var i = 0; i < text.Length;)
+            {
+                var length = char.IsSurrogatePair(text, i) ? 2 : 1;
+                var codePoint = char.ConvertToUtf32(text, i);
+                var width = Math.Max(1, WcWidth.Width(codePoint));
+                if (column + width > newColumns)
+                {
+                    row.LineWrap = true;
+                    row = new TerminalRow(newColumns, style);
+                    rebuilt.Add(row);
+                    column = 0;
+                }
+
+                if (isCursorGroup && newCursorRow < 0 && charsSeen >= cursorCharsInGroup)
+                {
+                    newCursorRow = rebuilt.Count - 1;
+                    newCursorColumn = column;
+                }
+
+                row.SetChar(column, codePoint, style);
+                i += length;
+                column += width;
+                charsSeen += length;
+                while (i < text.Length && WcWidth.Width(char.ConvertToUtf32(text, i)) <= 0)
+                {
+                    var combiningLength = char.IsSurrogatePair(text, i) ? 2 : 1;
+                    row.SetChar(Math.Max(0, column - width), char.ConvertToUtf32(text, i), style);
+                    i += combiningLength;
+                    charsSeen += combiningLength;
+                }
+            }
+
+            if (isCursorGroup && newCursorRow < 0)
+            {
+                newCursorRow = rebuilt.Count - 1;
+                newCursorColumn = Math.Min(column, newColumns - 1);
+            }
+        }
+
+        // Shrinking rows leaves blank space below the content, not above it (blank rows at the top would read as
+        // scrollback that the user never saw).
+        while (rebuilt.Count < newRows)
+        {
+            rebuilt.Add(new TerminalRow(newColumns, style));
+        }
+
+        while (rebuilt.Count > newTotalRows)
+        {
+            rebuilt.RemoveAt(0);
+            if (newCursorRow > 0)
+            {
+                newCursorRow--;
+            }
+        }
+
+        _lines.Clear();
+        _lines.AddRange(rebuilt);
+        Columns = newColumns;
+        ScreenRows = newRows;
+        TotalRows = newTotalRows;
+
+        var externalCursorRow = newCursorRow - (_lines.Count - ScreenRows);
+        cursorY = Math.Clamp(externalCursorRow, 0, newRows - 1);
+        cursorX = Math.Clamp(newCursorColumn, 0, newColumns - 1);
+    }
 }
