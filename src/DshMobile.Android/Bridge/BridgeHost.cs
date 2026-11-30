@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using DshMobile.App.Files;
 using DshMobile.App.Governance;
+using DshMobile.App.LocalNetwork;
 using DshMobile.App.Network;
 using DshMobile.App.Ui;
 using DshMobile.Application;
@@ -38,6 +39,16 @@ public sealed class BridgeHost : IDisposable, IDiagnosticsLog
     private readonly LinkedList<string> _log = new();
     /// <summary>本机回环一次性票据代理（ADR-0036）：启动令牌与 Cookie 只驻留内存，绝不进入 URL。</summary>
     private readonly LoopbackPortalProxy _localPortalProxy;
+
+    /// <summary>
+    /// ADR-0032: a private-address source is refused with a stable <c>LAN_PERMISSION_DENIED</c> code when Android 17's
+    /// local-network grant is missing, instead of surfacing an indistinguishable timeout.
+    /// </summary>
+    private string? LanDenial(Uri uri) =>
+        LocalNetworkAccess.IsLanHost(uri) && !LocalNetworkAccess.IsGranted(_context)
+            ? DshMobile.Application.LocalNetwork.LocalNetworkCodes.PermissionDenied
+            : null;
+
     private int _busy;
     private string? _operation;
     private OperationOutcome? _lastOutcome;
@@ -53,9 +64,9 @@ public sealed class BridgeHost : IDisposable, IDiagnosticsLog
             .AddSingleton<DshMobile.Runtime.Layers.IBundledAssets>(new AndroidBundledAssets(_context.Assets!))
             .AddSingleton<IDiagnosticsLog>(this)
             .AddDshMobileApplication(Layout, runtimeOptions)
-            .AddDshMobileNetwork()
+            .AddDshMobileNetwork(LanDenial)
             .AddDshMobileUpdateCheck(new DshMobile.Application.Updates.UpdateCheckOptions(AppVersion(_context), DeviceAbi()), _http)
-            .AddDshMobileUpdateInstall(_downloadHttp)
+            .AddDshMobileUpdateInstall(_downloadHttp, lanDenial: LanDenial)
             .BuildServiceProvider();
         Runtime = _services.GetRequiredService<RuntimeCoordinator>();
         Network = _services.GetRequiredService<NetworkSettingsCoordinator>();

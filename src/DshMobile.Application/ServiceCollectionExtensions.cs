@@ -41,13 +41,18 @@ public static class ServiceCollectionExtensions
     /// Multi-source network layer (ADR-0040): config store, prober, selection and the settings coordinator. Call after
     /// <see cref="AddDshMobileApplication"/> (it needs <see cref="RuntimeLayout"/>, <see cref="TimeProvider"/> and the log).
     /// </summary>
-    public static IServiceCollection AddDshMobileNetwork(this IServiceCollection services)
+    /// <param name="lanDenial">
+    /// Optional LAN gate (ADR-0032): hosts pass a delegate that returns <c>LAN_PERMISSION_DENIED</c> when the process may
+    /// not reach a private address, so probes report the cause instead of timing out.
+    /// </param>
+    public static IServiceCollection AddDshMobileNetwork(this IServiceCollection services, Func<Uri, string?>? lanDenial = null)
     {
         ArgumentNullException.ThrowIfNull(services);
         services.AddSingleton(sp => new DshMobile.Runtime.Network.SourceConfigStore(sp.GetRequiredService<RuntimeLayout>()));
         services.AddSingleton(sp => new DshMobile.Runtime.Network.SourceLatencyProber(
             proxyProvider: () => sp.GetRequiredService<DshMobile.Runtime.Network.SourceConfigStore>().Read().Config.Proxy,
-            time: sp.GetRequiredService<TimeProvider>()));
+            time: sp.GetRequiredService<TimeProvider>(),
+            lanDenial: lanDenial));
         services.AddSingleton(sp => new DshMobile.Runtime.Network.SourceSelectionService(
             sp.GetRequiredService<DshMobile.Runtime.Network.SourceLatencyProber>(),
             sp.GetRequiredService<DshMobile.Runtime.Network.SourceConfigStore>(),
@@ -98,7 +103,8 @@ public static class ServiceCollectionExtensions
         this IServiceCollection services,
         HttpClient downloadHttp,
         DshMobile.Runtime.Updates.ISourceChainProvider? sources = null,
-        Action<string, string>? markBad = null)
+        Action<string, string>? markBad = null,
+        Func<Uri, string?>? lanDenial = null)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(downloadHttp);
@@ -108,7 +114,8 @@ public static class ServiceCollectionExtensions
             sources: sources ?? sp.GetService<DshMobile.Runtime.Updates.ISourceChainProvider>(),
             markBad: markBad ?? (sp.GetService<DshMobile.Runtime.Network.SourceSelectionService>() is { } selection
                 ? selection.MarkBad
-                : null)));
+                : null),
+            lanDenial: lanDenial));
         services.AddSingleton(sp => new Updates.UpdateCoordinator(
             sp.GetRequiredService<RuntimeCoordinator>(),
             sp.GetRequiredService<DshMobile.Runtime.Updates.ArtifactDownloader>(),

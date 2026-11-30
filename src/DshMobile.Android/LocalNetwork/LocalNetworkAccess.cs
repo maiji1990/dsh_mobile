@@ -38,8 +38,27 @@ public static class LocalNetworkAccess
         return info?.RequestedPermissions?.Contains(PermissionName, StringComparer.Ordinal) == true;
     }
 
-    private static bool IsGranted(Context context) =>
+    /// <summary>Whether the process holds the runtime grant (Android 17+; a build fact on older SDKs).</summary>
+    public static bool IsGranted(Context context) =>
         context.CheckSelfPermission(PermissionName) == Permission.Granted;
+
+    /// <summary>
+    /// Whether <paramref name="uri"/> targets a literal private address (RFC1918 / ULA / link-local). Host names are not
+    /// treated as LAN: only literal addresses can be gated without a DNS lookup, and ADR-0040 only permits cleartext for
+    /// literal private addresses anyway.
+    /// </summary>
+    public static bool IsLanHost(Uri uri)
+    {
+        ArgumentNullException.ThrowIfNull(uri);
+        var host = uri.Host;
+        if (host.Length > 2 && host[0] == '[' && host[^1] == ']')
+        {
+            host = host[1..^1];
+        }
+
+        return System.Net.IPAddress.TryParse(host, out var address)
+            && DshMobile.Core.Network.SourceRoutingPolicy.IsPrivateAddress(address);
+    }
 
     /// <summary>
     /// Explain, then ask. Only asks when the decision is <see cref="LocalNetworkDecision.NeedsPermission"/>; the caller

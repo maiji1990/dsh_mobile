@@ -70,24 +70,28 @@ public sealed class ArtifactDownloader : IDisposable
     private readonly ArtifactStore _store;
     private readonly Func<string, long> _freeBytes;
     private readonly ISourceChainProvider? _sources;
+    private readonly Func<Uri, string?>? _lanDenial;
     private readonly Action<string, string>? _markBad;
     private readonly SemaphoreSlim _one = new(1, 1);
 
     /// <param name="freeBytes">Free bytes on the file system of a path (-1 = unknown); production: <see cref="RuntimeStatusReader.FreeBytes"/>.</param>
     /// <param name="sources">Ordered source chain; null keeps the official-only legacy behaviour.</param>
     /// <param name="markBad">Called when a source served a file with the wrong SHA-256 (session blacklist).</param>
+    /// <param name="lanDenial">Optional LAN gate (ADR-0032); see <see cref="SourceLatencyProber"/>.</param>
     public ArtifactDownloader(
         HttpClient http,
         ArtifactStore store,
         Func<string, long>? freeBytes = null,
         ISourceChainProvider? sources = null,
-        Action<string, string>? markBad = null)
+        Action<string, string>? markBad = null,
+        Func<Uri, string?>? lanDenial = null)
     {
         _http = http ?? throw new ArgumentNullException(nameof(http));
         _store = store ?? throw new ArgumentNullException(nameof(store));
         _freeBytes = freeBytes ?? RuntimeStatusReader.FreeBytes;
         _sources = sources;
         _markBad = markBad;
+        _lanDenial = lanDenial;
     }
 
     /// <summary>How long a body read may stall before the attempt counts as interrupted (ADR-0040 decision 5).</summary>
@@ -117,6 +121,11 @@ public sealed class ArtifactDownloader : IDisposable
             }
             if (chain.Count == 1)
             {
+                if (_lanDenial?.Invoke(chain[0].Url) is { } singleDenied)
+                {
+                    return DownloadResult.Fail(singleDenied, "local network is not permitted for " + chain[0].Endpoint.Id)
+                        with { Diagnostics = [new SourceDiagnostic(chain[0].Endpoint.Id, singleDenied, null)] };
+                }
                 return await DownloadCoreAsync(release, artifact, chain[0], allowApiFallback: true, progress, ct).ConfigureAwait(false);
             }
 
@@ -124,6 +133,11 @@ public sealed class ArtifactDownloader : IDisposable
             foreach (var source in chain)
             {
                 ct.ThrowIfCancellationRequested();
+                if (_lanDenial?.Invoke(source.Url) is { } lanDenied)
+                {
+                    diagnostics.Add(new SourceDiagnostic(source.Endpoint.Id, lanDenied, null));
+                    continue;
+                }
                 var result = await DownloadCoreAsync(release, artifact, source, allowApiFallback: source.Endpoint.IsOfficial, progress, ct)
                     .ConfigureAwait(false);
                 if (result.Ok || result.Code == DownloadErrorCodes.Cancelled || IsFatal(result.Code))

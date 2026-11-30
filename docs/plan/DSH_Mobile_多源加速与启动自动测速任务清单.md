@@ -408,7 +408,7 @@ npm 的 globalconfig 默认是 `$PREFIX/etc/npmrc`；本项目 Node 在 guest �
   - 「运行环境 → 更新」卡片内加「网络源」快捷跳转。
   - 提交前跑 `XmlFirstUiGateTests` 确认没引入命令式控件。
 
-- [ ] **N-NET3-08｜真机验收（两条闭环 + 弱网 + 坏源）— 部分通过（[真机记录](../migration/parity/2026-11-30-PTP-AN10-A17-network-multisource.md)；[2026-11-30 复测](../migration/parity/2026-11-30-M2007J1SC-A17-network-multisource-retest.md) 补了死源拒绝与 Wi-Fi 切换）；**仍缺：错 SHA / 坏镜像自动切源、弱网整形、`ACCESS_LOCAL_NETWORK` 未授权、guest 回读 / 用户 npmrc / .NET 明文**
+- [ ] **N-NET3-08｜真机验收（两条闭环 + 弱网 + 坏源）— 部分通过（[真机记录](../migration/parity/2026-11-30-PTP-AN10-A17-network-multisource.md)；[2026-11-30 复测](../migration/parity/2026-11-30-M2007J1SC-A17-network-multisource-retest.md) 补了死源拒绝与 Wi-Fi 切换）；[2026-11-30 追加](https://github.com/maiji1990/dsh_mobile/blob/main/docs/migration/parity/2026-11-30-M2007J1SC-A17-network-multisource-retest.md) 又补了 guest 热配置回读、用户 `~/.npmrc` 分支与 `LAN_PERMISSION_DENIED`）；**仍缺：弱网整形、.NET 明文；错 SHA 仅单测覆盖（真机无版本差无法复现）**
   1. **冷启动弱网**：飞行模式开关、仅蜂窝、限速 200KB/s：首帧无回归、3.5s 内显示胜出源、日志有 `source-probe`；
   2. **Wi-Fi ↔ 5G 切换**：运行中切网，1.5s 防抖后重测；guest 内 `npm config get registry` 与 `git config --list` **立即**反映（不重启 DSH）；
   3. **坏镜像 / 坏 SHA**：手工构造超时前缀与错误 SHA 的镜像；观察 `DOWNLOAD_ALL_SOURCES_FAILED` / `DOWNLOAD_SHA256_MISMATCH` + `source-fallback` 日志 + 自动切下一源；
