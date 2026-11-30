@@ -28,6 +28,19 @@ public static class UiPrefs
 
     private const string TerminalClipboardKey = "terminal_clipboard_enabled";
 
+    private const string TerminalTextSizeKey = "terminal_text_size_sp";
+
+    /// <summary>Terminal font size in sp (ADR-0041 PR-TERM-5: 8..24, default 12).</summary>
+    public static float TerminalTextSizeSp(Context context) =>
+        Math.Clamp(context.GetSharedPreferences(File, FileCreationMode.Private)!.GetFloat(TerminalTextSizeKey, 12f), 8f, 24f);
+
+    public static void SetTerminalTextSizeSp(Context context, float sizeSp)
+    {
+        var editor = context.GetSharedPreferences(File, FileCreationMode.Private)!.Edit()!;
+        editor.PutFloat(TerminalTextSizeKey, Math.Clamp(sizeSp, 8f, 24f));
+        editor.Apply();
+    }
+
     /// <summary>
     /// OSC 52 clipboard writes (ADR-0041 N-TERM2-05). On by default; the terminal still requires the activity to be
     /// visible, so a backgrounded session cannot silently replace the clipboard.

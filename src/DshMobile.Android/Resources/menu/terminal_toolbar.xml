@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <item
+        android:id="@+id/terminal_menu_new"
+        android:title="@string/terminal_new" />
+    <item
+        android:id="@+id/terminal_menu_close"
+        android:title="@string/terminal_close" />
+    <item
+        android:id="@+id/terminal_menu_paste"
+        android:title="@string/terminal_paste" />
+    <item
+        android:id="@+id/terminal_menu_font"
+        android:title="@string/terminal_font_size" />
+</menu>
