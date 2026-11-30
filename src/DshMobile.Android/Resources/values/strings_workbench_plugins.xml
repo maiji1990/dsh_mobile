@@ -141,6 +141,7 @@
     <string name="plugin_sdui_external_link_btn">打开外部链接</string>
     <string name="plugin_sdui_action_done">操作已完成</string>
     <string name="plugin_sdui_action_failed">操作未完成，请稍后重试</string>
+    <string name="plugin_sdui_action_failed_detail">操作未完成（%1$s），请稍后重试</string>
     <string name="plugin_sdui_empty_title">暂无内容</string>
     <string name="plugin_sdui_empty_text">当前没有可显示的数据</string>
     <string name="plugin_sdui_source_err_title">数据加载失败</string>

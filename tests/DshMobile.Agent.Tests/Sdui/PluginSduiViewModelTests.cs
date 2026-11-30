@@ -229,6 +229,36 @@ public sealed class PluginSduiViewModelTests
     }
 
     [Fact]
+    public async Task SubmitForm_WhenRpcFails_ExposesStableCodeAndDiagnostic()
+    {
+        var gateway = new FakeSduiGateway
+        {
+            FailuresByEndpoint = new Dictionary<string, DshFailure>(StringComparer.Ordinal)
+            {
+                ["opencodeGoUsage/readAccount"] = new DshFailure(DshFailureCode.Unauthorized, "gateway/unauthorized"),
+            },
+        };
+        await using var viewModel = new PluginSduiViewModel(gateway);
+
+        await viewModel.InitializeAsync(BuildOnDemandDocument(), DocumentSource);
+        await viewModel.InvokeButtonActionAsync("query");
+        var pending = viewModel.State.PendingFormRequest;
+        Assert.NotNull(pending);
+
+        var outcome = await viewModel.SubmitFormAsync(
+            pending!,
+            new Dictionary<string, string>(StringComparer.Ordinal) { ["ref"] = "acct1" });
+
+        // AGENTS 规则 5：失败必须暴露稳定错误码与诊断键，UI 才能显示可诊断的原因。
+        Assert.False(outcome.IsOk);
+        Assert.NotNull(outcome.Error);
+        Assert.Equal(DshFailureCode.Unauthorized, outcome.Error!.Code);
+        Assert.Equal("gateway/unauthorized", outcome.Error.DiagnosticKey);
+        Assert.Equal(nameof(DshFailureCode.Unauthorized), viewModel.State.FailureCode);
+        Assert.Equal("gateway/unauthorized", viewModel.State.DiagnosticKey);
+    }
+
+    [Fact]
     public async Task InitializeAsync_ProbeAllFailed_RendersPageBannerAndRetry()
     {
         var gateway = new MutableFailureGateway();
