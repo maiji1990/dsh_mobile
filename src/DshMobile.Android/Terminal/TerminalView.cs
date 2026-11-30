@@ -19,7 +19,7 @@ namespace DshMobile.App.Terminal;
 [Preserve(AllMembers = true)]
 public sealed class TerminalView : View
 {
-    private const float DefaultTextSizeSp = 12f;
+    private float _textSizeSp = 12f;
     private static readonly TimeSpan Invalidations = TimeSpan.Zero;
 
     private readonly GestureDetector _gestures;
@@ -128,6 +128,29 @@ public sealed class TerminalView : View
         }
 
         return base.OnKeyDown(keyCode, e);
+    }
+
+    /// <summary>Changes the font size (8..24 sp), rebuilds the renderer and asks the session to resize.</summary>
+    public void ApplyTextSize(float sizeSp)
+    {
+        _textSizeSp = Math.Clamp(sizeSp, 8f, 24f);
+        _renderer?.Dispose();
+        _renderer = null;
+        EnsureRenderer();
+        ApplySize();
+        Invalidate();
+    }
+
+    /// <summary>Recomputes the grid for the current view size and forwards it to the session.</summary>
+    public void ApplySize()
+    {
+        if (_renderer is null || Width <= 0 || Height <= 0)
+        {
+            return;
+        }
+
+        var (columns, rows) = _renderer.Measure(Width, Height);
+        _session?.RequestResize(columns, rows);
     }
 
     protected override void OnDraw(Canvas? canvas)
@@ -284,7 +307,7 @@ public sealed class TerminalView : View
             return;
         }
 
-        _renderer = new TerminalRenderer(Context!, DefaultTextSizeSp);
+        _renderer = new TerminalRenderer(Context!, _textSizeSp);
     }
 
     private void OnSessionChanged(TerminalSession session)

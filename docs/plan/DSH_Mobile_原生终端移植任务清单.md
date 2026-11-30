@@ -339,6 +339,8 @@ PR-TERM-0（ADR / 许可 / 钉值）
 
 ### 4.7 PR-TERM-5：Activity、Extra Keys、入口、验收
 
+> **状态（2026-11-30，PR-TERM-5 第一段）**：`N-TERM5-01` ✅——键栏含 ESC/TAB/CTRL/ALT/↑↓←→/HOME/END/PGUP/PGDN/`-`/`|`/粘贴，48dp 高，CTRL/ALT 单击粘滞、双击锁定、方向键长按 80ms 重复。`N-TERM5-02` ✅ `activity_terminal.xml`（工具栏 + 状态栏 + `TerminalView` + 键栏；`AdjustResize` + `DshActivity` inset padding）。`N-TERM5-03` ✅ `TerminalActivity`：新建/关闭/粘贴/字号菜单、退出状态、旋转不重建（`ConfigurationChanges`）、返回只退页面不杀会话、会话来自 `RuntimeCoordinator.Terminals`。`N-TERM5-04` ✅ 更多 → 功能 → 终端（`more_row_terminal` + `ic_terminal`），未安装运行层时把 `OpenTerminalAsync` 的稳定错误码直接显示在状态行。`N-TERM5-05` ✅ `UiPrefs.TerminalTextSizeSp`（8–24，默认 12）+ 菜单「字号」循环并重建 renderer/重算行列；配色与键栏显隐偏好未做。`N-TERM5-06` ⏳ 真机验收矩阵与 100 MB 压测**未执行**（设备安全锁屏）。`N-TERM5-07` ⏳ 文档部分同步已完成，FEATURES/README 的「实施中」表述与截图待真机验收后更新。
+
 | 编号 | 任务 | 落点 | 验收 |
 |---|---|---|---|
 | N-TERM5-01 | Extra Keys：ESC/TAB/CTRL/ALT/↑↓←→/HOME/END/PGUP/PGDN/减号/竖线/粘贴；单击粘滞、双击锁定、长按重复；≥48dp | `ExtraKeysView.cs` 或键栏控制器 + XML | 单手可完成 `Ctrl+C`/`Ctrl+D`/`tmux Ctrl+B` |

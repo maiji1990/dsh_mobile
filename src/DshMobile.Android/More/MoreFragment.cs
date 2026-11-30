@@ -13,6 +13,7 @@ using DshMobile.App.Network;
 using DshMobile.App.Plugins;
 using DshMobile.App.Remote;
 using DshMobile.App.RuntimeUi;
+using DshMobile.App.Terminal;
 using DshMobile.App.Ui;
 using DshMobile.Agent.Presentation;
 using DshMobile.Application.Ui;
@@ -103,6 +104,10 @@ public sealed class MoreFragment : Fragment, ITabRoot, HostQuickControlBottomShe
         var rowNetwork = view.FindViewById(Resource.Id.more_row_network)!;
         Rows.BindNavRow(rowNetwork, Resource.Drawable.ic_lan, GetString(Resource.String.more_network),
             subtitle: null, onClick: () => Open(typeof(NetworkSettingsActivity)));
+
+        var rowTerminal = view.FindViewById(Resource.Id.more_row_terminal)!;
+        Rows.BindNavRow(rowTerminal, Resource.Drawable.ic_terminal, GetString(Resource.String.more_terminal),
+            subtitle: null, onClick: () => Open(typeof(TerminalActivity)));
 
         _rowRuntime = view.FindViewById(Resource.Id.more_row_runtime)!;
         Rows.BindNavRow(_rowRuntime, Resource.Drawable.ic_storage, GetString(Resource.String.more_runtime),
