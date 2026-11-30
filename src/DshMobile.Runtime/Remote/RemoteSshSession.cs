@@ -472,6 +472,18 @@ public sealed class RemoteSshSession : IDisposable, IDshTokenSource
         _client.Dispose();
     }
 
+    /// <summary>
+    /// Opens an interactive shell on the connected client (ADR-0045). The returned session owns the client: disposing
+    /// it closes the shell channel and the SSH connection.
+    /// </summary>
+    public SshShellSession OpenShell(int columns, int rows)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(columns);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(rows);
+        var stream = _client.CreateShellStream("xterm-256color", (uint)columns, (uint)rows, 0, 0, 64 * 1024);
+        return SshShellSession.Create("ssh-" + Profile.Host + "-" + Environment.TickCount64.ToString(System.Globalization.CultureInfo.InvariantCulture), _client, stream);
+    }
+
     public void Dispose()
     {
         DisconnectCore();

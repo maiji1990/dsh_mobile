@@ -50,6 +50,14 @@ public sealed record RemoteConnectAttempt(
     public string? SeenFingerprint { get; init; }
 }
 
+/// <summary>Result of opening an interactive remote shell (ADR-0045): either a session or a stable failure code.</summary>
+public sealed record SshShellOpenResult(SshShellSession? Session, string? Code, string? Message)
+{
+    public static SshShellOpenResult Ok(SshShellSession session) => new(session, null, null);
+
+    public static SshShellOpenResult Failed(string code, string? message) => new(null, code, message);
+}
+
 /// <summary>
 /// Connects to a remote host profile over SSH.NET with the ADR-0006 policy: public key only (Keystore), only the pinned
 /// host key is accepted (an unknown or different key ends the attempt during key exchange, before auth), the host-key
@@ -64,6 +72,31 @@ public sealed class RemoteSshConnector(ISshKeySource keys)
 
     /// <summary>Connect without the node / dsh probe: for the PR-09 shadow checks that only need a session (ADR-0013).</summary>
     public Task<RemoteConnectAttempt> ConnectSessionAsync(RemoteHostProfile profile, CancellationToken ct = default) => Connect(profile, false, ct);
+
+    /// <summary>
+    /// Connects (pinned host key, Keystore identity) and opens an interactive shell (ADR-0045). A refused host key or a
+    /// failed auth returns the stable code without ever opening a channel.
+    /// </summary>
+    public async Task<SshShellOpenResult> OpenShellAsync(RemoteHostProfile profile, int columns, int rows, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        var attempt = await ConnectSessionAsync(profile, ct).ConfigureAwait(false);
+        if (attempt.Session is not { } remote)
+        {
+            return SshShellOpenResult.Failed(attempt.Code, attempt.Message);
+        }
+
+        try
+        {
+            return SshShellOpenResult.Ok(remote.OpenShell(columns, rows));
+        }
+        catch (Exception e) when (Kind(e, ct) is { } kind)
+        {
+            remote.Dispose();
+            var outcome = RemoteConnectRules.Classify(profile.PinnedFingerprint, null, kind, e.Message);
+            return SshShellOpenResult.Failed(outcome.Code, outcome.Message);
+        }
+    }
 
     private async Task<RemoteConnectAttempt> Connect(RemoteHostProfile profile, bool probe, CancellationToken ct)
     {
