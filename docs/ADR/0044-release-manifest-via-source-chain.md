@@ -1,6 +1,6 @@
 # ADR-0044：发布清单（release manifest）随制品走多源回退
 
-- **状态**：已接受并实施（2026-11-30）；桌面单测通过，**未做真机复测**
+- **状态**：已接受并实施（2026-11-30）；桌面单测通过；**2026-11-30 Xiaomi M2007J1SC / Android 17 真机通过**（预览通道：直连清单 20 s 超时、镜像 200 / 1.0 s，检查更新验签成功；见 [真机记录](../migration/parity/2026-11-30-M2007J1SC-A17-update-manifest-mirror.md)）。**已知缺口**：仓库没有 `channel-stable` 清单（404），稳定版通道的在线更新必然失败，属发布侧问题
 - **关联**：[ADR-0022](0022-signed-release-manifest-readonly-discovery.md)（签名清单与只读发现）、[ADR-0040](0040-multi-source-routing-and-startup-probing.md)（多源路由与启动测速；本 ADR 把发现阶段并入同一链路）、[ADR-0035](0035-plugin-update-check-and-controlled-upgrade.md)（检查更新入口）
 - **依据**：2026-11-30 Xiaomi M2007J1SC / Android 17 验收（[真机记录](../migration/parity/2026-11-30-M2007J1SC-A17-sdui-async-0042-0043.md)）——设备直连 github.com 超时，在线安装返回 `MANIFEST_FETCH_FAILED: github.com: timed out after 6 s and the api.github.com fallback did not answer`，而 npm 与镜像探测正常；当时只能本地导入运行层。
 
