@@ -22,6 +22,8 @@ public sealed class TerminalEmulator
     public const int DefaultScrollback = 5000;
 
     private readonly TerminalOutput _output;
+    private readonly TerminalColors _colors = new();
+    private readonly Func<string, bool>? _clipboardWriteAllowed;
     private readonly List<int> _params = [];
     private readonly List<byte> _pending = [];
     private readonly HashSet<int> _tabs = [];
@@ -55,7 +57,16 @@ public sealed class TerminalEmulator
     private int _utf8Needed;
     private int _utf8CodePoint;
 
-    public TerminalEmulator(TerminalOutput output, int columns = DefaultColumns, int rows = DefaultRows, int scrollback = DefaultScrollback)
+    /// <param name="clipboardWriteAllowed">
+    /// Gate for OSC 52 clipboard writes (ADR-0041 N-TERM2-05): the host returns false when the terminal is not in the
+    /// foreground, so a background session cannot silently overwrite the user's clipboard. Null allows every write.
+    /// </param>
+    public TerminalEmulator(
+        TerminalOutput output,
+        int columns = DefaultColumns,
+        int rows = DefaultRows,
+        int scrollback = DefaultScrollback,
+        Func<string, bool>? clipboardWriteAllowed = null)
     {
         ArgumentNullException.ThrowIfNull(output);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(columns);
@@ -63,6 +74,7 @@ public sealed class TerminalEmulator
         ArgumentOutOfRangeException.ThrowIfNegative(scrollback);
 
         _output = output;
+        _clipboardWriteAllowed = clipboardWriteAllowed;
         Columns = columns;
         Rows = rows;
         Scrollback = scrollback;
@@ -79,6 +91,7 @@ public sealed class TerminalEmulator
         Csi,
         Osc,
         Dcs,
+        Apc,
     }
 
     public int Columns { get; private set; }
@@ -100,6 +113,18 @@ public sealed class TerminalEmulator
     public long CurrentStyle => _style;
 
     public TerminalBuffer Buffer => _screen;
+
+    /// <summary>Current indexed colours (OSC 4 / 10 / 11 / 12 / 104 mutate them).</summary>
+    public TerminalColors Colors => _colors;
+
+    /// <summary>OSC 52 payload cap (ADR-0041 N-TERM2-05).</summary>
+    public const int ClipboardMaxBytes = 64 * 1024;
+
+    public MouseTrackingMode MouseMode { get; private set; } = MouseTrackingMode.None;
+
+    public bool MouseSgrProtocol { get; private set; }
+
+    public bool MouseUtf8Protocol { get; private set; }
 
     private void ResetTabStops()
     {
@@ -207,7 +232,8 @@ public sealed class TerminalEmulator
                 }
                 else if (cp == 0x1b)
                 {
-                    _pending.Clear();
+                    // ST (ESC backslash) terminates the string; the following backslash is consumed by the Escape state.
+                    FinishOsc();
                     _state = ParserState.Escape;
                 }
                 else if (cp != 0x9c)
@@ -218,6 +244,8 @@ public sealed class TerminalEmulator
                 return;
 
             case ParserState.Dcs:
+            case ParserState.Apc:
+                // DCS / APC / PM / SOS payloads are consumed up to BEL or ST; no responses are claimed.
                 if (cp == 0x1b)
                 {
                     _state = ParserState.Escape;
@@ -400,6 +428,11 @@ public sealed class TerminalEmulator
                 break;
             case 'P':
                 _state = ParserState.Dcs;
+                break;
+            case '_':
+            case '^':
+            case 'X':
+                _state = ParserState.Apc;
                 break;
             case '7':
                 _savedX = _cursorX;
@@ -590,6 +623,14 @@ public sealed class TerminalEmulator
                 break;
             case 'm':
                 SetGraphicsRendition();
+                break;
+            case 'c':
+                // Primary Device Attributes (DA1): same vt420 answer as upstream.
+                if (Param(0, 0) == 0)
+                {
+                    _output.Write("\u001b[?64;1;2;6;9;15;18;21;22c");
+                }
+
                 break;
             case 'n':
                 ReportDeviceStatus();
@@ -832,6 +873,25 @@ public sealed class TerminalEmulator
                     }
 
                     break;
+                case 9:
+                    MouseMode = set ? MouseTrackingMode.X10 : MouseTrackingMode.None;
+                    break;
+                case 1000:
+                    MouseMode = set ? MouseTrackingMode.PressRelease : MouseTrackingMode.None;
+                    break;
+                case 1002:
+                    MouseMode = set ? MouseTrackingMode.ButtonEvent : MouseTrackingMode.None;
+                    break;
+                case 1003:
+                    MouseMode = set ? MouseTrackingMode.AnyEvent : MouseTrackingMode.None;
+                    break;
+                case 1005:
+                case 1015:
+                    MouseUtf8Protocol = set;
+                    break;
+                case 1006:
+                    MouseSgrProtocol = set;
+                    break;
                 case 1049:
                     if (set)
                     {
@@ -1069,23 +1129,189 @@ public sealed class TerminalEmulator
     private void FinishOsc()
     {
         _state = ParserState.Ground;
-        var text = Encoding.ASCII.GetString(_pending.ToArray());
+        var text = Encoding.UTF8.GetString(_pending.ToArray());
         _pending.Clear();
         var separator = text.IndexOf(';');
-        if (separator <= 0)
+        if (separator <= 0 || !int.TryParse(text.AsSpan(0, separator), out var code))
+        {
+            return; // Malformed OSC: ignored, never claimed as success.
+        }
+
+        var payload = text[(separator + 1)..];
+        switch (code)
+        {
+            case 0:
+            case 1:
+            case 2:
+            {
+                var previous = _title;
+                _title = payload;
+                _output.TitleChanged(previous, payload);
+                break;
+            }
+
+            case 4:
+                ApplyPaletteChanges(payload);
+                break;
+            case 10:
+                ApplySpecialColor(payload, 0);
+                break;
+            case 11:
+                ApplySpecialColor(payload, 1);
+                break;
+            case 12:
+                ApplySpecialColor(payload, 2);
+                break;
+            case 104:
+                ResetPalette(payload);
+                break;
+            case 52:
+                ReceiveClipboard(payload);
+                break;
+            default:
+                break; // Unknown OSC codes are ignored on purpose.
+        }
+    }
+
+    private void ApplyPaletteChanges(string payload)
+    {
+        var parts = payload.Split(';');
+        var changed = false;
+        for (var i = 0; i + 1 < parts.Length; i += 2)
+        {
+            if (!int.TryParse(parts[i], out var index) || index < 0 || index >= TextStyle.NumIndexedColors)
+            {
+                continue;
+            }
+
+            var color = TerminalColors.Parse(parts[i + 1]);
+            if (color == 0)
+            {
+                continue; // Query ("?") or invalid spec: no change.
+            }
+
+            _colors.SetIndexed(index, color);
+            changed = true;
+        }
+
+        if (changed)
+        {
+            _output.OnColorsChanged();
+        }
+    }
+
+    private void ApplySpecialColor(string payload, int special)
+    {
+        var color = TerminalColors.Parse(payload);
+        if (color == 0)
         {
             return;
         }
 
-        if (!int.TryParse(text.AsSpan(0, separator), out var code) || code is not (0 or 1 or 2))
+        if (special == 0)
+        {
+            _colors.SetForeground(color);
+        }
+        else if (special == 1)
+        {
+            _colors.SetBackground(color);
+        }
+        else
+        {
+            _colors.SetCursor(color);
+        }
+
+        _output.OnColorsChanged();
+    }
+
+    private void ResetPalette(string payload)
+    {
+        if (string.IsNullOrEmpty(payload))
+        {
+            _colors.Reset();
+            _output.OnColorsChanged();
+            return;
+        }
+
+        foreach (var part in payload.Split(';'))
+        {
+            if (int.TryParse(part, out var index) && index >= 0 && index < TextStyle.NumIndexedColors)
+            {
+                _colors.Reset(index);
+            }
+        }
+
+        _output.OnColorsChanged();
+    }
+
+    /// <summary>
+    /// OSC 52 clipboard write. The payload is `selection;base64`; invalid base64, an oversized payload (&gt; 64 KiB) or a
+    /// host gate that answers false (foreground requirement, ADR-0041 N-TERM2-05) is ignored, never partially applied.
+    /// </summary>
+    private void ReceiveClipboard(string payload)
+    {
+        var separator = payload.IndexOf(';');
+        if (separator < 0)
         {
             return;
         }
 
-        var title = text[(separator + 1)..];
-        var previous = _title;
-        _title = title;
-        _output.TitleChanged(previous, title);
+        var encoded = payload[(separator + 1)..];
+        if (encoded.Length == 0 || encoded == "?")
+        {
+            return; // A read request is not answered (no clipboard snooping from the guest).
+        }
+
+        byte[] bytes;
+        try
+        {
+            bytes = Convert.FromBase64String(encoded);
+        }
+        catch (FormatException)
+        {
+            return;
+        }
+
+        if (bytes.Length > ClipboardMaxBytes)
+        {
+            return;
+        }
+
+        var text = Encoding.UTF8.GetString(bytes);
+        if (_clipboardWriteAllowed is { } allowed && !allowed(text))
+        {
+            return;
+        }
+
+        _output.OnCopyTextToClipboard(text);
+    }
+
+    /// <summary>
+    /// Encodes a mouse event for the active protocol: SGR (`CSI &lt;` + `M`/`m`) when 1006 is set, otherwise the classic
+    /// X10 bytes. Returns null when tracking is off or the position cannot be represented.
+    /// </summary>
+    public string? EncodeMouseEvent(int button, int column, int row, bool pressed)
+    {
+        if (MouseMode == MouseTrackingMode.None)
+        {
+            return null;
+        }
+
+        var x = Math.Clamp(column, 0, Columns - 1) + 1;
+        var y = Math.Clamp(row, 0, Rows - 1) + 1;
+        if (MouseSgrProtocol)
+        {
+            return string.Concat("\u001b[<", button.ToString(System.Globalization.CultureInfo.InvariantCulture), ";",
+                x.ToString(System.Globalization.CultureInfo.InvariantCulture), ";",
+                y.ToString(System.Globalization.CultureInfo.InvariantCulture), pressed ? "M" : "m");
+        }
+
+        if (x > 223 || y > 223)
+        {
+            return null; // The X10 encoding cannot represent it.
+        }
+
+        return string.Concat("\u001b[M", (char)(32 + button), (char)(32 + x), (char)(32 + y));
     }
 
     /// <summary>Resizes the screen; the cursor is clamped and the scroll region reset.</summary>
