@@ -58,3 +58,7 @@
   超时 / 无障碍缺失如实报错；深色模式逐页；横屏（据此加入 navigation rail 与终端紧凑模式）。同时修正：安装内置 DSH 的结果如实显示、
   可用空间读错挂载点、中继状态显示英文枚举名。证据：[2026-11-16-PTP-AN10-A17-runtime-relay-dark-landscape.md](../../migration/parity/2026-11-16-PTP-AN10-A17-runtime-relay-dark-landscape.md)。
 - **未验证**：远程主机连接；审批卡显示期间 Agent 写操作挂起（只有单测）；平板 / 折叠屏的 rail；新版本横屏转回竖屏的底栏交接。
+
+---
+
+**2026-11-30 补记（[ADR-0041](0041-native-terminal-termux-port.md)）**：终端自 PR-TERM-1 起以 **C# 原生移植**（Termux `terminal-emulator` / `terminal-view`）重新引入，入口为「更多 → 功能 → 终端」的独立 `TerminalActivity`，**不改变三栏导航**、不恢复第四栏；本 ADR 中关于旧终端页（xterm.js / WebView）的历史记录不适用于新实现。

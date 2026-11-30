@@ -12,6 +12,7 @@
 | [termux/proot](https://github.com/termux/proot) | 源码归档，`native/proot/sources.lock` 钉 SHA-256，`native/proot/build.ps1` / `build.sh` 用 NDK 27.0.12077973 构建（ADR-0014）；自 ADR-0030 起构建期按序应用 `native/proot/patches/*.patch`（statx 快退、可选跳过 close 拦截、只读前缀 dentry 缓存；生产默认只开 01+03，且 03 用 `PROOT_RO_CACHE_NONEXIST=0`） | `v5.1.107.90`（= DSHBox 所带 `libproot.so`；termux-packages proot 配方 commit `96385864cc0f32f3ce1c0c8eeeb97e5c13601762`） | `894e5789cd982e53d644bb3a13332f1d35e907ac` | GPL-2.0-or-later（原始归档未改；本仓库补丁见 `native/proot/patches/`，同 GPL-2.0-or-later） | `libproot.so` / `libproot-loader.so`（APK 中的唯一来源，ADR-0018） |
 | [talloc](https://www.samba.org/ftp/talloc/)（Samba） | 同上（`talloc-2.4.3.tar.gz`，SHA-256 `dc46c40b…d854dd`；samba.org 不可用时取 OSUOSL 镜像的同一文件，仍按该 SHA-256 校验）；只编 `talloc.c`，waf 配置由 `native/proot/compat/talloc/config.h` 代替 | `2.4.3`（termux-packages libtalloc 配方 commit `fbc049451e7fc59cdf510732aad49bd45590b0bb`） | — | LGPL-3.0-or-later（动态链接、未修改源码） | `libtalloc.so` |
 | [termux/libandroid-shmem](https://github.com/termux/libandroid-shmem) | 同上（`v0.7.tar.gz`，SHA-256 `1e5ff845…b98e867`） | `v0.7` | — | BSD-3-Clause（未修改源码） | `libandroid-shmem.so` |
+| [termux/termux-app](https://github.com/termux/termux-app) | **以 C# 移植方式引入**（[ADR-0041](ADR/0041-native-terminal-termux-port.md)；PR-TERM-1 起），**不引入 Gradle 模块、不复制 Java 源码树**；每个移植文件头注释登记上游路径 + commit + Apache-2.0 | `v0.118.3`（`terminal-emulator` / `terminal-view` 两个模块） | `5b657c6adf4304e5198951ce815fe0205dcac29c`（2025-05-22） | Apache-2.0（`terminal-emulator` 含 AOSP 版权文件，逐文件保留声明） | 原生终端（`DshMobile.Core.Terminal` / `DshMobile.Android.Terminal`） |
 
 ## DSHBox 模块使用情况
 
@@ -122,7 +123,18 @@
 | 2026-11-15 | `plugin-manager/dshbox-plugins/assets/dshbox/{link-shim.mjs, libdshbox-link.so}`、`app/src/main/assets/toolchain-cache/corepack-pnpm-11.1.2.tar.zst(.sha256)`、`plugin-manager/dshbox-plugins/tools/link-shim/*`（@ `7c9d33c`，GPL-3.0；corepack 缓存内容为 pnpm，MIT） | `src/DshMobile.Android/Assets/{dshbox, toolchain-cache}/`、`native/link-shim/` | **原样复制**（非翻译）：PR-10 前由 Gradle 打进 Bridge AAR 的同一字节改由 App 打包（ADR-0018）；`libdshbox-link.so` 为 DSHBox 预编译的 aarch64 glibc 库，源码与构建脚本仅为追溯保存、不在本仓库构建 | `UpstreamPinnedValuesTests`（4 个文件 SHA-256 + 文件清单）+ 模拟器：删除后由 C# 写回、哈希一致 |
 | 2026-11-15 | `sandbox-manager/.../BundleManager.kt` `rollback`（@ `7c9d33c`，GPL-3.0）的规则，套用到 `swapRuntimeBody` / `LayerInstaller` 留在 `runtime-current/previous/` 的分层 body | `src/DshMobile.Runtime/Layers/LayerRollback.cs`；协调器 `RollbackAsync` | 无上一版不动任何东西；旧 `failed/` 先删、当前 body 移入 `failed/`、上一版就位；任一步失败按相反顺序撤销；DSH 层与 user-data 不动；ADR-0017 | 单测（无槽位、换回、注入 rename 失败撤销）+ 协调器单测 + 模拟器 `BUNDLE_NO_ROLLBACK_SLOT` |
 
+### termux/termux-app（ADR-0041，计划中）
+
+终端重新以 **C# 原生移植**引入（ADR-0041，取代 ADR-0028 的「删除终端页」部分）。上游固定 `v0.118.3`（`5b657c6adf4304e5198951ce815fe0205dcac29c`），只移植 `terminal-emulator` 与 `terminal-view` 两个模块；`JNI.java` / `termux.c` / `TerminalSession.java` / `ByteQueue.java` / `Logger.java` 明确**不移植**（ADR-0041 §非目标）。
+
+| 上游文件 | C# 位置（PR-TERM-1 起） | 移植范围 | 验证 |
+|---|---|---|---|
+| `terminal-emulator/.../{TerminalEmulator,TerminalBuffer,TerminalRow,TextStyle,TerminalColors,TerminalColorScheme,WcWidth,KeyHandler,TerminalOutput}.java` | `src/DshMobile.Core/Terminal/*.cs` | 按行为翻译（不逐行直译 IO/JNI 部分）；分块不变性与 UTF-8 边界用属性测试 | `tests/TestVectors` + `tests/DshMobile.Core.Tests/Terminal/*` |
+| `terminal-view/.../{TerminalRenderer,TerminalView,GestureAndScaleRecognizer,textselection/*}.java` | `src/DshMobile.Android/Terminal/*.cs` | 渲染、缩放/手势、选择手柄 | 真机矩阵见 [ACCEPTANCE_TERMINAL](../native/ACCEPTANCE_TERMINAL.md) |
+
 ## 历史前端依赖（终端页已移除）
+
+> 2026-11-30 补记（[ADR-0041](ADR-0041-native-terminal-termux-port.md)）：终端已改为 C# 原生移植，本节记录的前端依赖（xterm.js / WebMessagePort）**不恢复、不引入**；下表仅作历史记录。同时：`terminal-emulator` / `terminal-view` / `terminal-session` 的旧「TASK-008 已引入」行（`native/settings.gradle.kts`）随 ADR-0018 删除 Gradle 后已失效，保留原文仅作历史。
 
 原生终端曾从 npm 发布 tarball 逐字节复制下表的资源。其版本与摘要记录见删除前的 `tooling/terminal-web.lock.json`。2026-11-17 随终端页移除 APK 中的 xterm.js 与全部 addon。
 

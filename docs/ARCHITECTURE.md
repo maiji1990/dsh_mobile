@@ -33,6 +33,8 @@ DshMobile.Core (net11.0)              Contracts（ProbeResult、RemoteHost* 等�
 | `DshMobile.Agent` | `tests/DshMobile.Agent.Tests`：协议与传输、Gateway 契约、Transcript/Requests 引擎、`Stream6000` 性能门禁、CI 架构安全门禁（含 `NoBusinessWebViewGateTests`） |
 | guest 脚本 | `tests/guest`（node）：`ui-facade.mjs`、`dsh-e2e.mjs`、`startup-fs-cache-shim.mjs` 回归 |
 
+**原生终端（[ADR-0041](ADR/0041-native-terminal-termux-port.md)，实施中）**：`DshMobile.Core.Terminal`（解析 / 屏幕 / 宽度 / 键盘，纯托管、零 Android 引用）与 `DshMobile.Android.Terminal`（Renderer / View / IME / 选择）按 PR-TERM-1..5 引入；`TerminalActivity` 从「更多 → 功能 → 终端」进入，**不改三栏导航**，也不恢复 `MainActivity` 的第四栏。
+
 ## 三类边界
 
 1. **C# 控制面、原生客户端与系统集成**（`src/`）：Material 3 原生会话/文件/工作区/更多界面、系统治理、Relay（无障碍 / Direct / Shizuku 后端、审批）、远程 SSH；**全仓零业务 WebView**（外链统一安全确认后交由系统浏览器）。
