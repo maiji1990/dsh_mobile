@@ -322,6 +322,8 @@ PR-TERM-0（ADR / 许可 / 钉值）
 
 ### 4.6 PR-TERM-4：Android 渲染器、View、IME、选择
 
+> **状态（2026-11-30，PR-TERM-4 第一段）**：`N-TERM4-01` ⏳——`[Register]` spike View + `[Preserve(AllMembers = true)]` + 开发者选项「终端渲染自检」按钮已就位，`tooling/build-clean-release-apk.ps1`（`TrimMode=full`）**通过**（SHA-256 `8ED22EE3…2381`，零业务 WebView 门禁仍绿）；**真机 XML 实例化因设备处于安全锁屏无法执行**，属如实未验证。`N-TERM4-02` ✅ 绑定验证——`Canvas.DrawTextRun(char[], …, bool isRtl, Paint)` 已编译使用（9 参重载），吞吐/分配测量待真机。`N-TERM4-03` ✅ `TerminalRenderer`（固定网格、调色板、样式 run、inverse/invisible/bold/italic/underline/strikethrough、选区、光标块；复用 `char[]` 缓冲，不逐字符建 string）。`N-TERM4-04` ✅ `TerminalView`（`CopyViewport` 绘制、滚动 transcript、合并 invalidate、硬件键走 `KeyHandler`、尺寸变化请求 resize）。`N-TERM4-05` ✅ `BaseInputConnection`（commit/composing/delete/sendKey）、`InputTypes.Null`、焦点/IME。`N-TERM4-06` ⏳ 仅 ActionMode 复制/粘贴，`TextSelectionHandleView`/drawable 未做。`N-TERM4-07` ✅ Release 门禁通过。`N-TERM4-08` ⏳ 真机冒烟待解锁后执行。
+
 | 编号 | 任务 | 落点 | 验收 |
 |---|---|---|---|
 | N-TERM4-01 | **S1 spike**：`[Register]` 自定义 View 在 Release + `TrimMode=full` 下由 XML 实例化 | 临时 layout + 空 View | Release APK 真机跑通；失败则加 `[Preserve]` / `DynamicDependency` / linker descriptor；结论写入 `docs/native/` |

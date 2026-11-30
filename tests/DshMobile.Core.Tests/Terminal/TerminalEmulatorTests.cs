@@ -136,6 +136,20 @@ public sealed class TerminalEmulatorTests
     }
 
     [Fact]
+    public void ApplicationModes_AreTrackedFromDecset()
+    {
+        var emulator = Create();
+
+        emulator.Append("\u001b[?1h\u001b[?66h");
+        Assert.True(emulator.CursorApplicationMode);
+        Assert.True(emulator.KeypadApplicationMode);
+
+        emulator.Append("\u001b[?1l\u001b[?66l");
+        Assert.False(emulator.CursorApplicationMode);
+        Assert.False(emulator.KeypadApplicationMode);
+    }
+
+    [Fact]
     public void CharsetDesignation_IsConsumedWithoutPrintingTheDesignator()
     {
         // Upstream ignores charset selection ("enter/exit alt charset - ignore"); the designator itself must not print.
