@@ -293,7 +293,7 @@ PR-TERM-0（ADR / 许可 / 钉值）
 
 ### 4.4 PR-TERM-2：Core 宽度、键盘、OSC/DCS、选择
 
-> **状态（2026-11-30，PR-TERM-2 第一段）**：`N-TERM2-01` ✅——`WcWidth` 换为 **Unicode 15 全表**（`WcWidthTables` 由上游 `WcWidth.java` @ 5b657c6 生成：343 段零宽 + 121 段宽字符，二进制查找与上游一致；含 `ZeroWidthCharsCount`），15 例表针测试。`N-TERM2-02` ✅——`TerminalKey`（AOSP KeyEvent 数值，钉值测试）+ `KeyHandler`（方向/Home/End/Ins/Del/F1–F12/数字键盘、Shift/Alt/Ctrl 的 xterm 修饰参数、cursor/keypad application 模式、Backspace/Ctrl/Alt 行为），25 例表针测试。`N-TERM2-03..05`（OSC / 选择 / 剪贴板）待下一段。
+> **状态（2026-11-30，PR-TERM-2 第一段）**：`N-TERM2-01` ✅——`WcWidth` 换为 **Unicode 15 全表**（`WcWidthTables` 由上游 `WcWidth.java` @ 5b657c6 生成：343 段零宽 + 121 段宽字符，二进制查找与上游一致；含 `ZeroWidthCharsCount`），15 例表针测试。`N-TERM2-02` ✅——`TerminalKey`（AOSP KeyEvent 数值，钉值测试）+ `KeyHandler`（方向/Home/End/Ins/Del/F1–F12/数字键盘、Shift/Alt/Ctrl 的 xterm 修饰参数、cursor/keypad application 模式、Backspace/Ctrl/Alt 行为），25 例表针测试。`N-TERM2-03` ✅——OSC 0/1/2（标题）、4（调色板）、10/11/12（前景/背景/光标色）、52（剪贴板，64 KiB 上限 + 宿主门控）、104（重置）；DCS/APC/PM/SOS 消费到 BEL/ST；DA1（`ESC[?64;…c`）；鼠标模式 9/1000/1002/1003 与 1005/1006/1015，SGR 与 X10 编码。`N-TERM2-04..05`（选择 / 前台门控接线）待下一段。
 
 | 编号 | 任务 | 落点 | 验收 |
 |---|---|---|---|

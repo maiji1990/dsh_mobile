@@ -24,6 +24,21 @@ public sealed class TerminalColors
 
     public void Reset(int index) => _current[index] = DefaultPalette[index];
 
+    /// <summary>Sets one indexed colour (OSC 4 / default palette entry).</summary>
+    public void SetIndexed(int index, int argb)
+    {
+        if (index >= 0 && index < TextStyle.NumIndexedColors)
+        {
+            _current[index] = argb;
+        }
+    }
+
+    public void SetForeground(int argb) => _current[TextStyle.ColorIndexForeground] = argb;
+
+    public void SetBackground(int argb) => _current[TextStyle.ColorIndexBackground] = argb;
+
+    public void SetCursor(int argb) => _current[TextStyle.ColorIndexCursor] = argb;
+
     public void Reset() => Array.Copy(DefaultPalette.ToArray(), _current, TextStyle.NumIndexedColors);
 
     /// <summary>Copies the current colours out (rendering snapshot; callers must not mutate the array it returns).</summary>

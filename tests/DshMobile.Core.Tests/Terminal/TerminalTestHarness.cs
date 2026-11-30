@@ -14,6 +14,10 @@ internal sealed class TerminalTestHarness : TerminalOutput
 
     public int ClipboardWrites { get; private set; }
 
+    public List<string> ClipboardTexts { get; } = [];
+
+    public int ColorsChanged { get; private set; }
+
     public List<(string? Old, string New)> Titles { get; } = [];
 
     public override void Write(byte[] data, int offset, int count) =>
@@ -21,7 +25,11 @@ internal sealed class TerminalTestHarness : TerminalOutput
 
     public override void TitleChanged(string? oldTitle, string newTitle) => Titles.Add((oldTitle, newTitle));
 
-    public override void OnCopyTextToClipboard(string text) => ClipboardWrites++;
+    public override void OnCopyTextToClipboard(string text)
+    {
+        ClipboardWrites++;
+        ClipboardTexts.Add(text);
+    }
 
     public override void OnPasteTextFromClipboard()
     {
@@ -29,9 +37,7 @@ internal sealed class TerminalTestHarness : TerminalOutput
 
     public override void OnBell() => Bells++;
 
-    public override void OnColorsChanged()
-    {
-    }
+    public override void OnColorsChanged() => ColorsChanged++;
 
     public static TerminalEmulator Create(int columns = 20, int rows = 5, int scrollback = 100)
     {
