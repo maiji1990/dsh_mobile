@@ -1,7 +1,9 @@
 using System.Diagnostics;
 using System.Security.Cryptography;
 using DshMobile.Application.Shadow;
+using DshMobile.Application.Terminal;
 using DshMobile.Core.Diagnostics;
+using DshMobile.Core.Terminal;
 using DshMobile.Core.Contracts;
 using DshMobile.Runtime;
 using DshMobile.Runtime.Automation;
@@ -57,6 +59,8 @@ public sealed class RuntimeCoordinator : IDisposable
     private bool _dshProbeHeld;
 
     private IDshHost? _host;
+
+    private readonly TerminalSessions _terminals = new();
 
     /// <summary>面向浏览器回环代理的稳定令牌视图（宿主尚未创建时也能安全转发）。</summary>
     private readonly HostTokenSourceAdapter _hostTokenSource;
@@ -431,8 +435,58 @@ public sealed class RuntimeCoordinator : IDisposable
         return new RuntimeStartResult(true, RuntimeErrorCodes.Ok, null, State.Current);
     }
 
+    /// <summary>The open terminal sessions (ADR-0041 PR-TERM-3); the terminal UI observes this one instance.</summary>
+    public TerminalSessions Terminals => _terminals;
+
+    /// <summary>
+    /// Opens a guest login shell: assets are ensured and the PTY is spawned inside the coordinator's single operation lock,
+    /// so a terminal can be opened while other runtime operations complete (N-TERM3-05). The caller owns the
+    /// <see cref="TerminalOutput"/> (the renderer) and the returned session's lifetime.
+    /// </summary>
+    public async Task<TerminalOpenResult> OpenTerminalAsync(
+        TerminalOutput output,
+        int columns = 80,
+        int rows = 24,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(output);
+        if (_terminals.Count >= TerminalSessions.MaxSessions)
+        {
+            return TerminalOpenResult.Fail(TerminalErrorCodes.LimitReached);
+        }
+
+        await _op.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            await EnsureGuestAssetsAsync(ct).ConfigureAwait(false);
+            var exec = new ProotGuestProcess(_layout);
+            var pty = await exec.OpenPtyAsync(new GuestExecutionOptions(), rows, columns, ct).ConfigureAwait(false);
+            var opened = _terminals.Open(pty, output, clipboardPolicy: null, columns, rows);
+            if (opened.Session is null)
+            {
+                await pty.DisposeAsync().ConfigureAwait(false);
+            }
+
+            return opened;
+        }
+        catch (GuestPtyException e)
+        {
+            _log.Note("terminal open failed: " + e.Code);
+            return TerminalOpenResult.Fail(e.Code);
+        }
+        finally
+        {
+            _op.Release();
+        }
+    }
+
+    /// <summary>Closes one terminal session (idempotent; unknown ids return false).</summary>
+    public Task<bool> CloseTerminalAsync(string id) => _terminals.CloseAsync(id);
+
     public async Task<RuntimeStartResult> StopAsync(CancellationToken ct)
     {
+        // Terminals are guest shells of this runtime: they must not outlive a stop (N-TERM3-05).
+        await _terminals.CloseAllAsync().ConfigureAwait(false);
         await _op.WaitAsync(ct).ConfigureAwait(false);
         try
         {

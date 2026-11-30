@@ -8,7 +8,7 @@ namespace DshMobile.Runtime.Guest;
 /// foreground job, exactly like a real terminal). Disposing hangs up the session (SIGHUP to the process group), then
 /// kills it, then closes the master.
 /// </summary>
-public sealed class ProotPtySession : GuestPtySession
+public sealed class ProotPtySession : GuestPtySession, ITerminalPty
 {
     private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(100);
     private static readonly TimeSpan HangupGrace = TimeSpan.FromSeconds(2);
@@ -38,6 +38,14 @@ public sealed class ProotPtySession : GuestPtySession
 
     /// <summary>Completes when the shell (the PRoot session leader) has been reaped.</summary>
     public Task<PtyExit> Completion => _completion;
+
+    Task<TerminalExit> ITerminalPty.Completion => CompletionAsTerminalExitAsync();
+
+    private async Task<TerminalExit> CompletionAsTerminalExitAsync()
+    {
+        var exit = await _completion.ConfigureAwait(false);
+        return new TerminalExit(exit.ExitCode, exit.Signal, exit.Signaled);
+    }
 
     public override Task ResizeAsync(int columns, int rows, CancellationToken ct)
     {

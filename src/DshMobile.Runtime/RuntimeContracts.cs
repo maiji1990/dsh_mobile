@@ -108,3 +108,26 @@ public interface IGuestProcess
 
     Task<GuestPtySession> OpenPtyAsync(GuestExecutionOptions options, CancellationToken ct);
 }
+
+/// <summary>How a guest terminal process ended (exit code and/or terminating signal).</summary>
+public readonly record struct TerminalExit(int? ExitCode, int? Signal, bool Signaled);
+
+/// <summary>
+/// The interactive PTY a terminal session owns (ADR-0041 PR-TERM-3): bytes flow through <see cref="Stream"/> only, and
+/// <see cref="Completion"/> is the only way to observe the process ending. Implemented by
+/// <see cref="DshMobile.Runtime.Guest.ProotPtySession"/>; tests use a fake.
+/// </summary>
+public interface ITerminalPty
+{
+    string Id { get; }
+
+    int Pid { get; }
+
+    Stream Stream { get; }
+
+    Task<TerminalExit> Completion { get; }
+
+    Task ResizeAsync(int columns, int rows, CancellationToken ct);
+
+    ValueTask DisposeAsync();
+}
