@@ -9,10 +9,10 @@ public sealed class TerminalOscAndMouseTests
     private static (TerminalEmulator Emulator, TerminalTestHarness Output) Create(
         int columns = 20,
         int rows = 5,
-        Func<string, bool>? clipboardGate = null)
+        TerminalClipboardPolicy? clipboardPolicy = null)
     {
         var output = new TerminalTestHarness();
-        var emulator = new TerminalEmulator(output, columns, rows, 100, clipboardGate);
+        var emulator = new TerminalEmulator(output, columns, rows, 100, clipboardPolicy);
         return (emulator, output);
     }
 
@@ -87,7 +87,7 @@ public sealed class TerminalOscAndMouseTests
     [Fact]
     public void Osc52_HonoursTheForegroundGate()
     {
-        var (emulator, output) = Create(clipboardGate: _ => false);
+        var (emulator, output) = Create(clipboardPolicy: new TerminalClipboardPolicy(IsForeground: () => false));
         var payload = Convert.ToBase64String(Encoding.UTF8.GetBytes("blocked"));
 
         emulator.Append("\u001b]52;c;" + payload + "\u0007");

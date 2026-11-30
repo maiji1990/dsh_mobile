@@ -26,6 +26,22 @@ public static class UiPrefs
         editor.Apply();
     }
 
+    private const string TerminalClipboardKey = "terminal_clipboard_enabled";
+
+    /// <summary>
+    /// OSC 52 clipboard writes (ADR-0041 N-TERM2-05). On by default; the terminal still requires the activity to be
+    /// visible, so a backgrounded session cannot silently replace the clipboard.
+    /// </summary>
+    public static bool TerminalClipboardEnabled(Context context) =>
+        context.GetSharedPreferences(File, FileCreationMode.Private)!.GetBoolean(TerminalClipboardKey, true);
+
+    public static void SetTerminalClipboardEnabled(Context context, bool on)
+    {
+        var editor = context.GetSharedPreferences(File, FileCreationMode.Private)!.Edit()!;
+        editor.PutBoolean(TerminalClipboardKey, on);
+        editor.Apply();
+    }
+
     private const string StartupTraceKey = "startup_trace";
 
     /// <summary>

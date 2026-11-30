@@ -23,7 +23,7 @@ public sealed class TerminalEmulator
 
     private readonly TerminalOutput _output;
     private readonly TerminalColors _colors = new();
-    private readonly Func<string, bool>? _clipboardWriteAllowed;
+    private readonly TerminalClipboardPolicy _clipboardPolicy;
     private readonly List<int> _params = [];
     private readonly List<byte> _pending = [];
     private readonly HashSet<int> _tabs = [];
@@ -57,16 +57,16 @@ public sealed class TerminalEmulator
     private int _utf8Needed;
     private int _utf8CodePoint;
 
-    /// <param name="clipboardWriteAllowed">
-    /// Gate for OSC 52 clipboard writes (ADR-0041 N-TERM2-05): the host returns false when the terminal is not in the
-    /// foreground, so a background session cannot silently overwrite the user's clipboard. Null allows every write.
+    /// <param name="clipboardPolicy">
+    /// OSC 52 policy (ADR-0041 N-TERM2-05): enabled, 64 KiB bound and the foreground gate the host injects. Null uses
+    /// <see cref="TerminalClipboardPolicy.Default"/>.
     /// </param>
     public TerminalEmulator(
         TerminalOutput output,
         int columns = DefaultColumns,
         int rows = DefaultRows,
         int scrollback = DefaultScrollback,
-        Func<string, bool>? clipboardWriteAllowed = null)
+        TerminalClipboardPolicy? clipboardPolicy = null)
     {
         ArgumentNullException.ThrowIfNull(output);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(columns);
@@ -74,7 +74,7 @@ public sealed class TerminalEmulator
         ArgumentOutOfRangeException.ThrowIfNegative(scrollback);
 
         _output = output;
-        _clipboardWriteAllowed = clipboardWriteAllowed;
+        _clipboardPolicy = clipboardPolicy ?? TerminalClipboardPolicy.Default;
         Columns = columns;
         Rows = rows;
         Scrollback = scrollback;
@@ -1272,18 +1272,12 @@ public sealed class TerminalEmulator
             return;
         }
 
-        if (bytes.Length > ClipboardMaxBytes)
+        if (!_clipboardPolicy.Allows(bytes.Length))
         {
             return;
         }
 
-        var text = Encoding.UTF8.GetString(bytes);
-        if (_clipboardWriteAllowed is { } allowed && !allowed(text))
-        {
-            return;
-        }
-
-        _output.OnCopyTextToClipboard(text);
+        _output.OnCopyTextToClipboard(Encoding.UTF8.GetString(bytes));
     }
 
     /// <summary>
@@ -1366,6 +1360,13 @@ public sealed class TerminalEmulator
 
     /// <summary>Whole transcript (scrollback included) as text; used by resize tests and diagnostics.</summary>
     public string GetTranscriptText() => _screen.GetTranscriptText();
+
+    /// <summary>Selection over screen-relative rows (0 = top visible row, negative = scrollback).</summary>
+    public string GetSelectedText(int selX1, int selY1, int selX2, int selY2, bool joinBackLines = true, bool joinFullLines = false) =>
+        _screen.GetSelectedText(selX1, selY1, selX2, selY2, joinBackLines, joinFullLines);
+
+    /// <summary>The word under a cell, with wrapped rows joined first.</summary>
+    public string GetWordAtLocation(int x, int y) => _screen.GetWordAtLocation(x, y);
 
     /// <summary>Visible screen as text (one line per row, trailing blanks trimmed); used by tests and the PTY probe.</summary>
     public string GetScreenText()
