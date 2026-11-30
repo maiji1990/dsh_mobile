@@ -161,14 +161,14 @@ internal sealed class PluginSduiFormDialog : IDisposable
                 return;
             }
 
-            ShowError(_context.GetString(Resource.String.plugin_sdui_action_failed));
+            ShowError(DescribeFailure(outcome.Error));
         }
         catch (Exception)
         {
-            // 异常文本可能夹带用户输入；这里只展示脱敏提示，绝不记录或回显。
+            // 异常文本可能夹带用户输入；这里只展示稳定错误码，绝不记录或回显异常内容。
             if (Volatile.Read(ref _disposed) == 0 && _dialog.IsShowing)
             {
-                ShowError(_context.GetString(Resource.String.plugin_sdui_action_failed));
+                ShowError(DescribeFailure(failure: null));
             }
         }
         finally
@@ -188,6 +188,17 @@ internal sealed class PluginSduiFormDialog : IDisposable
                 submit.Enabled = true;
             }
         }
+    }
+
+    /// <summary>
+    /// 失败提示必须带稳定错误码（AGENTS 规则 5）：展示语义码 + 诊断键，绝不回显异常文本或用户输入。
+    /// </summary>
+    private string DescribeFailure(DshFailure? failure)
+    {
+        var code = failure?.Code.ToString() ?? nameof(DshFailureCode.Unavailable);
+        var diagnostic = failure?.DiagnosticKey;
+        var detail = string.IsNullOrWhiteSpace(diagnostic) ? code : code + " · " + diagnostic;
+        return _context.GetString(Resource.String.plugin_sdui_action_failed_detail, detail);
     }
 
     private bool TryValidate(out string? errorMessage)

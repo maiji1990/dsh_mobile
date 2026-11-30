@@ -78,7 +78,12 @@ public static class ServiceCollectionExtensions
         services.AddSingleton(sp => new Updates.UpdateChecker(
             sp.GetRequiredService<RuntimeLayout>(),
             DshMobile.Runtime.Updates.ReleaseTrust.BuiltIn,
-            channel => new DshMobile.Runtime.Updates.HttpReleaseSource(http, DshMobile.Runtime.Updates.ReleaseEndpoints.ManifestUrl(channel)),
+            // ADR-0044: the manifest travels the same multi-source chain as artifacts, so a network that blocks
+            // github.com can still verify updates through a configured prefix/mirror; signature trust is unchanged.
+            channel => new DshMobile.Runtime.Updates.ChainReleaseSource(
+                http,
+                DshMobile.Runtime.Updates.ReleaseEndpoints.ManifestUrl(channel),
+                sp.GetService<DshMobile.Runtime.Updates.ISourceChainProvider>()),
             options,
             sp.GetRequiredService<TimeProvider>()));
         return services;

@@ -666,7 +666,12 @@ internal sealed class PluginSduiActivity : AppCompatActivity, IPluginSduiAdapter
         else if (!string.IsNullOrWhiteSpace(state.DiagnosticKey) ||
                  !string.IsNullOrWhiteSpace(state.FailureCode))
         {
-            message = GetString(Resource.String.plugin_sdui_action_failed);
+            // 稳定错误码必须可见（AGENTS 规则 5）：语义码 + 诊断键，不回显异常文本。
+            var code = string.IsNullOrWhiteSpace(state.FailureCode)
+                ? nameof(DshFailureCode.Unavailable)
+                : state.FailureCode!;
+            var detail = string.IsNullOrWhiteSpace(state.DiagnosticKey) ? code : code + " · " + state.DiagnosticKey;
+            message = GetString(Resource.String.plugin_sdui_action_failed_detail, detail);
         }
         else if (!string.IsNullOrWhiteSpace(state.StatusMessage))
         {
