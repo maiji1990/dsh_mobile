@@ -368,4 +368,115 @@ public sealed class TerminalBuffer
         cursorY = Math.Clamp(externalCursorRow, 0, newRows - 1);
         cursorX = Math.Clamp(newCursorColumn, 0, newColumns - 1);
     }
+
+    /// <summary>
+    /// Text between two screen-relative positions (0 = top visible row, negative = scrollback), ported from upstream
+    /// <c>getSelectedText</c>: wrapped rows keep their trailing spaces, other rows are trimmed, and wide characters are
+    /// copied once (their continuation column contributes nothing).
+    /// </summary>
+    public string GetSelectedText(int selX1, int selY1, int selX2, int selY2, bool joinBackLines = true, bool joinFullLines = false)
+    {
+        selY1 = Math.Max(selY1, -ActiveTranscriptRows);
+        selY2 = Math.Min(selY2, ScreenRows - 1);
+
+        var builder = new System.Text.StringBuilder();
+        for (var row = selY1; row <= selY2; row++)
+        {
+            var x1 = row == selY1 ? selX1 : 0;
+            var x2 = row == selY2 ? Math.Min(selX2 + 1, Columns) : Columns;
+            var line = GetLine(row);
+            if (line is null || x2 <= x1)
+            {
+                continue;
+            }
+
+            var rowText = new System.Text.StringBuilder();
+            var lastPrinting = -1;
+            for (var x = x1; x < x2; x++)
+            {
+                if (line.IsContinuation(x))
+                {
+                    continue;
+                }
+
+                var cell = line.GetCellText(x);
+                if (cell.Length == 0)
+                {
+                    cell = " ";
+                }
+
+                rowText.Append(cell);
+                if (!string.IsNullOrWhiteSpace(cell))
+                {
+                    lastPrinting = rowText.Length;
+                }
+            }
+
+            var lineWrap = line.LineWrap;
+            if (!(lineWrap && x2 == Columns))
+            {
+                // Trailing blanks belong to the padded row, not to the selection.
+                if (lastPrinting < 0)
+                {
+                    rowText.Clear();
+                }
+                else
+                {
+                    rowText.Length = lastPrinting;
+                }
+            }
+
+            if (rowText.Length > 0)
+            {
+                builder.Append(rowText);
+            }
+
+            var lineFillsWidth = lastPrinting == rowText.Length && rowText.Length > 0;
+            if ((!joinBackLines || !lineWrap)
+                && (!joinFullLines || !lineFillsWidth)
+                && row < selY2 && row < ScreenRows - 1)
+            {
+                builder.Append('\n');
+            }
+        }
+
+        return builder.ToString();
+    }
+
+    /// <summary>The whitespace-delimited word under a cell, joining wrapped rows first (upstream <c>getWordAtLocation</c>).</summary>
+    public string GetWordAtLocation(int x, int y)
+    {
+        var y1 = y;
+        var y2 = y;
+        while (y1 > -ActiveTranscriptRows && !GetSelectedText(0, y1 - 1, Columns, y, true, true).Contains('\n'))
+        {
+            y1--;
+        }
+
+        while (y2 < ScreenRows - 1 && !GetSelectedText(0, y, Columns, y2 + 1, true, true).Contains('\n'))
+        {
+            y2++;
+        }
+
+        var text = GetSelectedText(0, y1, Columns, y2, true, true);
+        var offset = ((y - y1) * Columns) + x;
+        if (offset >= text.Length)
+        {
+            return string.Empty;
+        }
+
+        var start = text.LastIndexOf(' ', Math.Min(offset, text.Length - 1));
+        var end = text.IndexOf(' ', offset);
+        if (end < 0)
+        {
+            end = text.Length;
+        }
+
+        if (start == end || start + 1 >= end)
+        {
+            return string.Empty;
+        }
+
+        return text[(start + 1)..end];
+    }
 }
