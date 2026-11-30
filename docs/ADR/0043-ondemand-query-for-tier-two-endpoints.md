@@ -1,6 +1,6 @@
 # ADR-0043：Tier 2 只读端点的按需查询（表单驱动数据源）
 
-- **状态**：已接受并实施（2026-11-30，`deriverVersion=3`）；**Android 真机待验收**（Honor 安装需指纹确认，本轮未完成安装）
+- **状态**：已接受并实施（2026-11-30，`deriverVersion=3`）；**2026-11-30 Xiaomi M2007J1SC / Android 17 真机通过**（Tier 2 手动源 + 查询表单、必填 fail-closed 无网络调用、提交失败可见不崩溃；见 [真机记录](../migration/parity/2026-11-30-M2007J1SC-A17-sdui-async-0042-0043.md)）；Honor PTP-AN10 未覆盖
 - **关联**：[ADR-0038](0038-llm-free-sdui-derivation.md)（决策 3 入参分级、决策 4 试跑、决策 6 业务空态）、[ADR-0042](0042-async-probe-after-first-frame.md)、[ADR-0036](0036-in-app-custom-tabs-and-loopback-portal-proxy.md)（WebUI 出口）
 - **依据**：`PluginSduiDeriver`（Tier 2 目前只跳过 + 说明页）、`SduiDataSource.AutoLoad`（字段已存在，默认 true，派生器只发 true）、`SduiEvalContext.Form` / `BuildFormPayload`（既有 `$bind` + `$default` 表单绑定）、`PluginSduiValidator`、`PluginSduiViewModel.SubmitFormAsync`（目前只能提交到 action）、`item_sdui_source_error.xml`
 - **真机依据**：`opencodeGoAnalytics/read`（`query.accountRef` 必填）与 `opencodeGoUsage/readAccount`（`ref` 必填）在分级后显示「此页数据需要额外参数」，用户无法查询

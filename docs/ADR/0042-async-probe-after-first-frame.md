@@ -1,6 +1,6 @@
 # ADR-0042：只读试跑异步化——先落盘渲染，后台做健康检查
 
-- **状态**：已接受并实施（2026-11-30）；C1a（有界并发 3）与 C1b（落盘后异步探测、页级降级）均落地；**Android 真机待验收**（Honor 安装需指纹确认，本轮未完成安装）
+- **状态**：已接受并实施（2026-11-30）；C1a（有界并发 3）与 C1b（落盘后异步探测、页级降级）均落地；**2026-11-30 Xiaomi M2007J1SC / Android 17 真机通过**（`probe=async`、后台探测 1.5 s 完成、缓存复用不重探；见 [真机记录](../migration/parity/2026-11-30-M2007J1SC-A17-sdui-async-0042-0043.md)）；Honor PTP-AN10 未覆盖（安装被指纹确认阻断），全失败页级横幅未复现
 - **关联**：[ADR-0038](0038-llm-free-sdui-derivation.md)（决策 4 试跑、决策 5 缓存元数据、负面 #6）、[ADR-0039](0039-plugin-detail-first-screen-fast-path.md)（首屏与可观测性）、[ADR-0043](0043-ondemand-query-for-tier-two-endpoints.md)
 - **依据**：`PluginSduiProbe`（单源 4 s / 整体 10 s 预算）、`PluginSduiDerivationService`（同步试跑后才落盘）、`PluginSduiViewModel`（源状态与渲染项）、`PluginSduiStore`（版本化缓存与来源元数据）、`AgentConnectionScope`（应用级作用域）
 - **实测基线**：真机 PTP-AN10 / Android 17，`dsh-opencode-go@0.5.2` 首次派生 **2829 / 5250 / 4194 ms**，面板本身毫秒级可渲染；最慢的是 `opencodeGoModels/probe`（单次接近 4 s 预算）
