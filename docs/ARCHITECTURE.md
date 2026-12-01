@@ -34,6 +34,7 @@ DshMobile.Core (net11.0)              Contracts（ProbeResult、RemoteHost* 等�
 | guest 脚本 | `tests/guest`（node）：`ui-facade.mjs`、`dsh-e2e.mjs`、`startup-fs-cache-shim.mjs` 回归 |
 
 **原生终端（[ADR-0041](ADR/0041-native-terminal-termux-port.md)，实施中）**：`DshMobile.Core.Terminal`（解析 / 屏幕 / 宽度 / 键盘，纯托管、零 Android 引用）与 `DshMobile.Android.Terminal`（Renderer / View / IME / 选择）按 PR-TERM-1..5 引入；`TerminalActivity` 从「更多 → 功能 → 终端」进入，**不改三栏导航**，也不恢复 `MainActivity` 的第四栏。
+**终端语义着色（[ADR-0046](ADR/0046-terminal-semantic-highlighting.md)）**：guest 托管 rc 发射 OSC 133 A/B/C/D 语义边界，emulator 只把它记成行元数据；`DshMobile.Core.Terminal.Highlighting` 在 `CopyViewport()` 与渲染器之间生成**只读** ANSI 0–15 叠加层（输入词法 + Chroma，输出 ChromaTerm 规则），备用屏整屏跳过，缓冲区、`Reflow` 与选区不受影响。
 
 ## 三类边界
 

@@ -200,10 +200,18 @@ public sealed class TerminalSession : IAsyncDisposable
                     styles[column] = line?.GetStyle(column) ?? TextStyle.Normal;
                 }
 
-                lines[row] = new TerminalViewportRow(line?.GetText() ?? string.Empty, cells, styles, line?.LineWrap ?? false);
+                lines[row] = new TerminalViewportRow(
+                    line?.GetText() ?? string.Empty,
+                    cells,
+                    styles,
+                    line?.LineWrap ?? false,
+                    line?.Zone ?? TerminalRowZone.Unknown,
+                    line?.InputStartColumn ?? -1,
+                    line?.RowId ?? 0,
+                    line?.Revision ?? 0);
             }
 
-            return new TerminalViewport(_emulator.Columns, _emulator.Rows, lines);
+            return new TerminalViewport(_emulator.Columns, _emulator.Rows, lines, _emulator.AlternateScreenActive);
         }
     }
 

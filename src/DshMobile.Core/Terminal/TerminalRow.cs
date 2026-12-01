@@ -18,14 +18,18 @@ public sealed class TerminalRow
     /// <summary>Max combining characters kept per column (UAX15-D3 stream-safe limit is 30).</summary>
     public const int MaxCombiningCharacters = 30;
 
+    private static long s_nextRowId;
+
     private readonly string[] _cells;
     private readonly long[] _styles;
     private readonly bool[] _continuation;
+    private bool _lineWrap;
 
     public TerminalRow(int columns, long style)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(columns);
         Columns = columns;
+        RowId = Interlocked.Increment(ref s_nextRowId);
         _cells = new string[columns];
         _styles = new long[columns];
         _continuation = new bool[columns];
@@ -34,15 +38,69 @@ public sealed class TerminalRow
 
     public int Columns { get; }
 
+    /// <summary>
+    /// Process-unique identity of this row instance. Together with <see cref="Revision"/> it lets the highlighting
+    /// overlay cache styles per row without holding the row alive (reflow builds new rows, which get a new id).
+    /// </summary>
+    public long RowId { get; }
+
+    /// <summary>Incremented on every cell/style/wrap mutation; a cheap change token for the overlay cache.</summary>
+    public int Revision { get; private set; }
+
+    /// <summary>Semantic zone reported by OSC 133 (see <see cref="TerminalRowZone"/>). Metadata only.</summary>
+    public TerminalRowZone Zone { get; private set; }
+
+    /// <summary>
+    /// First column that belongs to the user's input when <see cref="Zone"/> is <see cref="TerminalRowZone.Input"/>;
+    /// columns before it are the prompt. <c>-1</c> for every other zone.
+    /// </summary>
+    public int InputStartColumn { get; private set; } = -1;
+
     /// <summary>True when text was written past the last column and the line continues on the next row.</summary>
-    public bool LineWrap { get; set; }
+    public bool LineWrap
+    {
+        get => _lineWrap;
+        set
+        {
+            if (_lineWrap == value)
+            {
+                return;
+            }
+
+            _lineWrap = value;
+            Revision++;
+        }
+    }
 
     public void Clear(long style)
     {
         Array.Fill(_cells, " ");
         Array.Fill(_styles, style);
         Array.Fill(_continuation, false);
-        LineWrap = false;
+        _lineWrap = false;
+        Zone = TerminalRowZone.Unknown;
+        InputStartColumn = -1;
+        Revision++;
+    }
+
+    /// <summary>OSC 133;A: this row starts the shell prompt.</summary>
+    public void MarkPrompt() => SetZone(TerminalRowZone.Prompt, -1);
+
+    /// <summary>OSC 133;B: the shell prompt ends at <paramref name="inputStartColumn"/> and the user input begins.</summary>
+    public void MarkInput(int inputStartColumn) =>
+        SetZone(TerminalRowZone.Input, Math.Max(0, Math.Min(inputStartColumn, Columns - 1)));
+
+    /// <summary>OSC 133;C: this row belongs to command output.</summary>
+    public void MarkOutput() => SetZone(TerminalRowZone.Output, -1);
+
+    /// <summary>Copies the semantic metadata of another row (used when a resize rebuilds the screen).</summary>
+    public void SetZone(TerminalRowZone zone, int inputStartColumn)
+    {
+        Zone = zone;
+        InputStartColumn = zone == TerminalRowZone.Input
+            ? Math.Max(0, Math.Min(inputStartColumn, Columns - 1))
+            : -1;
+        Revision++;
     }
 
     public long GetStyle(int column) => _styles[column];
@@ -59,6 +117,7 @@ public sealed class TerminalRow
             throw new ArgumentOutOfRangeException(nameof(column), column, "column out of range");
         }
 
+        Revision++;
         var width = WcWidth.Width(codePoint);
         var glyph = char.ConvertFromUtf32(codePoint);
 

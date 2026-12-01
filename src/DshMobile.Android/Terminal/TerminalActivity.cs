@@ -13,6 +13,7 @@ using DshMobile.Application.Terminal;
 using DshMobile.Core.Terminal;
 using Google.Android.Material.BottomSheet;
 using Google.Android.Material.Button;
+using Google.Android.Material.MaterialSwitch;
 
 namespace DshMobile.App.Terminal;
 
@@ -79,7 +80,11 @@ public sealed class TerminalActivity : DshActivity
         _terminal.CtrlActive = _ctrl;
         _terminal.AltActive = _alt;
         ApplyKeysVisibility(UiPrefs.TerminalKeysVisible(this));
+        _terminal.ApplySemanticHighlighting(UiPrefs.TerminalSemanticHighlight(this));
         BuildKeyBar();
+
+        // The guest $PATH index is scanned off the UI thread; until it lands the command slot stays neutral.
+        _ = LoadKnownCommandsAsync();
 
         _terminal.ModifiersConsumed += () =>
         {
@@ -132,6 +137,33 @@ public sealed class TerminalActivity : DshActivity
             v.SetPadding(bars.Left, bars.Top, bars.Right, Math.Max(bars.Bottom, ime.Bottom));
             return insets;
         }));
+    }
+
+    /// <summary>
+    /// Feeds the highlighting overlay the guest <c>$PATH</c> executable names so a misspelled command can be red. A
+    /// missing runtime or a remote session leaves the set empty, which the lexer treats as "unknown, never guess".
+    /// </summary>
+    private async Task LoadKnownCommandsAsync()
+    {
+        IReadOnlySet<string>? commands = null;
+        try
+        {
+            commands = await _runtime.GetTerminalKnownCommandsAsync().ConfigureAwait(false);
+        }
+        catch (Exception e) when (e is IOException or InvalidOperationException)
+        {
+            commands = null;
+        }
+
+        RunOnUiThread(() =>
+        {
+            if (IsFinishing || IsDestroyed)
+            {
+                return;
+            }
+
+            _terminal.ApplyKnownCommands(commands);
+        });
     }
 
     private async Task OpenAsync()
@@ -314,6 +346,14 @@ public sealed class TerminalActivity : DshActivity
             UiPrefs.SetTerminalTheme(this, theme);
             _terminal.ApplyTheme(theme);
             ApplyChrome(theme);
+        };
+
+        var semantic = content.FindViewById<MaterialSwitch>(Resource.Id.terminal_display_semantic)!;
+        semantic.Checked = UiPrefs.TerminalSemanticHighlight(this);
+        semantic.CheckedChange += (_, e) =>
+        {
+            UiPrefs.SetTerminalSemanticHighlight(this, e.IsChecked);
+            _terminal.ApplySemanticHighlighting(e.IsChecked);
         };
 
         var current = Math.Clamp((int)UiPrefs.TerminalTextSizeSp(this), 8, 24);

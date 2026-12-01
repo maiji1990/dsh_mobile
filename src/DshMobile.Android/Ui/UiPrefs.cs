@@ -67,6 +67,22 @@ public static class UiPrefs
         editor.Apply();
     }
 
+    private const string TerminalSemanticHighlightKey = "terminal_semantic_highlight";
+
+    /// <summary>
+    /// Semantic colouring of the command line and command output (ADR-0046, default on). It only changes the read-only
+    /// overlay drawn on top of the screen; the terminal buffer, reflow and selection are unaffected.
+    /// </summary>
+    public static bool TerminalSemanticHighlight(Context context) =>
+        context.GetSharedPreferences(File, FileCreationMode.Private)!.GetBoolean(TerminalSemanticHighlightKey, true);
+
+    public static void SetTerminalSemanticHighlight(Context context, bool enabled)
+    {
+        var editor = context.GetSharedPreferences(File, FileCreationMode.Private)!.Edit()!;
+        editor.PutBoolean(TerminalSemanticHighlightKey, enabled);
+        editor.Apply();
+    }
+
     /// <summary>Terminal font size in sp (ADR-0041 PR-TERM-5: 8..24, default 12).</summary>
     public static float TerminalTextSizeSp(Context context) =>
         Math.Clamp(context.GetSharedPreferences(File, FileCreationMode.Private)!.GetFloat(TerminalTextSizeKey, 12f), 8f, 24f);

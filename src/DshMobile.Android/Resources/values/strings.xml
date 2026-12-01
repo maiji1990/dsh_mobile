@@ -991,6 +991,7 @@
     <string name="terminal_theme_dark">深色</string>
     <string name="terminal_theme_light">浅色</string>
     <string name="terminal_theme_oled">OLED 纯黑</string>
+    <string name="terminal_semantic_highlight">语义着色（命令与输出）</string>
     <string name="terminal_status_starting">正在打开终端…</string>
     <string name="terminal_status_exited">终端已退出</string>
 </resources>

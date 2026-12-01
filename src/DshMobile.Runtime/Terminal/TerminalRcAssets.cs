@@ -23,7 +23,10 @@ public static class TerminalRcAssets
 
     private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
 
-    /// <summary>Managed script text: UTF-8 without BOM and LF only, so bash never reports CR as a command.</summary>
+    /// <summary>
+    /// Managed script text: UTF-8 without BOM and LF only, so bash never reports CR as a command. It also emits the
+    /// OSC 133 semantic markers (A prompt / B input / C output / D exit status) the highlighting overlay reads.
+    /// </summary>
     public static readonly string Content = string.Join('\n',
     [
         "# Managed by DSH Mobile (do not edit; user overrides belong in ~/.bashrc)",
@@ -34,7 +37,19 @@ public static class TerminalRcAssets
         "  . /etc/bash.bashrc",
         "fi",
         "if [ \"${TERM:-}\" != \"dumb\" ]; then",
-        "  PS1='\\[\\033[01;32m\\]\\u@\\h\\[\\033[00m\\]:\\[\\033[01;34m\\]\\w\\[\\033[00m\\]\\$ '",
+        "  # OSC 133 shell integration (VS Code / Ghostty / WezTerm compatible): A prompt, B input, C command accepted,",
+        "  # D finished. The markers cost nothing in the shell; the app only reads them for its read-only overlay.",
+        "  PS1='\\[\\033]133;A\\007\\]\\[\\033[01;32m\\]\\u@\\h\\[\\033[00m\\]:\\[\\033[01;34m\\]\\w\\[\\033[00m\\]\\$ \\[\\033]133;B\\007\\]'",
+        "  PS0=$'\\033]133;C\\007'",
+        "  __dsh_osc133_precmd() {",
+        "    local rc=$?",
+        "    printf '\\033]133;D;%d\\007' \"$rc\"",
+        "    return \"$rc\"",
+        "  }",
+        "  case \";${PROMPT_COMMAND:-};\" in",
+        "    *\";__dsh_osc133_precmd;\"*) ;;",
+        "    *) PROMPT_COMMAND=\"__dsh_osc133_precmd${PROMPT_COMMAND:+; $PROMPT_COMMAND}\" ;;",
+        "  esac",
         "  if command -v dircolors >/dev/null 2>&1; then",
         "    eval \"$(dircolors -b)\"",
         "  fi",

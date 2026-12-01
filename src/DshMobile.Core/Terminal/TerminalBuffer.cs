@@ -56,6 +56,7 @@ public sealed class TerminalBuffer
                 }
             }
 
+            replacement.SetZone(row.Zone, row.InputStartColumn);
             replacement.LineWrap = row.LineWrap;
             _lines.Add(replacement);
         }
@@ -217,7 +218,11 @@ public sealed class TerminalBuffer
 
         // 1. Capture logical lines as style-carrying cells (auto-wrapped rows join their successor).
         var groups = new List<List<(string Text, long Style)>>();
+        var groupZones = new List<TerminalRowZone>();
+        var groupInputStarts = new List<int>();
         var currentCells = new List<(string Text, long Style)>();
+        var currentZone = TerminalRowZone.Unknown;
+        var currentInputStart = -1;
         var cursorGroup = -1;
         var cursorCellIndex = -1;
         var screenStart = _lines.Count - ScreenRows;
@@ -228,11 +233,23 @@ public sealed class TerminalBuffer
             var atCursorRow = externalRow == cursorY;
             var rowStartCells = currentCells.Count;
             var beforeCursor = 0;
+            if (rowStartCells == 0)
+            {
+                // First row of a logical line: its zone labels the whole group until an input marker appears.
+                currentZone = row.Zone;
+                currentInputStart = -1;
+            }
+
             for (var x = 0; x < Columns; x++)
             {
                 if (row.IsContinuation(x))
                 {
                     continue;
+                }
+
+                if (currentInputStart < 0 && row.Zone == TerminalRowZone.Input && x >= row.InputStartColumn)
+                {
+                    currentInputStart = currentCells.Count;
                 }
 
                 var cell = row.GetCellText(x);
@@ -264,18 +281,26 @@ public sealed class TerminalBuffer
                 }
 
                 groups.Add(currentCells);
+                groupZones.Add(currentZone);
+                groupInputStarts.Add(currentInputStart);
                 currentCells = [];
+                currentZone = TerminalRowZone.Unknown;
+                currentInputStart = -1;
             }
         }
 
         if (currentCells.Count > 0)
         {
             groups.Add(currentCells);
+            groupZones.Add(currentZone);
+            groupInputStarts.Add(currentInputStart);
         }
 
         while (groups.Count > 0 && groups[^1].Count == 0 && groups.Count - 1 > cursorGroup)
         {
             groups.RemoveAt(groups.Count - 1);
+            groupZones.RemoveAt(groupZones.Count - 1);
+            groupInputStarts.RemoveAt(groupInputStarts.Count - 1);
         }
 
         if (cursorGroup < 0 && groups.Count > 0)
@@ -291,8 +316,11 @@ public sealed class TerminalBuffer
         for (var groupIndex = 0; groupIndex < groups.Count; groupIndex++)
         {
             var cells = groups[groupIndex];
+            var groupZone = groupZones[groupIndex];
+            var inputStartCell = groupInputStarts[groupIndex];
             var row = new TerminalRow(newColumns, style);
             rebuilt.Add(row);
+            MarkReflowedRow(row, groupZone, inputStartCell, placed: 0);
             var isCursorGroup = groupIndex == cursorGroup;
             if (cells.Count == 0)
             {
@@ -315,7 +343,13 @@ public sealed class TerminalBuffer
                     row.LineWrap = true;
                     row = new TerminalRow(newColumns, style);
                     rebuilt.Add(row);
+                    MarkReflowedRow(row, groupZone, inputStartCell, placed);
                     column = 0;
+                }
+
+                if (inputStartCell >= 0 && placed == inputStartCell)
+                {
+                    row.MarkInput(column);
                 }
 
                 if (isCursorGroup && newCursorRow < 0 && placed == cursorCellIndex)
@@ -363,6 +397,33 @@ public sealed class TerminalBuffer
     }
 
     private static int CellWidth(string text) => Math.Max(1, WcWidth.Width(char.ConvertToUtf32(text, 0)));
+
+    /// <summary>
+    /// Re-applies OSC 133 metadata to a row produced by <see cref="Reflow"/>: cells before the input marker stay a
+    /// prompt, the marker cell and everything after it are user input. Rows without an input marker keep the zone of
+    /// the logical line they came from.
+    /// </summary>
+    private static void MarkReflowedRow(TerminalRow row, TerminalRowZone zone, int inputStartCell, int placed)
+    {
+        if (inputStartCell >= 0)
+        {
+            if (placed < inputStartCell)
+            {
+                row.MarkPrompt();
+            }
+            else
+            {
+                row.MarkInput(0);
+            }
+
+            return;
+        }
+
+        if (zone != TerminalRowZone.Unknown)
+        {
+            row.SetZone(zone, -1);
+        }
+    }
 
     /// <summary>Writes a captured cell (base + combining marks) at an exact column, preserving its style.</summary>
     private static void PlaceCell(TerminalRow row, int column, string text, long cellStyle)

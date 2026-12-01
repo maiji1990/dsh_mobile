@@ -48,6 +48,7 @@ public sealed class RuntimeCoordinator : IDisposable
     private readonly Lock _migration = new();
     private readonly Lock _hookLock = new();
     private readonly List<Func<CancellationToken, Task>> _hostStoppingHooks = [];
+    private Task<IReadOnlySet<string>>? _knownCommands;
     private bool _namesMigrated;
 
     /// <summary>The last <see cref="SyncAsync"/>'s settling of an interrupted body import; null when it did not run (host owns processes).</summary>
@@ -438,6 +439,34 @@ public sealed class RuntimeCoordinator : IDisposable
 
     /// <summary>The open terminal sessions (ADR-0041 PR-TERM-3); the terminal UI observes this one instance.</summary>
     public TerminalSessions Terminals => _terminals;
+
+    /// <summary>
+    /// Guest <c>$PATH</c> executable names for the terminal highlighter (ADR-0046), scanned once on a background thread
+    /// the first time the terminal asks for them. An uninstalled runtime yields an empty set, which the lexer treats as
+    /// "unknown": a command is never painted red without evidence.
+    /// </summary>
+    public Task<IReadOnlySet<string>> GetTerminalKnownCommandsAsync()
+    {
+        var existing = Volatile.Read(ref _knownCommands);
+        if (existing is not null)
+        {
+            return existing;
+        }
+
+        var created = Task.Run(() =>
+        {
+            try
+            {
+                return GuestCommandIndex.Scan(new TerminalCommandBuilder(_layout).Rootfs);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                return (IReadOnlySet<string>)System.Collections.Frozen.FrozenSet<string>.Empty;
+            }
+        });
+
+        return Interlocked.CompareExchange(ref _knownCommands, created, null) ?? created;
+    }
 
     /// <summary>
     /// Opens a guest login shell: assets are ensured and the PTY is spawned inside the coordinator's single operation lock,
