@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using DshMobile.Application.Network;
 using DshMobile.Core.Network;
 using DshMobile.Runtime;
@@ -40,8 +41,10 @@ public sealed class NetworkSettingsCoordinatorTests : IDisposable
     private sealed class FakeProber : ISourceProber
     {
         private readonly Dictionary<string, (int Latency, bool Reachable)> _answers = new(StringComparer.Ordinal);
+        private readonly ConcurrentQueue<string> _calls = new();
 
-        public List<string> Calls { get; } = [];
+        /// <summary>Probed endpoint ids as a snapshot: <see cref="SourceSelectionService"/> probes one kind's sources in parallel.</summary>
+        public IReadOnlyList<string> Calls => _calls.ToArray();
 
         public FakeProber Returns(string id, int latency, bool reachable = true)
         {
@@ -51,7 +54,7 @@ public sealed class NetworkSettingsCoordinatorTests : IDisposable
 
         public Task<ProbeResult> ProbeAsync(SourceEndpoint endpoint, CancellationToken ct)
         {
-            Calls.Add(endpoint.Id);
+            _calls.Enqueue(endpoint.Id);
             var (latency, reachable) = _answers.TryGetValue(endpoint.Id, out var answer) ? answer : (100, true);
             return Task.FromResult(new ProbeResult(endpoint, reachable, latency, reachable ? 200 : null,
                 reachable ? ProbeCodes.Ok : ProbeCodes.Timeout, DateTimeOffset.UnixEpoch));

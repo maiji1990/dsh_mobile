@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Sockets;
@@ -69,8 +70,13 @@ internal sealed class FakeProber : ISourceProber
 {
     private readonly Dictionary<string, TaskCompletionSource<ProbeResult>> _gates = new(StringComparer.Ordinal);
     private readonly Dictionary<string, ProbeResult> _fixed = new(StringComparer.Ordinal);
+    private readonly ConcurrentQueue<string> _calls = new();
 
-    public List<string> Calls { get; } = [];
+    /// <summary>
+    /// Every probed endpoint id, in call order, as a snapshot. <see cref="SourceSelectionService"/> probes the sources of
+    /// one kind in parallel, so a plain <see cref="List{T}"/> would silently lose records (flaky exact-count asserts).
+    /// </summary>
+    public IReadOnlyList<string> Calls => _calls.ToArray();
 
     public Func<SourceEndpoint, ProbeResult>? Answer { get; set; }
 
@@ -89,7 +95,7 @@ internal sealed class FakeProber : ISourceProber
 
     public Task<ProbeResult> ProbeAsync(SourceEndpoint endpoint, CancellationToken ct)
     {
-        Calls.Add(endpoint.Id);
+        _calls.Enqueue(endpoint.Id);
         if (_gates.TryGetValue(endpoint.Id, out var gate))
         {
             return gate.Task;
