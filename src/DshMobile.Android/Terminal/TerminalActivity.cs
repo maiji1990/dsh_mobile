@@ -52,11 +52,14 @@ public sealed class TerminalActivity : DshActivity
     private long _lastAltTap;
     private System.Threading.Timer? _repeatTimer;
     private bool _syncingModifiers;
+    private int _chromeForeground = unchecked((int)0xffe2e6ec);
 
     protected override void OnCreate(Bundle? savedInstanceState)
     {
         base.OnCreate(savedInstanceState);
         SetScreen(Resource.Layout.activity_terminal, Resource.String.terminal_title);
+        // The session pill already names the terminal; an extra toolbar title reads as "终端 · 终端 1".
+        Toolbar.Title = string.Empty;
         ApplyImeInsets();
 
         _runtime = DshMobileApplication.Current.Bridge.Runtime;
@@ -70,7 +73,9 @@ public sealed class TerminalActivity : DshActivity
         _keysDivider = FindViewById(Resource.Id.terminal_keys_divider)!;
 
         _terminal.ApplyTextSize(UiPrefs.TerminalTextSizeSp(this));
-        _terminal.ApplyTheme(UiPrefs.GetTerminalTheme(this));
+        var theme = UiPrefs.GetTerminalTheme(this);
+        _terminal.ApplyTheme(theme);
+        ApplyChrome(theme);
         _terminal.CtrlActive = _ctrl;
         _terminal.AltActive = _alt;
         ApplyKeysVisibility(UiPrefs.TerminalKeysVisible(this));
@@ -308,6 +313,7 @@ public sealed class TerminalActivity : DshActivity
             };
             UiPrefs.SetTerminalTheme(this, theme);
             _terminal.ApplyTheme(theme);
+            ApplyChrome(theme);
         };
 
         var current = Math.Clamp((int)UiPrefs.TerminalTextSizeSp(this), 8, 24);
@@ -446,6 +452,35 @@ public sealed class TerminalActivity : DshActivity
         }
     }
 
+    /// <summary>Keeps the keys bar and divider in the terminal's own palette so a dark canvas is not framed by white bars.</summary>
+    private void ApplyChrome(TerminalTheme theme)
+    {
+        var keyBar = theme switch
+        {
+            TerminalTheme.Light => "#F7F8FA",
+            TerminalTheme.Oled => "#000000",
+            _ => "#141619",
+        };
+        _keysScroll.BackgroundTintList = ColorStateList.ValueOf(Color.ParseColor(keyBar));
+        _keysDivider.BackgroundTintList = ColorStateList.ValueOf(new Color(ThemeColor(Resource.Attribute.colorOutlineVariant)));
+
+        // Key labels must contrast with the key bar, not with the app theme (a dark canvas under a light app).
+        _chromeForeground = theme == TerminalTheme.Light
+            ? ThemeColor(Resource.Attribute.colorOnSurface)
+            : unchecked((int)0xffe2e6ec);
+        var keys = FindViewById<LinearLayout>(Resource.Id.terminal_keys)!;
+        for (var i = 0; i < keys.ChildCount; i++)
+        {
+            if (keys.GetChildAt(i) is TextView label)
+            {
+                label.SetTextColor(new Color(_chromeForeground));
+            }
+        }
+
+        ApplyModifierVisual(_ctrlButton, _ctrl, _ctrlLocked);
+        ApplyModifierVisual(_altButton, _alt, _altLocked);
+    }
+
     private void ApplyKeysVisibility(bool visible)
     {
         _keysScroll.Visibility = visible ? ViewStates.Visible : ViewStates.Gone;
@@ -482,7 +517,7 @@ public sealed class TerminalActivity : DshActivity
         button.BackgroundTintList = ColorStateList.ValueOf(new Color(background));
         button.SetTextColor(locked
             ? new Color(ThemeColor(Resource.Attribute.colorOnPrimary))
-            : new Color(ThemeColor(Resource.Attribute.colorOnSurface)));
+            : new Color(_chromeForeground));
     }
 
     private static Android.Graphics.Drawables.GradientDrawable Dot(string colorHex)
