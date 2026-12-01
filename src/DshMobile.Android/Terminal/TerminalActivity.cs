@@ -1,21 +1,24 @@
 using Android.App;
 using Android.Content;
 using Android.Content.PM;
+using Android.Content.Res;
 using Android.Graphics;
 using Android.OS;
 using Android.Views;
 using Android.Widget;
+using AndroidX.Core.View;
 using DshMobile.App.Ui;
 using DshMobile.Application.Runtime;
 using DshMobile.Application.Terminal;
 using DshMobile.Core.Terminal;
+using Google.Android.Material.BottomSheet;
+using Google.Android.Material.Button;
 
 namespace DshMobile.App.Terminal;
 
 /// <summary>
-/// The terminal screen (ADR-0041 PR-TERM-5): hosts a <see cref="TerminalView"/> for the coordinator's active session,
-/// an extra-keys bar and the session menu. Sessions live in <c>RuntimeCoordinator.Terminals</c>, so rotation keeps them
-/// alive and closing this screen never kills a shell.
+/// The terminal screen (ADR-0041 PR-TERM-5): a single 48dp toolbar whose centre is a session pill, a status banner with a
+/// reopen action, the terminal canvas with breathing padding and a flat 38dp extra-keys bar.
 /// </summary>
 [Activity(
     Label = "@string/terminal_title",
@@ -25,16 +28,22 @@ namespace DshMobile.App.Terminal;
         | ConfigChanges.KeyboardHidden | ConfigChanges.UiMode | ConfigChanges.FontScale)]
 public sealed class TerminalActivity : DshActivity
 {
-    private static readonly float[] FontSizes = [8f, 10f, 12f, 14f, 16f, 20f, 24f];
+    private const float MinTextSize = 8f;
+    private const float MaxTextSize = 24f;
 
     private readonly TerminalOutputRouter _output = new();
     private RuntimeCoordinator _runtime = null!;
     private TerminalView _terminal = null!;
     private TextView _status = null!;
-    private LinearLayout _keys = null!;
+    private LinearLayout _statusBanner = null!;
+    private MaterialButton _statusAction = null!;
+    private TextView _pillTitle = null!;
+    private View _pillDot = null!;
+    private View _keysScroll = null!;
+    private View _keysDivider = null!;
     private TerminalSession? _session;
-    private Button? _ctrlButton;
-    private Button? _altButton;
+    private MaterialButton? _ctrlButton;
+    private MaterialButton? _altButton;
     private bool _ctrl;
     private bool _alt;
     private bool _ctrlLocked;
@@ -42,23 +51,39 @@ public sealed class TerminalActivity : DshActivity
     private long _lastCtrlTap;
     private long _lastAltTap;
     private System.Threading.Timer? _repeatTimer;
+    private bool _syncingModifiers;
 
     protected override void OnCreate(Bundle? savedInstanceState)
     {
         base.OnCreate(savedInstanceState);
         SetScreen(Resource.Layout.activity_terminal, Resource.String.terminal_title);
+        ApplyImeInsets();
 
         _runtime = DshMobileApplication.Current.Bridge.Runtime;
         _terminal = FindViewById<TerminalView>(Resource.Id.terminal_view)!;
         _status = FindViewById<TextView>(Resource.Id.terminal_status)!;
-        _keys = FindViewById<LinearLayout>(Resource.Id.terminal_keys)!;
+        _statusBanner = FindViewById<LinearLayout>(Resource.Id.terminal_status_banner)!;
+        _statusAction = FindViewById<MaterialButton>(Resource.Id.terminal_status_action)!;
+        _pillTitle = FindViewById<TextView>(Resource.Id.terminal_session_title)!;
+        _pillDot = FindViewById(Resource.Id.terminal_session_dot)!;
+        _keysScroll = FindViewById(Resource.Id.terminal_keys_scroll)!;
+        _keysDivider = FindViewById(Resource.Id.terminal_keys_divider)!;
 
         _terminal.ApplyTextSize(UiPrefs.TerminalTextSizeSp(this));
         _terminal.ApplyTheme(UiPrefs.GetTerminalTheme(this));
+        _terminal.CtrlActive = _ctrl;
+        _terminal.AltActive = _alt;
         ApplyKeysVisibility(UiPrefs.TerminalKeysVisible(this));
-        BindKeyBar();
+        BuildKeyBar();
 
-        _output.TitleUpdated += title => RunOnUiThread(() => Toolbar.Title = title);
+        _terminal.ModifiersConsumed += () =>
+        {
+            ClearStickyIfUnlocked();
+            SyncModifiers();
+        };
+        _terminal.TextSizeChangeRequested += sizeSp => UiPrefs.SetTerminalTextSizeSp(this, sizeSp);
+
+        _output.TitleUpdated += title => RunOnUiThread(() => _pillTitle.Text = BuildPillText(title));
         _output.ClipboardWriteRequested += text =>
         {
             var clipboard = (Android.Content.ClipboardManager)GetSystemService(ClipboardService)!;
@@ -68,6 +93,8 @@ public sealed class TerminalActivity : DshActivity
 
         Toolbar.InflateMenu(Resource.Menu.terminal_toolbar);
         Toolbar.MenuItemClick += (_, e) => _ = HandleMenuAsync(e.Item?.ItemId ?? 0);
+        FindViewById(Resource.Id.terminal_session_pill)!.Click += (_, _) => ShowSessionsSheet();
+        _statusAction.Click += (_, _) => _ = OpenAsync();
 
         var active = _runtime.Terminals.Active;
         if (active is not null)
@@ -89,15 +116,33 @@ public sealed class TerminalActivity : DshActivity
         base.OnDestroy();
     }
 
+    /// <summary>IME insets like ChatActivity: keys bar hugs the keyboard, no double gesture-bar gap.</summary>
+    private void ApplyImeInsets()
+    {
+        var root = FindViewById(Resource.Id.screen_root)!;
+        ViewCompat.SetOnApplyWindowInsetsListener(root, new Edges.Listener((v, insets) =>
+        {
+            var bars = insets.GetInsets(WindowInsetsCompat.Type.SystemBars() | WindowInsetsCompat.Type.DisplayCutout())!;
+            var ime = insets.GetInsets(WindowInsetsCompat.Type.Ime())!;
+            v.SetPadding(bars.Left, bars.Top, bars.Right, Math.Max(bars.Bottom, ime.Bottom));
+            return insets;
+        }));
+    }
+
     private async Task OpenAsync()
     {
-        _status.Visibility = ViewStates.Visible;
-        _status.Text = GetString(Resource.String.terminal_starting);
+        _statusBanner.Visibility = ViewStates.Visible;
+        _statusAction.Visibility = ViewStates.Gone;
+        _status.Text = GetString(Resource.String.terminal_status_starting);
 
         var opened = await _runtime.OpenTerminalAsync(_output);
         if (opened.Session is not { } session)
         {
-            _status.Text = opened.ErrorCode ?? "TERMINAL_OPEN_FAILED";
+            RunOnUiThread(() =>
+            {
+                _status.Text = opened.ErrorCode ?? "TERMINAL_OPEN_FAILED";
+                _statusAction.Visibility = ViewStates.Visible;
+            });
             return;
         }
 
@@ -111,24 +156,39 @@ public sealed class TerminalActivity : DshActivity
         _output.Session = session;
         session.Changed += OnSessionChanged;
         _terminal.Attach(session);
-        Toolbar.Title = GetString(Resource.String.terminal_title) + " " + session.Ordinal;
-        _status.Visibility = ViewStates.Gone;
+        _pillDot.Background = Dot(session.State == TerminalSessionState.Running ? "#34A853" : "#9AA0A6");
+        _pillTitle.Text = BuildPillText(null);
+        _statusBanner.Visibility = ViewStates.Gone;
         _terminal.ApplySize();
+    }
+
+    private string BuildPillText(string? remoteTitle)
+    {
+        var ordinal = _session?.Ordinal ?? 1;
+        var baseText = string.Format(System.Globalization.CultureInfo.CurrentCulture, GetString(Resource.String.terminal_session_format), ordinal);
+        return string.IsNullOrWhiteSpace(remoteTitle) ? baseText : baseText + " · " + remoteTitle;
     }
 
     private void OnSessionChanged(TerminalSession session)
     {
         RunOnUiThread(() =>
         {
-            if (session.State == TerminalSessionState.Exited)
+            var running = session.State == TerminalSessionState.Running;
+            _pillDot.Background = Dot(running ? "#34A853" : "#9AA0A6");
+
+            if (running)
             {
-                var exit = session.Exit;
-                var suffix = exit is { } e
-                    ? (e.Signaled ? "signal " + e.Signal : e.ExitCode?.ToString(System.Globalization.CultureInfo.InvariantCulture))
-                    : "?";
-                _status.Visibility = ViewStates.Visible;
-                _status.Text = GetString(Resource.String.terminal_exited) + " " + suffix;
+                _statusBanner.Visibility = ViewStates.Gone;
+                return;
             }
+
+            var exit = session.Exit;
+            var suffix = exit is { } e
+                ? (e.Signaled ? (e.Signal is null ? "disconnected" : "signal " + e.Signal) : e.ExitCode?.ToString(System.Globalization.CultureInfo.InvariantCulture))
+                : "?";
+            _statusBanner.Visibility = ViewStates.Visible;
+            _status.Text = GetString(Resource.String.terminal_status_exited) + " " + suffix;
+            _statusAction.Visibility = ViewStates.Visible;
         });
     }
 
@@ -137,14 +197,27 @@ public sealed class TerminalActivity : DshActivity
         switch (itemId)
         {
             case Resource.Id.terminal_menu_new:
-                if (_runtime.Terminals.Count >= TerminalSessions.MaxSessions)
-                {
-                    _status.Visibility = ViewStates.Visible;
-                    _status.Text = TerminalErrorCodes.LimitReached;
-                    return;
-                }
-
                 await OpenAsync();
+                break;
+
+            case Resource.Id.terminal_menu_paste:
+                PasteClipboard();
+                break;
+
+            case Resource.Id.terminal_menu_display:
+                ShowDisplaySheet();
+                break;
+
+            case Resource.Id.terminal_menu_keys:
+            {
+                var visible = !UiPrefs.TerminalKeysVisible(this);
+                UiPrefs.SetTerminalKeysVisible(this, visible);
+                ApplyKeysVisibility(visible);
+                break;
+            }
+
+            case Resource.Id.terminal_menu_clear:
+                _terminal.SendText("\u001b[2J\u001b[3J\u001b[H");
                 break;
 
             case Resource.Id.terminal_menu_close:
@@ -168,70 +241,117 @@ public sealed class TerminalActivity : DshActivity
 
                 break;
             }
-
-            case Resource.Id.terminal_menu_paste:
-            {
-                var clipboard = (Android.Content.ClipboardManager)GetSystemService(ClipboardService)!;
-                var text = clipboard.PrimaryClip?.GetItemAt(0)?.CoerceToText(this)?.ToString();
-                if (!string.IsNullOrEmpty(text))
-                {
-                    _terminal.SendText(text);
-                }
-
-                break;
-            }
-
-            case Resource.Id.terminal_menu_theme:
-            {
-                var next = UiPrefs.GetTerminalTheme(this) switch
-                {
-                    TerminalTheme.Dark => TerminalTheme.Light,
-                    TerminalTheme.Light => TerminalTheme.Oled,
-                    _ => TerminalTheme.Dark,
-                };
-                UiPrefs.SetTerminalTheme(this, next);
-                _terminal.ApplyTheme(next);
-                break;
-            }
-
-            case Resource.Id.terminal_menu_keys:
-            {
-                var visible = !UiPrefs.TerminalKeysVisible(this);
-                UiPrefs.SetTerminalKeysVisible(this, visible);
-                ApplyKeysVisibility(visible);
-                break;
-            }
-
-            case Resource.Id.terminal_menu_font:
-            {
-                var current = UiPrefs.TerminalTextSizeSp(this);
-                var index = Array.IndexOf(FontSizes, current);
-                var next = FontSizes[(index + 1) % FontSizes.Length];
-                UiPrefs.SetTerminalTextSizeSp(this, next);
-                _terminal.ApplyTextSize(next);
-                break;
-            }
         }
     }
 
-    private void BindKeyBar()
+    private void ShowSessionsSheet()
+    {
+        var sheet = new BottomSheetDialog(this);
+        var content = LayoutInflater.From(this)!.Inflate(Resource.Layout.sheet_terminal_sessions, null)!;
+        var list = content.FindViewById<LinearLayout>(Resource.Id.terminal_sessions_list)!;
+        foreach (var session in _runtime.Terminals.Sessions)
+        {
+            var row = LayoutInflater.From(this)!.Inflate(Resource.Layout.view_setting_nav_row, list, false)!;
+            var subtitle = session.State == TerminalSessionState.Running
+                ? "pid " + session.Pid.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                : GetString(Resource.String.terminal_status_exited);
+            var captured = session;
+            Rows.BindNavRow(row, Resource.Drawable.ic_terminal, BuildPillTextFor(captured), subtitle, () =>
+            {
+                _runtime.Terminals.Activate(captured.Id);
+                Attach(captured);
+                sheet.Dismiss();
+            });
+            list.AddView(row);
+        }
+
+        content.FindViewById<MaterialButton>(Resource.Id.terminal_sessions_new)!.Click += (_, _) =>
+        {
+            sheet.Dismiss();
+            _ = OpenAsync();
+        };
+        sheet.SetContentView(content);
+        sheet.Show();
+    }
+
+    private string BuildPillTextFor(TerminalSession session) =>
+        string.Format(System.Globalization.CultureInfo.CurrentCulture, GetString(Resource.String.terminal_session_format), session.Ordinal);
+
+    private void ShowDisplaySheet()
+    {
+        var sheet = new BottomSheetDialog(this);
+        var content = LayoutInflater.From(this)!.Inflate(Resource.Layout.sheet_terminal_display, null)!;
+        var group = content.FindViewById<RadioGroup>(Resource.Id.terminal_display_theme)!;
+        var label = content.FindViewById<TextView>(Resource.Id.terminal_font_label)!;
+        var seek = content.FindViewById<SeekBar>(Resource.Id.terminal_font_seek)!;
+
+        switch (UiPrefs.GetTerminalTheme(this))
+        {
+            case TerminalTheme.Light:
+                group.Check(Resource.Id.terminal_theme_light);
+                break;
+            case TerminalTheme.Oled:
+                group.Check(Resource.Id.terminal_theme_oled);
+                break;
+            default:
+                group.Check(Resource.Id.terminal_theme_dark);
+                break;
+        }
+
+        group.CheckedChange += (_, e) =>
+        {
+            var theme = e.CheckedId switch
+            {
+                Resource.Id.terminal_theme_light => TerminalTheme.Light,
+                Resource.Id.terminal_theme_oled => TerminalTheme.Oled,
+                _ => TerminalTheme.Dark,
+            };
+            UiPrefs.SetTerminalTheme(this, theme);
+            _terminal.ApplyTheme(theme);
+        };
+
+        var current = Math.Clamp((int)UiPrefs.TerminalTextSizeSp(this), 8, 24);
+        seek.Progress = current - 8;
+        label.Text = string.Format(System.Globalization.CultureInfo.CurrentCulture, GetString(Resource.String.terminal_font_format), current);
+        seek.ProgressChanged += (_, e) =>
+        {
+            if (!e.FromUser)
+            {
+                return;
+            }
+
+            var size = Math.Clamp(8 + e.Progress, 8, 24);
+            label.Text = string.Format(System.Globalization.CultureInfo.CurrentCulture, GetString(Resource.String.terminal_font_format), size);
+            UiPrefs.SetTerminalTextSizeSp(this, size);
+            _terminal.ApplyTextSize(size);
+        };
+
+        sheet.SetContentView(content);
+        sheet.Show();
+    }
+
+    private void BuildKeyBar()
     {
         BindKey(Resource.Id.terminal_key_esc, () => SendText("\u001b"));
         BindKey(Resource.Id.terminal_key_tab, () => SendText("\t"));
-
-        _ctrlButton = FindViewById<Button>(Resource.Id.terminal_key_ctrl)!;
+        _ctrlButton = FindViewById<MaterialButton>(Resource.Id.terminal_key_ctrl)!;
         _ctrlButton.Click += (_, _) =>
         {
             ToggleSticky(ref _ctrl, ref _ctrlLocked, ref _lastCtrlTap, _ctrlButton);
             SyncModifiers();
         };
-        _altButton = FindViewById<Button>(Resource.Id.terminal_key_alt)!;
+        _altButton = FindViewById<MaterialButton>(Resource.Id.terminal_key_alt)!;
         _altButton.Click += (_, _) =>
         {
             ToggleSticky(ref _alt, ref _altLocked, ref _lastAltTap, _altButton);
             SyncModifiers();
         };
+        ApplyModifierVisual(_ctrlButton, _ctrl, _ctrlLocked);
+        ApplyModifierVisual(_altButton, _alt, _altLocked);
 
+        BindKey(Resource.Id.terminal_key_slash, () => SendText("/"));
+        BindKey(Resource.Id.terminal_key_minus, () => SendText("-"));
+        BindKey(Resource.Id.terminal_key_pipe, () => SendText("|"));
         BindRepeatKey(Resource.Id.terminal_key_up, () => SendKey(Keycode.DpadUp));
         BindRepeatKey(Resource.Id.terminal_key_down, () => SendKey(Keycode.DpadDown));
         BindRepeatKey(Resource.Id.terminal_key_left, () => SendKey(Keycode.DpadLeft));
@@ -240,9 +360,6 @@ public sealed class TerminalActivity : DshActivity
         BindKey(Resource.Id.terminal_key_end, () => SendKey(Keycode.MoveEnd));
         BindKey(Resource.Id.terminal_key_pgup, () => SendKey(Keycode.PageUp));
         BindKey(Resource.Id.terminal_key_pgdn, () => SendKey(Keycode.PageDown));
-        BindKey(Resource.Id.terminal_key_minus, () => SendText("-"));
-        BindKey(Resource.Id.terminal_key_pipe, () => SendText("|"));
-        BindKey(Resource.Id.terminal_key_paste, PasteClipboard);
     }
 
     private void BindKey(int id, Action action)
@@ -252,6 +369,7 @@ public sealed class TerminalActivity : DshActivity
         {
             action();
             ClearStickyIfUnlocked();
+            SyncModifiers();
         };
     }
 
@@ -262,6 +380,7 @@ public sealed class TerminalActivity : DshActivity
         {
             action();
             ClearStickyIfUnlocked();
+            SyncModifiers();
         };
         button.LongClick += (_, e) =>
         {
@@ -288,7 +407,7 @@ public sealed class TerminalActivity : DshActivity
             }
             catch (Exception)
             {
-                // A repeat tick must never crash the UI thread's owner.
+                // A repeat tick must never take the process down.
             }
         }, null, 300, 80);
     }
@@ -327,7 +446,13 @@ public sealed class TerminalActivity : DshActivity
         }
     }
 
-    private static void ToggleSticky(ref bool sticky, ref bool locked, ref long lastTap, Button? button)
+    private void ApplyKeysVisibility(bool visible)
+    {
+        _keysScroll.Visibility = visible ? ViewStates.Visible : ViewStates.Gone;
+        _keysDivider.Visibility = visible ? ViewStates.Visible : ViewStates.Gone;
+    }
+
+    private void ToggleSticky(ref bool sticky, ref bool locked, ref long lastTap, MaterialButton? button)
     {
         var now = System.Environment.TickCount64;
         if (now - lastTap < 400)
@@ -341,38 +466,61 @@ public sealed class TerminalActivity : DshActivity
         }
 
         lastTap = now;
-        if (button is not null)
-        {
-            button.Activated = sticky;
-        }
+        ApplyModifierVisual(button, sticky, locked);
     }
 
-    private void SyncModifiers() => _terminal.CtrlActive = _ctrl;
+    private void ApplyModifierVisual(MaterialButton? button, bool active, bool locked)
+    {
+        if (button is null)
+        {
+            return;
+        }
 
-    private void ApplyKeysVisibility(bool visible) =>
-        FindViewById(Resource.Id.terminal_keys_scroll)!.Visibility = visible ? ViewStates.Visible : ViewStates.Gone;
+        var background = locked
+            ? ThemeColor(Resource.Attribute.colorPrimary)
+            : active ? ThemeColor(Resource.Attribute.colorSecondaryContainer) : Color.Transparent;
+        button.BackgroundTintList = ColorStateList.ValueOf(new Color(background));
+        button.SetTextColor(locked
+            ? new Color(ThemeColor(Resource.Attribute.colorOnPrimary))
+            : new Color(ThemeColor(Resource.Attribute.colorOnSurface)));
+    }
+
+    private static Android.Graphics.Drawables.GradientDrawable Dot(string colorHex)
+    {
+        var dot = new Android.Graphics.Drawables.GradientDrawable();
+        dot.SetCornerRadius(8);
+        dot.SetColor(Color.ParseColor(colorHex));
+        return dot;
+    }
+
+    private int ThemeColor(int attr)
+    {
+        var value = new Android.Util.TypedValue();
+        Theme!.ResolveAttribute(attr, value, true);
+        return value.Data;
+    }
+
+    private void SyncModifiers()
+    {
+        _syncingModifiers = true;
+        _terminal.CtrlActive = _ctrl;
+        _terminal.AltActive = _alt;
+        _syncingModifiers = false;
+    }
 
     private void ClearStickyIfUnlocked()
     {
         if (!_ctrlLocked)
         {
             _ctrl = false;
-            if (_ctrlButton is not null)
-            {
-                _ctrlButton.Activated = false;
-            }
         }
 
         if (!_altLocked)
         {
             _alt = false;
-            if (_altButton is not null)
-            {
-                _altButton.Activated = false;
-            }
         }
 
-        SyncModifiers();
+        ApplyModifierVisual(_ctrlButton, _ctrl, _ctrlLocked);
+        ApplyModifierVisual(_altButton, _alt, _altLocked);
     }
-
 }
