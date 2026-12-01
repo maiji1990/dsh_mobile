@@ -4,6 +4,8 @@
 状态取值：`未开始` / `接口已定义` / `影子比对中`（旧实现决策、C# 只读比对）/ `C# 默认（待删旧）` / `已完成（旧依赖已删）`。
 “已验证”只写有证据的：`向量`（`tests/TestVectors` 新旧双跑）/ `单测` / `真机`（附日志位置）。
 
+**2026-12-01 · 终端颜色修复（[ADR-0041](ADR/0041-native-terminal-termux-port.md)）**：真机确认 PTY 环境已注入 `TERM=xterm-256color` / `COLORTERM=truecolor`（`tput colors`=256，RED/GREEN 可渲染），提示符无色属 Debian 默认配置。修复渲染器：① `DrawBackgrounds`/`ApplyTextPaint` 传错 `Resolve` 参数导致反色失效 → 统一同时传主题前景/背景；② 浅色主题新增 GitHub Light 风格 `LightAnsi16`（仅 0–15 索引，256/真彩不变）；③ 补 `_cursorBar.Dispose()`；④ 清空 Toolbar 重复标题；⑤ `ApplyChrome(theme)` 让键栏/分隔线跟随画布配色并按亮度切换键名颜色。**真机证据**：反色带修复前后对比、浅色主题 ANSI 四色清晰、深/浅键栏对比正常。Debian `PS1`/别名配色属运行层镜像，本次未改。
+
 **2026-12-01 · 终端界面重构（V2 Graphite，[ADR-0041](ADR/0041-native-terminal-termux-port.md)）**：按代码审查修复六类「乱」：① 快捷键栏改 38dp 扁平键帽（透明底/6dp 圆角/等宽 12sp、1dp 分隔线、补 `/`、粘贴移到顶栏）；② CTRL/ALT 三态高亮（透明→secondaryContainer→primary）并在消费后自动复位；③ 画布 8dp/4dp padding、行高 ×1.15、非 ASCII/宽字符按列锚点绘制、光标改半透明块 + 2dp 强调线；④ 48dp 顶栏 + 会话胶囊（状态点/终端 N/下拉）→ 底部会话表（切换/新建），右侧常驻新建与粘贴；⑤ IME insets 与 ChatActivity 对齐、resize 120ms 防抖；⑥ `SetComposingText` 只缓存，`CommitText`/`FinishComposingText` 才写 PTY（修复拼音灌字）。新增 Graphite 配色、主题感知的选区/手柄色、「外观与字号」抽屉（主题 + 8–24sp 滑块）、双指捏合缩放（10–22sp，持久化）。**真机**：新布局、浅色 19sp、会话表、`ls -la` 对齐、组词阶段提示符为空、提交仅「你哦」。门禁：构建 0 错误，Core 247、Agent 388（XML-first 门禁绿）。
 
 **2026-12-01 · 中文 IME 真机（CyIME 1.15.108）**：按用户指定安装 [CyIME](https://github.com/Cyletix/CyIME) `1.15.108-arm64-v8a`（`com.cyletix.cyime`，`ime enable/set` 成功）。真机验证：26 键拼音组合出现候选栏（就去哦/就我/救我…）、提交的中文（`IT界`）到达 PTY 并回显、CJK 宽字符渲染正常、跨行含 CJK 的长按选区 + 双手柄 + 复制/粘贴（粘贴不自动执行）。**限制**：adb 盲点候选栏不稳定，自动化提交为混合文本（`IT界jiuqo`），未复现指定词「你好」的候选排序；emoji 面板与字号菜单仍未验证。证据：parity 记录 §1c 与 4 张截图。

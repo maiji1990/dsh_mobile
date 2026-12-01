@@ -63,6 +63,23 @@
 
 **验证**：`ls -la /` 中英混排、宽字符与换行对齐（`term-alignment.png`）；浅色 + 19sp 立即生效并持久化（`run-as` 读到 `terminal_theme=light`、`terminal_text_size_sp=19`）；CyIME 组词阶段提示符保持空、提交后仅出现中文。
 
+
+## 1e. 颜色诊断与渲染修复
+
+**环境确认（真机）**：`printenv TERM COLORTERM` → `xterm-256color` / `truecolor`；`tput colors` → `256`；`tput setaf 1`+RED、`setaf 2`+GREEN 在修复前即为红/绿。**提示符与普通输出无色是 Debian 默认 `/root/.bashrc`／`ls` 未开色，不是渲染通路问题**。
+
+**修复的渲染 Bug（真机前后对比）**：
+
+| Bug | 修复 | 证据 |
+|---|---|---|
+| `DrawBackgrounds`/`ApplyTextPaint` 调用 `Resolve` 时把另一主题色传成了同一个值 → 反色失效 | 所有调用点同时传 `themeForeground` + `themeBackground`；`Resolve` 改实例方法 | `term-color-before.png`（反色带错乱）→ `term-color-after.png`（白底深字反色带正确） |
+| 浅色主题 ANSI 0–15 沿用暗底色表，亮黄/亮青在浅灰底发虚 | 新增 GitHub Light 风格的 `LightAnsi16`，仅浅色主题的前 16 索引映射；256 色/真彩不变 | `term-light-ansi2.png`（深红/深绿/深黄/亮蓝均清晰） |
+| `Dispose()` 漏释放 `_cursorBar` | 补上 | 代码 |
+| 顶栏标题与胶囊重复（`终端 · 终端 1`） | `SetScreen` 后清空 Toolbar 标题，只留胶囊 | `term-color-after.png` 顶栏 |
+| 深色画布被亮色键栏夹住、键名对比不足 | `ApplyChrome(theme)` 同步键栏/分隔线底色，并按画布亮度切换键名颜色 | `term-color-after.png`（深色键栏）、`term-light-ansi2.png`（浅色键栏） |
+
+**未处理**：Debian 沙箱的 `PS1`/别名配色属于运行层镜像配置，不在本仓库代码内；如需彩色提示符与 `ls`/`grep` 默认色，应在 runtime layer 增加 `/etc/profile.d/dsh-terminal-color.sh`（本次未改运行层）。
+
 ## 2. 未验证（不得视为通过）
 
 | 项 | 原因 |
