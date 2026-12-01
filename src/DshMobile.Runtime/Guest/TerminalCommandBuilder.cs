@@ -7,6 +7,7 @@
 // no share binds, no capability binds / PATH entries (all empty there). The legacy argv is the shadow baseline.
 
 using System.Text;
+using DshMobile.Runtime.Terminal;
 using DshMobile.Runtime.Network;
 
 namespace DshMobile.Runtime.Guest;
@@ -38,7 +39,13 @@ public sealed class TerminalCommandBuilder(RuntimeLayout layout, GuestNetworkEnv
     /// <c>sandboxLoginShell(paths, null, procBinds)</c>. Like upstream it creates the guest-cache / pilot / browser
     /// host dirs and the fabricated <c>/proc</c> sources before returning. Null when no runtime is installed.
     /// </summary>
-    public IReadOnlyList<string>? LoginShell(Func<string, bool>? hostDirectoryExists = null)
+    /// <param name="guestRcPath">
+    /// Managed rc inside the guest (see <see cref="TerminalRcAssets"/>); when valid bash starts with
+    /// <c>--rcfile &lt;path&gt; -i</c>, otherwise the legacy <c>--noprofile --login</c> argv is kept.
+    /// </param>
+    public IReadOnlyList<string>? LoginShell(Func<string, bool>? hostDirectoryExists) => LoginShell(null, hostDirectoryExists);
+
+    public IReadOnlyList<string>? LoginShell(string? guestRcPath = null, Func<string, bool>? hostDirectoryExists = null)
     {
         var rootfs = Rootfs;
         // Upstream resolve() returns null without a rootfs or without a PRoot binary (bundled or android-side).
@@ -85,8 +92,18 @@ public sealed class TerminalCommandBuilder(RuntimeLayout layout, GuestNetworkEnv
         }
         argv.Add($"--bind={layout.UserDataDir}:{RuntimeConstants.SandboxWorkspace}");
         argv.Add("--cwd=/root");
-        argv.Add(ProotCommandBuilder.GuestBash);
-        argv.AddRange(LoginFlags);
+        if (TerminalShellCommand.IsValidGuestPosixPath(guestRcPath))
+        {
+            // Managed rc: bash ignores --rcfile under --login, so -l is replaced by -i + the script's own /etc/profile.
+            argv.AddRange(TerminalShellCommand.BuildArguments(guestRcPath));
+        }
+        else
+        {
+            // Shared vector baseline (TerminalCommandParityTests): legacy login shell when no rc could be staged.
+            argv.Add(ProotCommandBuilder.GuestBash);
+            argv.AddRange(LoginFlags);
+        }
+
         return argv;
     }
 

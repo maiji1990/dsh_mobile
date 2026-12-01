@@ -80,6 +80,25 @@
 
 **未处理**：Debian 沙箱的 `PS1`/别名配色属于运行层镜像配置，不在本仓库代码内；如需彩色提示符与 `ls`/`grep` 默认色，应在 runtime layer 增加 `/etc/profile.d/dsh-terminal-color.sh`（本次未改运行层）。
 
+
+## 1f. 托管终端 rc（彩色提示符 + 别名）
+
+**实现**：新增 `DshMobile.Runtime.Terminal`：
+- `TerminalRcAssets`：把 `dsh-terminal.bashrc` 原子托管到 `GuestCacheDir`（guest `/opt/dshmobile-cache`），UTF-8 无 BOM、纯 LF、内容幂等、目录级锁防并发、目标为符号链接时拒绝（`TERMINAL_RC_SYMLINK_REFUSED`）；脚本顺序 `/etc/profile` → `/etc/bash.bashrc` → 彩色 PS1/dircolors/别名 → `$HOME/.bashrc`（用户配置最后生效）。
+- `TerminalShellCommand`：有效 guest 路径时返回 `/bin/bash --rcfile <path> -i`（bash 带 `-l` 会忽略 rcfile）；无效路径回退 `/bin/bash -l`；同时提供 `TERM/COLORTERM/CLICOLOR` 环境构建。
+- `TerminalCommandBuilder.LoginShell(guestRcPath)` 与 `ProotGuestProcess.OpenPtyAsync(..., guestRcPath)` 接入；`RuntimeCoordinator.OpenTerminalAsync` 先 staging 再 spawn，失败只记录诊断并回退旧登录 argv（共享向量 `TerminalCommandParityTests` 保持绿）。
+- 键栏对比度补齐：`ApplyChrome(theme)` 缓存 `_chromeForeground`，`ApplyModifierVisual` 未锁定态使用该色、锁定态用 primary/onPrimary，切换主题后重刷 CTRL/ALT。
+
+**真机验证**：
+| 项 | 结果 | 证据 |
+|---|---|---|
+| rc 落盘 | `files/guest-cache/dsh-terminal.bashrc`（556+ 字节，含 `LS_COLORS` 回退） | `run-as ls` |
+| 彩色提示符 | `root@localhost` 绿色、`~` 蓝色，`#` 默认色 | `term-colored-prompt.png` |
+| 别名 | `type -a ls` → `ls is aliased to 'ls --color=auto'` | `term-colored-ls2.png` |
+| LS_COLORS | `printenv LS_COLORS` 含 `di=01;34` 等完整 dircolors 输出 | `term-lscolors.png` |
+
+**未解决（如实记录）**：同一会话里 `ls /` 与 `ls --color=always /` 仍显示为纯色，`tput setaf 4`/`setab 4`/`setaf 3` 也未出现颜色，而提示符的绿色与早前 `setaf 1/2/12` 可正常着色——怀疑是特定 ANSI 索引或 `tput` 输出路径的解析问题，尚未定位；下一步在渲染器里加样式探针/单测覆盖 `01;34`、`38;5;4`、`setab` 后再修。
+
 ## 2. 未验证（不得视为通过）
 
 | 项 | 原因 |

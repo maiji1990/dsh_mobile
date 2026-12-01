@@ -12,6 +12,7 @@ using DshMobile.Runtime.Hosting;
 using DshMobile.Runtime.Layers;
 using DshMobile.Runtime.Migration;
 using DshMobile.Runtime.Plugins;
+using DshMobile.Runtime.Terminal;
 
 namespace DshMobile.Application.Runtime;
 
@@ -459,8 +460,22 @@ public sealed class RuntimeCoordinator : IDisposable
         try
         {
             await EnsureGuestAssetsAsync(ct).ConfigureAwait(false);
+
+            // Host-managed rc (coloured prompt + aliases) in the writable guest cache; the read-only runtime layer is
+            // untouched and the user's ~/.bashrc is sourced last by the script.
+            var staged = TerminalRcAssets.Stage(_layout.GuestCacheDir);
+            string? guestRcPath = null;
+            if (staged.Ok)
+            {
+                guestRcPath = RuntimeConstants.GuestCacheDir.TrimEnd('/') + "/" + TerminalRcAssets.FileName;
+            }
+            else
+            {
+                _log.Note("terminal: rc stage skipped (" + staged.ErrorCode + ": " + staged.ErrorMessage + "), falling back to login shell");
+            }
+
             var exec = new ProotGuestProcess(_layout);
-            var pty = await exec.OpenPtyAsync(new GuestExecutionOptions(), rows, columns, ct).ConfigureAwait(false);
+            var pty = await exec.OpenPtyAsync(new GuestExecutionOptions(), rows, columns, ct, guestRcPath).ConfigureAwait(false);
             var opened = _terminals.Open(pty, output, clipboardPolicy: null, columns, rows);
             if (opened.Session is null)
             {

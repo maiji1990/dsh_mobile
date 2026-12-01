@@ -175,12 +175,17 @@ public sealed class ProotGuestProcess(RuntimeLayout layout) : IGuestProcess
     /// (<see cref="GuestExecutionOptions.WorkingDirectory"/> does not apply); <see cref="GuestExecutionOptions.Environment"/>
     /// entries replace or extend the terminal environment. Failures are <see cref="GuestPtyException"/> with a stable code.
     /// </summary>
-    public Task<ProotPtySession> OpenPtyAsync(GuestExecutionOptions options, int rows, int columns, CancellationToken ct)
+    public Task<ProotPtySession> OpenPtyAsync(
+        GuestExecutionOptions options,
+        int rows,
+        int columns,
+        CancellationToken ct,
+        string? guestRcPath = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         ct.ThrowIfCancellationRequested();
         var terminal = new TerminalCommandBuilder(layout);
-        var argv = terminal.LoginShell()
+        var argv = terminal.LoginShell(guestRcPath)
             ?? throw new GuestPtyException(RuntimeErrorCodes.NotInstalled, "no runtime rootfs under " + layout.RuntimeCurrentDir);
         if (!_policy.IsExecutableLocation(argv[0]))
         {
