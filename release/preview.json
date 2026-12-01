@@ -3,23 +3,23 @@
   "artifacts": [
     {
       "kind": "runtime",
-      "version": "0.2.1",
+      "version": "0.2.2",
       "abi": "arm64",
-      "file": "dshmobile-runtime-debian-arm64-0.2.1.zip",
-      "releaseTag": "runtime-0.2.1",
+      "file": "dshmobile-runtime-debian-arm64-0.2.2.zip",
+      "releaseTag": "runtime-0.2.2",
       "minAppVersion": "0.1.0",
-      "providesNode": "26.13.1"
+      "providesNode": "26.14.0"
     },
     {
       "kind": "dsh",
-      "version": "0.2.2-rc.5",
+      "version": "0.2.3-alpha.3",
       "abi": "arm64",
-      "file": "0.2.2-rc.5.tar.zst",
-      "releaseTag": "dsh-0.2.2-rc.5",
+      "file": "0.2.3-alpha.3.tar.zst",
+      "releaseTag": "dsh-0.2.3-alpha.3",
       "requiresNode": "26.x",
       "sourceRepo": "deepseek-ai/deepseek-harness",
-      "sourceTag": "dsh-v0.2.2-rc.5",
-      "sourceCommit": "9c2670d3bce5275e0d1610272958121af87787bb"
+      "sourceTag": "dsh-v0.2.3-alpha.3",
+      "sourceCommit": "841f76d3c51966375ebed9b25512ebce4ac02079"
     }
   ]
 }
