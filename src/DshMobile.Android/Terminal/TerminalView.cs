@@ -8,6 +8,7 @@ using Android.Views;
 using Android.Views.InputMethods;
 using DshMobile.Application.Terminal;
 using DshMobile.Core.Terminal;
+using DshMobile.Core.Terminal.Highlighting;
 
 namespace DshMobile.App.Terminal;
 
@@ -28,6 +29,8 @@ public sealed class TerminalView : View
 
     private readonly GestureDetector _gestures;
     private ScaleGestureDetector _scaleDetector = null!;
+    private readonly TerminalHighlightEngine _highlighter = new();
+    private TerminalHighlightOptions _highlightOptions = TerminalHighlightOptions.Default;
     private TerminalRenderer? _renderer;
     private TerminalSession? _session;
     private ActionMode? _actionMode;
@@ -178,6 +181,32 @@ public sealed class TerminalView : View
         Invalidate();
     }
 
+    /// <summary>
+    /// Turns the semantic overlay on or off. The overlay is read-only: the emulator buffer, reflow and selection are
+    /// untouched either way, so this is a pure repaint.
+    /// </summary>
+    public void ApplySemanticHighlighting(bool enabled)
+    {
+        _highlightOptions = _highlightOptions with
+        {
+            EnableInputHighlight = enabled,
+            EnableOutputHighlight = enabled,
+        };
+        _highlighter.Invalidate();
+        Invalidate();
+    }
+
+    /// <summary>
+    /// Provides the guest <c>$PATH</c> executable names so a misspelled command can be painted red. <c>null</c> (remote
+    /// SSH, runtime not installed, scan still running) keeps the command slot neutral instead of guessing.
+    /// </summary>
+    public void ApplyKnownCommands(IReadOnlySet<string>? knownCommands)
+    {
+        _highlightOptions = _highlightOptions with { KnownCommands = knownCommands };
+        _highlighter.Invalidate();
+        Invalidate();
+    }
+
     /// <summary>Recomputes the grid for the current view size and forwards it to the session.</summary>
     public void ApplySize()
     {
@@ -205,6 +234,7 @@ public sealed class TerminalView : View
         }
 
         var viewport = session.CopyViewport(-_scrollOffset);
+        var overlay = _highlighter.Highlight(viewport.Lines, _highlightOptions, viewport.AlternateScreen);
         var colors = session.ReadLocked(em => em.Colors);
         var cursor = session.ReadLocked(em => (em.CursorX, em.CursorY, em.CursorVisible));
         var showCursor = cursor.CursorVisible && _scrollOffset == 0 && !_selecting;
@@ -213,6 +243,7 @@ public sealed class TerminalView : View
         _renderer.Draw(
             canvas,
             viewport,
+            overlay,
             colors,
             _selecting ? (SelectionStartColumn(), SelectionStartRow() + _scrollOffset) : null,
             _selecting ? (SelectionEndColumn(), SelectionEndRow() + _scrollOffset) : null,

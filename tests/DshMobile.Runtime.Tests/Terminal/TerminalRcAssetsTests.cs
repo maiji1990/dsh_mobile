@@ -47,6 +47,14 @@ public sealed class TerminalRcAssetsTests : IDisposable
         Assert.True(ps1Idx > bashrcIdx);
         Assert.True(userRcIdx > ps1Idx, "user ~/.bashrc must be sourced last so user overrides win");
 
+        // OSC 133 shell integration (ADR-0046): prompt/input markers live in PS1, output in PS0, exit status in
+        // PROMPT_COMMAND. Nothing else may be injected into the byte stream.
+        Assert.Contains("133;A", text, StringComparison.Ordinal);
+        Assert.Contains("133;B", text, StringComparison.Ordinal);
+        Assert.Contains("PS0=", text, StringComparison.Ordinal);
+        Assert.Contains("__dsh_osc133_precmd", text, StringComparison.Ordinal);
+        Assert.Contains("PROMPT_COMMAND", text, StringComparison.Ordinal);
+
         Assert.Empty(Directory.GetFiles(_tempDir, "*.tmp"));
     }
 
@@ -166,6 +174,52 @@ public sealed class TerminalRcAssetsTests : IDisposable
         Assert.Equal(0, probe.ExitCode);
         Assert.Contains("ps1=CUSTOM> ", probe.StdOut, StringComparison.Ordinal);
         Assert.Contains("--color=auto", probe.StdOut, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task StagedRc_EmitsOsc133Markers_AndPreservesExitStatus_OnLinux()
+    {
+        if (!OperatingSystem.IsLinux() || !File.Exists("/bin/bash"))
+        {
+            return;
+        }
+
+        var staged = TerminalRcAssets.Stage(_tempDir);
+        Assert.True(staged.Ok);
+
+        var home = Path.Combine(_tempDir, "home133");
+        Directory.CreateDirectory(home);
+
+        var psi = new ProcessStartInfo("/bin/bash")
+        {
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+        };
+        psi.Environment["HOME"] = home;
+        psi.Environment["TERM"] = "xterm-256color";
+        psi.ArgumentList.Add("--rcfile");
+        psi.ArgumentList.Add(staged.HostPath!);
+        psi.ArgumentList.Add("-i");
+
+        using var proc = Process.Start(psi)!;
+
+        // bash writes the prompt (and therefore PS1's markers) to stderr, so both streams are part of the transcript.
+        var stdout = proc.StandardOutput.ReadToEndAsync();
+        var stderr = proc.StandardError.ReadToEndAsync();
+        proc.StandardInput.WriteLine("false");
+        proc.StandardInput.WriteLine("echo RC=$?");
+        proc.StandardInput.WriteLine("exit");
+        proc.StandardInput.Close();
+        proc.WaitForExit(5000);
+        var transcript = (await stdout) + (await stderr);
+
+        Assert.Contains("\u001b]133;A", transcript, StringComparison.Ordinal);
+        Assert.Contains("\u001b]133;B", transcript, StringComparison.Ordinal);
+        Assert.Contains("\u001b]133;C", transcript, StringComparison.Ordinal);
+        Assert.Contains("\u001b]133;D;1", transcript, StringComparison.Ordinal);
+        Assert.Contains("RC=1", transcript, StringComparison.Ordinal);
     }
 
     private static (int ExitCode, string StdOut) RunBash(string[] args, string homeDir)

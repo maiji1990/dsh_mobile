@@ -1,4 +1,5 @@
 using DshMobile.Application.Terminal;
+using DshMobile.Core.Terminal;
 
 namespace DshMobile.Application.Tests.Terminal;
 
@@ -13,6 +14,33 @@ public sealed class TerminalSessionTests
         pty.Emit("hello");
 
         await WaitAsync(() => session.CopyViewport().Lines[0].Text.TrimEnd() == "hello");
+    }
+
+    [Fact]
+    public async Task CopyViewport_ExposesTheOsc133Zone()
+    {
+        var pty = new FakePty();
+        await using var session = new TerminalSession("term-1", 1, pty, new NullTerminalOutput());
+
+        pty.Emit("\u001b]133;A\u0007root@h:~$ \u001b]133;B\u0007ls");
+
+        await WaitAsync(() => session.CopyViewport().Lines[0].Zone == TerminalRowZone.Input);
+        var row = session.CopyViewport().Lines[0];
+        Assert.Equal(10, row.InputStartColumn);
+        Assert.True(row.RowId > 0);
+        Assert.True(row.Revision > 0);
+        Assert.False(session.CopyViewport().AlternateScreen);
+    }
+
+    [Fact]
+    public async Task CopyViewport_ReportsTheAlternateScreen()
+    {
+        var pty = new FakePty();
+        await using var session = new TerminalSession("term-1", 1, pty, new NullTerminalOutput());
+
+        pty.Emit("\u001b[?1049h");
+
+        await WaitAsync(() => session.CopyViewport().AlternateScreen);
     }
 
     [Fact]

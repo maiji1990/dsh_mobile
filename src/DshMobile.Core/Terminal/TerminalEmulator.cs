@@ -59,6 +59,9 @@ public sealed class TerminalEmulator
     private int _utf8Needed;
     private int _utf8CodePoint;
 
+    /// <summary>Zone the next written row inherits from the last OSC 133 marker (input while typing, output after 133;C).</summary>
+    private TerminalRowZone _activeZone;
+
     /// <param name="clipboardPolicy">
     /// OSC 52 policy (ADR-0041 N-TERM2-05): enabled, 64 KiB bound and the foreground gate the host injects. Null uses
     /// <see cref="TerminalClipboardPolicy.Default"/>.
@@ -322,6 +325,7 @@ public sealed class TerminalEmulator
             _cursorX = 0;
             LineFeed();
             _wrapPending = false;
+            MarkInputContinuation();
         }
 
         if (width == 2 && _cursorX == Columns - 1)
@@ -331,6 +335,7 @@ public sealed class TerminalEmulator
                 _screen.GetLine(_cursorY)!.LineWrap = true;
                 _cursorX = 0;
                 LineFeed();
+                MarkInputContinuation();
             }
             else
             {
@@ -338,6 +343,7 @@ public sealed class TerminalEmulator
             }
         }
 
+        ApplyActiveZone();
         _screen.GetLine(_cursorY)?.SetChar(_cursorX, cp, _style);
 
         _cursorX += width;
@@ -956,6 +962,7 @@ public sealed class TerminalEmulator
         _scrollTop = 0;
         _scrollBottom = Rows - 1;
         _wrapPending = false;
+        _activeZone = TerminalRowZone.Unknown;
     }
 
     /// <summary>
@@ -1182,9 +1189,94 @@ public sealed class TerminalEmulator
             case 52:
                 ReceiveClipboard(payload);
                 break;
+            case 133:
+                ApplySemanticMarker(payload);
+                break;
             default:
                 break; // Unknown OSC codes are ignored on purpose.
         }
+    }
+
+    /// <summary>
+    /// OSC 133 shell integration (the same markers VS Code, Ghostty and WezTerm consume): <c>A</c> prompt start,
+    /// <c>B</c> input start, <c>C</c> command accepted (output follows) and <c>D;exit</c> command finished. Only row
+    /// metadata changes here — not a single byte of the stream is rewritten, so cursor tracking and reflow stay intact.
+    /// </summary>
+    private void ApplySemanticMarker(string payload)
+    {
+        if (payload.Length == 0)
+        {
+            return;
+        }
+
+        var line = _screen.GetLine(_cursorY);
+        switch (payload[0])
+        {
+            case 'A':
+                line?.MarkPrompt();
+                _activeZone = TerminalRowZone.Unknown;
+                break;
+            case 'B':
+                line?.MarkInput(_cursorX);
+                _activeZone = TerminalRowZone.Input;
+                break;
+            case 'C':
+                _activeZone = TerminalRowZone.Output;
+                if (line is not null && IsBlank(line))
+                {
+                    line.MarkOutput();
+                }
+
+                break;
+            case 'D':
+                _activeZone = TerminalRowZone.Unknown;
+                break;
+            default:
+                break;
+        }
+    }
+
+    /// <summary>Marks the row the cursor is about to write into when the shell announced command output.</summary>
+    private void ApplyActiveZone()
+    {
+        if (_activeZone != TerminalRowZone.Output)
+        {
+            return;
+        }
+
+        var line = _screen.GetLine(_cursorY);
+        if (line is { Zone: TerminalRowZone.Unknown })
+        {
+            line.MarkOutput();
+        }
+    }
+
+    /// <summary>A soft wrap while the user is still typing: the new physical row belongs to the same input line.</summary>
+    private void MarkInputContinuation()
+    {
+        if (_activeZone == TerminalRowZone.Input)
+        {
+            _screen.GetLine(_cursorY)?.MarkInput(0);
+        }
+    }
+
+    private static bool IsBlank(TerminalRow line)
+    {
+        for (var x = 0; x < line.Columns; x++)
+        {
+            if (line.IsContinuation(x))
+            {
+                continue;
+            }
+
+            var cell = line.GetCellText(x);
+            if (cell.Length != 0 && !string.IsNullOrWhiteSpace(cell))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private void ApplyPaletteChanges(string payload)
@@ -1371,6 +1463,7 @@ public sealed class TerminalEmulator
         _cursorApplication = false;
         _keypadApplication = false;
         _wrapPending = false;
+        _activeZone = TerminalRowZone.Unknown;
         ResetTabStops();
     }
 

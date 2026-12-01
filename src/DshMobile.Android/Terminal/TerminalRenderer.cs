@@ -2,6 +2,7 @@ using Android.Content;
 using Android.Graphics;
 using DshMobile.Application.Terminal;
 using DshMobile.Core.Terminal;
+using DshMobile.Core.Terminal.Highlighting;
 
 namespace DshMobile.App.Terminal;
 
@@ -96,9 +97,14 @@ public sealed class TerminalRenderer : IDisposable
     }
 
     /// <param name="selection">Selection in viewport coordinates, or null.</param>
+    /// <param name="overlay">
+    /// Read-only style overlay from <see cref="TerminalHighlightEngine"/>; <c>null</c>, or a <c>null</c> row, draws the
+    /// emulator's own styles.
+    /// </param>
     public void Draw(
         Canvas canvas,
         TerminalViewport viewport,
+        TerminalHighlightOverlay? overlay,
         TerminalColors colors,
         (int Column, int Row)? selectionStart,
         (int Column, int Row)? selectionEnd,
@@ -118,9 +124,10 @@ public sealed class TerminalRenderer : IDisposable
         for (var row = 0; row < viewport.Rows && row < Rows; row++)
         {
             var line = viewport.Lines[row];
+            var styles = overlay?[row] ?? line.Styles;
             var y = row * CellHeight;
-            DrawBackgrounds(canvas, line, colors, themeForeground, themeBackground, y);
-            DrawText(canvas, line, colors, themeForeground, themeBackground, y + baselineOffset);
+            DrawBackgrounds(canvas, styles, colors, themeForeground, themeBackground, y);
+            DrawText(canvas, line.Cells, styles, colors, themeForeground, themeBackground, y + baselineOffset);
         }
 
         DrawSelection(canvas, viewport, selectionStart, selectionEnd);
@@ -147,14 +154,14 @@ public sealed class TerminalRenderer : IDisposable
         _handleRing.Dispose();
     }
 
-    private void DrawBackgrounds(Canvas canvas, TerminalViewportRow line, TerminalColors colors, int themeForeground, int themeBackground, int y)
+    private void DrawBackgrounds(Canvas canvas, IReadOnlyList<long> styles, TerminalColors colors, int themeForeground, int themeBackground, int y)
     {
         var column = 0;
-        while (column < line.Styles.Count)
+        while (column < styles.Count)
         {
-            var background = Resolve(line.Styles[column], colors, themeForeground, themeBackground).Background;
+            var background = Resolve(styles[column], colors, themeForeground, themeBackground).Background;
             var runEnd = column + 1;
-            while (runEnd < line.Styles.Count && Resolve(line.Styles[runEnd], colors, themeForeground, themeBackground).Background == background)
+            while (runEnd < styles.Count && Resolve(styles[runEnd], colors, themeForeground, themeBackground).Background == background)
             {
                 runEnd++;
             }
@@ -169,21 +176,21 @@ public sealed class TerminalRenderer : IDisposable
         }
     }
 
-    private void DrawText(Canvas canvas, TerminalViewportRow line, TerminalColors colors, int themeForeground, int themeBackground, float baseline)
+    private void DrawText(Canvas canvas, IReadOnlyList<string> cells, IReadOnlyList<long> styles, TerminalColors colors, int themeForeground, int themeBackground, float baseline)
     {
         var runLength = 0;
         var runStartColumn = 0;
         long runStyle = -1;
-        for (var column = 0; column < line.Cells.Count; column++)
+        for (var column = 0; column < cells.Count; column++)
         {
-            var cell = line.Cells[column];
+            var cell = cells[column];
             if (cell.Length == 0)
             {
                 continue; // continuation half of a wide character
             }
 
             // Continuation columns carry an empty cell; skip them without emitting a space.
-            var style = line.Styles[column];
+            var style = styles[column];
             var codePoint = char.ConvertToUtf32(cell, 0);
             var isWide = WcWidth.Width(codePoint) == 2;
             var isAscii = codePoint >= 0x20 && codePoint <= 0x7e;
