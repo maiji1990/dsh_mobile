@@ -97,6 +97,21 @@ public sealed class SourceSelectionService : DshMobile.Runtime.Updates.ISourceCh
         }
     }
 
+    /// <summary>
+    /// Drops the published ranking of <paramref name="kind"/> after the configuration changed (a source was removed or
+    /// disabled): the next request must not be served a chain that still contains it. A probe already in flight still
+    /// publishes its own (pre-change) endpoints; callers that write files re-check the configuration, see
+    /// <c>NetworkSettingsCoordinator.SyncGuest</c>.
+    /// </summary>
+    public void Invalidate(SourceKind kind)
+    {
+        lock (_gate)
+        {
+            _states[kind].Current = null;
+        }
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+
     /// <summary>Session-scoped blacklist (a source that served a wrong SHA-256 or kept timing out); never persisted.</summary>
     public void MarkBad(string endpointId, string reason)
     {

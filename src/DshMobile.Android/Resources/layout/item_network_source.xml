@@ -58,4 +58,17 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginStart="8dp" />
+
+    <!-- 官方源是回退基线（SOURCE_OFFICIAL_PROTECTED），此按钮对官方行隐藏；其余源删除前弹确认对话框。 -->
+    <ImageButton
+        android:id="@+id/source_delete"
+        android:layout_width="40dp"
+        android:layout_height="40dp"
+        android:layout_marginStart="4dp"
+        android:background="?attr/selectableItemBackgroundBorderless"
+        android:contentDescription="@string/network_source_delete"
+        android:padding="8dp"
+        android:src="@drawable/ic_delete"
+        android:visibility="gone"
+        app:tint="?attr/colorError" />
 </LinearLayout>

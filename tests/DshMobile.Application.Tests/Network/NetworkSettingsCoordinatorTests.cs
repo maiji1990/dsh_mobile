@@ -192,6 +192,51 @@ public sealed class NetworkSettingsCoordinatorTests : IDisposable
     }
 
     [Fact]
+    public async Task RemoveSource_OfTheCurrentWinner_RewritesTheGuestFiles()
+    {
+        var (coordinator, _, prober) = Create(Config(npm:
+        [
+            Endpoint("npm-official", 900, official: true),
+            Endpoint("npm-mirror", 120),
+        ]));
+        prober.Returns("npm-official", 900).Returns("npm-mirror", 120);
+        using (coordinator)
+        {
+            await coordinator.RefreshAsync(force: true, "test");
+            Assert.Contains("registry=https://npm-mirror.example.com/",
+                File.ReadAllText(GuestNetworkPaths.NpmrcHostPath(Layout)), StringComparison.Ordinal);
+
+            Assert.Null(await coordinator.RemoveSourceAsync("npm-mirror"));
+
+            // The deleted source must vanish from the list, the ranking and the managed guest files at once.
+            Assert.DoesNotContain(coordinator.State.Npm, s => s.Id == "npm-mirror");
+            var ranked = await coordinator.GetRankedSourcesAsync(SourceKind.Npm, TimeSpan.Zero);
+            Assert.DoesNotContain(ranked.Ranked, r => r.Endpoint.Id == "npm-mirror");
+            var npmrc = File.ReadAllText(GuestNetworkPaths.NpmrcHostPath(Layout));
+            Assert.DoesNotContain("npm-mirror", npmrc, StringComparison.Ordinal);
+            Assert.Contains("registry=https://npm-official.example.com/", npmrc, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public async Task RemoveSource_OfABuiltInVendorMirror_IsAllowedAndDoesNotComeBack()
+    {
+        var (coordinator, _, _) = Create(new NetworkMirrorConfig(true, BuiltInSources.Npm, BuiltInSources.GitHub));
+        using (coordinator)
+        {
+            Assert.Null(await coordinator.RemoveSourceAsync("npm-huawei"));
+            Assert.DoesNotContain(Store.Read().Config.Npm, s => s.Id == "npm-huawei");
+            Assert.DoesNotContain(coordinator.State.Npm, s => s.Id == "npm-huawei");
+
+            // A restart (new coordinator over the same file) must not resurrect a removed built-in source.
+            using var restarted = new NetworkSettingsCoordinator(
+                Store, new SourceSelectionService(new FakeProber(), Store, _time), Layout, _time);
+            Assert.DoesNotContain(restarted.State.Npm, s => s.Id == "npm-huawei");
+            Assert.Contains(restarted.State.Npm, s => s.Id == BuiltInSources.NpmOfficialId);
+        }
+    }
+
+    [Fact]
     public async Task SetEndpointEnabled_ProtectsOfficial()
     {
         var (coordinator, _, _) = Create(Config());

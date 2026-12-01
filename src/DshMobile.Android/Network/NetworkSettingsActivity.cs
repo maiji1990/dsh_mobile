@@ -7,6 +7,7 @@ using DshMobile.App.Ui;
 using DshMobile.Application.Network;
 using DshMobile.Core.Network;
 using Google.Android.Material.Button;
+using Google.Android.Material.Dialog;
 using Google.Android.Material.MaterialSwitch;
 using Google.Android.Material.ProgressIndicator;
 using Google.Android.Material.TextField;
@@ -150,7 +151,17 @@ public sealed class NetworkSettingsActivity : DshActivity, CustomSourceBottomShe
             BindLatency(row.FindViewById<TextView>(Resource.Id.source_latency)!, source);
             var toggle = row.FindViewById<MaterialSwitch>(Resource.Id.source_switch)!;
             toggle.Checked = source.Enabled;
+            // The official source is the fallback baseline: ADR-0040 rejects both removing and disabling it
+            // (SOURCE_OFFICIAL_PROTECTED), so the page must not offer a switch that can only fail.
+            toggle.Enabled = !source.Official;
+            if (source.Official)
+            {
+                toggle.ContentDescription = GetString(Resource.String.network_official_protected);
+            }
+            var delete = row.FindViewById<ImageButton>(Resource.Id.source_delete)!;
+            delete.Visibility = source.Official ? ViewStates.Gone : ViewStates.Visible;
             var id = source.Id;
+            var name = source.Name;
             var enabled = source.Enabled;
             toggle.CheckedChange += (_, e) =>
             {
@@ -159,6 +170,13 @@ public sealed class NetworkSettingsActivity : DshActivity, CustomSourceBottomShe
                     return;
                 }
                 _ = SetEnabledAsync(id, e.IsChecked);
+            };
+            delete.Click += (_, _) =>
+            {
+                if (!_rendering)
+                {
+                    ConfirmDelete(id, name);
+                }
             };
             row.Click += (_, _) =>
             {
@@ -279,6 +297,33 @@ public sealed class NetworkSettingsActivity : DshActivity, CustomSourceBottomShe
         {
             ShowToast(GetString(Resource.String.network_save_failed, code ?? "ERROR"));
         }
+        ScheduleRender();
+    }
+
+    /// <summary>
+    /// Deleting removes the source from the list, the ranking and the guest-managed files (ADR-0040 §11). Only the
+    /// official baseline is protected; the row hides this button for it.
+    /// </summary>
+    private void ConfirmDelete(string id, string name)
+    {
+        var builder = new MaterialAlertDialogBuilder(this);
+        builder.SetIcon(Resource.Drawable.ic_delete);
+        builder.SetTitle(GetString(Resource.String.network_delete_title, name));
+        builder.SetMessage(GetString(Resource.String.network_delete_message));
+        builder.SetPositiveButton(Resource.String.network_delete_action, (_, _) => _ = DeleteAsync(id, name));
+        builder.SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { });
+        builder.Show();
+    }
+
+    private async Task DeleteAsync(string id, string name)
+    {
+        var code = await Network.RemoveSourceAsync(id).ConfigureAwait(false);
+        ShowToast(code switch
+        {
+            null => GetString(Resource.String.network_deleted_fmt, name),
+            NetworkCoordinatorCodes.OfficialProtected => GetString(Resource.String.network_official_protected),
+            _ => GetString(Resource.String.network_save_failed, code),
+        });
         ScheduleRender();
     }
 

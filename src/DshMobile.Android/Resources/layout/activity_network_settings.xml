@@ -238,6 +238,15 @@
                 android:layout_marginTop="16dp"
                 android:text="@string/network_add_source" />
 
+            <TextView
+                android:id="@+id/network_sources_note"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:text="@string/network_sources_note"
+                android:textAppearance="?attr/textAppearanceBodySmall"
+                android:textColor="?attr/colorOnSurfaceVariant" />
+
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/network_proxy_card"
                 style="@style/Widget.DshMobile.Card.Group"
