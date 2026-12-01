@@ -17,7 +17,7 @@
 | TERM-D02 | 登录 shell | 提示符为 root；`whoami` = root；`$SHELL` 为登录 shell | ✅（提示符与 whoami；`$SHELL` 未单独取） | `term-whoami-stty.png` |
 | TERM-D03 | Ctrl-C / Ctrl-D | `sleep 100` 可中断（130）；退出 shell 后会话关闭且无残留进程 | 部分：Ctrl-C 通过键栏 CTRL 双击锁定 + 字母 c 验证（^C 后提示符返回）；Ctrl-D 未测 | `term-ctrlc.png` |
 | TERM-D04 | 窗口尺寸 | 旋转 / IME 弹出后 `stty size` 与可视行列一致；TUI（如 `top`）重排正确 | ✅ | `term-whoami-stty.png`、`term-landscape.png`、`term-top.png` |
-| TERM-D05 | 选择与复制 | 双向选择、宽字符与换行正确；复制内容与屏幕一致 | 部分：长按选区 + 双手柄 + ActionMode 复制/粘贴通过（粘贴不自动执行）；宽字符选择未测 | `term-selection.png`、`term-selection-paste.png` |
+| TERM-D05 | 选择与复制 | 双向选择、宽字符与换行正确；复制内容与屏幕一致 | ✅（含 CJK 宽字符选区、复制后粘贴不自动执行；候选词精确选择未复现） | `term-selection.png`、`term-selection-cjk.png`、`term-selection-cjk-paste.png` |
 | TERM-D06 | OSC 52 | 允许写入剪贴板但**上限 64 KiB**；仅前台生效；非法 Base64 被忽略 | 待执行 | |
 | TERM-D07 | 100 MB 压测 | `head -c 100000000 /dev/urandom | base64` 持续输出：UI 不冻结、内存有界（scrollback 5000 行）、可随时 Ctrl-C | 部分：`dd` 100 MiB（13.9 GB/s）UI 未冻结；持续 urandom 输出与 Ctrl-C 未测 | `term-stress.png` |
 | TERM-D08 | 会话生命周期 | 后台 / 锁屏 / 切回不丢会话；App 强杀后无 guest 残留 | 部分：HOME → 最近任务返回后会话与内容保留；锁屏与强杀未测 | `term-resumed.png` |

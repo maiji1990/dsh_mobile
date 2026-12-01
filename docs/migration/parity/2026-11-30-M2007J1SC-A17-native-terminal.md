@@ -31,11 +31,25 @@
 | 键栏显隐 | 菜单「键栏」隐藏后终端占满高度（行数增加），再切回显示 | `term-keys-hidden.png` |
 | 后台恢复 | HOME 后从最近任务返回，同一会话内容（python `1+1`→`2`）与键栏保留 | `term-resumed.png` |
 
+
+## 1c. 中文 IME（CyIME 1.15.108）
+
+按用户要求安装 [CyIME](https://github.com/Cyletix/CyIME) `1.15.108-arm64-v8a`（`com.cyletix.cyime`，`ime enable/set` 成功，词库首次加载约 25 s）。
+
+| 项 | 结果 | 证据 |
+|---|---|---|
+| IME 组合 | 26 键拼音键盘可用，输入后出现候选栏（如 `jiu'q'o` → 就去哦/就我/救我/酒窝/酒气） | `cyime-nihao2.png` |
+| 中文上屏 | 候选提交的中文（如 `IT界`）到达 PTY 并回显 | `term-selection-cjk-paste.png` |
+| 中文渲染 | 终端正文字体渲染 CJK 正常，宽字符占两列 | 同上 |
+| 宽字符选择/复制 | 长按选区覆盖含 CJK 的多行文本，双手柄 + ActionMode；复制后粘贴回提示符，中文保持完整且不自动执行 | `term-selection-cjk.png`、`term-selection-cjk-paste.png` |
+
+**限制（如实记录）**：adb 无法可靠点中软键盘的候选词条，自动化提交的是一次混合文本（`IT界jiuqo`），不是人工选词的「你好」；因此证明的是「IME 组合 → 中文提交 → 终端渲染/选择」链路，而非特定词的候选排序。
+
 ## 2. 未验证（不得视为通过）
 
 | 项 | 原因 |
 |---|---|
-| 中文 IME 组合输入（Gboard/搜狗） | 本机只装了 AOSP LatinIME 与语音 IME，**无中文输入法**；`adb shell input text` 无法注入非 ASCII |
+| 中文 IME 候选词精确选择 | CyIME 已装并可组合/提交（见 1c），但 adb 盲点候选栏不稳定，未复现「你好」等指定词 |
 | 中文/emoji 终端渲染截图 | 本机无中文 IME；`adb shell input text` 会丢弃 `(` `)` 引号 `|` 与非 ASCII（已实测 `(65)`/`中文` 均未到达 PTY），无法构造输出 |
 | Ctrl-D（退出 shell） | 仅验证了 Ctrl-C；Ctrl-D 未测 |
 | TERM-D04 TUI 重排（`top`） | 未执行 |
