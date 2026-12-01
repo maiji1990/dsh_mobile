@@ -73,6 +73,23 @@ public sealed class TerminalResizeAndReportsTests
         Assert.Equal(text, restored);
     }
 
+    [Fact]
+    public void Reflow_PreservesPerCellStyles()
+    {
+        var emulator = new TerminalEmulator(new TerminalTestHarness(), 6, 3);
+        var blue = TextStyle.Encode(4, TextStyle.ColorIndexBackground, 0);
+        var red = TextStyle.Encode(1, TextStyle.ColorIndexBackground, 0);
+        emulator.Append("ab\u001b[0m");
+        emulator.Buffer.SetChar(0, 0, 'a', blue);
+        emulator.Buffer.SetChar(1, 0, 'b', red);
+
+        emulator.Resize(3, 4);
+
+        var line = emulator.Buffer.GetLine(0)!;
+        Assert.Equal(4, TextStyle.DecodeForeColor(line.GetStyle(0)));
+        Assert.Equal(1, TextStyle.DecodeForeColor(line.GetStyle(1)));
+    }
+
     private static string Text(TerminalEmulator emulator) =>
         string.Concat(emulator.GetScreenText().Split('\n').Select(line => line.TrimEnd()));
 }

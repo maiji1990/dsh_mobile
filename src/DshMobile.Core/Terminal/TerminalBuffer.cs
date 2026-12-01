@@ -204,9 +204,10 @@ public sealed class TerminalBuffer
     }
 
     /// <summary>
-    /// Reflows the transcript into a new geometry, joining auto-wrapped rows back into logical lines and re-wrapping
-    /// them at <paramref name="newColumns"/> (ADR-0041 task N-TERM1-05). The cursor is carried by character offset and
-    /// clamped into the new screen; scrollback beyond <paramref name="newTotalRows"/> is dropped from the front.
+    /// Reflows the transcript into a new geometry, joining auto-wrapped rows into logical lines and re-wrapping them at
+    /// <paramref name="newColumns"/>. Per-cell colours and effects are carried across the re-wrap (a resize must not
+    /// repaint the whole scrollback in the current style). The cursor keeps its cell offset; scrollback beyond
+    /// <paramref name="newTotalRows"/> is dropped from the front.
     /// </summary>
     public void Reflow(int newColumns, int newRows, int newTotalRows, ref int cursorX, ref int cursorY, long style)
     {
@@ -214,19 +215,19 @@ public sealed class TerminalBuffer
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(newRows);
         ArgumentOutOfRangeException.ThrowIfLessThan(newTotalRows, newRows);
 
-        // 1. Capture the old content as logical lines (auto-wrapped rows join their successor).
-        var groups = new List<string>();
-        var current = new System.Text.StringBuilder();
+        // 1. Capture logical lines as style-carrying cells (auto-wrapped rows join their successor).
+        var groups = new List<List<(string Text, long Style)>>();
+        var currentCells = new List<(string Text, long Style)>();
         var cursorGroup = -1;
-        var cursorCharsInGroup = -1;
+        var cursorCellIndex = -1;
         var screenStart = _lines.Count - ScreenRows;
         for (var internalRow = 0; internalRow < _lines.Count; internalRow++)
         {
             var row = _lines[internalRow];
             var externalRow = internalRow - screenStart;
-            var rowStart = current.Length;
-            var beforeCursor = 0;
             var atCursorRow = externalRow == cursorY;
+            var rowStartCells = currentCells.Count;
+            var beforeCursor = 0;
             for (var x = 0; x < Columns; x++)
             {
                 if (row.IsContinuation(x))
@@ -242,34 +243,37 @@ public sealed class TerminalBuffer
 
                 if (atCursorRow && x < cursorX)
                 {
-                    beforeCursor += cell.Length;
+                    beforeCursor++;
                 }
 
-                current.Append(cell);
+                currentCells.Add((cell, row.GetStyle(x)));
             }
 
             if (atCursorRow)
             {
-                // Previous rows of the same logical line (wrapped rows already appended to `current`) come first.
                 cursorGroup = groups.Count;
-                cursorCharsInGroup = rowStart + beforeCursor;
+                cursorCellIndex = rowStartCells + beforeCursor;
             }
 
             if (!row.LineWrap)
             {
                 // Trailing blanks on a non-wrapped row are padding, not content.
-                groups.Add(current.ToString().TrimEnd());
-                current.Clear();
+                while (currentCells.Count > 0 && currentCells[^1].Text == " ")
+                {
+                    currentCells.RemoveAt(currentCells.Count - 1);
+                }
+
+                groups.Add(currentCells);
+                currentCells = [];
             }
         }
 
-        if (current.Length > 0)
+        if (currentCells.Count > 0)
         {
-            groups.Add(current.ToString().TrimEnd());
+            groups.Add(currentCells);
         }
 
-        // Blank rows at the bottom of the screen are padding: keep only those the cursor needs.
-        while (groups.Count > 0 && groups[^1].Length == 0 && groups.Count - 1 > cursorGroup)
+        while (groups.Count > 0 && groups[^1].Count == 0 && groups.Count - 1 > cursorGroup)
         {
             groups.RemoveAt(groups.Count - 1);
         }
@@ -277,38 +281,36 @@ public sealed class TerminalBuffer
         if (cursorGroup < 0 && groups.Count > 0)
         {
             cursorGroup = groups.Count - 1;
-            cursorCharsInGroup = groups[^1].Length;
+            cursorCellIndex = Math.Max(0, groups[^1].Count - 1);
         }
 
-        // 2. Re-wrap every logical line at the new width.
+        // 2. Re-wrap every logical line at the new width, keeping each cell's style.
         var rebuilt = new List<TerminalRow>();
         var newCursorRow = -1;
         var newCursorColumn = 0;
         for (var groupIndex = 0; groupIndex < groups.Count; groupIndex++)
         {
-            var text = groups[groupIndex];
-            if (text.Length == 0)
+            var cells = groups[groupIndex];
+            var row = new TerminalRow(newColumns, style);
+            rebuilt.Add(row);
+            var isCursorGroup = groupIndex == cursorGroup;
+            if (cells.Count == 0)
             {
-                rebuilt.Add(new TerminalRow(newColumns, style));
-                if (groupIndex == cursorGroup && newCursorRow < 0)
+                if (isCursorGroup && newCursorRow < 0)
                 {
                     newCursorRow = rebuilt.Count - 1;
+                    newCursorColumn = 0;
                 }
 
                 continue;
             }
 
-            var row = new TerminalRow(newColumns, style);
-            rebuilt.Add(row);
             var column = 0;
-            var isCursorGroup = groupIndex == cursorGroup;
-            var charsSeen = 0;
-            for (var i = 0; i < text.Length;)
+            var placed = 0;
+            foreach (var (cellText, cellStyle) in cells)
             {
-                var length = char.IsSurrogatePair(text, i) ? 2 : 1;
-                var codePoint = char.ConvertToUtf32(text, i);
-                var width = Math.Max(1, WcWidth.Width(codePoint));
-                if (column + width > newColumns)
+                var width = CellWidth(cellText);
+                if (column + width > newColumns && column > 0)
                 {
                     row.LineWrap = true;
                     row = new TerminalRow(newColumns, style);
@@ -316,23 +318,15 @@ public sealed class TerminalBuffer
                     column = 0;
                 }
 
-                if (isCursorGroup && newCursorRow < 0 && charsSeen >= cursorCharsInGroup)
+                if (isCursorGroup && newCursorRow < 0 && placed == cursorCellIndex)
                 {
                     newCursorRow = rebuilt.Count - 1;
                     newCursorColumn = column;
                 }
 
-                row.SetChar(column, codePoint, style);
-                i += length;
+                PlaceCell(row, column, cellText, cellStyle);
                 column += width;
-                charsSeen += length;
-                while (i < text.Length && WcWidth.Width(char.ConvertToUtf32(text, i)) <= 0)
-                {
-                    var combiningLength = char.IsSurrogatePair(text, i) ? 2 : 1;
-                    row.SetChar(Math.Max(0, column - width), char.ConvertToUtf32(text, i), style);
-                    i += combiningLength;
-                    charsSeen += combiningLength;
-                }
+                placed++;
             }
 
             if (isCursorGroup && newCursorRow < 0)
@@ -342,8 +336,7 @@ public sealed class TerminalBuffer
             }
         }
 
-        // Shrinking rows leaves blank space below the content, not above it (blank rows at the top would read as
-        // scrollback that the user never saw).
+        // Shrinking rows leaves blank space below the content, not above it.
         while (rebuilt.Count < newRows)
         {
             rebuilt.Add(new TerminalRow(newColumns, style));
@@ -367,6 +360,19 @@ public sealed class TerminalBuffer
         var externalCursorRow = newCursorRow - (_lines.Count - ScreenRows);
         cursorY = Math.Clamp(externalCursorRow, 0, newRows - 1);
         cursorX = Math.Clamp(newCursorColumn, 0, newColumns - 1);
+    }
+
+    private static int CellWidth(string text) => Math.Max(1, WcWidth.Width(char.ConvertToUtf32(text, 0)));
+
+    /// <summary>Writes a captured cell (base + combining marks) at an exact column, preserving its style.</summary>
+    private static void PlaceCell(TerminalRow row, int column, string text, long cellStyle)
+    {
+        for (var i = 0; i < text.Length;)
+        {
+            var length = char.IsSurrogatePair(text, i) ? 2 : 1;
+            row.SetChar(column, char.ConvertToUtf32(text, i), cellStyle);
+            i += length;
+        }
     }
 
     /// <summary>
