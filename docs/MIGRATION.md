@@ -4,6 +4,8 @@
 状态取值：`未开始` / `接口已定义` / `影子比对中`（旧实现决策、C# 只读比对）/ `C# 默认（待删旧）` / `已完成（旧依赖已删）`。
 “已验证”只写有证据的：`向量`（`tests/TestVectors` 新旧双跑）/ `单测` / `真机`（附日志位置）。
 
+**2026-12-01 · 中文 IME 真机（CyIME 1.15.108）**：按用户指定安装 [CyIME](https://github.com/Cyletix/CyIME) `1.15.108-arm64-v8a`（`com.cyletix.cyime`，`ime enable/set` 成功）。真机验证：26 键拼音组合出现候选栏（就去哦/就我/救我…）、提交的中文（`IT界`）到达 PTY 并回显、CJK 宽字符渲染正常、跨行含 CJK 的长按选区 + 双手柄 + 复制/粘贴（粘贴不自动执行）。**限制**：adb 盲点候选栏不稳定，自动化提交为混合文本（`IT界jiuqo`），未复现指定词「你好」的候选排序；emoji 面板与字号菜单仍未验证。证据：parity 记录 §1c 与 4 张截图。
+
 **2026-11-30 · 终端小组验证（后台恢复 / 工具限制）**：真机验证 HOME → 最近任务返回后同一会话内容与键栏保留（`term-resumed.png`，TERM-D08 部分）。**未验证并记录原因**：① 字号菜单——adb 无法稳定打开 `MaterialToolbar` 溢出弹窗（`input tap` 与 `keyevent 82` 均未弹出），持久化未确认；② 中文/emoji 渲染——本机无中文 IME，且 `adb shell input text` 会丢弃 `(`/`)`/引号/`|`/非 ASCII（实测 `(65)` 与 `中文` 未到达 PTY）；③ 锁屏与强杀、TalkBack、1.3x 字号。宽字符选择由 Core 单测 `Selection_KeepsWideCharactersWhole` 覆盖，设备视觉未复验。
 
 **2026-11-30 · 终端收尾 + 第二轮真机（[ADR-0041](ADR/0041-native-terminal-termux-port.md)）**：新增 Ctrl 字母映射（键栏 CTRL 粘滞/锁定后 a-z → 0x01..0x1a，用于 Ctrl-C/D）、选区手柄（渲染器绘制两个圆形手柄 + 触摸命中拖动）、配色主题（深/浅/OLED，仅默认前景/背景跟随主题，ANSI 颜色不变）与键栏显隐偏好（`UiPrefs.TerminalTheme` / `TerminalKeysVisible`，菜单「配色」「键栏」）。**真机验证**：`top` TUI 重排、Ctrl-C 中断 `sleep 100`、长按选区 + 手柄 + 复制/粘贴（粘贴不自动执行）、浅色/OLED 切换、键栏隐藏后行数增加。**未验证**：字号菜单点击未命中（持久化未确认）、OSC 52 设备端（adb 无法注入引号/管道构造 guest 命令）、后台/锁屏会话、1.3x 字号、宽字符选择。证据见 parity 记录。
