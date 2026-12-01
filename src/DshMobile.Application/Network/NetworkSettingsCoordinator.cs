@@ -303,8 +303,10 @@ public sealed class NetworkSettingsCoordinator : ISourceChainProvider, IDisposab
         try
         {
             NetworkMirrorConfig next;
+            NetworkMirrorConfig previous;
             lock (_gate)
             {
+                previous = _config;
                 try
                 {
                     next = mutate(_config);
@@ -323,6 +325,13 @@ public sealed class NetworkSettingsCoordinator : ISourceChainProvider, IDisposab
             {
                 _config = next;
             }
+            var changed = InvalidateChangedSources(previous, next);
+            if (changed.Count > 0)
+            {
+                // Re-rank what is left: the entry just removed may have been the current winner, and the page would
+                // otherwise show an empty "current source" until the next TTL expiry or a manual probe.
+                _ = RefreshKindsInBackgroundAsync(changed);
+            }
             SyncGuest();
             Publish(BuildState());
             return null;
@@ -334,6 +343,47 @@ public sealed class NetworkSettingsCoordinator : ISourceChainProvider, IDisposab
     }
 
     private void OnSelectionChanged(object? sender, EventArgs e) => Publish(BuildState());
+
+    /// <summary>
+    /// A ranking is only valid for the source list it was measured from: removing or enabling/disabling a source drops
+    /// that kind's cached chain, so a deleted source cannot stay the chosen one for the rest of the TTL. Returns the kinds
+    /// that changed (the caller re-probes exactly those).
+    /// </summary>
+    private List<SourceKind> InvalidateChangedSources(NetworkMirrorConfig before, NetworkMirrorConfig after)
+    {
+        var changed = new List<SourceKind>(2);
+        if (!SameSources(before.Npm, after.Npm))
+        {
+            _selection.Invalidate(SourceKind.Npm);
+            changed.Add(SourceKind.Npm);
+        }
+        if (!SameSources(before.GitHub, after.GitHub))
+        {
+            _selection.Invalidate(SourceKind.GitHub);
+            changed.Add(SourceKind.GitHub);
+        }
+        return changed;
+    }
+
+    /// <summary>Re-measures only the kinds whose source list changed; a failure is logged, never surfaced as success or a crash.</summary>
+    private async Task RefreshKindsInBackgroundAsync(IReadOnlyList<SourceKind> kinds)
+    {
+        try
+        {
+            await Task.WhenAll(kinds.Select(kind => _selection.EnsureProbedAsync(kind, force: true, "source-config")))
+                .ConfigureAwait(false);
+            ReloadConfig();
+            SyncGuest();
+            Publish(BuildState());
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            _log?.Invoke("source-refresh failed code=PROBE_ERROR");
+        }
+    }
+
+    private static bool SameSources(IReadOnlyList<SourceEndpoint> before, IReadOnlyList<SourceEndpoint> after) =>
+        before.Count == after.Count && before.SequenceEqual(after);
 
     private void Publish(NetworkSettingsState state)
     {
@@ -358,6 +408,16 @@ public sealed class NetworkSettingsCoordinator : ISourceChainProvider, IDisposab
         }
         var npm = npmBest ?? _selection.Current(SourceKind.Npm)?.Best;
         var github = gitHubBest ?? _selection.Current(SourceKind.GitHub)?.Best;
+        // A probe run started before a removal keeps its endpoint list: never write a source that is no longer
+        // configured into the guest files — the sync falls back to the current configuration instead.
+        if (npm is not null && Find(config.Npm, npm.Id) is null)
+        {
+            npm = null;
+        }
+        if (github is not null && Find(config.GitHub, github.Id) is null)
+        {
+            github = null;
+        }
         var result = GuestNetworkConfigSync.Sync(_layout, config, npm, github);
         if (result.Code is null)
         {

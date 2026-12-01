@@ -76,6 +76,24 @@ public sealed class SourceSelectionServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Invalidate_DropsThePublishedRanking_AndTheNextCallProbesAgain()
+    {
+        var prober = new FakeProber();
+        using var service = Service(prober);
+
+        await service.EnsureProbedAsync(SourceKind.Npm, force: true);
+        Assert.NotNull(service.Current(SourceKind.Npm));
+        Assert.Equal(2, prober.Calls.Count);
+
+        // Removing a source must not leave it chosen for the rest of the TTL.
+        service.Invalidate(SourceKind.Npm);
+
+        Assert.Null(service.Current(SourceKind.Npm));
+        await service.EnsureProbedAsync(SourceKind.Npm, force: false);
+        Assert.Equal(4, prober.Calls.Count);
+    }
+
+    [Fact]
     public async Task EnsureProbed_KeepsUnreachableSourcesAtTheEndOfTheChain()
     {
         var prober = new FakeProber().Returns("mirror", 100, reachable: false).Returns("official", 120, reachable: false);

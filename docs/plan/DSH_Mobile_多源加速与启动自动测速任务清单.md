@@ -434,6 +434,7 @@ npm 的 globalconfig 默认是 `$PREFIX/etc/npmrc`；本项目 Node 在 guest �
 - [x] **N-NET4-03｜自定义源底部抽屉**：`CustomSourceBottomSheet`（`BottomSheetDialogFragment` + `sheet_custom_source.xml`）；分组 / 路由 / 名称 / URL / 认证开关；保存前先 `SourceRoutingPolicy` 校验再单源测速，失败显示稳定码。
 - [x] **N-NET4-04｜更多页入口**：`fragment_more.xml` 新增 `more_row_network` + `MoreFragment` 绑定（图标 `ic_lan`）。
 - [x] **N-NET4-05｜文案与可访问性**：43 条中文 `strings.xml`；刷新按钮 / 开关 `contentDescription`；`Edges` / `w600dp` 沿用既有体系。
+- [x] **N-NET4-07｜源删除（代码 / 单测完成；未真机验证）**：行尾删除按钮（`ic_delete` + `colorError`）→ 确认对话框 → `RemoveSourceAsync`；官方源隐藏按钮并禁用开关（`SOURCE_OFFICIAL_PROTECTED`）；页尾说明文案。数据层：配置源集合变化时 `SourceSelectionService.Invalidate` 清排名缓存，`SyncGuest` 拒绝写入已移除端点。
 - [x] **N-NET4-06｜真机验收（通过；2026-11-30 Xiaomi 复测补齐最后两处修复，见 [复测记录](../migration/parity/2026-11-30-M2007J1SC-A17-network-multisource-retest.md)）**：见 [真机记录](../migration/parity/2026-11-30-PTP-AN10-A17-network-multisource.md)（冷启动、设置页、自定义源、死源拒绝、Wi-Fi 切换、guest 文件与 env 已验；最后两处修复未装复测）；APK 已产出 `src/DshMobile.Android/bin/Debug/net11.0-android/io.github.maiji1990.dshmobile-Signed.apk`（约 24.3 MB）；待设备重新连接后执行：
   1. 安装并冷启动：首帧后出现 `source-probe trigger=cold-start`，启动无回归；
   2. 「更多 → 网络与镜像源」渲染、立即测速、延迟胶囊（弱网/超时为红）；

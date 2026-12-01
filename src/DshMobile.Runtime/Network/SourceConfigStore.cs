@@ -30,6 +30,16 @@ public sealed class SourceConfigStore(RuntimeLayout layout)
 
     public string CorruptPath => FilePath + ".corrupt";
 
+    /// <summary>
+    /// One process-wide gate for this file: the settings coordinator (user edits) and the probe run (latencies) write
+    /// from different threads and different store instances, and a shared <c>.tmp</c> + rename would otherwise fail
+    /// with a sharing violation (<see cref="SourceConfigCodes.WriteFailed"/> on a perfectly valid edit).
+    /// </summary>
+    private static readonly object WriteGate = new();
+
+    /// <summary>Attempts of one atomic write before giving up (a reader can hold the target open for a few ms).</summary>
+    private const int WriteAttempts = 3;
+
     /// <summary>Reads the config; never throws. Unknown fields are ignored, unknown schema falls back to defaults.</summary>
     public SourceConfigReadResult Read()
     {
@@ -40,7 +50,10 @@ public sealed class SourceConfigStore(RuntimeLayout layout)
         }
         try
         {
-            using var doc = JsonDocument.Parse(File.ReadAllBytes(path));
+            // Share write/delete so an atomic replace can land while this read is in flight; the parser then sees
+            // either the old or the new bytes, never a truncated file.
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var doc = JsonDocument.Parse(stream);
             var root = doc.RootElement;
             if (root.ValueKind != JsonValueKind.Object)
             {
@@ -78,55 +91,81 @@ public sealed class SourceConfigStore(RuntimeLayout layout)
     public string? Write(NetworkMirrorConfig config)
     {
         ArgumentNullException.ThrowIfNull(config);
+        byte[] payload;
         try
         {
             Directory.CreateDirectory(layout.HostStateDir);
-            using var ms = new MemoryStream();
-            using (var w = new Utf8JsonWriter(ms, new JsonWriterOptions { Indented = true }))
-            {
-                w.WriteStartObject();
-                w.WriteNumber("schema", NetworkMirrorConfig.CurrentSchema);
-                w.WriteBoolean("autoProbe", config.AutoProbe);
-                w.WriteBoolean("allowInsecureLan", config.AllowInsecureLan);
-                WriteSources(w, "npm", config.Npm);
-                WriteSources(w, "github", config.GitHub);
-                if (config.Proxy is { } proxy)
-                {
-                    w.WriteStartObject("proxy");
-                    w.WriteBoolean("enabled", proxy.Enabled);
-                    if (proxy.Url is not null)
-                    {
-                        w.WriteString("url", proxy.Url);
-                    }
-                    w.WriteEndObject();
-                }
-                if (config.PinnedNpm is not null)
-                {
-                    w.WriteString("pinnedNpm", config.PinnedNpm);
-                }
-                if (config.PinnedGitHub is not null)
-                {
-                    w.WriteString("pinnedGitHub", config.PinnedGitHub);
-                }
-                if (config.LastProbeUtc is { } at)
-                {
-                    w.WriteString("lastProbeUtc", at.ToUniversalTime().ToString("O", System.Globalization.CultureInfo.InvariantCulture));
-                }
-                w.WriteEndObject();
-            }
-            var tmp = FilePath + ".tmp";
-            using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
-            {
-                fs.Write(ms.ToArray());
-                fs.Flush(flushToDisk: true);
-            }
-            File.Move(tmp, FilePath, overwrite: true);
-            return null;
+            payload = Serialize(config);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             return SourceConfigCodes.WriteFailed;
         }
+
+        lock (WriteGate)
+        {
+            for (var attempt = 1; ; attempt++)
+            {
+                try
+                {
+                    var tmp = FilePath + ".tmp";
+                    using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
+                    {
+                        fs.Write(payload);
+                        fs.Flush(flushToDisk: true);
+                    }
+                    File.Move(tmp, FilePath, overwrite: true);
+                    return null;
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    // A reader may hold the target open for a few milliseconds; retry instead of failing the edit.
+                    if (attempt >= WriteAttempts)
+                    {
+                        return SourceConfigCodes.WriteFailed;
+                    }
+                    Thread.Sleep(10 * attempt);
+                }
+            }
+        }
+    }
+
+    private static byte[] Serialize(NetworkMirrorConfig config)
+    {
+        using var ms = new MemoryStream();
+        using (var w = new Utf8JsonWriter(ms, new JsonWriterOptions { Indented = true }))
+        {
+            w.WriteStartObject();
+            w.WriteNumber("schema", NetworkMirrorConfig.CurrentSchema);
+            w.WriteBoolean("autoProbe", config.AutoProbe);
+            w.WriteBoolean("allowInsecureLan", config.AllowInsecureLan);
+            WriteSources(w, "npm", config.Npm);
+            WriteSources(w, "github", config.GitHub);
+            if (config.Proxy is { } proxy)
+            {
+                w.WriteStartObject("proxy");
+                w.WriteBoolean("enabled", proxy.Enabled);
+                if (proxy.Url is not null)
+                {
+                    w.WriteString("url", proxy.Url);
+                }
+                w.WriteEndObject();
+            }
+            if (config.PinnedNpm is not null)
+            {
+                w.WriteString("pinnedNpm", config.PinnedNpm);
+            }
+            if (config.PinnedGitHub is not null)
+            {
+                w.WriteString("pinnedGitHub", config.PinnedGitHub);
+            }
+            if (config.LastProbeUtc is { } at)
+            {
+                w.WriteString("lastProbeUtc", at.ToUniversalTime().ToString("O", System.Globalization.CultureInfo.InvariantCulture));
+            }
+            w.WriteEndObject();
+        }
+        return ms.ToArray();
     }
 
     private void SetAsideCorrupt(string path)

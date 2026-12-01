@@ -179,6 +179,7 @@ App 的网络依赖横跨 Host（.NET）与 Guest（PRoot 内的 DSH / npm / git
 - 顶部状态卡：自动测速开关（默认开）+ GitHub / npm 各一行「当前源 · 延迟胶囊」+「立即测速」图标按钮（测速中换 `LinearProgressIndicator`）。
 - 延迟胶囊：`< 200 ms` 绿、`200–800 ms` 黄、`> 800 ms` 或超时红；**超时必须显示为红**，不能用灰色糊过去。
 - 分组：GitHub 源 / npm 源 / 高级（代理，默认折叠）；「添加自定义源」唤起 `BottomSheetDialogFragment`，保存前先单源测速。
+- 源管理：非官方源（内置厂商镜像与自定义源）可删除——行尾删除按钮 + 确认对话框 → `NetworkSettingsCoordinator.RemoveSourceAsync`；**官方源是回退基线，不可删除也不可停用**（`SOURCE_OFFICIAL_PROTECTED`；删除按钮隐藏、开关禁用）。删除会清空该类型的排名缓存（`SourceSelectionService.Invalidate`）并立即按剩余源重写 guest 受管文件，已删除源不会在 5 min TTL 内继续被选中；随后只对受影响的类型后台重测一次（`source-config`），「当前源」显示随即恢复。
 - 全 XML（`XmlFirstUiGateTests` 门禁）、文案进 `strings.xml`（默认中文）、暗色与 `w600dp` 限宽沿用既有体系。
 
 ### 12. 权限
