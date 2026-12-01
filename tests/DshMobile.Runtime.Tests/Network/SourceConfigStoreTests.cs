@@ -53,6 +53,22 @@ public sealed class SourceConfigStoreTests : IDisposable
     }
 
     [Fact]
+    public void Write_FromConcurrentInstances_AllSucceedAndStayReadable()
+    {
+        // The settings coordinator and a probe run write the same file from different threads and store instances.
+        var first = Store;
+        var second = new SourceConfigStore(_files.Layout);
+        var codes = new System.Collections.Concurrent.ConcurrentBag<string?>();
+        Parallel.For(0, 40, i => codes.Add((i % 2 == 0 ? first : second).Write(NetworkMirrorConfig.Default)));
+
+        Assert.All(codes, code => Assert.Null(code));
+        var read = Store.Read();
+        Assert.Null(read.Code);
+        Assert.Equal(NetworkMirrorConfig.Default.Npm.Count, read.Config.Npm.Count);
+        Assert.False(File.Exists(Store.CorruptPath) && read.Recovered, "a valid config must never be moved aside");
+    }
+
+    [Fact]
     public void Read_CorruptJson_FallsBackToDefaultsAndKeepsTheFileAside()
     {
         Directory.CreateDirectory(_files.Layout.HostStateDir);

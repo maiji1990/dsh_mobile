@@ -953,6 +953,13 @@
     <string name="network_custom_probing">正在测速…</string>
     <string name="network_custom_probe_failed">测速失败：%1$s</string>
     <string name="network_custom_invalid">请填写名称与 URL</string>
+    <string name="network_source_delete">删除此源</string>
+    <string name="network_delete_title">删除「%1$s」？</string>
+    <string name="network_delete_message">删除后该源不再参与测速与下载回退，guest 的镜像配置会立即切到剩余源。官方源是回退基线，不能删除或停用。</string>
+    <string name="network_delete_action">删除</string>
+    <string name="network_deleted_fmt">已删除「%1$s」</string>
+    <string name="network_official_protected">官方源是回退基线，不能删除或停用</string>
+    <string name="network_sources_note">行尾删除图标可移除该源（含内置厂商镜像）；官方源作为回退基线不可删除或停用。</string>
     <string name="more_network">网络与镜像源</string>
     <string name="developer_terminal_spike">终端渲染自检</string>
     <string name="terminal_copy_selection">复制</string>
