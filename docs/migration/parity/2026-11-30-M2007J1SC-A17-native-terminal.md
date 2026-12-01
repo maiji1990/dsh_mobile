@@ -45,6 +45,24 @@
 
 **限制（如实记录）**：adb 无法可靠点中软键盘的候选词条，自动化提交的是一次混合文本（`IT界jiuqo`），不是人工选词的「你好」；因此证明的是「IME 组合 → 中文提交 → 终端渲染/选择」链路，而非特定词的候选排序。
 
+
+## 1d. 界面重构（V2 Graphite 对齐）
+
+针对真机「画面乱」的六类根因做了重构（代码见 PR #129）：
+
+| 根因 | 修复 | 证据 |
+|---|---|---|
+| 快捷键栏厚重胶囊 | 38dp 扁平键帽（透明底 + 6dp 圆角 + 等宽 12sp），1dp 分隔线，补 `/`，粘贴移到顶栏 | `term-new-layout.png` |
+| 修饰键无状态 | CTRL/ALT 三态：透明 → `colorSecondaryContainer`（粘滞）→ `colorPrimary`（锁定）；发送后自动复位（未锁定） | 同上 |
+| 画布零边距/字符错位/光标遮字 | View 8dp/4dp padding + 画布平移；行高 ×1.15；非 ASCII/宽字符按列锚点绘制；光标改半透明块 + 2dp 强调竖线 | `term-light-19sp.png` |
+| 顶栏无会话切换 | 48dp 顶栏：会话胶囊（状态点 + 终端 N + 下拉）→ 底部会话表（切换/新建）；右侧常驻「新建」「粘贴」 | `term-sessions-sheet.png` |
+| IME insets / resize 抖动 | 与 ChatActivity 相同的 `WindowInsetsCompat` IME 监听；resize 120 ms 防抖 | 同上 |
+| 输入法拼音灌字 | `SetComposingText` 只缓存候选，`CommitText`/`FinishComposingText` 才发 PTY | `term-composing.png`（终端提示符保持空白）→ `term-commit-chinese.png`（仅提交「你哦」） |
+
+其它：配色改 Graphite（Dark `#121417/#E2E6EC`，Light `#F7F8FA/#1F2328`，OLED `#000000/#D4D8DF`）；选区和手柄跟随主题强调色；「外观与字号」底部抽屉（主题单选 + 字号滑块 8–24sp）取代盲循环菜单；双指捏合 1sp 步进（10–22sp）并持久化。
+
+**验证**：`ls -la /` 中英混排、宽字符与换行对齐（`term-alignment.png`）；浅色 + 19sp 立即生效并持久化（`run-as` 读到 `terminal_theme=light`、`terminal_text_size_sp=19`）；CyIME 组词阶段提示符保持空、提交后仅出现中文。
+
 ## 2. 未验证（不得视为通过）
 
 | 项 | 原因 |

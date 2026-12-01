@@ -1,21 +1,30 @@
 <?xml version="1.0" encoding="utf-8"?>
-<menu xmlns:android="http://schemas.android.com/apk/res/android">
+<menu xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
     <item
         android:id="@+id/terminal_menu_new"
-        android:title="@string/terminal_new" />
-    <item
-        android:id="@+id/terminal_menu_close"
-        android:title="@string/terminal_close" />
+        android:icon="@drawable/ic_add"
+        android:title="@string/terminal_new"
+        app:showAsAction="always" />
     <item
         android:id="@+id/terminal_menu_paste"
-        android:title="@string/terminal_paste" />
+        android:icon="@drawable/ic_paste"
+        android:title="@string/terminal_paste"
+        app:showAsAction="always" />
     <item
-        android:id="@+id/terminal_menu_theme"
-        android:title="@string/terminal_theme" />
+        android:id="@+id/terminal_menu_display"
+        android:title="@string/terminal_display"
+        app:showAsAction="never" />
     <item
         android:id="@+id/terminal_menu_keys"
-        android:title="@string/terminal_keys" />
+        android:title="@string/terminal_keys"
+        app:showAsAction="never" />
     <item
-        android:id="@+id/terminal_menu_font"
-        android:title="@string/terminal_font_size" />
+        android:id="@+id/terminal_menu_clear"
+        android:title="@string/terminal_clear"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/terminal_menu_close"
+        android:title="@string/terminal_close"
+        app:showAsAction="never" />
 </menu>

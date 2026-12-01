@@ -980,4 +980,17 @@
     <string name="terminal_key_pipe">|</string>
     <string name="terminal_theme">配色</string>
     <string name="terminal_keys">键栏</string>
+    <string name="terminal_status_reopen">重新打开</string>
+    <string name="terminal_display">外观与字号</string>
+    <string name="terminal_clear">清屏</string>
+    <string name="terminal_sessions_title">终端会话</string>
+    <string name="terminal_sessions_new">新建终端</string>
+    <string name="terminal_sessions_close">关闭当前会话</string>
+    <string name="terminal_session_format">终端 {0}</string>
+    <string name="terminal_font_format">字号 {0} sp</string>
+    <string name="terminal_theme_dark">深色</string>
+    <string name="terminal_theme_light">浅色</string>
+    <string name="terminal_theme_oled">OLED 纯黑</string>
+    <string name="terminal_status_starting">正在打开终端…</string>
+    <string name="terminal_status_exited">终端已退出</string>
 </resources>

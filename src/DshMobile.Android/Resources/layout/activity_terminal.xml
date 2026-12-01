@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/screen_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -10,19 +11,85 @@
         android:id="@+id/toolbar"
         style="@style/Widget.DshMobile.Toolbar"
         android:layout_width="match_parent"
-        android:layout_height="?attr/actionBarSize" />
+        android:layout_height="48dp"
+        app:contentInsetStartWithNavigation="0dp">
 
-    <TextView
-        android:id="@+id/terminal_status"
+        <LinearLayout
+            android:id="@+id/terminal_session_pill"
+            android:layout_width="wrap_content"
+            android:layout_height="32dp"
+            android:background="?attr/selectableItemBackground"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:paddingStart="6dp"
+            android:paddingEnd="8dp">
+
+            <View
+                android:id="@+id/terminal_session_dot"
+                android:layout_width="7dp"
+                android:layout_height="7dp"
+                android:layout_marginEnd="6dp" />
+
+            <TextView
+                android:id="@+id/terminal_session_title"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textAppearance="?attr/textAppearanceTitleSmall"
+                android:textColor="?attr/colorOnSurface" />
+
+            <ImageView
+                android:layout_width="16dp"
+                android:layout_height="16dp"
+                android:layout_marginStart="2dp"
+                android:importantForAccessibility="no"
+                android:src="@drawable/ic_expand_more"
+                app:tint="?attr/colorOnSurfaceVariant" />
+        </LinearLayout>
+    </com.google.android.material.appbar.MaterialToolbar>
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="?attr/colorOutlineVariant" />
+
+    <LinearLayout
+        android:id="@+id/terminal_status_banner"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:background="?attr/colorSurfaceContainerHigh"
+        android:gravity="center_vertical"
+        android:minHeight="36dp"
+        android:orientation="horizontal"
         android:paddingStart="12dp"
         android:paddingTop="4dp"
-        android:paddingEnd="12dp"
+        android:paddingEnd="8dp"
         android:paddingBottom="4dp"
-        android:textAppearance="?attr/textAppearanceBodySmall"
-        android:textColor="?attr/colorOnSurfaceVariant"
-        android:visibility="gone" />
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/terminal_status"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:textAppearance="?attr/textAppearanceBodySmall"
+            android:textColor="?attr/colorOnSurfaceVariant" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/terminal_status_action"
+            style="@style/Widget.Material3.Button.TextButton"
+            android:layout_width="wrap_content"
+            android:layout_height="32dp"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:minWidth="0dp"
+            android:paddingStart="10dp"
+            android:paddingEnd="10dp"
+            android:text="@string/terminal_status_reopen"
+            android:visibility="gone" />
+    </LinearLayout>
 
     <io.github.maiji1990.dshmobile.TerminalView
         android:id="@+id/terminal_view"
@@ -30,219 +97,110 @@
         android:layout_height="0dp"
         android:layout_weight="1"
         android:focusable="true"
-        android:focusableInTouchMode="true" />
+        android:focusableInTouchMode="true"
+        android:paddingStart="8dp"
+        android:paddingTop="4dp"
+        android:paddingEnd="8dp"
+        android:paddingBottom="4dp" />
+
+    <View
+        android:id="@+id/terminal_keys_divider"
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="?attr/colorOutlineVariant" />
 
     <HorizontalScrollView
         android:id="@+id/terminal_keys_scroll"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_height="38dp"
         android:background="?attr/colorSurfaceContainer"
         android:fillViewport="false"
+        android:overScrollMode="never"
         android:scrollbars="none">
 
         <LinearLayout
             android:id="@+id/terminal_keys"
             android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
+            android:layout_height="match_parent"
+            android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingStart="8dp"
-            android:paddingTop="4dp"
-            android:paddingEnd="8dp"
-            android:paddingBottom="4dp">
+            android:paddingStart="4dp"
+            android:paddingEnd="4dp">
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/terminal_key_esc"
-                style="@style/Widget.Material3.Button.OutlinedButton"
-                android:layout_width="wrap_content"
-                android:layout_height="48dp"
-                android:layout_marginEnd="4dp"
-                android:insetTop="0dp"
-                android:insetBottom="0dp"
-                android:minWidth="48dp"
-                android:paddingStart="10dp"
-                android:paddingEnd="10dp"
+                style="@style/Widget.DshMobile.TerminalKey"
                 android:text="@string/terminal_key_esc" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/terminal_key_tab"
-                style="@style/Widget.Material3.Button.OutlinedButton"
-                android:layout_width="wrap_content"
-                android:layout_height="48dp"
-                android:layout_marginEnd="4dp"
-                android:insetTop="0dp"
-                android:insetBottom="0dp"
-                android:minWidth="48dp"
-                android:paddingStart="10dp"
-                android:paddingEnd="10dp"
+                style="@style/Widget.DshMobile.TerminalKey"
                 android:text="@string/terminal_key_tab" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/terminal_key_ctrl"
-                style="@style/Widget.Material3.Button.OutlinedButton"
-                android:layout_width="wrap_content"
-                android:layout_height="48dp"
-                android:layout_marginEnd="4dp"
-                android:insetTop="0dp"
-                android:insetBottom="0dp"
-                android:minWidth="48dp"
-                android:paddingStart="10dp"
-                android:paddingEnd="10dp"
+                style="@style/Widget.DshMobile.TerminalKey"
                 android:text="@string/terminal_key_ctrl" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/terminal_key_alt"
-                style="@style/Widget.Material3.Button.OutlinedButton"
-                android:layout_width="wrap_content"
-                android:layout_height="48dp"
-                android:layout_marginEnd="4dp"
-                android:insetTop="0dp"
-                android:insetBottom="0dp"
-                android:minWidth="48dp"
-                android:paddingStart="10dp"
-                android:paddingEnd="10dp"
+                style="@style/Widget.DshMobile.TerminalKey"
                 android:text="@string/terminal_key_alt" />
 
             <com.google.android.material.button.MaterialButton
-                android:id="@+id/terminal_key_up"
-                style="@style/Widget.Material3.Button.OutlinedButton"
-                android:layout_width="wrap_content"
-                android:layout_height="48dp"
-                android:layout_marginEnd="4dp"
-                android:insetTop="0dp"
-                android:insetBottom="0dp"
-                android:minWidth="48dp"
-                android:paddingStart="10dp"
-                android:paddingEnd="10dp"
-                android:text="@string/terminal_key_up" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/terminal_key_down"
-                style="@style/Widget.Material3.Button.OutlinedButton"
-                android:layout_width="wrap_content"
-                android:layout_height="48dp"
-                android:layout_marginEnd="4dp"
-                android:insetTop="0dp"
-                android:insetBottom="0dp"
-                android:minWidth="48dp"
-                android:paddingStart="10dp"
-                android:paddingEnd="10dp"
-                android:text="@string/terminal_key_down" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/terminal_key_left"
-                style="@style/Widget.Material3.Button.OutlinedButton"
-                android:layout_width="wrap_content"
-                android:layout_height="48dp"
-                android:layout_marginEnd="4dp"
-                android:insetTop="0dp"
-                android:insetBottom="0dp"
-                android:minWidth="48dp"
-                android:paddingStart="10dp"
-                android:paddingEnd="10dp"
-                android:text="@string/terminal_key_left" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/terminal_key_right"
-                style="@style/Widget.Material3.Button.OutlinedButton"
-                android:layout_width="wrap_content"
-                android:layout_height="48dp"
-                android:layout_marginEnd="4dp"
-                android:insetTop="0dp"
-                android:insetBottom="0dp"
-                android:minWidth="48dp"
-                android:paddingStart="10dp"
-                android:paddingEnd="10dp"
-                android:text="@string/terminal_key_right" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/terminal_key_home"
-                style="@style/Widget.Material3.Button.OutlinedButton"
-                android:layout_width="wrap_content"
-                android:layout_height="48dp"
-                android:layout_marginEnd="4dp"
-                android:insetTop="0dp"
-                android:insetBottom="0dp"
-                android:minWidth="48dp"
-                android:paddingStart="10dp"
-                android:paddingEnd="10dp"
-                android:text="@string/terminal_key_home" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/terminal_key_end"
-                style="@style/Widget.Material3.Button.OutlinedButton"
-                android:layout_width="wrap_content"
-                android:layout_height="48dp"
-                android:layout_marginEnd="4dp"
-                android:insetTop="0dp"
-                android:insetBottom="0dp"
-                android:minWidth="48dp"
-                android:paddingStart="10dp"
-                android:paddingEnd="10dp"
-                android:text="@string/terminal_key_end" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/terminal_key_pgup"
-                style="@style/Widget.Material3.Button.OutlinedButton"
-                android:layout_width="wrap_content"
-                android:layout_height="48dp"
-                android:layout_marginEnd="4dp"
-                android:insetTop="0dp"
-                android:insetBottom="0dp"
-                android:minWidth="48dp"
-                android:paddingStart="10dp"
-                android:paddingEnd="10dp"
-                android:text="@string/terminal_key_pgup" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/terminal_key_pgdn"
-                style="@style/Widget.Material3.Button.OutlinedButton"
-                android:layout_width="wrap_content"
-                android:layout_height="48dp"
-                android:layout_marginEnd="4dp"
-                android:insetTop="0dp"
-                android:insetBottom="0dp"
-                android:minWidth="48dp"
-                android:paddingStart="10dp"
-                android:paddingEnd="10dp"
-                android:text="@string/terminal_key_pgdn" />
+                android:id="@+id/terminal_key_slash"
+                style="@style/Widget.DshMobile.TerminalKey"
+                android:text="/" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/terminal_key_minus"
-                style="@style/Widget.Material3.Button.OutlinedButton"
-                android:layout_width="wrap_content"
-                android:layout_height="48dp"
-                android:layout_marginEnd="4dp"
-                android:insetTop="0dp"
-                android:insetBottom="0dp"
-                android:minWidth="48dp"
-                android:paddingStart="10dp"
-                android:paddingEnd="10dp"
+                style="@style/Widget.DshMobile.TerminalKey"
                 android:text="@string/terminal_key_minus" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/terminal_key_pipe"
-                style="@style/Widget.Material3.Button.OutlinedButton"
-                android:layout_width="wrap_content"
-                android:layout_height="48dp"
-                android:layout_marginEnd="4dp"
-                android:insetTop="0dp"
-                android:insetBottom="0dp"
-                android:minWidth="48dp"
-                android:paddingStart="10dp"
-                android:paddingEnd="10dp"
+                style="@style/Widget.DshMobile.TerminalKey"
                 android:text="@string/terminal_key_pipe" />
 
             <com.google.android.material.button.MaterialButton
-                android:id="@+id/terminal_key_paste"
-                style="@style/Widget.Material3.Button.OutlinedButton"
-                android:layout_width="wrap_content"
-                android:layout_height="48dp"
-                android:insetTop="0dp"
-                android:insetBottom="0dp"
-                android:minWidth="48dp"
-                android:paddingStart="10dp"
-                android:paddingEnd="10dp"
-                android:text="@string/terminal_paste" />
+                android:id="@+id/terminal_key_up"
+                style="@style/Widget.DshMobile.TerminalKey"
+                android:text="@string/terminal_key_up" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/terminal_key_down"
+                style="@style/Widget.DshMobile.TerminalKey"
+                android:text="@string/terminal_key_down" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/terminal_key_left"
+                style="@style/Widget.DshMobile.TerminalKey"
+                android:text="@string/terminal_key_left" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/terminal_key_right"
+                style="@style/Widget.DshMobile.TerminalKey"
+                android:text="@string/terminal_key_right" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/terminal_key_home"
+                style="@style/Widget.DshMobile.TerminalKey"
+                android:text="@string/terminal_key_home" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/terminal_key_end"
+                style="@style/Widget.DshMobile.TerminalKey"
+                android:text="@string/terminal_key_end" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/terminal_key_pgup"
+                style="@style/Widget.DshMobile.TerminalKey"
+                android:text="@string/terminal_key_pgup" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/terminal_key_pgdn"
+                style="@style/Widget.DshMobile.TerminalKey"
+                android:text="@string/terminal_key_pgdn" />
         </LinearLayout>
     </HorizontalScrollView>
 </LinearLayout>
