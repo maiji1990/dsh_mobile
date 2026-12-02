@@ -93,6 +93,10 @@
     <string name="plugin_detail_webui_action_start">启动 DSH 使完整 WebUI 生效</string>
     <string name="plugin_detail_webui_action_open_browser">在应用内浏览器（Custom Tabs）中打开完整 WebUI</string>
 
+    <!-- 详情页页面扩展单行入口（切片 1 / 任务 1.3）：兼容设置统一收敛到「更多」 -->
+    <string name="plugin_detail_webui_card_compact">页面扩展需要完整 WebUI 兼容模式 → 前往「更多」设置</string>
+    <string name="plugin_detail_webui_card_compact_active">页面扩展已就绪 · 点击在浏览器中打开完整 WebUI</string>
+
     <!-- 实验性原生插件面板（SDUI，ADR-0038 契约派生；零模型依赖，默认关闭，仅开发者选项显式开启后展示） -->
     <string name="plugin_detail_sdui_title">原生插件面板（实验）</string>
     <string name="plugin_detail_sdui_body">开启实验开关后，可从插件公开接口契约派生并原生渲染 SDUI 面板；尚未读取缓存。</string>
@@ -184,6 +188,15 @@
     <string name="plugin_detail_config_reset_all_msg">将把此插件的全部配置项恢复为默认值并立即热生效。</string>
     <string name="plugin_detail_config_reset_all_secret_msg">将把此插件的所有非密钥配置项恢复为默认值并立即热生效；已配置的密钥不会被清除。</string>
     <string name="plugin_detail_config_reset_all_confirm">确认恢复默认</string>
+    <string name="plugin_config_subtitle">修改后自动热生效；密钥字段单向写入，保存后不回显</string>
+    <string name="plugin_config_reset_preserve">恢复默认但保留密钥</string>
+
+    <!-- 详情页紧凑配置入口卡（Slice 1 / 任务 1.2）：摘要导航，不再承载长表单 -->
+    <string name="plugin_detail_config_summary_live_fmt">%1$d 项 · 可热生效</string>
+    <string name="plugin_detail_config_summary_readonly_fmt">%1$d 项 · 只读</string>
+    <string name="plugin_detail_config_summary_loading">正在加载配置…</string>
+    <string name="plugin_detail_config_action_open">配置</string>
+    <string name="plugin_detail_config_open_desc_fmt">打开实时配置（%1$s）</string>
     <string name="plugin_detail_config_secret_clear_title">清除已配置密钥？</string>
     <string name="plugin_detail_config_secret_clear_msg">将移除「%1$s」的已保存密钥值并立即生效。</string>
     <string name="plugin_detail_config_secret_clear_confirm">确认清除</string>

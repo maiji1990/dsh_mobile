@@ -579,6 +579,11 @@
     <!-- PR-07: Native Plugins Directory (L0/L1, ADR-0033). -->
     <string name="more_plugins">插件目录</string>
     <string name="more_plugins_sub">查看已装插件状态，受控装卸与启停（需先启动 DSH）</string>
+
+    <!-- 切片 1 / 任务 1.3：完整 WebUI 与页面插件兼容模式入口收敛到「更多」 -->
+    <string name="more_webui_compat">完整 WebUI 与页面插件兼容模式</string>
+    <string name="more_webui_compat_sub">开启后加载官方浏览器前端与页面插件，重启 DSH 生效</string>
+    <string name="more_open_webui">在浏览器中打开完整 WebUI</string>
     <string name="plugins_title">插件目录</string>
     <string name="plugins_host_required">需先启动 DSH 后才能读取运行中插件清单；启动后可查看状态并执行受控变更。</string>
     <string name="plugins_restart_banner_msg">插件变更已保存，需要重启 DSH 生效</string>

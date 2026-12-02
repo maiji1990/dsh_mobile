@@ -304,12 +304,6 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
     /// <summary>自动摘要中单个标量值的最大长度。</summary>
     private const int MaxActionSummaryValueLength = 48;
 
-    /// <summary>自动挂载的“设置”页签 ID。</summary>
-    private const string AutoSettingsTabId = "auto_settings";
-
-    /// <summary>自动挂载的“设置”页签标签。</summary>
-    private const string AutoSettingsTabLabel = "设置";
-
     private readonly IDshGateway _gateway;
     private readonly Lock _stateLock = new();
     private readonly SemaphoreSlim _opGate = new(1, 1);
@@ -317,6 +311,7 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
     private readonly Dictionary<string, JsonElement> _sourceData = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _sourceErrors = new(StringComparer.Ordinal);
     private readonly Dictionary<string, SettingsNamespaceView> _settingsViews = new(StringComparer.Ordinal);
+    private bool _settingsWritable;
     private readonly Dictionary<string, JsonElement> _uiState = new(StringComparer.Ordinal);
     private readonly List<Task> _timerTasks = [];
 
@@ -398,6 +393,7 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
             _sourceData.Clear();
             _sourceErrors.Clear();
             _settingsViews.Clear();
+            _settingsWritable = false;
             _uiState.Clear();
             foreach (var pair in initialUiState)
             {
@@ -425,17 +421,14 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
 
         try
         {
-            // 第 3 项精修：文档声明了 settingsNamespace 却没有 settings_bridge 时，按 describe 结果自动挂载。
-            var effectiveDocument = await ApplyAutoSettingsBridgeAsync(document, ct).ConfigureAwait(false) ?? document;
+            await EnsureSettingsBridgeViewsAsync(document, ct).ConfigureAwait(false);
 
-            await EnsureSettingsBridgeViewsAsync(effectiveDocument, ct).ConfigureAwait(false);
-
-            var autoLoadIds = (effectiveDocument.Sources ?? [])
+            var autoLoadIds = (document.Sources ?? [])
                 .Where(source => source.AutoLoad)
                 .Select(source => source.Id)
                 .ToArray();
             await RefreshSourcesCoreAsync(autoLoadIds, ct).ConfigureAwait(false);
-            StartTimers(effectiveDocument);
+            StartTimers(document);
             StartProbe(document);
         }
         finally
@@ -1429,132 +1422,6 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
         }
     }
 
-    /// <summary>
-    /// 第 3 项精修：文档声明了 <see cref="PluginSduiDocument.SettingsNamespace"/> 但全文没有
-    /// <c>settings_bridge</c> 时，按 describe 快照自动补一个“设置”页签（或追加到最后一个页签）。
-    /// describe 失败、命名空间不存在或没有可配置字段时安静跳过，绝不阻断主面板。
-    /// </summary>
-    /// <returns>规范化后的文档副本；无需自动挂载时返回 <see langword="null"/>。</returns>
-    private async Task<PluginSduiDocument?> ApplyAutoSettingsBridgeAsync(
-        PluginSduiDocument document,
-        CancellationToken ct)
-    {
-        var settingsNamespace = document.SettingsNamespace?.Trim();
-        if (string.IsNullOrWhiteSpace(settingsNamespace))
-        {
-            return null;
-        }
-
-        foreach (var tab in document.Tabs ?? [])
-        {
-            foreach (var block in tab.Blocks ?? [])
-            {
-                if (string.Equals(block.Type, SduiBlockTypes.SettingsBridge, StringComparison.Ordinal))
-                {
-                    // 文档已自行声明配置桥，尊重原作者布局，不自动挂载。
-                    return null;
-                }
-            }
-        }
-
-        Outcome<SettingsDescribeSnapshotView> describe;
-        try
-        {
-            describe = await _gateway.DescribeSettingsAsync(ct).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            _ = ex;
-            return null;
-        }
-
-        if (!describe.IsOk || describe.Value is null)
-        {
-            return null;
-        }
-
-        var view = describe.Value.Namespaces?.FirstOrDefault(candidate =>
-            string.Equals(candidate.Namespace, settingsNamespace, StringComparison.Ordinal));
-        if (view is null)
-        {
-            return null;
-        }
-
-        var fields = PluginSettingsSchemaParser.ParseFields(view, profileWritable: true, preferredLocale: "zh");
-        if (fields.Count == 0)
-        {
-            return null;
-        }
-
-        lock (_stateLock)
-        {
-            _settingsViews[settingsNamespace!] = view;
-        }
-
-        var tabs = (document.Tabs ?? []).ToList();
-        var bridgeBlock = new SduiBlockSpec
-        {
-            Type = SduiBlockTypes.SettingsBridge,
-            Title = AutoSettingsTabLabel,
-            Namespace = settingsNamespace,
-        };
-
-        if (tabs.Count < PluginSduiValidator.MaxTabs)
-        {
-            var tabId = AutoSettingsTabId;
-            var suffix = 1;
-            while (tabs.Any(candidate => string.Equals(candidate.Id, tabId, StringComparison.Ordinal)))
-            {
-                tabId = $"{AutoSettingsTabId}_{suffix++}";
-            }
-
-            tabs.Add(new SduiTabSpec
-            {
-                Id = tabId,
-                Label = AutoSettingsTabLabel,
-                Blocks = [bridgeBlock],
-            });
-        }
-        else
-        {
-            // 页签已达上限：追加到最后一个页签末尾，保持激活页签与既有布局不变。
-            var last = tabs[^1];
-            tabs[^1] = new SduiTabSpec
-            {
-                Id = last.Id,
-                Label = last.Label,
-                Blocks = [.. (last.Blocks ?? []), bridgeBlock],
-            };
-        }
-
-        var normalized = new PluginSduiDocument
-        {
-            SchemaVersion = document.SchemaVersion,
-            PluginPackage = document.PluginPackage,
-            PluginVersion = document.PluginVersion,
-            Title = document.Title,
-            Subtitle = document.Subtitle,
-            SettingsNamespace = document.SettingsNamespace,
-            Sources = document.Sources,
-            InitialUiState = document.InitialUiState,
-            Tabs = tabs,
-            Actions = document.Actions,
-        };
-
-        var tabOptions = tabs.Select(tab => new SduiTabOption(tab.Id, tab.Label)).ToArray();
-        lock (_stateLock)
-        {
-            _document = normalized;
-        }
-
-        UpdateState(current => current with { Tabs = tabOptions });
-        return normalized;
-    }
-
     private async Task EnsureSettingsBridgeViewsAsync(PluginSduiDocument document, CancellationToken ct)
     {
         var namespaces = new HashSet<string>(StringComparer.Ordinal);
@@ -1607,6 +1474,8 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
 
         lock (_stateLock)
         {
+            // 与详情页一致：字段可写性取 describe 快照的真实 Writable，绝不硬编码。
+            _settingsWritable = describe.Value.Writable;
             foreach (var candidate in pending)
             {
                 var view = describe.Value.Namespaces?.FirstOrDefault(item =>
@@ -1750,6 +1619,7 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
 
         lock (_stateLock)
         {
+            _settingsWritable = describe.Value.Writable;
             _settingsViews[settingsNamespace!] = view;
             _sourceData[source.Id] = BuildSettingsSourceData(view);
             _sourceErrors.Remove(source.Id);
@@ -1852,6 +1722,7 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
         Dictionary<string, JsonElement> uiState;
         Dictionary<string, string> errors;
         Dictionary<string, SettingsNamespaceView> settingsViews;
+        bool settingsWritable;
         SduiActionResultRenderItem? lastActionResult;
         lock (_stateLock)
         {
@@ -1861,6 +1732,7 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
             uiState = new Dictionary<string, JsonElement>(_uiState, StringComparer.Ordinal);
             errors = new Dictionary<string, string>(_sourceErrors, StringComparer.Ordinal);
             settingsViews = new Dictionary<string, SettingsNamespaceView>(_settingsViews, StringComparer.Ordinal);
+            settingsWritable = _settingsWritable;
             lastActionResult = _lastActionResult;
         }
 
@@ -1929,7 +1801,7 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
         {
             foreach (var block in blocks)
             {
-                items.AddRange(BuildBlockItems(block, context, settingsViews, document));
+                items.AddRange(BuildBlockItems(block, context, settingsViews, document, settingsWritable));
             }
         }
 
@@ -1940,7 +1812,8 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
         SduiBlockSpec block,
         SduiEvalContext context,
         IReadOnlyDictionary<string, SettingsNamespaceView> settingsViews,
-        PluginSduiDocument document)
+        PluginSduiDocument document,
+        bool settingsWritable)
     {
         if (!PluginSduiEvaluator.EvaluateCondition(block.VisibleWhen, context))
         {
@@ -1976,7 +1849,7 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
                     block.Url ?? string.Empty)];
 
             case SduiBlockTypes.SettingsBridge:
-                return BuildSettingsBridge(block, document, settingsViews);
+                return BuildSettingsBridge(block, document, settingsViews, settingsWritable);
 
             default:
                 return [];
@@ -2096,7 +1969,8 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
     private static List<SduiRenderItem> BuildSettingsBridge(
         SduiBlockSpec block,
         PluginSduiDocument document,
-        IReadOnlyDictionary<string, SettingsNamespaceView> settingsViews)
+        IReadOnlyDictionary<string, SettingsNamespaceView> settingsViews,
+        bool settingsWritable)
     {
         var settingsNamespace = !string.IsNullOrWhiteSpace(block.Namespace)
             ? block.Namespace!.Trim()
@@ -2114,7 +1988,10 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
 
         if (settingsViews.TryGetValue(settingsNamespace!, out var view))
         {
-            var fields = PluginSettingsSchemaParser.ParseFields(view, profileWritable: true, preferredLocale: "zh");
+            var fields = PluginSettingsSchemaParser.ParseFields(
+                view,
+                profileWritable: settingsWritable,
+                preferredLocale: "zh");
             foreach (var field in fields)
             {
                 items.Add(new SduiSettingsBridgeFieldRenderItem(settingsNamespace!, field));

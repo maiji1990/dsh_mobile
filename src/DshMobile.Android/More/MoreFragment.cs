@@ -52,8 +52,15 @@ public sealed class MoreFragment : Fragment, ITabRoot, HostQuickControlBottomShe
     private View _rowRuntime = null!;
     private View _rowAppearance = null!;
     private MaterialSwitch _warmupSwitch = null!;
+    private View _rowWebUiCompat = null!;
+    private MaterialSwitch _webUiCompatSwitch = null!;
+    private View _rowOpenWebUi = null!;
+    private View _openWebUiDivider = null!;
     private View _developerDivider = null!;
     private View _rowDeveloper = null!;
+
+    /// <summary>程序化同步兼容模式开关时抑制 CheckedChange，避免误触发二次确认弹窗。</summary>
+    private bool _syncingWebUiCompatSwitch;
 
     private int _versionTaps;
     private Toast? _toast;
@@ -92,6 +99,25 @@ public sealed class MoreFragment : Fragment, ITabRoot, HostQuickControlBottomShe
         var rowPlugins = view.FindViewById(Resource.Id.more_row_plugins)!;
         Rows.BindNavRow(rowPlugins, Resource.Drawable.ic_extension, GetString(Resource.String.more_plugins),
             subtitle: null, onClick: () => Open(typeof(PluginsActivity)));
+
+        // 完整 WebUI 兼容模式：开关状态与 UiPrefs 同步，用户拨动时统一走安全确认与重启流程。
+        _rowWebUiCompat = view.FindViewById(Resource.Id.more_row_webui_compat)!;
+        _webUiCompatSwitch = Rows.BindSwitchRow(
+            _rowWebUiCompat,
+            Resource.Drawable.ic_open_in_new,
+            GetString(Resource.String.more_webui_compat),
+            GetString(Resource.String.more_webui_compat_sub),
+            UiPrefs.FullWebUiCompatEnabled(ctx),
+            OnWebUiCompatSwitchChanged);
+
+        _rowOpenWebUi = view.FindViewById(Resource.Id.more_row_open_webui)!;
+        Rows.BindNavRow(
+            _rowOpenWebUi,
+            Resource.Drawable.ic_open_in_new,
+            GetString(Resource.String.more_open_webui),
+            subtitle: null,
+            onClick: OpenLocalWebUi);
+        _openWebUiDivider = view.FindViewById(Resource.Id.more_open_webui_divider)!;
 
         _rowAutomation = view.FindViewById(Resource.Id.more_row_automation)!;
         Rows.BindNavRow(_rowAutomation, Resource.Drawable.ic_phone, GetString(Resource.String.more_automation),
@@ -169,6 +195,7 @@ public sealed class MoreFragment : Fragment, ITabRoot, HostQuickControlBottomShe
         if (IsAdded && View is not null)
         {
             _warmupSwitch.Checked = UiPrefs.EagerWarmupEnabled(RequireContext());
+            SyncWebUiCompatSwitch();
             Render();
         }
     }
@@ -273,6 +300,7 @@ public sealed class MoreFragment : Fragment, ITabRoot, HostQuickControlBottomShe
             Rows.BadgeTone.Neutral);
 
         RenderAppearance(ctx);
+        RenderWebUiCompatSection(busy);
 
         var devVisible = UiPrefs.DeveloperEnabled(ctx) ? ViewStates.Visible : ViewStates.Gone;
         _developerDivider.Visibility = devVisible;
@@ -292,6 +320,87 @@ public sealed class MoreFragment : Fragment, ITabRoot, HostQuickControlBottomShe
             _rowAppearance.FindViewById<TextView>(Resource.Id.row_trailing_badge)!,
             GetString(modeRes),
             Rows.BadgeTone.Neutral);
+    }
+
+    /// <summary>
+    /// 渲染完整 WebUI 兼容模式开关与「打开完整 WebUI」快捷入口：
+    /// 宿主忙碌时禁用开关防重入；入口行与分隔线仅在兼容模式已开启且宿主就绪时同步显示。
+    /// </summary>
+    private void RenderWebUiCompatSection(bool busy)
+    {
+        SyncWebUiCompatSwitch();
+        _webUiCompatSwitch.Enabled = !busy;
+        Rows.SetRowEnabled(_rowWebUiCompat, !busy);
+
+        var canOpen = _bridge.CanOpenLocalWebUiPortal;
+        var visibility = canOpen ? ViewStates.Visible : ViewStates.Gone;
+        _rowOpenWebUi.Visibility = visibility;
+        _openWebUiDivider.Visibility = visibility;
+        Rows.SetRowEnabled(_rowOpenWebUi, canOpen && !busy);
+    }
+
+    /// <summary>
+    /// 用户手动拨动兼容模式开关：先恢复真实偏好对应的视觉状态，再走安全二次确认；
+    /// 取消确认不会留下「假开启」，确认后才由回调同步并重启 DSH。
+    /// </summary>
+    private void OnWebUiCompatSwitchChanged(bool enabled)
+    {
+        if (_syncingWebUiCompatSwitch)
+        {
+            return;
+        }
+
+        var ctx = RequireContext();
+        var actualEnabled = UiPrefs.FullWebUiCompatEnabled(ctx);
+        if (actualEnabled == enabled)
+        {
+            return;
+        }
+
+        if (_bridge.IsBusy)
+        {
+            SyncWebUiCompatSwitch();
+            return;
+        }
+
+        PluginBrowserDialogs.ConfirmToggleFullWebUiCompat(
+            ctx,
+            View,
+            _bridge,
+            enabled,
+            restartHostAsync: async () => await _bridge.RunRestartForPluginsAsync(CancellationToken.None),
+            onPreferenceChanged: () =>
+            {
+                SyncWebUiCompatSwitch();
+                ScheduleRender();
+            });
+
+        // 确认框取消或等待确认期间，开关视觉必须回到真实偏好；确认后再由回调同步。
+        SyncWebUiCompatSwitch();
+    }
+
+    /// <summary>静默同步开关到持久化偏好，避免代码同步 Checked 时再次触发确认弹窗。</summary>
+    private void SyncWebUiCompatSwitch()
+    {
+        if (_webUiCompatSwitch is null)
+        {
+            return;
+        }
+
+        _syncingWebUiCompatSwitch = true;
+        try
+        {
+            _webUiCompatSwitch.Checked = UiPrefs.FullWebUiCompatEnabled(RequireContext());
+        }
+        finally
+        {
+            _syncingWebUiCompatSwitch = false;
+        }
+    }
+
+    private void OpenLocalWebUi()
+    {
+        PluginBrowserDialogs.ConfirmAndOpenLocalWebUi(RequireContext(), View, _bridge);
     }
 
     private void RenderInboxEntry(InboxUiState inbox)

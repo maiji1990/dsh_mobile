@@ -2,6 +2,7 @@
 
 - **状态**：Accepted（2026-11-27）
 - **修订**：修订 [ADR-0033](0033-native-agent-client.md) 决策 4（将插件原生体验由 L0/L1 演进为 L0+L1+受控官方 L2，并新增显式按需的完整 WebUI 兼容路径），同时完整保留 ADR-0033 决策 2（全仓零业务 WebView）与决策 3（AOT/Trim 安全、纯托管 `DshMobile.Agent`）。
+- **P0 收口修订**：2026-12-02，见文末[修订（2026-12-02，P0 收口）](#修订2026-12-02p0-收口)；仅收敛入口与容器，不改变本 ADR 的能力边界与门禁。
 
 ---
 
@@ -44,6 +45,32 @@
     - 仅在用户通过**明确安全二次确认弹窗**（说明仅限本机 `127.0.0.1` 回环、临时将本次启动的 launch token 经浏览 Intent 交由系统浏览器换取 Cookie，停止 DSH 或切回精简模式后令牌立即失效）后，通过 `Intent.ActionView` + `CategoryBrowsable` 打开；
     - 绝不将带 token 的 URI 写入日志、剪贴板或持久化存储；
     - App 内永久保持零业务 WebView（`NoBusinessWebViewGateTests` 全链路不放宽）。
+
+---
+
+## 修订（2026-12-02，P0 收口）
+
+本节修正决策 2 / 决策 3 的**入口与容器落地方式**，不改变“仅消费官方 `settings/*`”“零业务 WebView”“全 XML”等红线。
+
+### 决策 2 修订：配置容器收敛为「详情页单行入口 + 独立全 XML 配置页」
+
+- 详情页（`fragment_plugin_detail.xml` / `PluginDetailFragment`）**仅保留单行紧凑配置入口**：展示「实时配置 · N 项 · 可热生效/只读」摘要与跳转动作，不再承载字段表单。
+- 完整字段编辑与「恢复默认（全部 / 保留密钥）」表单统一收敛至独立全 XML 页面 `PluginConfigActivity`（布局 `activity_plugin_config.xml`），复用既有 `PluginConfigAdapter` 与字段项布局；由此消除长表单挤占详情页首屏与 README 的问题（对应 `PLUGIN_UI_STATUS` D7）。
+- SDUI 面板**去掉自动挂载的 `settings_bridge` 设置页签**：仅在插件清单显式声明该区块时才渲染配置视图，避免同一张表单在详情页与面板两处容器漂移（对应 D3）。
+- 修复面板配置字段的 `Writable` 透传：以 `settings/describe` 快照的真实可写状态驱动字段可编辑性，不再硬编码 `true`，与详情页/配置页保持一致；命名空间只读时面板不得渲染成可编辑。
+
+### 决策 3 修订：浏览器兼容入口收敛到「更多」页
+
+- 「完整 WebUI 与页面插件兼容模式」开关，以及就绪后的「在浏览器中打开完整 WebUI」快捷入口，统一收敛到「更多」页（`fragment_more.xml` / `MoreFragment`），开关状态与 `UiPrefs` 同步、仍需二次确认与重启 DSH。
+- **移除插件目录顶栏重复菜单项**（`plugins_toolbar.xml` 中兼容模式开关与打开 WebUI 两项），避免同一全局开关出现在“每个插件的属性”位置。
+- 插件详情页原引导大卡片**降级为单行跳转提示入口**：未开启/未就绪时跳回「更多」设置，已就绪时直接走既有安全二次确认并打开系统浏览器。
+- 插件列表卡片的提示徽标**保留**，仅用于发现性，不承担开关或打开动作。
+
+### 真机验收（2026-12-02）
+
+- Xiaomi `M2007J1SC` / LineageOS / Android 17（API 37）首轮真机实测通过本节 S0 三项：`MoreFragment` 仅保留 1 个兼容模式开关（无「打开 WebUI」直连入口）、插件页工具栏 3 个按钮且无重复兼容模式菜单项、详情页 `实时配置 · 27 项 · 可热生效` 单行入口 → 独立 `PluginConfigActivity`（首屏 `EditText` 计数 0）→ Back 返回详情页。
+- 证据：[2026-12-02 S0 + Live SDUI 真机报告](../migration/parity/2026-12-02-M2007J1SC-A17-s0-and-live-sdui-0047.md) 的 E1a / E1b / E1c；截图目录 `artifacts/screenshots/live-sdui-2026-12-02/`（`01-more-webui-compat.*`、`01b-plugins-menu.xml`、`02-detail-config-entry.*`、`03-plugin-config-page.*`、`03b-back-to-detail.xml`）。
+- 说明：E1 系列采集于首轮 `09:44` 旁装 APK；此后仅 SDUI Live 路径有代码改动，S0 页面未再变更。
 
 ---
 
