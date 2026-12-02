@@ -240,7 +240,7 @@ public sealed class PluginsViewModel : IPluginsActions, IAsyncDisposable
 
     public void SetActiveTab(PluginTabMode tab)
     {
-        PluginsUiState? snapshot = null;
+        PluginsUiState? snapshot;
         lock (_stateLock)
         {
             if (_state.ActiveTab == tab) return;
@@ -265,7 +265,7 @@ public sealed class PluginsViewModel : IPluginsActions, IAsyncDisposable
     public void SetCatalogQuery(string? query)
     {
         var normalized = query ?? string.Empty;
-        PluginsUiState? snapshot = null;
+        PluginsUiState? snapshot;
         lock (_stateLock)
         {
             if (string.Equals(_state.CatalogQuery, normalized, StringComparison.Ordinal)) return;
@@ -370,7 +370,7 @@ public sealed class PluginsViewModel : IPluginsActions, IAsyncDisposable
                               ? null
                               : SecretRedactor.RedactAndTruncate(result.DiagnosticWarning!, 240);
 
-            PluginsUiState? updatedSnapshot = null;
+            PluginsUiState? updatedSnapshot;
             lock (_stateLock)
             {
                 if (requestSequence != _catalogSearchSequence) return;
@@ -420,7 +420,7 @@ public sealed class PluginsViewModel : IPluginsActions, IAsyncDisposable
                 (s => s with
                  {
                      IsMutating = false,
-                     FailureCode = DshFailureCode.InvalidState.ToString(),
+                     FailureCode = nameof(DshFailureCode.InvalidState),
                      DiagnosticSummary = "plugin.invalid_package_spec",
                      StatusKey = null
                  }
@@ -471,7 +471,7 @@ public sealed class PluginsViewModel : IPluginsActions, IAsyncDisposable
                 (s => s with
                  {
                      IsMutating = false,
-                     FailureCode = DshFailureCode.InvalidState.ToString(),
+                     FailureCode = nameof(DshFailureCode.InvalidState),
                      DiagnosticSummary = "plugin.invalid_package_name",
                      StatusKey = null
                  }
@@ -527,7 +527,7 @@ public sealed class PluginsViewModel : IPluginsActions, IAsyncDisposable
                 (s => s with
                  {
                      IsMutating = false,
-                     FailureCode = DshFailureCode.InvalidState.ToString(),
+                     FailureCode = nameof(DshFailureCode.InvalidState),
                      DiagnosticSummary = "plugin.protected_entry",
                      StatusKey = null
                  }
@@ -606,7 +606,7 @@ public sealed class PluginsViewModel : IPluginsActions, IAsyncDisposable
                      IsCheckingUpdates = false,
                      UpdatableCount = 0,
                      UpdateCheckStatusKey = null,
-                     UpdateCheckFailureCode = DshFailureCode.Unsupported.ToString(),
+                     UpdateCheckFailureCode = nameof(DshFailureCode.Unsupported),
                      UpdateCheckDiagnostic = "plugins.update_check_unavailable"
                  }
                 );
@@ -725,7 +725,7 @@ public sealed class PluginsViewModel : IPluginsActions, IAsyncDisposable
                  {
                      IsCheckingUpdates = false,
                      UpdateCheckStatusKey = null,
-                     UpdateCheckFailureCode = DshFailureCode.TransportLost.ToString(),
+                     UpdateCheckFailureCode = nameof(DshFailureCode.TransportLost),
                      UpdateCheckDiagnostic = diagnostic
                  }
                 );
@@ -760,7 +760,7 @@ public sealed class PluginsViewModel : IPluginsActions, IAsyncDisposable
             PublishState
                 (s => s with
                  {
-                     FailureCode = DshFailureCode.InvalidState.ToString(),
+                     FailureCode = nameof(DshFailureCode.InvalidState),
                      DiagnosticSummary = "plugin.invalid_upgrade_spec",
                      StatusKey = null
                  }
@@ -784,7 +784,7 @@ public sealed class PluginsViewModel : IPluginsActions, IAsyncDisposable
             PublishState
                 (s => s with
                  {
-                     FailureCode = DshFailureCode.InvalidState.ToString(),
+                     FailureCode = nameof(DshFailureCode.InvalidState),
                      DiagnosticSummary = "plugin.upgrade_requires_dsh_layer",
                      StatusKey = null
                  }
@@ -939,7 +939,7 @@ public sealed class PluginsViewModel : IPluginsActions, IAsyncDisposable
                          IsHostReady = true,
                          CanListPlugins = false,
                          RequiresDshRestart = _service.RequiresDshRestart,
-                         FailureCode = DshFailureCode.Unsupported.ToString(),
+                         FailureCode = nameof(DshFailureCode.Unsupported),
                          DiagnosticSummary = "plugins.unsupported"
                      }
                     );

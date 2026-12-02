@@ -53,7 +53,7 @@ public sealed class CredentialsFragment : Fragment
             var id = e.Item?.ItemId ?? 0;
             if (id == ResourceConstant.Id.credentials_menu_add)
                 ShowCredentialInputDialog(null);
-            else if (id == ResourceConstant.Id.credentials_menu_refresh) _ = RefreshWhenReadyAsync();
+            else if (id == ResourceConstant.Id.credentials_menu_refresh)  RefreshWhenReadyAsync();
         };
 
         _progress = view.FindViewById<LinearProgressIndicator>(ResourceConstant.Id.credentials_progress)!;

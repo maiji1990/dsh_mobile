@@ -176,7 +176,7 @@ public sealed class PluginDetailViewModel : IAsyncDisposable
                 (s => s with
                  {
                      IsLoading = false,
-                     FailureCode = DshFailureCode.InvalidState.ToString(),
+                     FailureCode = nameof(DshFailureCode.InvalidState),
                      FeedbackDiagnostic = "plugin_detail.missing_target"
                  }
                 );
@@ -228,7 +228,7 @@ public sealed class PluginDetailViewModel : IAsyncDisposable
                 (s => s with
                  {
                      IsLoading = false,
-                     FailureCode = DshFailureCode.InvalidState.ToString(),
+                     FailureCode = nameof(DshFailureCode.InvalidState),
                      FeedbackDiagnostic = "plugins.invalid_package_name"
                  }
                 );
@@ -276,7 +276,7 @@ public sealed class PluginDetailViewModel : IAsyncDisposable
             PublishState
                 (s => s with
                  {
-                     FailureCode = DshFailureCode.InvalidState.ToString(),
+                     FailureCode = nameof(DshFailureCode.InvalidState),
                      StatusKey = null,
                      FeedbackDiagnostic = errorKey ?? "settings.invalid_value"
                  }
@@ -311,7 +311,7 @@ public sealed class PluginDetailViewModel : IAsyncDisposable
                 PublishState
                     (s => s with
                      {
-                         FailureCode = DshFailureCode.Unsupported.ToString(),
+                         FailureCode = nameof(DshFailureCode.Unsupported),
                          StatusKey = null,
                          FeedbackDiagnostic = "settings.not_writable"
                      }
@@ -375,7 +375,7 @@ public sealed class PluginDetailViewModel : IAsyncDisposable
                 PublishState
                     (s => s with
                      {
-                         FailureCode = DshFailureCode.Unsupported.ToString(),
+                         FailureCode = nameof(DshFailureCode.Unsupported),
                          StatusKey = null,
                          FeedbackDiagnostic = "settings.not_writable"
                      }
@@ -435,7 +435,7 @@ public sealed class PluginDetailViewModel : IAsyncDisposable
                 PublishState
                     (s => s with
                      {
-                         FailureCode = DshFailureCode.Unsupported.ToString(),
+                         FailureCode = nameof(DshFailureCode.Unsupported),
                          StatusKey = null,
                          FeedbackDiagnostic = "settings.not_writable"
                      }
@@ -538,7 +538,7 @@ public sealed class PluginDetailViewModel : IAsyncDisposable
                 PublishState
                     (s => s with
                      {
-                         FailureCode = DshFailureCode.InvalidState.ToString(),
+                         FailureCode = nameof(DshFailureCode.InvalidState),
                          FeedbackDiagnostic = current.IsTrimmedByNativeMode
                                                   ? "plugin.trimmed_by_native_mode"
                                                   : "plugin.toggle_unavailable"
@@ -626,7 +626,7 @@ public sealed class PluginDetailViewModel : IAsyncDisposable
                 PublishState
                     (s => s with
                      {
-                         FailureCode = DshFailureCode.InvalidState.ToString(),
+                         FailureCode = nameof(DshFailureCode.InvalidState),
                          FeedbackDiagnostic = "plugin.uninstall_unavailable"
                      }
                     );
@@ -673,7 +673,7 @@ public sealed class PluginDetailViewModel : IAsyncDisposable
                 PublishState
                     (s => s with
                      {
-                         FailureCode = DshFailureCode.InvalidState.ToString(),
+                         FailureCode = nameof(DshFailureCode.InvalidState),
                          FeedbackDiagnostic = "plugin.upgrade_unavailable"
                      }
                     );
@@ -793,7 +793,7 @@ public sealed class PluginDetailViewModel : IAsyncDisposable
                      RequiresDshRestart = _inventoryService.RequiresDshRestart,
                      IsFullWebUiCompatEnabled = _inventoryService.IsFullWebUiCompatEnabled,
                      FailureCode = invOutcome.IsOk
-                                       ? DshFailureCode.InvalidState.ToString()
+                                       ? nameof(DshFailureCode.InvalidState)
                                        : invOutcome.Error!.Code.ToString(),
                      FeedbackDiagnostic = invOutcome.IsOk
                                               ? "plugin_detail.not_found"
@@ -1249,7 +1249,7 @@ public sealed class PluginDetailViewModel : IAsyncDisposable
                      SettingsRevision = refreshed.Revision ?? s.SettingsRevision,
                      ConfigFields = refreshed.HasSettings ? refreshed.Fields : s.ConfigFields,
                      SecretSlots = refreshed.HasSettings ? refreshed.Secrets : s.SecretSlots,
-                     FailureCode = DshFailureCode.SettingsConflict.ToString(),
+                     FailureCode = nameof(DshFailureCode.SettingsConflict),
                      StatusKey = "plugin_detail.status.config_conflict_refreshed",
                      FeedbackDiagnostic = failure.DiagnosticKey
                  }

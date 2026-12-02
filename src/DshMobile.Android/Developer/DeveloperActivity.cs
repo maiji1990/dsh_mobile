@@ -198,7 +198,7 @@ public sealed class DeveloperActivity : DshActivity
         var channels = ReleaseEndpoints.Channels.ToArray();
         new MaterialAlertDialogBuilder(this)
            .SetTitle(ResourceConstant.String.dev_update_choose)!
-           .SetItems(channels, (_, e) => _ = _bridge.RunUpdateCheckAsync(channels[e.Which]))
+           .SetItems(channels, (_, e) =>  _bridge.RunUpdateCheckAsync(channels[e.Which]))
            .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })
            .Show();
     }

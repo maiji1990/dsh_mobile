@@ -228,7 +228,7 @@ public static class ChatDisplayFormatter
         else
             headerLabel = $"{fallbackPrefix} · {shortTool}";
 
-        string? summaryLine = null;
+        string? summaryLine;
         if (!string.IsNullOrWhiteSpace(command))
             summaryLine = $"$ {ToSingleLine(command, 140)}";
         else if (!string.IsNullOrWhiteSpace(path))

@@ -220,7 +220,7 @@ public sealed class SessionsViewModel : ISessionsActions, IAsyncDisposable
                          CanListSessions = false,
                          CanCancelSession = caps.CancelSession,
                          CanArchiveSessions = caps.ArchiveSessions,
-                         FailureCode = DshFailureCode.Unsupported.ToString()
+                         FailureCode = nameof(DshFailureCode.Unsupported)
                      }
                     );
                 return;
@@ -404,7 +404,7 @@ public sealed class SessionsViewModel : ISessionsActions, IAsyncDisposable
             return Outcome<Unit>.Fail(DshFailureCode.InvalidState, "session_cancel.missing_id");
         if (!_gateway.Capabilities.CancelSession)
         {
-            PublishState(s => s with { FailureCode = DshFailureCode.Unsupported.ToString() });
+            PublishState(s => s with { FailureCode = nameof(DshFailureCode.Unsupported) });
             return Outcome<Unit>.Fail(DshFailureCode.Unsupported, "session_cancel.unsupported");
         }
 
@@ -431,7 +431,7 @@ public sealed class SessionsViewModel : ISessionsActions, IAsyncDisposable
         var current = State;
         if (!current.CanArchiveSessions && !_gateway.Capabilities.ArchiveSessions)
         {
-            PublishState(s => s with { FailureCode = DshFailureCode.Unsupported.ToString() });
+            PublishState(s => s with { FailureCode = nameof(DshFailureCode.Unsupported) });
             return Outcome<bool>.Fail(DshFailureCode.Unsupported, "session_archive.unsupported");
         }
 
@@ -486,7 +486,7 @@ public sealed class SessionsViewModel : ISessionsActions, IAsyncDisposable
         var current = State;
         if (!current.CanArchiveSessions && !_gateway.Capabilities.ArchiveSessions)
         {
-            PublishState(s => s with { FailureCode = DshFailureCode.Unsupported.ToString() });
+            PublishState(s => s with { FailureCode = nameof(DshFailureCode.Unsupported) });
             return Outcome<bool>.Fail(DshFailureCode.Unsupported, "session_unarchive.unsupported");
         }
 

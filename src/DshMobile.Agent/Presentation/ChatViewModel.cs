@@ -222,7 +222,7 @@ public sealed class ChatViewModel : IChatActions, IAsyncDisposable
         var current = State;
         if (!current.IsConnected || !current.Capabilities.Prompt)
         {
-            PublishState(s => s with { FailureCode = DshFailureCode.Unavailable.ToString() });
+            PublishState(s => s with { FailureCode = nameof(DshFailureCode.Unavailable) });
             return;
         }
 
@@ -297,7 +297,7 @@ public sealed class ChatViewModel : IChatActions, IAsyncDisposable
         var current = State;
         if (!current.IsConnected || !current.Capabilities.SlashCommands)
         {
-            PublishState(s => s with { FailureCode = DshFailureCode.Unsupported.ToString() });
+            PublishState(s => s with { FailureCode = nameof(DshFailureCode.Unsupported) });
             return;
         }
 
@@ -364,7 +364,7 @@ public sealed class ChatViewModel : IChatActions, IAsyncDisposable
         var current = State;
         if (!current.IsConnected || !current.Capabilities.CancelSession)
         {
-            PublishState(s => s with { FailureCode = DshFailureCode.Unsupported.ToString() });
+            PublishState(s => s with { FailureCode = nameof(DshFailureCode.Unsupported) });
             return;
         }
 
@@ -450,7 +450,7 @@ public sealed class ChatViewModel : IChatActions, IAsyncDisposable
         var current = State;
         if (!current.IsConnected || !current.Capabilities.SwitchModelInSession)
         {
-            PublishState(s => s with { FailureCode = DshFailureCode.Unsupported.ToString() });
+            PublishState(s => s with { FailureCode = nameof(DshFailureCode.Unsupported) });
             return;
         }
 
@@ -487,7 +487,7 @@ public sealed class ChatViewModel : IChatActions, IAsyncDisposable
         var current = State;
         if (!current.IsConnected || !current.Capabilities.SwitchModelInSession)
         {
-            PublishState(s => s with { FailureCode = DshFailureCode.Unsupported.ToString() });
+            PublishState(s => s with { FailureCode = nameof(DshFailureCode.Unsupported) });
             return;
         }
 
@@ -577,7 +577,7 @@ public sealed class ChatViewModel : IChatActions, IAsyncDisposable
             return Outcome<bool>.Fail(DshFailureCode.InvalidState, "chat_archive.no_active_session");
         if (!current.IsConnected || (!current.Capabilities.ArchiveSessions && !_gateway.Capabilities.ArchiveSessions))
         {
-            PublishState(s => s with { FailureCode = DshFailureCode.Unsupported.ToString() });
+            PublishState(s => s with { FailureCode = nameof(DshFailureCode.Unsupported) });
             return Outcome<bool>.Fail(DshFailureCode.Unsupported, "chat_archive.unsupported");
         }
 
@@ -608,7 +608,7 @@ public sealed class ChatViewModel : IChatActions, IAsyncDisposable
             return Outcome<bool>.Fail(DshFailureCode.InvalidState, "chat_unarchive.no_active_session");
         if (!current.IsConnected || (!current.Capabilities.ArchiveSessions && !_gateway.Capabilities.ArchiveSessions))
         {
-            PublishState(s => s with { FailureCode = DshFailureCode.Unsupported.ToString() });
+            PublishState(s => s with { FailureCode = nameof(DshFailureCode.Unsupported) });
             return Outcome<bool>.Fail(DshFailureCode.Unsupported, "chat_unarchive.unsupported");
         }
 
@@ -1201,7 +1201,7 @@ public sealed class ChatViewModel : IChatActions, IAsyncDisposable
                                   IsReconciling = false,
                                   IsSending = false,
                                   StatusKey = "chat.status.session_removed",
-                                  FailureCode = DshFailureCode.SessionNotFound.ToString(),
+                                  FailureCode = nameof(DshFailureCode.SessionNotFound),
                                   PendingRequests = []
                               }
                               : s

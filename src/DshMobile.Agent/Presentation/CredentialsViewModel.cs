@@ -123,7 +123,7 @@ public sealed class CredentialsViewModel : ICredentialActions, IAsyncDisposable
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         if (string.IsNullOrWhiteSpace(credentialRef) || string.IsNullOrWhiteSpace(rawValue))
         {
-            PublishState(s => s with { FailureCode = DshFailureCode.InvalidState.ToString() });
+            PublishState(s => s with { FailureCode = nameof(DshFailureCode.InvalidState) });
             return;
         }
 
@@ -131,7 +131,7 @@ public sealed class CredentialsViewModel : ICredentialActions, IAsyncDisposable
         var secret = rawValue.Trim();
         if (!RemoteDshGatewayClient.IsValidCredentialRef(trimmedRef))
         {
-            PublishState(s => s with { FailureCode = DshFailureCode.InvalidState.ToString() });
+            PublishState(s => s with { FailureCode = nameof(DshFailureCode.InvalidState) });
             return;
         }
 
@@ -181,7 +181,7 @@ public sealed class CredentialsViewModel : ICredentialActions, IAsyncDisposable
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         if (string.IsNullOrWhiteSpace(credentialRef))
         {
-            PublishState(s => s with { FailureCode = DshFailureCode.InvalidState.ToString() });
+            PublishState(s => s with { FailureCode = nameof(DshFailureCode.InvalidState) });
             return;
         }
 

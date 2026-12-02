@@ -441,7 +441,7 @@ internal sealed class PluginSduiActivity : AppCompatActivity, IPluginSduiAdapter
         _toolbar.NavigationClick += (_, _) => Finish();
         _toolbar.MenuItemClick += (_, args) =>
         {
-            if (args.Item?.ItemId == ResourceConstant.Id.sdui_action_refresh) _ = _viewModel.RefreshAllAsync();
+            if (args.Item?.ItemId == ResourceConstant.Id.sdui_action_refresh)  _viewModel.RefreshAllAsync();
         };
     }
 

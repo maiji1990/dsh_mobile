@@ -135,7 +135,7 @@ public sealed class BackgroundRequestNotificationCoordinator : IAsyncDisposable
             decision is not (ApprovalDecision.AllowedOnce or ApprovalDecision.Rejected))
             return false;
 
-        int? cancelNotifId = null;
+        int? cancelNotifId;
         lock (_gate)
         {
             if (!_posted.TryGetValue(eventId, out var entry) || entry.Kind != PendingRequestKind.Approval) return false;

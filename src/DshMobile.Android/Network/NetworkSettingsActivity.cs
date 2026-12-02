@@ -99,7 +99,7 @@ public sealed class NetworkSettingsActivity : DshActivity, CustomSourceBottomShe
         _auto.CheckedChange += (_, e) =>
         {
             if (_rendering) return;
-            _ = SetAutoProbeAsync(e.IsChecked);
+             SetAutoProbeAsync(e.IsChecked);
         };
         Render();
     }
@@ -196,7 +196,7 @@ public sealed class NetworkSettingsActivity : DshActivity, CustomSourceBottomShe
             toggle.CheckedChange += (_, e) =>
             {
                 if (_rendering || e.IsChecked == enabled) return;
-                _ = SetEnabledAsync(id, e.IsChecked);
+                 SetEnabledAsync(id, e.IsChecked);
             };
             delete.Click += (_, _) =>
             {

@@ -1499,7 +1499,7 @@ public sealed class FilesFragment : Fragment, ITabRoot, FileActionsBottomSheet.I
             h.Title.Text = e.Name;
             var where = _inSearch ? WhereOf(e.RelativePath) : null;
 
-            string? subtitle = null;
+            string? subtitle;
             switch (e.Kind)
             {
                 case WorkspaceEntryKind.Directory:

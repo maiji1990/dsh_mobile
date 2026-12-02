@@ -160,20 +160,20 @@ public sealed class ChatsFragment : Fragment,
         {
             var id = e.Item?.ItemId ?? 0;
             if (id == ResourceConstant.Id.chats_menu_new)
-                _ = CreateAndOpenSessionAsync();
+                 CreateAndOpenSessionAsync();
             else if (id == ResourceConstant.Id.chats_menu_search)
                 ToggleSearch();
             else if (id == ResourceConstant.Id.chats_menu_inbox)
                 OpenInboxSheet();
             else if (id == ResourceConstant.Id.chats_menu_refresh)
-                _ = RefreshIfReadyAsync();
+                 RefreshIfReadyAsync();
             else if (id == ResourceConstant.Id.chats_menu_host_control)
                 OpenHostQuickControl();
             else if (id == ResourceConstant.Id.chats_menu_remote_host)
                 StartActivity(new Intent(RequireContext(), typeof(RemoteActivity)));
             else if (id == ResourceConstant.Id.chats_menu_credentials)
                 StartActivity(new Intent(RequireContext(), typeof(CredentialsActivity)));
-            else if (id == ResourceConstant.Id.chats_menu_stop_dsh) _ = _bridge.RunStopAsync();
+            else if (id == ResourceConstant.Id.chats_menu_stop_dsh)  _bridge.RunStopAsync();
         };
 
         _hostPill = view.FindViewById<TextView>(ResourceConstant.Id.chats_host_pill)!;

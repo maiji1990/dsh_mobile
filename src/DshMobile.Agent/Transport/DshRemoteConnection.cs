@@ -193,9 +193,9 @@ public sealed class DshRemoteConnection : IAsyncDisposable
     /// </summary>
     public void RequestReconnect()
     {
-        ActiveGeneration? prevGen = null;
-        CancellationTokenSource? prevCts = null;
-        TaskCompletionSource? backoffWake = null;
+        ActiveGeneration? prevGen;
+        CancellationTokenSource? prevCts;
+        TaskCompletionSource? backoffWake;
         lock (_stateLock)
         {
             if (_state is RemoteConnectionState.Draining or RemoteConnectionState.Disposed) return;
@@ -677,7 +677,7 @@ public sealed class DshRemoteConnection : IAsyncDisposable
 
     private void InvalidateIfCurrent(ActiveGeneration stale)
     {
-        CancellationTokenSource? toCancel = null;
+        CancellationTokenSource? toCancel;
         var cleared = false;
         lock (_stateLock)
         {

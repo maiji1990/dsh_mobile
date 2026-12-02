@@ -198,7 +198,7 @@ public sealed class ProcessTable
 
     private (string? ExePath, bool ExeDeleted) ReadExe(int pid)
     {
-        string? raw = null;
+        string? raw;
         if (_readExeTarget is not null)
         {
             raw = _readExeTarget(pid);

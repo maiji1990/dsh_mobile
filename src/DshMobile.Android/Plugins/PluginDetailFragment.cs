@@ -143,7 +143,7 @@ public sealed class PluginDetailFragment : Fragment
         _toolbar.NavigationClick += (_, _) => Activity?.Finish();
         _toolbar.MenuItemClick += (_, e) =>
         {
-            if (e.Item?.ItemId == ResourceConstant.Id.plugin_detail_action_refresh) _ = LoadDetailAsync();
+            if (e.Item?.ItemId == ResourceConstant.Id.plugin_detail_action_refresh)  LoadDetailAsync();
         };
         if (!string.IsNullOrWhiteSpace(_initialTitle)) _toolbar.Title = _initialTitle;
 
