@@ -46,8 +46,8 @@ public sealed record PendingInteractionCard
 /// </summary>
 public sealed class RequestsEngine : IAsyncDisposable
 {
-    public const int MaxSettledLedgerSize = 2048;
-    public static readonly TimeSpan DefaultHoldWindow = TimeSpan.FromMilliseconds(1500);
+    private const int MaxSettledLedgerSize = 2048;
+    private static readonly TimeSpan DefaultHoldWindow = TimeSpan.FromMilliseconds(1500);
     private readonly Dictionary<string, RequestEntry> _active = new(StringComparer.Ordinal);
 
     private readonly IApprovalGateway _approvals;
@@ -160,7 +160,7 @@ public sealed class RequestsEngine : IAsyncDisposable
     public void IngestApprovalRequest(SessionKey scope, string clientId, ApprovalRequestView request)
     {
         ArgumentNullException.ThrowIfNull(request);
-        PendingInteractionCard[]? nextSnapshot = null;
+        PendingInteractionCard[]? nextSnapshot;
         lock (_gate)
         {
             if (Volatile.Read(ref _disposed) != 0 || _settledIds.Contains(request.EventId)) return;
@@ -206,7 +206,7 @@ public sealed class RequestsEngine : IAsyncDisposable
     public void IngestQuestionRequest(SessionKey scope, string clientId, UserQuestionRequestView request)
     {
         ArgumentNullException.ThrowIfNull(request);
-        PendingInteractionCard[]? nextSnapshot = null;
+        PendingInteractionCard[]? nextSnapshot;
         lock (_gate)
         {
             if (Volatile.Read(ref _disposed) != 0 || _settledIds.Contains(request.EventId)) return;
@@ -240,7 +240,7 @@ public sealed class RequestsEngine : IAsyncDisposable
     /// <summary>Starts the Hold-to-undo countdown from UI interaction (`Waiting -> Held`).</summary>
     public bool HoldApprovalDecision(string eventId, ApprovalDecision decision)
     {
-        PendingInteractionCard[]? nextSnapshot = null;
+        PendingInteractionCard[]? nextSnapshot;
         lock (_gate)
         {
             if (Volatile.Read(ref _disposed) != 0 ||
@@ -276,7 +276,7 @@ public sealed class RequestsEngine : IAsyncDisposable
     /// <summary>Cancels Hold-to-undo window cleanly; invalidates any pending timer via <c>HoldGeneration</c>.</summary>
     public bool UndoHold(string eventId)
     {
-        PendingInteractionCard[]? nextSnapshot = null;
+        PendingInteractionCard[]? nextSnapshot;
         lock (_gate)
         {
             if (!_active.TryGetValue(eventId, out var entry) ||
@@ -306,15 +306,14 @@ public sealed class RequestsEngine : IAsyncDisposable
         CancellationToken ct = default
     )
     {
-        RequestEntry entry;
         Task<Outcome<Unit>> sharedSend;
-        PendingInteractionCard[]? nextSnapshot = null;
+        PendingInteractionCard[]? nextSnapshot;
 
         lock (_gate)
         {
             if (Volatile.Read(ref _disposed) != 0 || _settledIds.Contains(eventId))
                 return Task.FromResult(Outcome<Unit>.Fail(DshFailureCode.StaleRequest, "approval.already_settled"));
-            if (!_active.TryGetValue(eventId, out entry!))
+            if (!_active.TryGetValue(eventId, out var entry))
                 return Task.FromResult(Outcome<Unit>.Fail(DshFailureCode.StaleRequest, "approval.not_found"));
             if (entry.InFlightSend is { } alreadySending) return alreadySending;
             if (entry.State is PendingRequestState.Settled or PendingRequestState.Cancelled)
@@ -343,15 +342,14 @@ public sealed class RequestsEngine : IAsyncDisposable
     )
     {
         ArgumentNullException.ThrowIfNull(answer);
-        RequestEntry entry;
         Task<Outcome<Unit>> sharedSend;
-        PendingInteractionCard[]? nextSnapshot = null;
+        PendingInteractionCard[]? nextSnapshot;
 
         lock (_gate)
         {
             if (Volatile.Read(ref _disposed) != 0 || _settledIds.Contains(eventId))
                 return Task.FromResult(Outcome<Unit>.Fail(DshFailureCode.StaleRequest, "question.already_settled"));
-            if (!_active.TryGetValue(eventId, out entry!) || entry.Kind != PendingRequestKind.UserQuestion)
+            if (!_active.TryGetValue(eventId, out var entry) || entry.Kind != PendingRequestKind.UserQuestion)
                 return Task.FromResult(Outcome<Unit>.Fail(DshFailureCode.StaleRequest, "question.not_found"));
             if (entry.InFlightSend is { } alreadySending) return alreadySending;
             if (entry.State is PendingRequestState.Settled or PendingRequestState.Cancelled)
@@ -371,7 +369,7 @@ public sealed class RequestsEngine : IAsyncDisposable
     /// <summary>Handles server cancellation (`user-question.cancelled` / approval withdrawn) immediately.</summary>
     public bool CancelRequest(string eventId)
     {
-        PendingInteractionCard[]? nextSnapshot = null;
+        PendingInteractionCard[]? nextSnapshot;
         lock (_gate)
         {
             RecordSettledLocked(eventId);
@@ -400,9 +398,7 @@ public sealed class RequestsEngine : IAsyncDisposable
         {
             foreach (var entry in _active.Values)
             {
-                if (entry.State == PendingRequestState.Held &&
-                    entry.HeldDecision is { } heldDecision &&
-                    entry.InFlightSend is null)
+                if (entry is { State: PendingRequestState.Held, HeldDecision: { } heldDecision, InFlightSend: null })
                 {
                     entry.HoldGeneration++;
                     entry.HoldTimer?.Dispose();
@@ -428,7 +424,7 @@ public sealed class RequestsEngine : IAsyncDisposable
     /// <summary>Marks non-held waiting requests as `TransportLost` without auto-approving.</summary>
     public void MarkTransportLost()
     {
-        PendingInteractionCard[]? nextSnapshot = null;
+        PendingInteractionCard[]? nextSnapshot;
         lock (_gate)
         {
             if (_active.Count == 0) return;
@@ -449,7 +445,7 @@ public sealed class RequestsEngine : IAsyncDisposable
 
     private void PromoteHeldToSendByTimer(string eventId, long expectedHoldGeneration)
     {
-        PendingInteractionCard[]? nextSnapshot = null;
+        PendingInteractionCard[]? nextSnapshot;
         lock (_gate)
         {
             if (Volatile.Read(ref _disposed) != 0 ||
