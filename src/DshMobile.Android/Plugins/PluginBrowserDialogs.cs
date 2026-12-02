@@ -39,12 +39,12 @@ internal static class PluginBrowserDialogs
         new MaterialAlertDialogBuilder(context)
            .SetTitle(ResourceConstant.String.chat_external_link_title)!
            .SetMessage(parsedUri.AbsoluteUri)!
-           .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })!
+           .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })
            .SetPositiveButton
                 (
                  ResourceConstant.String.chat_external_link_open,
                  (_, _) => { LaunchBrowsableUri(context, snackbarAnchor, parsedUri.AbsoluteUri); }
-                )!
+                )
            .Show();
     }
 
@@ -63,7 +63,7 @@ internal static class PluginBrowserDialogs
         new MaterialAlertDialogBuilder(context)
            .SetTitle(ResourceConstant.String.plugins_webui_browser_confirm_title)!
            .SetMessage(ResourceConstant.String.plugins_webui_browser_confirm_msg)!
-           .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })!
+           .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })
            .SetPositiveButton
                 (
                  ResourceConstant.String.plugins_webui_browser_confirm_open, (_, _) =>
@@ -72,7 +72,7 @@ internal static class PluginBrowserDialogs
                      if (portalUri is null || !CustomTabsPortalLauncher.Launch(context, snackbarAnchor, portalUri))
                          ShowSnackbar(snackbarAnchor, ResourceConstant.String.plugins_webui_browser_unavailable);
                  }
-                )!
+                )
            .Show();
     }
 
@@ -102,7 +102,7 @@ internal static class PluginBrowserDialogs
         new MaterialAlertDialogBuilder(context)
            .SetTitle(ResourceConstant.String.remote_webui_confirm_title)!
            .SetMessage(ResourceConstant.String.remote_webui_confirm_msg)!
-           .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })!
+           .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })
            .SetPositiveButton
                 (
                  ResourceConstant.String.remote_webui_confirm_open, (_, _) =>
@@ -111,7 +111,7 @@ internal static class PluginBrowserDialogs
                      if (portalUri is null || !CustomTabsPortalLauncher.Launch(context, snackbarAnchor, portalUri))
                          onUnavailable();
                  }
-                )!
+                )
            .Show();
     }
 
@@ -137,7 +137,7 @@ internal static class PluginBrowserDialogs
             new MaterialAlertDialogBuilder(context)
                .SetTitle(ResourceConstant.String.plugins_webui_compat_enable_title)!
                .SetMessage(ResourceConstant.String.plugins_webui_compat_enable_msg)!
-               .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })!
+               .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })
                .SetPositiveButton
                     (
                      confirmTextRes, (_, _) =>
@@ -146,7 +146,7 @@ internal static class PluginBrowserDialogs
                          onPreferenceChanged?.Invoke();
                          _ = hostRunning ? restartHostAsync() : bridge.RunStartAsync();
                      }
-                    )!
+                    )
                .Show();
             return;
         }
@@ -154,7 +154,7 @@ internal static class PluginBrowserDialogs
         new MaterialAlertDialogBuilder(context)
            .SetTitle(ResourceConstant.String.plugins_webui_compat_disable_title)!
            .SetMessage(ResourceConstant.String.plugins_webui_compat_disable_msg)!
-           .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })!
+           .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })
            .SetPositiveButton
                 (
                  ResourceConstant.String.plugins_webui_compat_disable_confirm, (_, _) =>
@@ -168,7 +168,7 @@ internal static class PluginBrowserDialogs
                      else
                          ShowSnackbar(snackbarAnchor, ResourceConstant.String.plugins_webui_compat_disable_saved);
                  }
-                )!
+                )
            .Show();
     }
 

@@ -348,8 +348,8 @@ public sealed class RuntimeActivity : DshActivity
                     (
                      ResourceConstant.String.runtime_stop_before_import_action,
                      (_, _) => _ = StopAndPickAsync(pickerIntent, requestCode)
-                    )!
-               .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })!
+                    )
+               .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })
                .Show();
             return;
         }
@@ -692,8 +692,8 @@ public sealed class RuntimeActivity : DshActivity
                      _lastRenderedOffersSignature = null;
                      Render();
                  }
-                )!
-           .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })!
+                )
+           .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })
            .Show();
     }
 
@@ -705,8 +705,8 @@ public sealed class RuntimeActivity : DshActivity
            .SetTitle(ResourceConstant.String.runtime_rollback_confirm_title)!
            .SetMessage(ResourceConstant.String.runtime_rollback_confirm)!
            .SetPositiveButton
-                (ResourceConstant.String.runtime_rollback_action, (_, _) => _ = _bridge.RunRollbackAsync())!
-           .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })!
+                (ResourceConstant.String.runtime_rollback_action, (_, _) => _ = _bridge.RunRollbackAsync())
+           .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })
            .Show();
     }
 

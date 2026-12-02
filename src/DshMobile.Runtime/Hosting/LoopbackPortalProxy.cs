@@ -448,7 +448,7 @@ public sealed class LoopbackPortalProxy : IDisposable
             return;
         }
 
-        var upstreamCookie = await RedeemUpstreamAsync(upstreamPort.Value, token!, ct).ConfigureAwait(false);
+        var upstreamCookie = await RedeemUpstreamAsync(upstreamPort.Value, token, ct).ConfigureAwait(false);
         if (upstreamCookie is null)
         {
             await WriteErrorAsync(client, 502, "Bad Gateway", "上游服务暂时不可用，请稍后重试。", false, ct).ConfigureAwait(false);

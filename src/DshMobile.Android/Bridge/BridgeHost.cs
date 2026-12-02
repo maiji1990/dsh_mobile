@@ -991,7 +991,7 @@ public sealed class BridgeHost : IDisposable, IDiagnosticsLog
     private static string DeviceAbi()
     {
         return Build.SupportedAbis is { Count: > 0 } abis
-                   ? abis[0] == "arm64-v8a" ? "arm64" : abis[0]!
+                   ? abis[0] == "arm64-v8a" ? "arm64" : abis[0]
                    : "unknown";
     }
 

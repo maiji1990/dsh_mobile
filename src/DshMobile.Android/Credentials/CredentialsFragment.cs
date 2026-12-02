@@ -189,7 +189,7 @@ public sealed class CredentialsFragment : Fragment
         new MaterialAlertDialogBuilder(ctx)
            .SetTitle(title)!
            .SetView(content)!
-           .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { secretInput.Text = string.Empty; })!
+           .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { secretInput.Text = string.Empty; })
            .SetPositiveButton
                 (
                  ResourceConstant.String.credentials_dialog_save, (_, _) =>
@@ -207,7 +207,7 @@ public sealed class CredentialsFragment : Fragment
 
                      if (!string.IsNullOrWhiteSpace(inputSecret)) _ = _vm.SaveCredentialAsync(targetRef, inputSecret);
                  }
-                )!
+                )
            .Show();
     }
 
@@ -217,12 +217,12 @@ public sealed class CredentialsFragment : Fragment
         new MaterialAlertDialogBuilder(ctx)
            .SetTitle(ResourceConstant.String.credentials_dialog_clear_title)!
            .SetMessage(ResourceConstant.String.credentials_dialog_clear_msg)!
-           .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })!
+           .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })
            .SetPositiveButton
                 (
                  ResourceConstant.String.credentials_action_clear,
                  (_, _) => { _ = _vm.ClearCredentialAsync(entry.Ref); }
-                )!
+                )
            .Show();
     }
 }

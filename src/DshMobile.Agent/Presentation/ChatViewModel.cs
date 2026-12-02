@@ -854,7 +854,7 @@ public sealed class ChatViewModel : IChatActions, IAsyncDisposable
             }
             else
             {
-                resolvedSessionId = sessionId!;
+                resolvedSessionId = sessionId;
             }
 
             listedTitle ??= listedSessions?
@@ -862,7 +862,7 @@ public sealed class ChatViewModel : IChatActions, IAsyncDisposable
                           ?.Title;
             var scope = new SessionKey(_runtimeId, _profileId, resolvedSessionId);
             var handle = _transcripts.GetOrCreateSession(scope);
-            AttachHandle(handle, !string.IsNullOrWhiteSpace(listedTitle) ? listedTitle! : resolvedSessionId);
+            AttachHandle(handle, !string.IsNullOrWhiteSpace(listedTitle) ? listedTitle : resolvedSessionId);
 
             // Best-effort 读取模型目录、凭据就绪状态与可用斜杠命令，不阻断聊天主流程。
             string? modelLabel = null;
@@ -902,7 +902,7 @@ public sealed class ChatViewModel : IChatActions, IAsyncDisposable
             var finalTitle = !string.IsNullOrWhiteSpace(snap.SessionTitle)
                                  ? snap.SessionTitle!
                                  : !string.IsNullOrWhiteSpace(listedTitle)
-                                     ? listedTitle!
+                                     ? listedTitle
                                      : resolvedSessionId;
 
             PublishState

@@ -98,9 +98,9 @@ public sealed class TerminalRenderer : IDisposable
     {
         return theme switch
                {
-                   TerminalTheme.Light => Color.ParseColor("#1A73E8")!,
-                   TerminalTheme.Oled  => Color.ParseColor("#9AA0A6")!,
-                   _                   => Color.ParseColor("#8AB4F8")!
+                   TerminalTheme.Light => Color.ParseColor("#1A73E8"),
+                   TerminalTheme.Oled  => Color.ParseColor("#9AA0A6"),
+                   _                   => Color.ParseColor("#8AB4F8")
                };
     }
 

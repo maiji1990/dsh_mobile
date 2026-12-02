@@ -63,8 +63,8 @@ public static class UpdateUi
                      )
                 )!
            .SetPositiveButton
-                (ResourceConstant.String.update_confirm_action, (_, _) => _ = bridge.RunUpdateInstallAsync(true))!
-           .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })!
+                (ResourceConstant.String.update_confirm_action, (_, _) => _ = bridge.RunUpdateInstallAsync(true))
+           .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })
            .Show();
     }
 }

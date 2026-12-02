@@ -239,7 +239,7 @@ public sealed class HostQuickControlBottomSheet : BottomSheetDialogFragment
 
     private static string _bridgeLabelOrDefault(Context ctx, string? label)
     {
-        return string.IsNullOrWhiteSpace(label) ? ctx.GetString(ResourceConstant.String.chats_pill_remote) : label!;
+        return string.IsNullOrWhiteSpace(label) ? ctx.GetString(ResourceConstant.String.chats_pill_remote) : label;
     }
 
     private static void BindActionButton

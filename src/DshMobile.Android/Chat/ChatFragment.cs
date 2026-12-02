@@ -853,8 +853,8 @@ public sealed class ChatFragment : Fragment
                               )
                          );
                  }
-                )!
-           .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })!
+                )
+           .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })
            .Show();
     }
 
@@ -1426,12 +1426,12 @@ public sealed class ChatFragment : Fragment
         new MaterialAlertDialogBuilder(RequireContext())
            .SetTitle(ResourceConstant.String.chats_archive_active_title)!
            .SetMessage(ResourceConstant.String.chats_archive_active_msg)!
-           .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })!
+           .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })
            .SetPositiveButton
                 (
                  ResourceConstant.String.chats_archive_active_confirm, (_, _) =>
                      _ = ArchiveCurrentSessionFlowAsync(true)
-                )!
+                )
            .Show();
     }
 
@@ -1513,12 +1513,12 @@ public sealed class ChatFragment : Fragment
         new MaterialAlertDialogBuilder(RequireContext())
            .SetTitle(titleRes)!
            .SetMessage(msgRes)!
-           .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })!
+           .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })
            .SetPositiveButton
                 (
                  positiveRes, (_, _) =>
                      _ = RemoveCurrentSessionFlowAsync(false, isCachedOnly)
-                )!
+                )
            .Show();
     }
 
@@ -1527,12 +1527,12 @@ public sealed class ChatFragment : Fragment
         new MaterialAlertDialogBuilder(RequireContext())
            .SetTitle(ResourceConstant.String.chats_remove_active_title)!
            .SetMessage(ResourceConstant.String.chats_remove_active_msg)!
-           .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })!
+           .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })
            .SetPositiveButton
                 (
                  ResourceConstant.String.chats_remove_active_confirm, (_, _) =>
                      _ = RemoveCurrentSessionFlowAsync(true, false)
-                )!
+                )
            .Show();
     }
 
@@ -1700,10 +1700,10 @@ public sealed class ChatFragment : Fragment
                          (
                           ResourceConstant.String.credentials_onboarding_later,
                           (_, _) => _vm.DismissCredentialOnboarding()
-                         )!
+                         )
                     .SetPositiveButton
-                         (ResourceConstant.String.credentials_onboarding_action, (_, _) => OpenCredentialsScreen())!
-                    .Create()!;
+                         (ResourceConstant.String.credentials_onboarding_action, (_, _) => OpenCredentialsScreen())
+                    .Create();
         dialog.CancelEvent += (_, _) => _vm.DismissCredentialOnboarding();
         dialog.Show();
     }

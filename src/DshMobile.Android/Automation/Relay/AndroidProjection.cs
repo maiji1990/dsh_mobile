@@ -301,10 +301,10 @@ internal sealed class AndroidProjectionPlatform(Context context, Func<bool> uiIn
         var pixelStride = plane.PixelStride;
         var rowPadding = plane.RowStride - pixelStride * image.Width;
         var padded = Bitmap.CreateBitmap
-            (image.Width + rowPadding / pixelStride, image.Height, Bitmap.Config.Argb8888!)!;
+            (image.Width + rowPadding / pixelStride, image.Height, Bitmap.Config.Argb8888!);
         padded.CopyPixelsFromBuffer(plane.Buffer!);
         if (rowPadding == 0) return padded;
-        var cropped = Bitmap.CreateBitmap(padded, 0, 0, image.Width, image.Height)!;
+        var cropped = Bitmap.CreateBitmap(padded, 0, 0, image.Width, image.Height);
         padded.Recycle();
         return cropped;
     }

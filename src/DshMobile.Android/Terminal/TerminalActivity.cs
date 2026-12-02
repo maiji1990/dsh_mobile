@@ -269,7 +269,7 @@ public sealed class TerminalActivity : DshActivity
             }
 
             case ResourceConstant.Id.terminal_menu_clear:
-                _terminal.SendText("\u001b[2J\u001b[3J\u001b[H");
+                _terminal.SendText("\e[2J\e[3J\e[H");
                 break;
 
             case ResourceConstant.Id.terminal_menu_close:
@@ -397,7 +397,7 @@ public sealed class TerminalActivity : DshActivity
 
     private void BuildKeyBar()
     {
-        BindKey(ResourceConstant.Id.terminal_key_esc, () => SendText("\u001b"));
+        BindKey(ResourceConstant.Id.terminal_key_esc, () => SendText("\e"));
         BindKey(ResourceConstant.Id.terminal_key_tab, () => SendText("\t"));
         _ctrlButton = FindViewById<MaterialButton>(ResourceConstant.Id.terminal_key_ctrl)!;
         _ctrlButton.Click += (_, _) =>

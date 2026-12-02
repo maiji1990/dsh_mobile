@@ -1071,7 +1071,7 @@ internal sealed class ChatTimelineAdapter : RecyclerView.Adapter
             new MaterialAlertDialogBuilder(ctx)
                .SetTitle(ResourceConstant.String.chat_tool_full_output)!
                .SetView(content)!
-               .SetPositiveButton(Android.Resource.String.Ok, (_, _) => { })!
+               .SetPositiveButton(Android.Resource.String.Ok, (_, _) => { })
                .Show();
         }
     }

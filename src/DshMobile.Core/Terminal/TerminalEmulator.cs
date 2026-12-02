@@ -569,7 +569,7 @@ public sealed class TerminalEmulator
                 break;
             case 'c':
                 // Primary Device Attributes (DA1): same vt420 answer as upstream.
-                if (Param(0, 0) == 0) _output.Write("\u001b[?64;1;2;6;9;15;18;21;22c");
+                if (Param(0, 0) == 0) _output.Write("\e[?64;1;2;6;9;15;18;21;22c");
 
                 break;
             case 'n':
@@ -818,8 +818,8 @@ public sealed class TerminalEmulator
     {
         var code = Param(0, 0);
         if (code == 6)
-            _output.Write($"\u001b[?{CursorY + 1};{CursorX + 1};1R");
-        else if (code == 5) _output.Write("\u001b[0n");
+            _output.Write($"\e[?{CursorY + 1};{CursorX + 1};1R");
+        else if (code == 5) _output.Write("\e[0n");
     }
 
     private void SetGraphicsRendition()
@@ -1166,14 +1166,14 @@ public sealed class TerminalEmulator
         if (MouseSgrProtocol)
             return string.Concat
                 (
-                 "\u001b[<", button.ToString(CultureInfo.InvariantCulture), ";",
+                 "\e[<", button.ToString(CultureInfo.InvariantCulture), ";",
                  x.ToString(CultureInfo.InvariantCulture), ";",
                  y.ToString(CultureInfo.InvariantCulture), pressed ? "M" : "m"
                 );
 
         if (x > 223 || y > 223) return null; // The X10 encoding cannot represent it.
 
-        return string.Concat("\u001b[M", (char)(32 + button), (char)(32 + x), (char)(32 + y));
+        return string.Concat("\e[M", (char)(32 + button), (char)(32 + x), (char)(32 + y));
     }
 
     /// <summary>Resizes the screen; the cursor is clamped and the scroll region reset.</summary>

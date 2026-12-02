@@ -141,7 +141,7 @@ public sealed class PluginContract
     )
     {
         var packageName = !string.IsNullOrWhiteSpace(describe?.Package)
-                              ? describe!.Package.Trim()
+                              ? describe.Package.Trim()
                               : fallbackPackage;
         if (describe is null)
             return new PluginContract
@@ -181,8 +181,8 @@ public sealed class PluginContract
                     (
                      new PluginContractParameter
                      {
-                         Name = string.IsNullOrWhiteSpace(parameter.Name) ? wire! : parameter.Name!.Trim(),
-                         Wire = wire!,
+                         Name = string.IsNullOrWhiteSpace(parameter.Name) ? wire : parameter.Name.Trim(),
+                         Wire = wire,
                          Source = string.Equals(parameter.Source, SduiParameterSources.Lookup, StringComparison.Ordinal)
                                       ? SduiParameterSources.Lookup
                                       : SduiParameterSources.Json,

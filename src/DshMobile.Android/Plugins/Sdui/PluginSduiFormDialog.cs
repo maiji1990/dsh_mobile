@@ -76,7 +76,7 @@ internal sealed class PluginSduiFormDialog : IDisposable
         builder.SetNegativeButton(ResourceConstant.String.plugin_sdui_form_cancel, (_, _) => { });
         builder.SetPositiveButton(ResourceConstant.String.plugin_sdui_form_submit, (_, _) => { });
 
-        _dialog = builder.Create()!;
+        _dialog = builder.Create();
         _dialog.SetOnDismissListener(new DialogDismissListener(this));
     }
 

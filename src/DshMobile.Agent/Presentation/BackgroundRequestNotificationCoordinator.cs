@@ -276,7 +276,7 @@ public sealed class BackgroundRequestNotificationCoordinator : IAsyncDisposable
             var first = card.Questions is { Count: > 0 } ? card.Questions[0] : null;
             toolOrTopic = SanitizeForNotification
                 (
-                 !string.IsNullOrWhiteSpace(first?.Header) ? first!.Header : "Agent 提问",
+                 !string.IsNullOrWhiteSpace(first?.Header) ? first.Header : "Agent 提问",
                  MaxToolChars
                 );
             summary = SanitizeForNotification

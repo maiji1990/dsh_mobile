@@ -198,8 +198,8 @@ public sealed class DeveloperActivity : DshActivity
         var channels = ReleaseEndpoints.Channels.ToArray();
         new MaterialAlertDialogBuilder(this)
            .SetTitle(ResourceConstant.String.dev_update_choose)!
-           .SetItems(channels, (_, e) => _ = _bridge.RunUpdateCheckAsync(channels[e.Which]))!
-           .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })!
+           .SetItems(channels, (_, e) => _ = _bridge.RunUpdateCheckAsync(channels[e.Which]))
+           .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })
            .Show();
     }
 
@@ -208,8 +208,8 @@ public sealed class DeveloperActivity : DshActivity
         new MaterialAlertDialogBuilder(this)
            .SetTitle(ResourceConstant.String.dev_pty_confirm_title)!
            .SetMessage(ResourceConstant.String.dev_pty_confirm)!
-           .SetPositiveButton(ResourceConstant.String.dev_pty_start, (_, _) => _ = _bridge.RunPtyProbeAsync())!
-           .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })!
+           .SetPositiveButton(ResourceConstant.String.dev_pty_start, (_, _) => _ = _bridge.RunPtyProbeAsync())
+           .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })
            .Show();
     }
 }

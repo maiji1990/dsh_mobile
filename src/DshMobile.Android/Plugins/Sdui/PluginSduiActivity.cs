@@ -178,9 +178,9 @@ internal sealed class PluginSduiActivity : AppCompatActivity, IPluginSduiAdapter
         var dialog = new MaterialAlertDialogBuilder(this)
                     .SetTitle(field.Label)!
                     .SetView(content)!
-                    .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })!
-                    .SetPositiveButton(ResourceConstant.String.plugin_detail_config_save, (_, _) => { })!
-                    .Create()!;
+                    .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })
+                    .SetPositiveButton(ResourceConstant.String.plugin_detail_config_save, (_, _) => { })
+                    .Create();
 
         if (isSecretField)
         {
@@ -266,8 +266,8 @@ internal sealed class PluginSduiActivity : AppCompatActivity, IPluginSduiAdapter
                               field.Options[selectedIndex].RawValueJson
                              );
                  }
-                )!
-           .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })!
+                )
+           .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })
            .Show();
     }
 
@@ -291,12 +291,12 @@ internal sealed class PluginSduiActivity : AppCompatActivity, IPluginSduiAdapter
                       field.Label
                      )
                 )!
-           .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })!
+           .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })
            .SetPositiveButton
                 (
                  ResourceConstant.String.plugin_detail_config_secret_clear_confirm,
                  (_, _) => { _ = _viewModel.ResetSettingsBridgeFieldAsync(settingsNamespace, field); }
-                )!
+                )
            .Show();
     }
 

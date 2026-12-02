@@ -909,7 +909,7 @@ public sealed class PluginDetailViewModel : IAsyncDisposable
                                    (false);
         if (!string.IsNullOrWhiteSpace(bundleName))
         {
-            var detailOutcome = await _gateway.ReadBundleDetailAsync(bundleName!, language, ct).ConfigureAwait(false);
+            var detailOutcome = await _gateway.ReadBundleDetailAsync(bundleName, language, ct).ConfigureAwait(false);
             if (detailOutcome.IsOk && detailOutcome.Value is { Found: true } bundleDetail &&
                 !string.IsNullOrWhiteSpace(bundleDetail.Markdown))
             {

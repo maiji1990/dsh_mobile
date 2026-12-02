@@ -1150,12 +1150,12 @@ public sealed class PluginDetailFragment : Fragment
         new MaterialAlertDialogBuilder(context)
            .SetTitle(ResourceConstant.String.plugins_catalog_install_confirm_title)!
            .SetMessage(Rows.Fmt(context, ResourceConstant.String.plugins_catalog_install_confirm_msg, installSpec))!
-           .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })!
+           .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })
            .SetPositiveButton
                 (
                  ResourceConstant.String.plugins_install_confirm_action,
                  (_, _) => { _ = _viewModel.InstallAsync(installSpec); }
-                )!
+                )
            .Show();
     }
 
@@ -1185,12 +1185,12 @@ public sealed class PluginDetailFragment : Fragment
                       ResourceConstant.String.plugins_upgrade_confirm_msg,
                       displayTitle,
                       state.Version?.Trim() ?? string.Empty,
-                      targetVersion!
+                      targetVersion
                      )
                 )!
-           .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })!
+           .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })
            .SetPositiveButton
-                (ResourceConstant.String.plugins_upgrade_confirm_action, (_, _) => { _ = _viewModel.UpgradeAsync(); })!
+                (ResourceConstant.String.plugins_upgrade_confirm_action, (_, _) => { _ = _viewModel.UpgradeAsync(); })
            .Show();
     }
 
@@ -1206,15 +1206,15 @@ public sealed class PluginDetailFragment : Fragment
              desiredEnabled
                  ? ResourceConstant.String.plugins_toggle_enable
                  : ResourceConstant.String.plugins_toggle_disable
-            )!;
+            );
         var displayTitle = string.IsNullOrWhiteSpace(state.Title) ? state.PackageName : state.Title;
 
         new MaterialAlertDialogBuilder(context)
            .SetTitle
                 (Rows.Fmt(context, ResourceConstant.String.plugins_toggle_confirm_title, actionLabel, displayTitle))!
            .SetMessage(ResourceConstant.String.plugins_toggle_confirm_msg)!
-           .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })!
-           .SetPositiveButton(actionLabel, (_, _) => { _ = _viewModel.SetEnabledAsync(desiredEnabled); })!
+           .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })
+           .SetPositiveButton(actionLabel, (_, _) => { _ = _viewModel.SetEnabledAsync(desiredEnabled); })
            .Show();
     }
 
@@ -1227,12 +1227,12 @@ public sealed class PluginDetailFragment : Fragment
         new MaterialAlertDialogBuilder(context)
            .SetTitle(Rows.Fmt(context, ResourceConstant.String.plugins_uninstall_confirm_title, state.PackageName))!
            .SetMessage(Rows.Fmt(context, ResourceConstant.String.plugins_uninstall_confirm_msg, state.PackageName))!
-           .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })!
+           .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })
            .SetPositiveButton
                 (
                  ResourceConstant.String.plugins_uninstall_confirm_action,
                  (_, _) => { _ = _viewModel.UninstallAsync(); }
-                )!
+                )
            .Show();
     }
 
@@ -1290,9 +1290,9 @@ public sealed class PluginDetailFragment : Fragment
         var dialog = new MaterialAlertDialogBuilder(context)
                     .SetTitle(field.Label)!
                     .SetView(content)!
-                    .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })!
-                    .SetPositiveButton(ResourceConstant.String.plugin_detail_config_save, (_, _) => { })!
-                    .Create()!;
+                    .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })
+                    .SetPositiveButton(ResourceConstant.String.plugin_detail_config_save, (_, _) => { })
+                    .Create();
 
         dialog.Show();
 
@@ -1349,8 +1349,8 @@ public sealed class PluginDetailFragment : Fragment
                          _ = _viewModel.SaveFieldInputAsync(field, chosen.RawValueJson);
                      }
                  }
-                )!
-           .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })!
+                )
+           .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })
            .Show();
     }
 
@@ -1363,12 +1363,12 @@ public sealed class PluginDetailFragment : Fragment
                .SetTitle(ResourceConstant.String.plugin_detail_config_secret_clear_title)!
                .SetMessage
                     (Rows.Fmt(context, ResourceConstant.String.plugin_detail_config_secret_clear_msg, field.Label))!
-               .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })!
+               .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })
                .SetPositiveButton
                     (
                      ResourceConstant.String.plugin_detail_config_secret_clear_confirm,
                      (_, _) => { _ = _viewModel.ResetFieldAsync(field.Path); }
-                    )!
+                    )
                .Show();
             return;
         }
@@ -1390,12 +1390,12 @@ public sealed class PluginDetailFragment : Fragment
         new MaterialAlertDialogBuilder(context)
            .SetTitle(ResourceConstant.String.plugin_detail_config_reset_all_title)!
            .SetMessage(messageRes)!
-           .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })!
+           .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })
            .SetPositiveButton
                 (
                  ResourceConstant.String.plugin_detail_config_reset_all_confirm,
                  (_, _) => { _ = _viewModel.ResetAllFieldsAsync(); }
-                )!
+                )
            .Show();
     }
 

@@ -961,7 +961,7 @@ public sealed class FilesFragment : Fragment, ITabRoot, FileActionsBottomSheet.I
                      (d as IDialogInterface)?.Dismiss();
                      Show();
                  }
-                )!
+                )
            .Show();
     }
 
@@ -1126,8 +1126,8 @@ public sealed class FilesFragment : Fragment, ITabRoot, FileActionsBottomSheet.I
            .SetTitle(Rows.Fmt(RequireContext(), ResourceConstant.String.files_delete_title, paths.Count))!
            .SetMessage
                 (trash ? ResourceConstant.String.files_delete_trash : ResourceConstant.String.files_delete_permanent)!
-           .SetPositiveButton(ResourceConstant.String.files_delete, (_, _) => _ = DeleteAsync(paths))!
-           .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })!
+           .SetPositiveButton(ResourceConstant.String.files_delete, (_, _) => _ = DeleteAsync(paths))
+           .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })
            .Show();
     }
 
@@ -1331,8 +1331,8 @@ public sealed class FilesFragment : Fragment, ITabRoot, FileActionsBottomSheet.I
                      var text = input.Text ?? "";
                      if (text.Length > 0) onOk(text);
                  }
-                )!
-           .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })!
+                )
+           .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })
            .Show();
     }
 

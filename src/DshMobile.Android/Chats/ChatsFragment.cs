@@ -845,7 +845,7 @@ public sealed class ChatsFragment : Fragment,
         new MaterialAlertDialogBuilder(ctx)
            .SetTitle(ResourceConstant.String.chats_rename_title)!
            .SetView(content)!
-           .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })!
+           .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })
            .SetPositiveButton
                 (
                  ResourceConstant.String.chats_rename_save, (_, _) =>
@@ -853,7 +853,7 @@ public sealed class ChatsFragment : Fragment,
                      var nextTitle = input.Text?.Trim();
                      if (!string.IsNullOrWhiteSpace(nextTitle)) _ = RenameSessionAndSyncAsync(sessionId, nextTitle);
                  }
-                )!
+                )
            .Show();
     }
 
@@ -912,12 +912,12 @@ public sealed class ChatsFragment : Fragment,
         new MaterialAlertDialogBuilder(RequireContext())
            .SetTitle(ResourceConstant.String.chats_archive_active_title)!
            .SetMessage(ResourceConstant.String.chats_archive_active_msg)!
-           .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })!
+           .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })
            .SetPositiveButton
                 (
                  ResourceConstant.String.chats_archive_active_confirm, (_, _) =>
                      _ = ArchiveSessionAsync(sessionId, true)
-                )!
+                )
            .Show();
     }
 
@@ -994,12 +994,12 @@ public sealed class ChatsFragment : Fragment,
         new MaterialAlertDialogBuilder(RequireContext())
            .SetTitle(titleRes)!
            .SetMessage(msgRes)!
-           .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })!
+           .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })
            .SetPositiveButton
                 (
                  positiveRes, (_, _) =>
                      _ = DeleteSessionAsync(sessionId, false, isCachedOnly)
-                )!
+                )
            .Show();
     }
 
@@ -1008,12 +1008,12 @@ public sealed class ChatsFragment : Fragment,
         new MaterialAlertDialogBuilder(RequireContext())
            .SetTitle(ResourceConstant.String.chats_remove_active_title)!
            .SetMessage(ResourceConstant.String.chats_remove_active_msg)!
-           .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })!
+           .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })
            .SetPositiveButton
                 (
                  ResourceConstant.String.chats_remove_active_confirm, (_, _) =>
                      _ = DeleteSessionAsync(sessionId, true, false)
-                )!
+                )
            .Show();
     }
 
@@ -1073,7 +1073,7 @@ public sealed class ChatsFragment : Fragment,
         new MaterialAlertDialogBuilder(RequireContext())
            .SetTitle(ResourceConstant.String.web_inv_dialog_title)!
            .SetMessage(string.Join('\n', lines))!
-           .SetPositiveButton(Android.Resource.String.Ok, (_, _) => { })!
+           .SetPositiveButton(Android.Resource.String.Ok, (_, _) => { })
            .Show();
     }
 

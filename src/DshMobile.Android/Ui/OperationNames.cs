@@ -32,7 +32,7 @@ public static class OperationNames
                  HomeStatus.UpdateInstallOperation => ResourceConstant.String.op_update_install,
                  _                                 => ResourceConstant.String.op_generic
              }
-            )!;
+            );
     }
 
     /// <summary>"code: message", or just the code.</summary>

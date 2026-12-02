@@ -441,11 +441,11 @@ public static class PluginSduiDeriver
             var type = SchemaType(schema);
             if (type is "string" or "number" or "integer" or "boolean")
             {
-                var key = UniqueFieldKey(parameter.Wire!, usedKeys);
+                var key = UniqueFieldKey(parameter.Wire, usedKeys);
                 if (!TryBuildOnDemandField(key, schema, out var field, out reason) || field is null) return false;
 
                 fields.Add(field);
-                args[parameter.Wire!] = BuildFormBind(key, schema, field.IsSecret);
+                args[parameter.Wire] = BuildFormBind(key, schema, field.IsSecret);
                 continue;
             }
 
@@ -486,7 +486,7 @@ public static class PluginSduiDeriver
                 nested[name] = BuildFormBind(key, propertySchema, field.IsSecret);
             }
 
-            args[parameter.Wire!] = SerializePayload(nested);
+            args[parameter.Wire] = SerializePayload(nested);
         }
 
         if (fields.Count == 0)
@@ -934,18 +934,18 @@ public static class PluginSduiDeriver
             if (parameter.Opaque || parameter.JsonSchema is not { ValueKind: JsonValueKind.Object } schema)
             {
                 unsatisfiable = true;
-                missing.Add(wire!);
+                missing.Add(wire);
                 continue;
             }
 
-            if (!TrySynthesizeRequired(schema, wire!, out var value, out var missingPath))
+            if (!TrySynthesizeRequired(schema, wire, out var value, out var missingPath))
             {
                 // 报告最深一层缺失字段（如 query.accountRef），而不是只说外层 wire。
-                missing.Add(missingPath ?? wire!);
+                missing.Add(missingPath ?? wire);
                 continue;
             }
 
-            payload[wire!] = value;
+            payload[wire] = value;
         }
 
         if (missing.Count > 0)

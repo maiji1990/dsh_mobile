@@ -220,10 +220,10 @@ public sealed class SourceConfigStore(RuntimeLayout layout)
                 (
                  new SourceEndpoint
                      (
-                      id!,
-                      Str(item, "name") ?? id!,
+                      id,
+                      Str(item, "name") ?? id,
                       kind,
-                      validation.NormalizedUrl ?? baseUrl!,
+                      validation.NormalizedUrl ?? baseUrl,
                       mode,
                       Bool(item, "official") ?? false,
                       Bool(item, "builtIn") ?? false,

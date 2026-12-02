@@ -361,7 +361,7 @@ public sealed class TerminalView : View
         }
         else if (AltActive)
         {
-            _ = session.WriteAsync(Encoding.UTF8.GetBytes("\u001b" + text));
+            _ = session.WriteAsync(Encoding.UTF8.GetBytes("\e" + text));
             consumed = true;
         }
         else

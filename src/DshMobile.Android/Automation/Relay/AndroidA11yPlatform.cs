@@ -179,7 +179,7 @@ internal sealed class AndroidA11yPlatform(Context context) : IA11yPlatform
     {
         var all = service.WindowsOnAllDisplays;
         if (all?.Get(displayId) is not { } list) return null;
-        var javaList = list.JavaCast<IList>()!;
+        var javaList = list.JavaCast<IList>();
         var windows = new List<AccessibilityWindowInfo>(javaList.Size());
         for (var i = 0; i < javaList.Size(); i++)
             if (javaList.Get(i)?.JavaCast<AccessibilityWindowInfo>() is { } w)

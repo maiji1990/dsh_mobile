@@ -1548,7 +1548,7 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
 
         lock (_stateLock)
         {
-            _settingsViews[settingsNamespace!] = view;
+            _settingsViews[settingsNamespace] = view;
         }
 
         var tabs = (document.Tabs ?? []).ToList();
@@ -1624,7 +1624,7 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
             var bridgeNamespace = !string.IsNullOrWhiteSpace(block.Namespace)
                                       ? block.Namespace!.Trim()
                                       : document.SettingsNamespace?.Trim();
-            if (!string.IsNullOrWhiteSpace(bridgeNamespace)) namespaces.Add(bridgeNamespace!);
+            if (!string.IsNullOrWhiteSpace(bridgeNamespace)) namespaces.Add(bridgeNamespace);
         }
 
         var pending = namespaces
@@ -1788,7 +1788,7 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
 
         lock (_stateLock)
         {
-            _settingsViews[settingsNamespace!] = view;
+            _settingsViews[settingsNamespace] = view;
             _sourceData[source.Id] = BuildSettingsSourceData(view);
             _sourceErrors.Remove(source.Id);
         }
@@ -2152,16 +2152,16 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
                                     : document.SettingsNamespace?.Trim();
         if (string.IsNullOrWhiteSpace(settingsNamespace)) return [];
 
-        var title = string.IsNullOrWhiteSpace(block.Title) ? settingsNamespace! : block.Title!.Trim();
+        var title = string.IsNullOrWhiteSpace(block.Title) ? settingsNamespace : block.Title!.Trim();
         var items = new List<SduiRenderItem>
         {
-            new SduiSettingsBridgeHeaderRenderItem(settingsNamespace!, title)
+            new SduiSettingsBridgeHeaderRenderItem(settingsNamespace, title)
         };
 
-        if (settingsViews.TryGetValue(settingsNamespace!, out var view))
+        if (settingsViews.TryGetValue(settingsNamespace, out var view))
         {
             var fields = PluginSettingsSchemaParser.ParseFields(view);
-            foreach (var field in fields) items.Add(new SduiSettingsBridgeFieldRenderItem(settingsNamespace!, field));
+            foreach (var field in fields) items.Add(new SduiSettingsBridgeFieldRenderItem(settingsNamespace, field));
         }
 
         return items;

@@ -144,7 +144,7 @@ public sealed class InboxViewModel : IAsyncDisposable
 
             var sessionId = card.Scope.SessionId;
             var resolvedTitle = titleResolver?.Invoke(sessionId);
-            var sessionTitle = !string.IsNullOrWhiteSpace(resolvedTitle) ? resolvedTitle! : sessionId;
+            var sessionTitle = !string.IsNullOrWhiteSpace(resolvedTitle) ? resolvedTitle : sessionId;
 
             string headline;
             string summary;
@@ -160,7 +160,7 @@ public sealed class InboxViewModel : IAsyncDisposable
             {
                 var firstQ = card.Questions is { Count: > 0 } ? card.Questions[0] : null;
                 var rawTopic = !string.IsNullOrWhiteSpace(firstQ?.Header)
-                                   ? firstQ!.Header!
+                                   ? firstQ.Header!
                                    : firstQ?.Question ?? "等待回答问题";
                 headline = SecretRedactor.RedactAndTruncate(rawTopic, 64);
                 summary = SecretRedactor.RedactAndTruncate(firstQ?.Question ?? "请在会话中查看并提交回答", 160);

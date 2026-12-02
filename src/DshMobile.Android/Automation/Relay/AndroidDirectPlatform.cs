@@ -138,39 +138,39 @@ internal sealed class AndroidDirectPlatform(Context context, RelayPaths paths) :
     {
         var ops = new List<ContentProviderOperation>
         {
-            ContentProviderOperation.NewInsert(ContactsContract.RawContacts.ContentUri!)!
-                                    .WithValue(ContactsContract.RawContacts.InterfaceConsts.AccountType, null)!
-                                    .WithValue(ContactsContract.RawContacts.InterfaceConsts.AccountName, null)!
-                                    .Build()!,
-            ContentProviderOperation.NewInsert(ContactsContract.Data.ContentUri!)!
-                                    .WithValueBackReference(ContactsContract.Data.InterfaceConsts.RawContactId, 0)!
+            ContentProviderOperation.NewInsert(ContactsContract.RawContacts.ContentUri!)
+                                    .WithValue(ContactsContract.RawContacts.InterfaceConsts.AccountType, null)
+                                    .WithValue(ContactsContract.RawContacts.InterfaceConsts.AccountName, null)
+                                    .Build(),
+            ContentProviderOperation.NewInsert(ContactsContract.Data.ContentUri!)
+                                    .WithValueBackReference(ContactsContract.Data.InterfaceConsts.RawContactId, 0)
                                     .WithValue
                                          (
                                           ContactsContract.Data.InterfaceConsts.Mimetype,
                                           ContactsContract.CommonDataKinds.StructuredName.ContentItemType
-                                         )!
-                                    .WithValue(ContactsContract.CommonDataKinds.StructuredName.DisplayName, name)!
-                                    .Build()!
+                                         )
+                                    .WithValue(ContactsContract.CommonDataKinds.StructuredName.DisplayName, name)
+                                    .Build()
         };
         if (!string.IsNullOrWhiteSpace(number))
             ops.Add
                 (
-                 ContentProviderOperation.NewInsert(ContactsContract.Data.ContentUri!)!
-                                         .WithValueBackReference(ContactsContract.Data.InterfaceConsts.RawContactId, 0)!
+                 ContentProviderOperation.NewInsert(ContactsContract.Data.ContentUri!)
+                                         .WithValueBackReference(ContactsContract.Data.InterfaceConsts.RawContactId, 0)
                                          .WithValue
                                               (
                                                ContactsContract.Data.InterfaceConsts.Mimetype,
                                                ContactsContract.CommonDataKinds.Phone.ContentItemType
-                                              )!
-                                         .WithValue(ContactsContract.CommonDataKinds.Phone.Number, number)!
+                                              )
+                                         .WithValue(ContactsContract.CommonDataKinds.Phone.Number, number)
                                          .WithValue
                                               (
                                                ContactsContract.CommonDataKinds.Phone.InterfaceConsts.Type,
                                                (int)PhoneDataKind.Mobile
-                                              )!
-                                         .Build()!
+                                              )
+                                         .Build()
                 );
-        return Resolver.ApplyBatch(ContactsContract.Authority, ops)!.Length;
+        return Resolver.ApplyBatch(ContactsContract.Authority, ops).Length;
     }
 
     public IEnumerable<(long CalendarId, string? Title, long StartMs, long EndMs)> QueryEvents()

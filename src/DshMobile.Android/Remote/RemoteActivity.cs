@@ -431,8 +431,8 @@ public sealed class RemoteActivity : DshActivity
                          SetStatus($"remote.trust FAILED {RuntimeErrorCodes.BadRequest}: {e.Message}");
                      }
                  }
-                )!
-           .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })!
+                )
+           .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })
            .Show();
     }
 
@@ -454,8 +454,8 @@ public sealed class RemoteActivity : DshActivity
                      ShowConnection();
                      SetStatus(GetString(ResourceConstant.String.remote_removed));
                  }
-                )!
-           .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })!
+                )
+           .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })
            .Show();
     }
 

@@ -285,8 +285,8 @@ public sealed class WorkspaceEditorActivity : AppCompatActivity
                     (
                      ResourceConstant.String.files_save_anyway,
                      (_, _) => _ = SaveAsync(_entry, _doc, edited, _doc.Version)
-                    )!
-               .SetNegativeButton(ResourceConstant.String.files_conflict_keep, (_, _) => { })!
+                    )
+               .SetNegativeButton(ResourceConstant.String.files_conflict_keep, (_, _) => { })
                .Show();
             return;
         }
@@ -321,12 +321,12 @@ public sealed class WorkspaceEditorActivity : AppCompatActivity
                .SetIcon(ResourceConstant.Drawable.ic_error)!
                .SetTitle(ResourceConstant.String.files_conflict_title)!
                .SetMessage(Rows.Fmt(this, ResourceConstant.String.files_conflict_message, entry.Name))!
-               .SetPositiveButton(ResourceConstant.String.files_conflict_keep, (_, _) => { })!
-               .SetNeutralButton(ResourceConstant.String.files_conflict_reload, (_, _) => _ = LoadFileAsync())!
+               .SetPositiveButton(ResourceConstant.String.files_conflict_keep, (_, _) => { })
+               .SetNeutralButton(ResourceConstant.String.files_conflict_reload, (_, _) => _ = LoadFileAsync())
                .SetNegativeButton
                     (
                      ResourceConstant.String.files_conflict_overwrite, (_, _) => _ = OverwriteAsync(entry, doc, edited)
-                    )!
+                    )
                .Show();
         }
         catch (WorkspaceException ex)
@@ -396,8 +396,8 @@ public sealed class WorkspaceEditorActivity : AppCompatActivity
         new MaterialAlertDialogBuilder(this)
            .SetTitle(ResourceConstant.String.files_editor_discard_title)!
            .SetMessage(ResourceConstant.String.files_editor_discard_message)!
-           .SetPositiveButton(ResourceConstant.String.files_editor_discard_confirm, (_, _) => Finish())!
-           .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })!
+           .SetPositiveButton(ResourceConstant.String.files_editor_discard_confirm, (_, _) => Finish())
+           .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })
            .Show();
     }
 

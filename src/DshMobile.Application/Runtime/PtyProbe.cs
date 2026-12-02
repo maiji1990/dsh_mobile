@@ -39,7 +39,7 @@ public static partial class PtyProbe
     [GeneratedRegex(@"[#$] $")]
     private static partial Regex PromptAtEnd();
 
-    [GeneratedRegex(@"\x1b(?:\[[0-9;?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\-_])")]
+    [GeneratedRegex(@"\e(?:\[[0-9;?]*[ -/]*[@-~]|\][^\x07\e]*(?:\x07|\e\\)|[@-Z\\-_])")]
     private static partial Regex EscapeSequence();
 
     /// <summary>

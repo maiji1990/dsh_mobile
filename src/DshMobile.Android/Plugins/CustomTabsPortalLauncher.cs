@@ -132,7 +132,7 @@ internal static class CustomTabsPortalLauncher
         {
             var package = info.ServiceInfo?.PackageName;
             if (!string.IsNullOrWhiteSpace(package) && !packages.Contains(package, StringComparer.Ordinal))
-                packages.Add(package!);
+                packages.Add(package);
         }
 
         return packages;

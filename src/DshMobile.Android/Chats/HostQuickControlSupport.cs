@@ -182,7 +182,7 @@ public static class HostQuickControlSupport
                         .SetIcon(ResourceConstant.Drawable.ic_info)!
                         .SetTitle(ResourceConstant.String.update_nothing_title)!
                         .SetMessage(detail)!
-                        .SetPositiveButton(Android.Resource.String.Ok, (_, _) => { })!
+                        .SetPositiveButton(Android.Resource.String.Ok, (_, _) => { })
                         .Show();
                      return;
                  }

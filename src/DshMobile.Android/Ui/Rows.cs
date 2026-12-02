@@ -185,7 +185,7 @@ public static class Rows
         new MaterialAlertDialogBuilder(ctx)
            .SetTitle(titleRes)!
            .SetView(view)!
-           .SetPositiveButton(Android.Resource.String.Ok, (_, _) => { })!
+           .SetPositiveButton(Android.Resource.String.Ok, (_, _) => { })
            .Show();
     }
 

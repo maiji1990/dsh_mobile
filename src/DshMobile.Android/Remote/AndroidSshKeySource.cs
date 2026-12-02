@@ -58,7 +58,7 @@ internal sealed class AndroidSshKeySource : ISshKeySource
                 (
                  new KeyGenParameterSpec.Builder(SshIdentity.KeystoreAlias, KeyStorePurpose.Sign)
                     .SetAlgorithmParameterSpec(new ECGenParameterSpec("secp256r1"))!
-                    .SetDigests(KeyProperties.DigestSha256)!
+                    .SetDigests(KeyProperties.DigestSha256)
                     .Build()
                 );
             gen.GenerateKeyPair();

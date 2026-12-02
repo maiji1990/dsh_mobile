@@ -493,12 +493,12 @@ public sealed class MoreFragment : Fragment, ITabRoot, HostQuickControlBottomShe
         new MaterialAlertDialogBuilder(ctx)
            .SetTitle(ResourceConstant.String.more_appearance)!
            .SetView(content)!
-           .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })!
+           .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })
            .SetPositiveButton
                 (
                  ResourceConstant.String.appearance_apply, (_, _) =>
                      ApplyAppearance(group.CheckedRadioButtonId, dynamicSwitch.Checked)
-                )!
+                )
            .Show();
     }
 

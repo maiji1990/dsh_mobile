@@ -436,7 +436,7 @@ internal static class ChatMarkdownBinder
             new MaterialAlertDialogBuilder(context)
                .SetTitle(ResourceConstant.String.chat_external_link_title)!
                .SetMessage(uri.ToString())!
-               .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })!
+               .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })
                .SetPositiveButton
                     (
                      ResourceConstant.String.chat_external_link_open, (_, _) =>
@@ -445,7 +445,7 @@ internal static class ChatMarkdownBinder
                          intent.AddCategory(Intent.CategoryBrowsable);
                          context.StartActivity(intent);
                      }
-                    )!
+                    )
                .Show();
         }
     }
