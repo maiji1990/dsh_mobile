@@ -862,10 +862,10 @@ public sealed class PluginDetailFragment : Fragment
         _sduiErrorText = null;
         ScheduleRender();
 
-        // 随包分发的接口描述插件是 describe 通道的前提：每次派生前先保证已安装（幂等、毫秒级）。
-        // 只有内容或补丁条目真的变化时才需要重启 DSH；此时如实提示，但本次仍按可用来源派生。
+        // 随包分发的契约插件与 Live 适配器是 describe / liveSdui 通道的前提：每次派生前先保证已安装（幂等、毫秒级）。
+        // 任一内容或补丁条目真的变化时才需要重启 DSH；此时如实提示，但本次仍按可用来源派生。
         // 文件 I/O 放到后台线程，不在 UI 线程等待 profile 读写。
-        var install = await Task.Run(_bridge.Runtime.EnsureSduiDescribeInstalled, CancellationToken.None)
+        var install = await Task.Run(_bridge.Runtime.EnsureSduiHostPluginsInstalled, CancellationToken.None)
             .ConfigureAwait(false);
         var describeRestartRequired = install.Status == SduiDescribeInstallStatus.InstalledRestartRequired;
 

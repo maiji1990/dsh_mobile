@@ -1153,11 +1153,37 @@ public sealed class RuntimeCoordinator : IDisposable
     }
 
     /// <summary>
-    /// ADR-0038：把随包分发的 <c>sduiDescribe</c> 接口描述插件装进 web profile（幂等）。
-    /// 写入后需要重启 DSH 才会被组合加载；调用方负责提示用户重启。
+    /// ADR-0038 / ADR-0047：把随包分发的 <c>sduiDescribe</c> 契约插件与
+    /// <c>dshmobileLiveSdui</c> Host-only 适配器装进 web profile（幂等）。
+    /// 任一插件写入文件或补丁行后都需要重启 DSH；调用方负责提示用户重启。
+    /// 任一安装失败都如实返回失败，不用另一个成功结果掩盖。
     /// </summary>
-    public SduiDescribeInstallResult EnsureSduiDescribeInstalled() =>
-        SduiDescribePluginInstaller.EnsureInstalled(_layout);
+    public SduiDescribeInstallResult EnsureSduiHostPluginsInstalled()
+    {
+        var describe = SduiDescribePluginInstaller.EnsureInstalled(_layout);
+        var adapters = SduiAdaptersPluginInstaller.EnsureInstalled(_layout);
+
+        if (describe.Status == SduiDescribeInstallStatus.Failed)
+        {
+            return describe;
+        }
+
+        if (adapters.Status == SduiAdaptersInstallStatus.Failed)
+        {
+            return new SduiDescribeInstallResult(
+                SduiDescribeInstallStatus.Failed,
+                adapters.Code,
+                adapters.Diagnostic);
+        }
+
+        return new SduiDescribeInstallResult(
+            describe.Status == SduiDescribeInstallStatus.InstalledRestartRequired ||
+            adapters.Status == SduiAdaptersInstallStatus.InstalledRestartRequired
+                ? SduiDescribeInstallStatus.InstalledRestartRequired
+                : SduiDescribeInstallStatus.UpToDate,
+            RuntimeErrorCodes.Ok,
+            null);
+    }
 
     /// <summary>
     /// PR-07（N-07-01）：受控读取 <c>web</c> profile 已装插件包列表（<c>dsh plugin --profile web list --json --depth 0</c>）。

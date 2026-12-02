@@ -222,6 +222,18 @@ public sealed record PluginSduiUiState(
     /// <summary>后台试跑中协议失败的数据源数量（仅用于页级说明）。</summary>
     public int ProbeFailureCount { get; init; }
 
+    /// <summary>是否处于 Live SDUI 运行态；静态缓存文档恒为 <see langword="false"/>。</summary>
+    public bool IsLiveMode { get; init; } = false;
+
+    /// <summary>Live 模式是否存在可返回的上一屏（内存路由栈深度大于 1）。</summary>
+    public bool CanNavigateBack { get; init; } = false;
+
+    /// <summary>当前 Live 路由；非 Live 模式为 <see langword="null"/>。</summary>
+    public string? LiveRoute { get; init; } = null;
+
+    /// <summary>Live 表单的字段级错误（键为字段名，值为脱敏截断后的提示）；无错误时为 <see langword="null"/>。</summary>
+    public IReadOnlyDictionary<string, string>? FormFieldErrors { get; init; } = null;
+
     /// <summary>初始空状态。</summary>
     public static readonly PluginSduiUiState Empty = new(
         IsLoading: false,
@@ -293,6 +305,9 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
     /// <summary>诊断键：网关调用意外失败。</summary>
     public const string ActionFailedDiagnostic = "sdui.action_failed";
 
+    /// <summary>诊断键：Live 动作派发已有请求在途，本次直接拒绝。</summary>
+    public const string LiveDispatchBusyDiagnostic = "plugin_sdui.live_dispatch_busy";
+
     /// <summary>状态提示：设置已保存。</summary>
     public const string SettingsSavedStatus = "sdui.status.settings_saved";
 
@@ -311,8 +326,10 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
     private readonly Dictionary<string, JsonElement> _sourceData = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _sourceErrors = new(StringComparer.Ordinal);
     private readonly Dictionary<string, SettingsNamespaceView> _settingsViews = new(StringComparer.Ordinal);
-    private bool _settingsWritable;
     private readonly Dictionary<string, JsonElement> _uiState = new(StringComparer.Ordinal);
+
+    /// <summary>最近一次 describe 快照的全局可写标志；字段只读性以它为准（与详情页一致）。</summary>
+    private bool _settingsWritable;
     private readonly List<Task> _timerTasks = [];
 
     private PluginSduiDocument? _document;
@@ -323,6 +340,26 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
     private CancellationTokenSource _timerCts = new();
     private int _disposed;
     private int _autoLoadRefreshInFlight;
+
+    /// <summary>Live Host 侧 RPC 客户端；只在内存中调用 render / dispatch，不经过静态缓存。</summary>
+    private readonly PluginLiveSduiClient _liveClient;
+
+    /// <summary>Live 内存路由栈（仅当前会话，绝不写入 PluginSduiStore / sdui-cache）。</summary>
+    private readonly List<LiveRouteFrame> _liveStack = [];
+
+    private SduiLiveDiscoveryDescriptor? _liveDiscovery;
+    private string? _livePackage;
+    private string? _liveLocale;
+
+    /// <summary>Live dispatch 单飞锁：同一时刻最多一个动作在途。</summary>
+    private int _liveDispatchInFlight;
+
+    /// <summary>Live 路由栈帧：路由、只读参数、并发令牌与已校验的完整一屏。</summary>
+    private sealed record LiveRouteFrame(
+        string Route,
+        IReadOnlyDictionary<string, JsonElement>? Params,
+        string StateToken,
+        LiveSduiScreenResponse Screen);
 
     /// <summary>创建 ViewModel；网关用于扩展 RPC、官方 settings 与 describe 调用。</summary>
     /// <summary>后台试跑进行中的状态值。</summary>
@@ -339,6 +376,7 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
     public PluginSduiViewModel(IDshGateway gateway, PluginProbeCoordinator? probeCoordinator = null)
     {
         _gateway = gateway ?? throw new ArgumentNullException(nameof(gateway));
+        _liveClient = new PluginLiveSduiClient(_gateway);
         _probeCoordinator = probeCoordinator;
         if (_probeCoordinator is not null)
         {
@@ -402,6 +440,11 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
             _lastResult = null;
             _lastActionResult = null;
             _actionFeedbackSequence = 0;
+            // 静态文档接管页面时清空 Live 运行态，避免旧路由栈污染新的渲染上下文。
+            _liveStack.Clear();
+            _liveDiscovery = null;
+            _livePackage = null;
+            _liveLocale = null;
 
             _state = new PluginSduiUiState(
                 IsLoading: true,
@@ -421,6 +464,7 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
 
         try
         {
+            // P0 收口：不再自动挂载 settings_bridge；仅当文档显式声明该区块时才加载其配置视图。
             await EnsureSettingsBridgeViewsAsync(document, ct).ConfigureAwait(false);
 
             var autoLoadIds = (document.Sources ?? [])
@@ -435,6 +479,153 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
         {
             UpdateState(current => current with { IsLoading = false });
         }
+    }
+
+    /// <summary>
+    /// 初始化 Live 运行态：校验包名、发现声明与初始路由，按初始路由请求首屏，
+    /// 成功后在内存中建立路由栈并应用文档；失败只发布稳定的 <c>plugin_sdui.live_*</c> 诊断。
+    /// 整个流程绝不读写 <c>PluginSduiStore</c> 或 <c>sdui-cache</c>。
+    /// </summary>
+    /// <param name="packageName">插件 npm 包名，必须与响应文档的包名一致。</param>
+    /// <param name="discovery">插件的 Live 发现声明。</param>
+    /// <param name="initialRoute">可选初始路由；为空时取发现声明的初始路由。</param>
+    /// <param name="initialParams">可选的只读初始路由参数。</param>
+    /// <param name="locale">可选的界面语言提示。</param>
+    /// <param name="ct">外部取消令牌；外部取消原样透传。</param>
+    public async Task<Outcome<Unit>> InitializeLiveAsync(
+        string packageName,
+        SduiLiveDiscoveryDescriptor discovery,
+        string? initialRoute = null,
+        IReadOnlyDictionary<string, JsonElement>? initialParams = null,
+        string? locale = null,
+        CancellationToken ct = default)
+    {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+        ct.ThrowIfCancellationRequested();
+
+        var normalizedPackage = packageName?.Trim();
+        var normalizedRoute = string.IsNullOrWhiteSpace(initialRoute)
+            ? discovery?.InitialRoute
+            : initialRoute.Trim();
+        if (!PluginPackageValidator.IsValidPackageName(normalizedPackage) ||
+            !PluginSduiValidator.ValidateLiveDiscovery(discovery).IsValid ||
+            !PluginSduiValidator.ValidateLiveRoute(normalizedRoute).IsValid)
+        {
+            var invalid = new DshFailure(DshFailureCode.InvalidState, LiveSduiDiagnostics.LiveInvalidDocument);
+            UpdateState(current => current with
+            {
+                IsLoading = false,
+                IsLiveMode = false,
+                CanNavigateBack = false,
+                LiveRoute = null,
+                FormFieldErrors = null,
+            });
+            PublishFailure(invalid);
+            return Outcome<Unit>.Fail(invalid);
+        }
+
+        UpdateState(current => current with
+        {
+            IsLoading = true,
+            IsLiveMode = true,
+            CanNavigateBack = false,
+            LiveRoute = normalizedRoute,
+            FormFieldErrors = null,
+            FailureCode = null,
+            DiagnosticKey = null,
+            StatusMessage = null,
+        });
+
+        Outcome<LiveSduiScreenResponse> outcome;
+        try
+        {
+            outcome = await _liveClient.RenderAsync(
+                discovery!,
+                new LiveSduiRenderRequest(
+                    normalizedPackage!,
+                    normalizedRoute!,
+                    CloneLiveParameters(initialParams),
+                    locale),
+                ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            UpdateState(current => current with { IsLoading = false });
+        }
+
+        if (!outcome.IsOk || outcome.Value is null)
+        {
+            var failure = outcome.Error ??
+                          new DshFailure(DshFailureCode.Unavailable, LiveSduiDiagnostics.LiveRenderFailed);
+            lock (_stateLock)
+            {
+                _liveStack.Clear();
+                _liveDiscovery = null;
+                _livePackage = null;
+                _liveLocale = null;
+            }
+            UpdateState(current => current with
+            {
+                IsLiveMode = false,
+                CanNavigateBack = false,
+                LiveRoute = null,
+                FormFieldErrors = null,
+            });
+            PublishFailure(failure);
+            return Outcome<Unit>.Fail(failure);
+        }
+
+        var screen = outcome.Value;
+        lock (_stateLock)
+        {
+            _liveDiscovery = discovery;
+            _livePackage = normalizedPackage;
+            _liveLocale = locale;
+            _liveStack.Clear();
+            _liveStack.Add(new LiveRouteFrame(
+                screen.Route,
+                CloneLiveParameters(initialParams),
+                screen.StateToken,
+                screen));
+        }
+
+        await ApplyLiveScreenAsync(screen, ct).ConfigureAwait(false);
+        UpdateState(current => current with
+        {
+            IsLoading = false,
+            IsLiveMode = true,
+            CanNavigateBack = false,
+            LiveRoute = screen.Route,
+            FormFieldErrors = null,
+            FailureCode = null,
+            DiagnosticKey = null,
+        });
+        return Outcome<Unit>.Ok(Unit.Value);
+    }
+
+    /// <summary>
+    /// 返回 Live 路由栈的上一屏：仅在 Live 模式且深度大于 1 时出栈并恢复，
+    /// 否则返回 <see langword="false"/> 且不改动页面。
+    /// </summary>
+    public async Task<bool> PopLiveRouteAsync(CancellationToken ct = default)
+    {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+        ct.ThrowIfCancellationRequested();
+
+        LiveRouteFrame previous;
+        lock (_stateLock)
+        {
+            if (!_state.IsLiveMode || _liveStack.Count <= 1)
+            {
+                return false;
+            }
+
+            _liveStack.RemoveAt(_liveStack.Count - 1);
+            previous = _liveStack[^1];
+        }
+
+        await ApplyLiveScreenAsync(previous.Screen, ct).ConfigureAwait(false);
+        return true;
     }
 
     /// <summary>ADR-0042：文档就绪后启动/复用后台探测，并用现有快照回填页级状态。</summary>
@@ -528,11 +719,16 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
         RebuildRenderItems();
     }
 
-    /// <summary>刷新全部已声明的数据源。</summary>
+    /// <summary>刷新全部已声明的数据源；Live 模式下改为重新渲染当前路由栈顶。</summary>
     public async Task<Outcome<Unit>> RefreshAllAsync(CancellationToken ct = default)
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         ct.ThrowIfCancellationRequested();
+
+        if (State.IsLiveMode)
+        {
+            return await RefreshLiveTopAsync(ct).ConfigureAwait(false);
+        }
 
         var ids = GetDocument()?.Sources?.Select(source => source.Id).ToArray() ?? [];
         UpdateState(current => current with { IsLoading = true, FailureCode = null, DiagnosticKey = null });
@@ -658,6 +854,13 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
             return FailInvalid(UnknownActionDiagnostic);
         }
 
+        // Live dispatch 单飞检查必须在排队前完成：否则并发第二次点击会在 _opGate 上排队，
+        // 等第一次结束后再重入执行，而不是立即以 Busy 拒绝。
+        if (Volatile.Read(ref _liveDispatchInFlight) != 0)
+        {
+            return Outcome<Unit>.Fail(DshFailureCode.Busy, LiveDispatchBusyDiagnostic);
+        }
+
         await _opGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
@@ -690,6 +893,12 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(fieldValues);
         ct.ThrowIfCancellationRequested();
 
+        // 与 InvokeButtonActionAsync 相同：表单提交也必须先做 Live 单飞检查，避免在 _opGate 后排队重入。
+        if (Volatile.Read(ref _liveDispatchInFlight) != 0)
+        {
+            return Outcome<Unit>.Fail(DshFailureCode.Busy, LiveDispatchBusyDiagnostic);
+        }
+
         await _opGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
@@ -708,6 +917,7 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
             UpdateState(current => current with
             {
                 IsExecutingAction = true,
+                FormFieldErrors = null,
                 FailureCode = null,
                 DiagnosticKey = null,
             });
@@ -722,14 +932,19 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
             var submit = document.Actions?.FirstOrDefault(action =>
                 string.Equals(action.Id, request.SubmitActionId, StringComparison.Ordinal));
             if (submit is null ||
-                submit.Kind is not (SduiActionKinds.Rpc or SduiActionKinds.SettingsMutate))
+                submit.Kind is not (SduiActionKinds.Rpc or SduiActionKinds.SettingsMutate or SduiActionKinds.LiveDispatch))
             {
                 return FailInvalid(FormSubmitMissingDiagnostic);
             }
 
-            var outcome = submit.Kind == SduiActionKinds.Rpc
-                ? await ExecuteRpcActionAsync(submit, request.ItemContext, form, ct).ConfigureAwait(false)
-                : await ExecuteSettingsMutateAsync(submit, request.ItemContext, form, ct).ConfigureAwait(false);
+            var outcome = submit.Kind switch
+            {
+                SduiActionKinds.Rpc =>
+                    await ExecuteRpcActionAsync(submit, request.ItemContext, form, ct).ConfigureAwait(false),
+                SduiActionKinds.SettingsMutate =>
+                    await ExecuteSettingsMutateAsync(submit, request.ItemContext, form, ct).ConfigureAwait(false),
+                _ => await ExecuteLiveDispatchAsync(submit, request.ItemContext, form, ct).ConfigureAwait(false),
+            };
 
             if (outcome.IsOk)
             {
@@ -750,9 +965,13 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
         }
     }
 
-    /// <summary>关闭待弹出表单（用户取消），不执行任何提交动作。</summary>
+    /// <summary>关闭待弹出表单（用户取消），不执行任何提交动作，同时清空字段级错误回标。</summary>
     public void DismissPendingForm() =>
-        UpdateState(current => current with { PendingFormRequest = null });
+        UpdateState(current => current with
+        {
+            PendingFormRequest = null,
+            FormFieldErrors = null,
+        });
 
     /// <summary>清除已确认/已取消的外部链接。</summary>
     public void ClearPendingExternalUrl() =>
@@ -924,6 +1143,10 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
 
             case SduiActionKinds.SetUiState:
                 result = ApplyUiStateAction(action);
+                break;
+
+            case SduiActionKinds.LiveDispatch:
+                result = await ExecuteLiveDispatchAsync(action, itemContext, form, ct).ConfigureAwait(false);
                 break;
 
             default:
@@ -1370,6 +1593,7 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
         {
             PendingFormRequest = request,
             PendingExternalUrl = null,
+            FormFieldErrors = null,
             FailureCode = null,
             DiagnosticKey = null,
         });
@@ -1532,6 +1756,21 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
     private async Task LoadSourceAsync(SduiDataSource source, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
+        if (string.Equals(source.Kind, SduiDataSourceKinds.Inline, StringComparison.Ordinal))
+        {
+            // inline 数据随 Live 文档一次性到达：只写入内存，不发起任何 RPC 或 settings 调用。
+            var inlineData = source.Data is { } data &&
+                             data.ValueKind is not (JsonValueKind.Undefined or JsonValueKind.Null)
+                ? data.Clone()
+                : CreateEmptyObject();
+            lock (_stateLock)
+            {
+                _sourceData[source.Id] = inlineData;
+                _sourceErrors.Remove(source.Id);
+            }
+            return;
+        }
+
         if (string.Equals(source.Kind, SduiDataSourceKinds.Settings, StringComparison.Ordinal))
         {
             await LoadSettingsSourceAsync(source, ct).ConfigureAwait(false);
@@ -2221,6 +2460,573 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
         using var document = JsonDocument.Parse("{}");
         return document.RootElement.Clone();
     }
+
+    /// <summary>
+    /// 应用一屏已校验的 Live 文档：重建文档、内存数据源与后台刷新，并同步 Live 路由状态。
+    /// 只操作内存，不触碰静态缓存；切换页面时先取消旧刷新循环再重建计时器。
+    /// </summary>
+    private async Task ApplyLiveScreenAsync(LiveSduiScreenResponse screen, CancellationToken ct)
+    {
+        var document = screen.Document;
+        var tabs = (document.Tabs ?? []).Select(tab => new SduiTabOption(tab.Id, tab.Label)).ToArray();
+        var initialTabId = tabs.FirstOrDefault()?.Id;
+
+        var initialUiState = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
+        if (document.InitialUiState is { ValueKind: JsonValueKind.Object } seed)
+        {
+            foreach (var property in seed.EnumerateObject())
+            {
+                initialUiState[property.Name] = property.Value.Clone();
+            }
+        }
+
+        PluginSduiUiState snapshot;
+        lock (_stateLock)
+        {
+            _document = document;
+            _sourceData.Clear();
+            _sourceErrors.Clear();
+            _settingsViews.Clear();
+            _settingsWritable = false;
+            _uiState.Clear();
+            foreach (var pair in initialUiState)
+            {
+                _uiState[pair.Key] = pair.Value;
+            }
+
+            _state = new PluginSduiUiState(
+                IsLoading: _state.IsLoading,
+                IsExecutingAction: _state.IsExecutingAction,
+                Title: string.IsNullOrWhiteSpace(screen.Title)
+                    ? document.Title ?? string.Empty
+                    : screen.Title,
+                Subtitle: document.Subtitle ?? string.Empty,
+                PackageName: document.PluginPackage ?? _livePackage ?? string.Empty,
+                PluginVersion: document.PluginVersion ?? string.Empty,
+                DocumentSource: null)
+            {
+                Tabs = tabs,
+                ActiveTabId = initialTabId,
+                IsLiveMode = true,
+                CanNavigateBack = _liveStack.Count > 1,
+                LiveRoute = screen.Route,
+                FormFieldErrors = null,
+                FailureCode = null,
+                DiagnosticKey = null,
+                StatusMessage = null,
+            };
+            snapshot = _state;
+        }
+        StateChanged?.Invoke(snapshot);
+
+        await ResetLiveTimersAsync().ConfigureAwait(false);
+
+        try
+        {
+            await EnsureSettingsBridgeViewsAsync(document, ct).ConfigureAwait(false);
+            var autoLoadIds = (document.Sources ?? [])
+                .Where(source => source.AutoLoad)
+                .Select(source => source.Id)
+                .ToArray();
+            await RefreshSourcesCoreAsync(autoLoadIds, ct).ConfigureAwait(false);
+            StartTimers(document);
+        }
+        finally
+        {
+            RebuildRenderItems();
+        }
+    }
+
+    /// <summary>取消旧文档的后台刷新循环并换用新的取消源，随后由调用方重新启动计时器。</summary>
+    private async Task ResetLiveTimersAsync()
+    {
+        CancellationTokenSource previousTimerCts;
+        Task[] pendingTasks;
+        lock (_stateLock)
+        {
+            previousTimerCts = _timerCts;
+            _timerCts = new CancellationTokenSource();
+            pendingTasks = _timerTasks.ToArray();
+            _timerTasks.Clear();
+        }
+
+        await previousTimerCts.CancelAsync().ConfigureAwait(false);
+        try
+        {
+            await Task.WhenAll(pendingTasks).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            // 旧刷新循环以取消结束，属于正常切换路径。
+        }
+        previousTimerCts.Dispose();
+    }
+
+    /// <summary>按路由重新请求一屏；发现声明或包名缺失时 fail-closed。</summary>
+    private async Task<Outcome<LiveSduiScreenResponse>> RenderLiveAsync(
+        string route,
+        IReadOnlyDictionary<string, JsonElement>? parameters,
+        CancellationToken ct)
+    {
+        SduiLiveDiscoveryDescriptor? discovery;
+        string? packageName;
+        string? locale;
+        lock (_stateLock)
+        {
+            discovery = _liveDiscovery;
+            packageName = _livePackage;
+            locale = _liveLocale;
+        }
+
+        if (discovery is null || string.IsNullOrWhiteSpace(packageName))
+        {
+            return Outcome<LiveSduiScreenResponse>.Fail(
+                DshFailureCode.InvalidState,
+                LiveSduiDiagnostics.LiveInvalidDocument);
+        }
+
+        return await _liveClient.RenderAsync(
+            discovery,
+            new LiveSduiRenderRequest(packageName, route, CloneLiveParameters(parameters), locale),
+            ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Live 模式下的“刷新全部”：只重新渲染当前栈顶并替换该帧，不重放动作。</summary>
+    private async Task<Outcome<Unit>> RefreshLiveTopAsync(CancellationToken ct)
+    {
+        LiveRouteFrame? top;
+        lock (_stateLock)
+        {
+            top = _liveStack.Count > 0 ? _liveStack[^1] : null;
+        }
+
+        UpdateState(current => current with
+        {
+            IsLoading = true,
+            FailureCode = null,
+            DiagnosticKey = null,
+        });
+        try
+        {
+            if (top is null)
+            {
+                var missing = new DshFailure(
+                    DshFailureCode.InvalidState,
+                    LiveSduiDiagnostics.LiveInvalidDocument);
+                PublishFailure(missing);
+                return Outcome<Unit>.Fail(missing);
+            }
+
+            var rendered = await RenderLiveAsync(top.Route, top.Params, ct).ConfigureAwait(false);
+            if (!rendered.IsOk || rendered.Value is null)
+            {
+                var failure = rendered.Error ??
+                              new DshFailure(DshFailureCode.Unavailable, LiveSduiDiagnostics.LiveRenderFailed);
+                PublishFailure(failure);
+                return Outcome<Unit>.Fail(failure);
+            }
+
+            var screen = rendered.Value;
+            ReplaceLiveTopFrame(screen, top.Params);
+            await ApplyLiveScreenAsync(screen, ct).ConfigureAwait(false);
+            return Outcome<Unit>.Ok(Unit.Value);
+        }
+        finally
+        {
+            UpdateState(current => current with { IsLoading = false });
+        }
+    }
+
+    private int GetLiveStackDepth()
+    {
+        lock (_stateLock)
+        {
+            return _liveStack.Count;
+        }
+    }
+
+    private void ReplaceLiveTopFrame(
+        LiveSduiScreenResponse screen,
+        IReadOnlyDictionary<string, JsonElement>? parameters)
+    {
+        lock (_stateLock)
+        {
+            if (_liveStack.Count == 0)
+            {
+                return;
+            }
+
+            _liveStack[^1] = new LiveRouteFrame(
+                screen.Route,
+                CloneLiveParameters(parameters),
+                screen.StateToken,
+                screen);
+        }
+    }
+
+    private bool TryPushLiveFrame(LiveRouteFrame frame)
+    {
+        lock (_stateLock)
+        {
+            if (_liveStack.Count >= LiveSduiDiagnostics.MaxRouteStackDepth)
+            {
+                return false;
+            }
+
+            _liveStack.Add(frame);
+            return true;
+        }
+    }
+
+    private bool TryPopLiveFrame(out LiveRouteFrame previous)
+    {
+        lock (_stateLock)
+        {
+            if (_liveStack.Count <= 1)
+            {
+                previous = null!;
+                return false;
+            }
+
+            _liveStack.RemoveAt(_liveStack.Count - 1);
+            previous = _liveStack[^1];
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// 执行一次 <c>live_dispatch</c>：单飞拒绝并发请求，按当前栈顶路由与令牌派发，
+    /// 再按结果处理字段级校验、冲突刷新与导航效果。敏感载荷只留在本次调用栈。
+    /// </summary>
+    private async Task<Outcome<Unit>> ExecuteLiveDispatchAsync(
+        SduiActionSpec action,
+        JsonElement? itemContext,
+        JsonElement? form,
+        CancellationToken ct)
+    {
+        if (Interlocked.CompareExchange(ref _liveDispatchInFlight, 1, 0) != 0)
+        {
+            // 并发请求直接拒绝：不重复发送、不覆盖进行中的动作状态。
+            return Outcome<Unit>.Fail(DshFailureCode.Busy, LiveDispatchBusyDiagnostic);
+        }
+
+        try
+        {
+            LiveRouteFrame? currentFrame;
+            SduiLiveDiscoveryDescriptor? discovery;
+            string? packageName;
+            lock (_stateLock)
+            {
+                discovery = _liveDiscovery;
+                packageName = _livePackage;
+                currentFrame = _liveStack.Count > 0 ? _liveStack[^1] : null;
+            }
+
+            if (discovery is null || string.IsNullOrWhiteSpace(packageName) || currentFrame is null)
+            {
+                return FailInvalid(LiveSduiDiagnostics.LiveInvalidDocument);
+            }
+
+            var current = currentFrame;
+
+            JsonElement? payload = null;
+            if (action.PayloadTemplate is { } template &&
+                template.ValueKind is not (JsonValueKind.Undefined or JsonValueKind.Null))
+            {
+                payload = PluginSduiEvaluator.MaterializeTemplate(
+                    template,
+                    CreateContext(itemContext, form, null));
+            }
+            else if (form is { } formValue)
+            {
+                payload = formValue;
+            }
+            else if (itemContext is { } contextValue)
+            {
+                payload = contextValue;
+            }
+
+            var request = new LiveSduiDispatchRequest(
+                packageName,
+                current.Route,
+                action.Id,
+                current.StateToken,
+                payload?.Clone());
+            var outcome = await _liveClient
+                .DispatchAsync(discovery, request, ct)
+                .ConfigureAwait(false);
+
+            if (!outcome.IsOk || outcome.Value is null)
+            {
+                var failure = outcome.Error ??
+                              new DshFailure(DshFailureCode.Unavailable, LiveSduiDiagnostics.LiveRenderFailed);
+                if (string.Equals(
+                        failure.DiagnosticKey,
+                        LiveSduiDiagnostics.LiveDispatchConflict,
+                        StringComparison.Ordinal))
+                {
+                    var refreshed = await RenderLiveAsync(current.Route, current.Params, ct).ConfigureAwait(false);
+                    if (refreshed.IsOk && refreshed.Value is { } freshScreen)
+                    {
+                        ReplaceLiveTopFrame(freshScreen, current.Params);
+                        await ApplyLiveScreenAsync(freshScreen, ct).ConfigureAwait(false);
+                    }
+
+                    // 冲突诊断必须保留：即使刷新成功，也告知上层本次写结果已被丢弃。
+                    var conflict = new DshFailure(
+                        failure.Code,
+                        LiveSduiDiagnostics.LiveDispatchConflict,
+                        failure.Retryable);
+                    PublishFailure(conflict);
+                    return Outcome<Unit>.Fail(conflict);
+                }
+
+                PublishFailure(failure);
+                return Outcome<Unit>.Fail(failure);
+            }
+
+            var response = outcome.Value;
+            switch (response.Outcome)
+            {
+                case LiveSduiOutcomes.ValidationError:
+                {
+                    var fieldErrors = SanitizeLiveFieldErrors(response.FieldErrors);
+                    var message = RedactLiveMessage(response.Message);
+                    UpdateState(state => state with
+                    {
+                        FormFieldErrors = fieldErrors,
+                        FailureCode = DshFailureCode.InvalidState.ToString(),
+                        DiagnosticKey = null,
+                        StatusMessage = message,
+                    });
+                    return Outcome<Unit>.Fail(DshFailureCode.InvalidState);
+                }
+
+                case LiveSduiOutcomes.Error:
+                {
+                    var message = RedactLiveMessage(response.Message);
+                    UpdateState(state => state with
+                    {
+                        FailureCode = DshFailureCode.InvalidState.ToString(),
+                        DiagnosticKey = null,
+                        StatusMessage = message,
+                    });
+                    return Outcome<Unit>.Fail(DshFailureCode.InvalidState);
+                }
+
+                case LiveSduiOutcomes.Ok:
+                    break;
+
+                default:
+                {
+                    var failure = new DshFailure(
+                        DshFailureCode.InvalidState,
+                        LiveSduiDiagnostics.LiveInvalidDocument);
+                    PublishFailure(failure);
+                    return Outcome<Unit>.Fail(failure);
+                }
+            }
+
+            UpdateState(state => state with
+            {
+                PendingFormRequest = null,
+                FormFieldErrors = null,
+            });
+            return await ApplyLiveEffectAsync(response, current, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _liveDispatchInFlight, 0);
+        }
+    }
+
+    /// <summary>按成功响应的 effect 执行 replace / push / pop / pop_and_refresh / noop。</summary>
+    private async Task<Outcome<Unit>> ApplyLiveEffectAsync(
+        LiveSduiDispatchResponse response,
+        LiveRouteFrame current,
+        CancellationToken ct)
+    {
+        var effect = response.Effect;
+        if (effect is null || string.Equals(effect.Kind, LiveSduiEffectKinds.Noop, StringComparison.Ordinal))
+        {
+            var message = RedactLiveMessage(response.Message);
+            if (message is not null)
+            {
+                UpdateState(state => state with
+                {
+                    StatusMessage = message,
+                    FailureCode = null,
+                    DiagnosticKey = null,
+                });
+            }
+            return Outcome<Unit>.Ok(Unit.Value);
+        }
+
+        switch (effect.Kind)
+        {
+            case LiveSduiEffectKinds.Replace:
+            {
+                var route = string.IsNullOrWhiteSpace(effect.Route) ? current.Route : effect.Route;
+                var parameters = CloneLiveParameters(effect.Params ?? current.Params);
+                var screen = effect.Screen;
+                if (screen is null)
+                {
+                    var rendered = await RenderLiveAsync(route, parameters, ct).ConfigureAwait(false);
+                    if (!rendered.IsOk || rendered.Value is null)
+                    {
+                        return FailLiveNavigation(rendered.Error);
+                    }
+                    screen = rendered.Value;
+                }
+
+                ReplaceLiveTopFrame(screen, parameters);
+                await ApplyLiveScreenAsync(screen, ct).ConfigureAwait(false);
+                return Outcome<Unit>.Ok(Unit.Value);
+            }
+
+            case LiveSduiEffectKinds.Push:
+            {
+                if (GetLiveStackDepth() >= LiveSduiDiagnostics.MaxRouteStackDepth)
+                {
+                    var limit = new DshFailure(
+                        DshFailureCode.InvalidState,
+                        LiveSduiDiagnostics.LiveStackLimit);
+                    PublishFailure(limit);
+                    return Outcome<Unit>.Fail(limit);
+                }
+
+                var parameters = CloneLiveParameters(effect.Params);
+                var route = effect.Route;
+                var screen = effect.Screen;
+                if (screen is null)
+                {
+                    if (string.IsNullOrWhiteSpace(route))
+                    {
+                        return FailInvalid(LiveSduiDiagnostics.LiveInvalidDocument);
+                    }
+                    var rendered = await RenderLiveAsync(route, parameters, ct).ConfigureAwait(false);
+                    if (!rendered.IsOk || rendered.Value is null)
+                    {
+                        return FailLiveNavigation(rendered.Error);
+                    }
+                    screen = rendered.Value;
+                }
+
+                if (!TryPushLiveFrame(new LiveRouteFrame(
+                        string.IsNullOrWhiteSpace(route) ? screen.Route : route,
+                        parameters,
+                        screen.StateToken,
+                        screen)))
+                {
+                    var limit = new DshFailure(
+                        DshFailureCode.InvalidState,
+                        LiveSduiDiagnostics.LiveStackLimit);
+                    PublishFailure(limit);
+                    return Outcome<Unit>.Fail(limit);
+                }
+
+                await ApplyLiveScreenAsync(screen, ct).ConfigureAwait(false);
+                return Outcome<Unit>.Ok(Unit.Value);
+            }
+
+            case LiveSduiEffectKinds.Pop:
+            {
+                if (!TryPopLiveFrame(out var previous))
+                {
+                    return Outcome<Unit>.Ok(Unit.Value);
+                }
+
+                await ApplyLiveScreenAsync(previous.Screen, ct).ConfigureAwait(false);
+                return Outcome<Unit>.Ok(Unit.Value);
+            }
+
+            case LiveSduiEffectKinds.PopAndRefresh:
+            {
+                if (!TryPopLiveFrame(out var previous))
+                {
+                    return Outcome<Unit>.Ok(Unit.Value);
+                }
+
+                var rendered = await RenderLiveAsync(previous.Route, previous.Params, ct).ConfigureAwait(false);
+                if (!rendered.IsOk || rendered.Value is null)
+                {
+                    return FailLiveNavigation(rendered.Error);
+                }
+
+                var screen = rendered.Value;
+                ReplaceLiveTopFrame(screen, previous.Params);
+                await ApplyLiveScreenAsync(screen, ct).ConfigureAwait(false);
+                return Outcome<Unit>.Ok(Unit.Value);
+            }
+
+            default:
+                return Outcome<Unit>.Ok(Unit.Value);
+        }
+    }
+
+    /// <summary>导航请求失败时发布稳定诊断并返回失败，避免页面停留在半更新状态。</summary>
+    private Outcome<Unit> FailLiveNavigation(DshFailure? failure)
+    {
+        var resolved = failure ??
+                       new DshFailure(DshFailureCode.Unavailable, LiveSduiDiagnostics.LiveRenderFailed);
+        PublishFailure(resolved);
+        return Outcome<Unit>.Fail(resolved);
+    }
+
+    /// <summary>复制路由参数，隔离调用方后续修改；空字典归一为 <see langword="null"/>。</summary>
+    private static IReadOnlyDictionary<string, JsonElement>? CloneLiveParameters(
+        IReadOnlyDictionary<string, JsonElement>? parameters)
+    {
+        if (parameters is null || parameters.Count == 0)
+        {
+            return null;
+        }
+
+        var copy = new Dictionary<string, JsonElement>(parameters.Count, StringComparer.Ordinal);
+        foreach (var pair in parameters)
+        {
+            copy[pair.Key] = pair.Value.Clone();
+        }
+        return copy;
+    }
+
+    /// <summary>字段级错误只保留有界条数与脱敏截断后的文本，绝不回显原始敏感输入。</summary>
+    private static IReadOnlyDictionary<string, string>? SanitizeLiveFieldErrors(
+        IReadOnlyDictionary<string, string>? fieldErrors)
+    {
+        if (fieldErrors is null || fieldErrors.Count == 0)
+        {
+            return null;
+        }
+
+        var sanitized = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var pair in fieldErrors)
+        {
+            if (sanitized.Count >= 32)
+            {
+                break;
+            }
+
+            var key = SecretRedactor.RedactAndTruncate(
+                pair.Key?.Trim() ?? string.Empty,
+                MaxActionFeedbackLength);
+            if (key.Length == 0)
+            {
+                continue;
+            }
+
+            sanitized[key] = SecretRedactor.RedactAndTruncate(
+                pair.Value ?? string.Empty,
+                MaxDiagnosticLength);
+        }
+
+        return sanitized.Count == 0 ? null : sanitized;
+    }
+
+    private static string? RedactLiveMessage(string? message) =>
+        string.IsNullOrWhiteSpace(message)
+            ? null
+            : SecretRedactor.RedactAndTruncate(message.Trim(), MaxDiagnosticLength);
 
     private void StartTimers(PluginSduiDocument document)
     {
