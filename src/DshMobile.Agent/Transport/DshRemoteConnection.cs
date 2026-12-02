@@ -297,7 +297,7 @@ public sealed class DshRemoteConnection : IAsyncDisposable
 
     /// <summary>
     ///     Orderly drain hook (N-01-03): rejects new calls/streams, cancels active waits, and closes the WebSocket
-    ///     cleanly before <see cref="DshMobile.Runtime.Hosting.DshHost" /> terminates the DSH process.
+    ///     cleanly before <c>DshHost</c> terminates the DSH process.
     /// </summary>
     public async Task BeginDrainAsync(CancellationToken ct = default)
     {

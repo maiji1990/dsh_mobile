@@ -45,15 +45,17 @@ public sealed class TerminalCommandBuilder(RuntimeLayout layout, GuestNetworkEnv
     ///     <c>sandboxLoginShell(paths, null, procBinds)</c>. Like upstream it creates the guest-cache / pilot / browser
     ///     host dirs and the fabricated <c>/proc</c> sources before returning. Null when no runtime is installed.
     /// </summary>
-    /// <param name="guestRcPath">
-    ///     Managed rc inside the guest (see <see cref="TerminalRcAssets" />); when valid bash starts with
-    ///     <c>--rcfile &lt;path&gt; -i</c>, otherwise the legacy <c>--noprofile --login</c> argv is kept.
-    /// </param>
     public IReadOnlyList<string>? LoginShell(Func<string, bool>? hostDirectoryExists)
     {
         return LoginShell(null, hostDirectoryExists);
     }
 
+    /// <summary>Login shell with an optional managed rc file.</summary>
+    /// <param name="guestRcPath">
+    ///     Managed rc inside the guest (see <see cref="TerminalRcAssets" />); when valid bash starts with
+    ///     <c>--rcfile &lt;path&gt; -i</c>, otherwise the legacy <c>--noprofile --login</c> argv is kept.
+    /// </param>
+    /// <param name="hostDirectoryExists">Overrides directory probing (tests).</param>
     public IReadOnlyList<string>? LoginShell(string? guestRcPath = null, Func<string, bool>? hostDirectoryExists = null)
     {
         var rootfs = Rootfs;

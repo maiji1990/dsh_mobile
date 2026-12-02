@@ -2,7 +2,7 @@ namespace DshMobile.Agent.Engines;
 
 /// <summary>
 ///     Leading+trailing 50 ms coalescing publisher with visibility awareness (`SkippedWhileHidden`) (N-03-04).
-///     If quiet for at least <see cref="Window" />, emits immediately on the leading edge (zero delay);
+///     If quiet for at least <c>window</c>, emits immediately on the leading edge (zero delay);
 ///     rapid updates during the active window coalesce into a single trailing-edge emission.
 /// </summary>
 public sealed class CoalescingPublisher : IAsyncDisposable

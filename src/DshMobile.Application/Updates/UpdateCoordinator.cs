@@ -368,7 +368,7 @@ public sealed class UpdateCoordinator : IDisposable
         }
     }
 
-    /// <summary>经抽象健康探针 <see cref="IDshHost.ProbeHealthAsync" /> 验证端口、WebUI/401 及目标版本后安全收口（N-08-05）。</summary>
+    /// <summary>经抽象健康探针 <see cref="DshMobile.Runtime.Hosting.IDshHost.ProbeHealthAsync" /> 验证端口、WebUI/401 及目标版本后安全收口（N-08-05）。</summary>
     private async Task<(bool Ok, string Why)> ProbeAsync(string version)
     {
         var probe = await _runtime.ProbeHealthAsync(CancellationToken.None).ConfigureAwait(false);

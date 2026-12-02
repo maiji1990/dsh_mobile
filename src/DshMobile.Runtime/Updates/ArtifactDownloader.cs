@@ -112,7 +112,7 @@ public sealed class ArtifactDownloader : IDisposable
     /// </param>
     /// <param name="sources">Ordered source chain; null keeps the official-only legacy behaviour.</param>
     /// <param name="markBad">Called when a source served a file with the wrong SHA-256 (session blacklist).</param>
-    /// <param name="lanDenial">Optional LAN gate (ADR-0032); see <see cref="SourceLatencyProber" />.</param>
+    /// <param name="lanDenial">Optional LAN gate (ADR-0032); see <see cref="DshMobile.Runtime.Network.SourceLatencyProber" />.</param>
     public ArtifactDownloader
     (
         HttpClient http,

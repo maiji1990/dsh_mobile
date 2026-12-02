@@ -395,7 +395,7 @@ public sealed class SduiChatSlotsSpec
 
 /// <summary>
 ///     对话顶栏状态胶囊：只读一个 <c>kind = rpc</c> 且 <c>autoLoad = true</c> 的数据源，
-///     通过 <see cref="ValueBind" /> 的 <c>sources.&lt;id&gt;...&lt;/c> 路径取得展示值。
+///     通过 <see cref="ValueBind" /> 的 <c>sources.&lt;id&gt;...</c> 路径取得展示值。
 /// </summary>
 public sealed class SduiChatStatusPillSpec
 {
