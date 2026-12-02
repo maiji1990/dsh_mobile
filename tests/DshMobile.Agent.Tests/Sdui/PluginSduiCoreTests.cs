@@ -343,6 +343,34 @@ public sealed class PluginSduiCoreTests : IDisposable
     }
 
     [Fact]
+    public void HasCachedDocuments_ReturnsFalse_WhenDirectoryMissingOrHasNoJson()
+    {
+        var store = CreateStore();
+
+        // 目录尚未创建。
+        Assert.False(store.HasCachedDocuments());
+
+        Directory.CreateDirectory(store.CacheDirectory);
+        Assert.False(store.HasCachedDocuments());
+
+        // 非 json 文件不算缓存文档。
+        File.WriteAllText(Path.Combine(store.CacheDirectory, "notes.txt"), "not a cached document");
+        Assert.False(store.HasCachedDocuments());
+    }
+
+    [Fact]
+    public async Task HasCachedDocuments_ReturnsTrue_AfterVersionedDocumentIsPersisted()
+    {
+        var store = CreateStore();
+        Assert.False(store.HasCachedDocuments());
+
+        var saved = await store.SaveGeneratedAsync(CreateValidDocument(), PackageName, PackageVersion);
+
+        Assert.True(saved.Found);
+        Assert.True(store.HasCachedDocuments());
+    }
+
+    [Fact]
     public async Task Store_VersionUpgradeDoesNotReuseOldCache()
     {
         var store = CreateStore();

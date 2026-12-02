@@ -42,6 +42,56 @@ public static partial class PluginSduiValidator
     /// <summary>自动刷新间隔下限（秒），防止把插件 RPC 当作高频轮询通道。</summary>
     public const int MinRefreshIntervalSec = 15;
 
+    // ADR-0046：对话插件槽（Chat Plugin Slots）的硬上限与长度约束。
+
+    /// <summary>状态胶囊刷新间隔下限（秒），防止对话页把第三方 RPC 当作高频轮询通道。</summary>
+    public const int MinChatPillRefreshIntervalSec = 60;
+
+    /// <summary>单插件状态胶囊上限；聚合层全局最多展示 3 个。</summary>
+    public const int MaxChatStatusPillsPerPlugin = 3;
+
+    /// <summary>单插件快捷托盘动作上限；聚合层全局最多展示 4 个。</summary>
+    public const int MaxChatComposerActionsPerPlugin = 2;
+
+    /// <summary>单插件时间线工具富卡片渲染器上限。</summary>
+    public const int MaxChatToolRenderersPerPlugin = 4;
+
+    /// <summary>单个工具富卡片的静态键值行上限。</summary>
+    public const int MaxChatToolRendererItems = 6;
+
+    /// <summary>单个插件 ChatSlots 所有声明项的总上限（3 胶囊 + 2 动作 + 4 渲染器）。</summary>
+    public const int MaxChatSlotsItemsPerPlugin =
+        MaxChatStatusPillsPerPlugin + MaxChatComposerActionsPerPlugin + MaxChatToolRenderersPerPlugin;
+
+    /// <summary>状态胶囊标签最大长度。</summary>
+    public const int MaxChatPillLabelLength = 24;
+
+    /// <summary>状态胶囊单位最大长度。</summary>
+    public const int MaxChatPillUnitLength = 16;
+
+    /// <summary>快捷托盘动作 ID 最大长度。</summary>
+    public const int MaxChatComposerActionIdLength = 32;
+
+    /// <summary>快捷托盘按钮文本最大长度。</summary>
+    public const int MaxChatComposerLabelLength = 20;
+
+    /// <summary>斜杠命令最大长度（含前导 <c>/</c>）。</summary>
+    public const int MaxChatComposerCommandLength = 120;
+
+    /// <summary>工具名匹配模式最大长度。</summary>
+    public const int MaxChatToolPatternLength = 80;
+
+    /// <summary>工具富卡片标题最大长度。</summary>
+    public const int MaxChatToolTitleLength = 40;
+
+    /// <summary>工具富卡片行标签最大长度。</summary>
+    public const int MaxChatToolItemLabelLength = 24;
+
+    /// <summary>标签页 ID 最大长度（用于胶囊与快捷动作的跳转目标）。</summary>
+    public const int MaxChatTabIdLength = 64;
+
+
+
     /// <summary>绑定路径根命名空间白名单。</summary>
     private static readonly HashSet<string> AllowedBindRoots = new(StringComparer.Ordinal)
     {
@@ -97,6 +147,32 @@ public static partial class PluginSduiValidator
     [GeneratedRegex(@"^[A-Za-z_][A-Za-z0-9_]*$", RegexOptions.CultureInvariant)]
     private static partial Regex FieldKeyRegex();
 
+    private static readonly HashSet<string> AllowedValueFormats = new(StringComparer.Ordinal)
+    {
+        SduiValueFormats.Plain,
+        SduiValueFormats.Number,
+        SduiValueFormats.MicroCentsUsd,
+        SduiValueFormats.RelativeTime,
+    };
+
+    private static readonly HashSet<string> AllowedChatPillTones = new(StringComparer.Ordinal)
+    {
+        SduiChatPillTones.Info,
+        SduiChatPillTones.Success,
+        SduiChatPillTones.Warn,
+        SduiChatPillTones.Danger,
+        SduiChatPillTones.Neutral,
+    };
+
+    private static readonly HashSet<string> AllowedChatComposerActionKinds = new(StringComparer.Ordinal)
+    {
+        SduiChatComposerActionKinds.OpenPanel,
+        SduiChatComposerActionKinds.SlashCommand,
+    };
+
+    [GeneratedRegex(@"^[A-Za-z0-9][A-Za-z0-9_.-]*$", RegexOptions.CultureInvariant)]
+    private static partial Regex ChatComposerActionIdRegex();
+
     /// <summary>
     /// 校验整份 SDUI 文档。返回全部失败原因，便于诊断页一次性展示；任何一条失败即 <see cref="SduiValidationResult.IsValid"/> = false。
     /// </summary>
@@ -145,6 +221,12 @@ public static partial class PluginSduiValidator
         ValidateActions(actions, errors);
         ValidateTabs(tabs, errors);
         ValidateInteractiveSources(sources, actions, tabs, errors);
+
+        // ADR-0046 C1–C8：只在文档显式声明 ChatSlots 时执行，旧文档与旧缓存完全不受影响。
+        if (document.ChatSlots is { } chatSlots)
+        {
+            ValidateChatSlots(chatSlots, sources, tabs, errors);
+        }
 
         return errors.Count == 0 ? SduiValidationResult.Success : SduiValidationResult.Failure(errors);
     }
@@ -852,4 +934,471 @@ public static partial class PluginSduiValidator
             && uri.Scheme == Uri.UriSchemeHttps
             && !string.IsNullOrEmpty(uri.Host);
     }
+    /// <summary>
+    /// ADR-0046 C1–C8：对话插件槽的 fail-closed 校验。只在 <c>ChatSlots</c> 非空时执行；
+    /// 任意一条不满足即整份文档拒绝，绝不渲染部分槽位。
+    /// </summary>
+    private static void ValidateChatSlots(
+        SduiChatSlotsSpec chatSlots,
+        IReadOnlyList<SduiDataSource> sources,
+        IReadOnlyList<SduiTabSpec> tabs,
+        List<string> errors)
+    {
+        var sourceById = new Dictionary<string, SduiDataSource>(StringComparer.Ordinal);
+        foreach (var source in sources)
+        {
+            if (source is not null && !string.IsNullOrWhiteSpace(source.Id))
+            {
+                sourceById[source.Id] = source;
+            }
+        }
+
+        var tabIds = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var tab in tabs)
+        {
+            if (tab is not null && !string.IsNullOrWhiteSpace(tab.Id))
+            {
+                tabIds.Add(tab.Id);
+            }
+        }
+
+        var statusPills = chatSlots.StatusPills ?? [];
+        var composerActions = chatSlots.ComposerActions ?? [];
+        var toolRenderers = chatSlots.ToolRenderers ?? [];
+
+        // C1：单插件数量上限与 null 元素。旧文档没有 ChatSlots，不会进入本方法。
+        if (statusPills.Count > MaxChatStatusPillsPerPlugin)
+        {
+            errors.Add($"chatSlots.statusPills 数量不能超过 {MaxChatStatusPillsPerPlugin}，实际为 {statusPills.Count}。");
+        }
+        if (composerActions.Count > MaxChatComposerActionsPerPlugin)
+        {
+            errors.Add($"chatSlots.composerActions 数量不能超过 {MaxChatComposerActionsPerPlugin}，实际为 {composerActions.Count}。");
+        }
+        if (toolRenderers.Count > MaxChatToolRenderersPerPlugin)
+        {
+            errors.Add($"chatSlots.toolRenderers 数量不能超过 {MaxChatToolRenderersPerPlugin}，实际为 {toolRenderers.Count}。");
+        }
+        if (statusPills.Count + composerActions.Count + toolRenderers.Count > MaxChatSlotsItemsPerPlugin)
+        {
+            errors.Add($"chatSlots 声明项总数不能超过 {MaxChatSlotsItemsPerPlugin}，实际为 {statusPills.Count + composerActions.Count + toolRenderers.Count}。");
+        }
+
+        var pillUniqueness = new HashSet<string>(StringComparer.Ordinal);
+        for (var index = 0; index < statusPills.Count; index++)
+        {
+            var pill = statusPills[index];
+            var location = $"chatSlots.statusPills[{index}]";
+            if (pill is null)
+            {
+                errors.Add($"{location} 为空。");
+                continue;
+            }
+
+            ValidateChatStatusPill(pill, location, sourceById, tabIds, pillUniqueness, errors);
+        }
+
+        var composerActionIds = new HashSet<string>(StringComparer.Ordinal);
+        for (var index = 0; index < composerActions.Count; index++)
+        {
+            var action = composerActions[index];
+            var location = $"chatSlots.composerActions[{index}]";
+            if (action is null)
+            {
+                errors.Add($"{location} 为空。");
+                continue;
+            }
+
+            ValidateChatComposerAction(action, location, tabIds, composerActionIds, errors);
+        }
+
+        var toolPatterns = new HashSet<string>(StringComparer.Ordinal);
+        for (var index = 0; index < toolRenderers.Count; index++)
+        {
+            var renderer = toolRenderers[index];
+            var location = $"chatSlots.toolRenderers[{index}]";
+            if (renderer is null)
+            {
+                errors.Add($"{location} 为空。");
+                continue;
+            }
+
+            ValidateChatToolRenderer(renderer, location, toolPatterns, errors);
+        }
+    }
+
+    /// <summary>C2–C3：状态胶囊必须引用同文档内自动加载的只读 rpc 源，且标签、格式、色调、刷新间隔与 TabId 合法。</summary>
+    private static void ValidateChatStatusPill(
+        SduiChatStatusPillSpec pill,
+        string location,
+        Dictionary<string, SduiDataSource> sourceById,
+        IReadOnlySet<string> tabIds,
+        HashSet<string> pillUniqueness,
+        List<string> errors)
+    {
+        ValidateChatText(pill.Label, $"{location}.label", MaxChatPillLabelLength, errors);
+
+        var sourceId = TryGetChatSourceId(pill.ValueBind);
+        if (sourceId is null)
+        {
+            errors.Add($"{location}.valueBind 必须为 sources.<数据源>.<路径>，实际为：{pill.ValueBind}。");
+        }
+        else if (!sourceById.TryGetValue(sourceId, out var source))
+        {
+            errors.Add($"{location}.valueBind 引用的数据源不存在：{sourceId}。");
+        }
+        else if (!string.Equals(source.Kind, SduiDataSourceKinds.Rpc, StringComparison.Ordinal) || !source.AutoLoad)
+        {
+            errors.Add($"{location}.valueBind 必须引用 kind=rpc 且 autoLoad=true 的只读数据源：{sourceId}。");
+        }
+        else
+        {
+            var uniquenessKey = string.Concat(sourceId, "\u001f", pill.Label?.Trim() ?? string.Empty);
+            if (!pillUniqueness.Add(uniquenessKey))
+            {
+                errors.Add($"{location}.label 与数据源 {sourceId} 的胶囊重复。");
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(pill.ToneBind))
+        {
+            ValidateChatSourceBind(pill.ToneBind, sourceId, $"{location}.toneBind", errors);
+        }
+
+        if (pill.VisibleWhen is { } condition)
+        {
+            ValidateChatSourceBind(condition.Bind, sourceId, $"{location}.visibleWhen.bind", errors);
+        }
+
+        if (pill.Tone is not null)
+        {
+            if (ContainsControlCharacter(pill.Tone))
+            {
+                errors.Add($"{location}.tone 不得包含控制字符。");
+            }
+            if (!AllowedChatPillTones.Contains(pill.Tone.Trim()))
+            {
+                errors.Add($"{location}.tone 非法：{pill.Tone}。");
+            }
+        }
+
+        if (pill.Format is not null && !AllowedValueFormats.Contains(pill.Format.Trim()))
+        {
+            errors.Add($"{location}.format 非法：{pill.Format}。");
+        }
+
+        if (pill.Unit is not null)
+        {
+            if (ContainsControlCharacter(pill.Unit))
+            {
+                errors.Add($"{location}.unit 不得包含控制字符。");
+            }
+            if (pill.Unit.Trim().Length > MaxChatPillUnitLength)
+            {
+                errors.Add($"{location}.unit 长度不能超过 {MaxChatPillUnitLength}，实际为 {pill.Unit.Trim().Length}。");
+            }
+        }
+
+        if (pill.RefreshIntervalSec is { } interval && interval < MinChatPillRefreshIntervalSec)
+        {
+            errors.Add($"{location}.refreshIntervalSec 必须大于等于 {MinChatPillRefreshIntervalSec}，实际为 {interval}。");
+        }
+
+        if (pill.TabId is not null)
+        {
+            ValidateChatTabId(pill.TabId, $"{location}.tabId", tabIds, errors);
+        }
+    }
+
+    /// <summary>C4：快捷托盘动作数量、ID 唯一性、类型白名单、斜杠命令与面板 TabId 引用。</summary>
+    private static void ValidateChatComposerAction(
+        SduiChatComposerActionSpec action,
+        string location,
+        IReadOnlySet<string> tabIds,
+        HashSet<string> composerActionIds,
+        List<string> errors)
+    {
+        ValidateChatText(action.Label, $"{location}.label", MaxChatComposerLabelLength, errors);
+
+        var actionId = action.Id?.Trim() ?? string.Empty;
+        if (actionId.Length == 0)
+        {
+            errors.Add($"{location}.id 不能为空。");
+        }
+        else
+        {
+            if (ContainsControlCharacter(actionId))
+            {
+                errors.Add($"{location}.id 不得包含控制字符。");
+            }
+            if (actionId.Length > MaxChatComposerActionIdLength)
+            {
+                errors.Add($"{location}.id 长度不能超过 {MaxChatComposerActionIdLength}，实际为 {actionId.Length}。");
+            }
+            if (!ChatComposerActionIdRegex().IsMatch(actionId))
+            {
+                errors.Add($"{location}.id 只允许字母、数字、下划线、点和连字符。");
+            }
+            if (!composerActionIds.Add(actionId))
+            {
+                errors.Add($"{location}.id 重复：{actionId}。");
+            }
+        }
+
+        if (!AllowedChatComposerActionKinds.Contains(action.Kind))
+        {
+            errors.Add($"{location}.kind 非法：{action.Kind}。");
+            return;
+        }
+
+        if (string.Equals(action.Kind, SduiChatComposerActionKinds.OpenPanel, StringComparison.Ordinal))
+        {
+            if (!string.IsNullOrWhiteSpace(action.Command))
+            {
+                errors.Add($"{location}.command 在 open_panel 动作中必须为空。");
+            }
+            if (action.TabId is not null)
+            {
+                ValidateChatTabId(action.TabId, $"{location}.tabId", tabIds, errors);
+            }
+            return;
+        }
+
+        // slash_command：命令必填、必须以 / 开头、无控制字符且不超过 120 字符；不允许跳转 Tab。
+        if (action.TabId is not null)
+        {
+            errors.Add($"{location}.tabId 只允许出现在 open_panel 动作中。");
+        }
+
+        if (string.IsNullOrWhiteSpace(action.Command))
+        {
+            errors.Add($"{location}.command 在 slash_command 动作中不能为空。");
+            return;
+        }
+
+        if (!action.Command.StartsWith('/'))
+        {
+            errors.Add($"{location}.command 必须以 / 开头。");
+        }
+        if (ContainsControlCharacter(action.Command))
+        {
+            errors.Add($"{location}.command 不得包含控制字符。");
+        }
+        if (action.Command.Length > MaxChatComposerCommandLength)
+        {
+            errors.Add($"{location}.command 长度不能超过 {MaxChatComposerCommandLength}，实际为 {action.Command.Length}。");
+        }
+        if (action.Command.Length < 2)
+        {
+            errors.Add($"{location}.command 至少需要一个命令名。");
+        }
+    }
+
+    /// <summary>C5–C8：工具名模式、标题、条目与可选绑定的 fail-closed 校验，并拒绝重复模式。</summary>
+    private static void ValidateChatToolRenderer(
+        SduiChatToolRendererSpec renderer,
+        string location,
+        HashSet<string> toolPatterns,
+        List<string> errors)
+    {
+        ValidateChatText(renderer.ToolNamePattern, $"{location}.toolNamePattern", MaxChatToolPatternLength, errors);
+
+        var pattern = renderer.ToolNamePattern?.Trim() ?? string.Empty;
+        if (pattern.Length > 0)
+        {
+            if (ContainsControlCharacter(pattern) || pattern.Any(char.IsWhiteSpace))
+            {
+                errors.Add($"{location}.toolNamePattern 不得包含空白或控制字符。");
+            }
+            if (!IsValidChatToolPattern(pattern))
+            {
+                errors.Add($"{location}.toolNamePattern 只允许精确工具名或单一尾部 前缀*，禁止纯 *。");
+            }
+            if (!toolPatterns.Add(pattern))
+            {
+                errors.Add($"{location}.toolNamePattern 重复：{pattern}。");
+            }
+        }
+
+        ValidateChatText(renderer.Title, $"{location}.title", MaxChatToolTitleLength, errors);
+
+        var items = renderer.Items ?? [];
+        if (items.Count is < 1 or > MaxChatToolRendererItems)
+        {
+            errors.Add($"{location}.items 数量必须为 1..{MaxChatToolRendererItems}，实际为 {items.Count}。");
+        }
+
+        for (var index = 0; index < items.Count; index++)
+        {
+            var item = items[index];
+            var itemLocation = $"{location}.items[{index}]";
+            if (item is null)
+            {
+                errors.Add($"{itemLocation} 为空。");
+                continue;
+            }
+
+            ValidateChatText(item.Label, $"{itemLocation}.label", MaxChatToolItemLabelLength, errors);
+            ValidateChatResultBind(item.ValueBind, $"{itemLocation}.valueBind", errors);
+
+            if (item.Format is not null && !AllowedValueFormats.Contains(item.Format.Trim()))
+            {
+                errors.Add($"{itemLocation}.format 非法：{item.Format}。");
+            }
+
+            if (item.Unit is not null)
+            {
+                if (ContainsControlCharacter(item.Unit))
+                {
+                    errors.Add($"{itemLocation}.unit 不得包含控制字符。");
+                }
+                if (item.Unit.Trim().Length > MaxChatPillUnitLength)
+                {
+                    errors.Add($"{itemLocation}.unit 长度不能超过 {MaxChatPillUnitLength}，实际为 {item.Unit.Trim().Length}。");
+                }
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(renderer.PercentBind))
+        {
+            ValidateChatResultBind(renderer.PercentBind, $"{location}.percentBind", errors);
+        }
+
+        if (!string.IsNullOrWhiteSpace(renderer.StatusBind))
+        {
+            ValidateChatResultBind(renderer.StatusBind, $"{location}.statusBind", errors);
+        }
+    }
+
+    /// <summary>解析 <c>sources.&lt;id&gt;.&lt;路径&gt;</c> 中的数据源 ID；不足三段或语法非法时返回 <see langword="null"/>。</summary>
+    private static string? TryGetChatSourceId(string? bindPath)
+    {
+        if (string.IsNullOrWhiteSpace(bindPath) || !BindPathRegex().IsMatch(bindPath))
+        {
+            return null;
+        }
+
+        var segments = bindPath.Split('.');
+        return segments.Length >= 3 && string.Equals(segments[0], "sources", StringComparison.Ordinal)
+            ? segments[1]
+            : null;
+    }
+
+    private static void ValidateChatSourceBind(
+        string? bindPath,
+        string? expectedSourceId,
+        string location,
+        List<string> errors)
+    {
+        if (expectedSourceId is null)
+        {
+            errors.Add($"{location} 必须为 sources.<数据源>.<路径>。");
+            return;
+        }
+
+        var boundSourceId = TryGetChatSourceId(bindPath);
+        if (boundSourceId is null)
+        {
+            errors.Add($"{location} 必须为 sources.<数据源>.<路径>，实际为：{bindPath}。");
+            return;
+        }
+
+        if (!string.Equals(boundSourceId, expectedSourceId, StringComparison.Ordinal))
+        {
+            errors.Add($"{location} 必须与 valueBind 引用同一数据源 {expectedSourceId}，实际为 {boundSourceId}。");
+        }
+    }
+
+    private static void ValidateChatResultBind(string? bindPath, string location, List<string> errors)
+    {
+        if (string.IsNullOrWhiteSpace(bindPath) ||
+            !BindPathRegex().IsMatch(bindPath) ||
+            !string.Equals(GetBindRoot(bindPath), "result", StringComparison.Ordinal) ||
+            bindPath.Length <= "result.".Length)
+        {
+            errors.Add($"{location} 必须为 result.* 绑定，实际为：{bindPath}。");
+        }
+    }
+
+    private static void ValidateChatTabId(
+        string? tabId,
+        string location,
+        IReadOnlySet<string> tabIds,
+        List<string> errors)
+    {
+        if (string.IsNullOrWhiteSpace(tabId))
+        {
+            errors.Add($"{location} 不能为空。");
+            return;
+        }
+
+        if (ContainsControlCharacter(tabId))
+        {
+            errors.Add($"{location} 不得包含控制字符。");
+        }
+
+        var trimmed = tabId.Trim();
+        if (trimmed.Length > MaxChatTabIdLength)
+        {
+            errors.Add($"{location} 长度不能超过 {MaxChatTabIdLength}，实际为 {trimmed.Length}。");
+        }
+        if (!tabIds.Contains(trimmed))
+        {
+            errors.Add($"{location} 未命中文档 tabs：{trimmed}。");
+        }
+    }
+
+    private static void ValidateChatText(string? value, string location, int maxLength, List<string> errors)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            errors.Add($"{location} 不能为空。");
+            return;
+        }
+
+        if (ContainsControlCharacter(value))
+        {
+            errors.Add($"{location} 不得包含控制字符。");
+        }
+
+        var trimmed = value.Trim();
+        if (trimmed.Length > maxLength)
+        {
+            errors.Add($"{location} 长度不能超过 {maxLength}，实际为 {trimmed.Length}。");
+        }
+    }
+
+    private static bool ContainsControlCharacter(string value)
+    {
+        foreach (var character in value)
+        {
+            if (char.IsControl(character))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>工具名模式只允许精确名称，或单一尾部 <c>*</c> 的前缀匹配；纯 <c>*</c> 与中间星号一律拒绝。</summary>
+    private static bool IsValidChatToolPattern(string pattern)
+    {
+        if (string.Equals(pattern, "*", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var starIndex = pattern.IndexOf('*');
+        if (starIndex < 0)
+        {
+            return true;
+        }
+
+        // 星号必须是唯一且位于末尾，前缀至少一个字符。
+        return starIndex == pattern.Length - 1
+            && starIndex > 0
+            && pattern.IndexOf('*', starIndex + 1) < 0;
+    }
+
 }

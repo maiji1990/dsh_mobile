@@ -10,14 +10,17 @@ using DshMobile.Agent.Domain;
 using DshMobile.Agent.Engines;
 using DshMobile.Agent.Presentation;
 using DshMobile.Agent.Rendering;
+using DshMobile.Agent.Sdui;
 using DshMobile.App.Bridge;
 using DshMobile.App.Credentials;
 using DshMobile.App.Files;
 using DshMobile.App.Inbox;
+using DshMobile.App.Plugins.Sdui;
 using DshMobile.App.Ui;
 using DshMobile.Runtime.Hosting;
 using Google.Android.Material.AppBar;
 using Google.Android.Material.Button;
+using Google.Android.Material.Chip;
 using Google.Android.Material.Dialog;
 using Google.Android.Material.ProgressIndicator;
 using Google.Android.Material.Snackbar;
@@ -76,6 +79,15 @@ public sealed class ChatFragment : Fragment
     private MaterialButton _traySlashBtn = null!;
     private View _composerControls = null!;
     private View _composerTray = null!;
+    private View _pluginPillsBar = null!;
+    private Chip[] _pluginPillViews = [];
+    private Chip _pluginPillMore = null!;
+    private readonly ChatPluginPillItem?[] _boundPluginPills = new ChatPluginPillItem?[3];
+    private View _trayPluginRow = null!;
+    private MaterialButton[] _trayPluginActionButtons = [];
+    private readonly ChatPluginComposerActionItem?[] _boundTrayPluginActions = new ChatPluginComposerActionItem?[4];
+    private long _pluginSlotsRenderedRevision = -1;
+    private bool _pluginSlotsRenderedEnabled;
     private ChatRequestSlotController _requestSlot = null!;
     private OnBackPressedCallback? _panelBackCallback;
 
@@ -160,7 +172,8 @@ public sealed class ChatFragment : Fragment
         _adapter = new ChatTimelineAdapter(
             _mdCache,
             action => Activity?.RunOnUiThread(action),
-            OpenWorkspaceFile);
+            OpenWorkspaceFile,
+            OpenPluginPanelFromEntry);
         _list.SetAdapter(_adapter);
         _list.AddOnScrollListener(new ChatScrollListener(this));
 
@@ -286,6 +299,38 @@ public sealed class ChatFragment : Fragment
     public override void OnViewCreated(View view, Bundle? savedInstanceState)
     {
         base.OnViewCreated(view, savedInstanceState);
+
+        // ADR-0046：静态插件槽只做索引绑定；所有胶囊 / 动作按钮均来自 fragment_chat.xml，绝不动态创建。
+        _pluginPillsBar = view.FindViewById(Resource.Id.chat_plugin_pills_bar)!;
+        _pluginPillViews =
+        [
+            view.FindViewById<Chip>(Resource.Id.chat_plugin_pill_0)!,
+            view.FindViewById<Chip>(Resource.Id.chat_plugin_pill_1)!,
+            view.FindViewById<Chip>(Resource.Id.chat_plugin_pill_2)!,
+        ];
+        _pluginPillMore = view.FindViewById<Chip>(Resource.Id.chat_plugin_pill_more)!;
+        _trayPluginRow = view.FindViewById(Resource.Id.chat_tray_plugin_row)!;
+        _trayPluginActionButtons =
+        [
+            view.FindViewById<MaterialButton>(Resource.Id.chat_tray_plugin_action_0)!,
+            view.FindViewById<MaterialButton>(Resource.Id.chat_tray_plugin_action_1)!,
+            view.FindViewById<MaterialButton>(Resource.Id.chat_tray_plugin_action_2)!,
+            view.FindViewById<MaterialButton>(Resource.Id.chat_tray_plugin_action_3)!,
+        ];
+        for (var pillIndex = 0; pillIndex < _pluginPillViews.Length; pillIndex++)
+        {
+            var capturedPillIndex = pillIndex;
+            _pluginPillViews[pillIndex].Click += (_, _) => OpenPluginPanelFromPill(_boundPluginPills[capturedPillIndex]);
+        }
+        _pluginPillMore.Click += (_, _) => ShowPluginPanelPicker(_bridge.Agent.ChatPluginSlots.Snapshot);
+        for (var actionIndex = 0; actionIndex < _trayPluginActionButtons.Length; actionIndex++)
+        {
+            var capturedActionIndex = actionIndex;
+            _trayPluginActionButtons[actionIndex].Click += (_, _) => OnTrayPluginActionClicked(capturedActionIndex);
+        }
+        // 首帧即按当前快照收敛插件槽；开关关闭或远程会话时保持 XML 默认隐藏，不改变既有可见性。
+        RenderChatPluginSlots(_bridge.Agent.ChatPluginSlots.Snapshot);
+
         // 系统返回键优先收起斜杠面板 / 快捷 Tray，而不是直接退出对话页；
         // 注册在 ViewLifecycleOwner 上，视图销毁时自动移除，避免持有已释放的视图。
         _panelBackCallback = new PanelBackCallback(this);
@@ -327,6 +372,11 @@ public sealed class ChatFragment : Fragment
         _vm.StateChanged += OnVmStateChanged;
         _bridge.Changed += OnBridgeChanged;
         _bridge.Agent.Inbox.StateChanged += OnInboxStateChanged;
+        if (!_isRemote)
+        {
+            _bridge.Agent.ChatPluginSlots.StateChanged += OnChatPluginSlotsStateChanged;
+            RenderChatPluginSlots(_bridge.Agent.ChatPluginSlots.Snapshot);
+        }
         _vm.SetUiVisible(true);
         RenderState(_vm.State);
 
@@ -351,14 +401,41 @@ public sealed class ChatFragment : Fragment
     private bool IsEndpointReady() =>
         _isRemote ? _bridge.Agent.IsRemoteEndpointReady : _bridge.Runtime.Host?.State == DshHostState.Ready;
 
+    public override void OnResume()
+    {
+        base.OnResume();
+        if (!_isRemote)
+        {
+            // 仅本地宿主：远程 SSH 会话有独立栈，不展示本地插件槽。刷新受服务内开关与冷却约束。
+            _ = _bridge.Agent.RefreshChatPluginSlotsAsync(forcePills: false);
+        }
+    }
+
     public override void OnStop()
     {
         _vm.SetUiVisible(false);
         _vm.StateChanged -= OnVmStateChanged;
         _bridge.Changed -= OnBridgeChanged;
         _bridge.Agent.Inbox.StateChanged -= OnInboxStateChanged;
+        if (!_isRemote)
+        {
+            _bridge.Agent.ChatPluginSlots.StateChanged -= OnChatPluginSlotsStateChanged;
+        }
         _ = _vm.FlushPendingHoldsAsync();
         base.OnStop();
+    }
+
+    public override void OnDestroyView()
+    {
+        // 防止后台 StateChanged 回写已销毁视图：置空插件槽引用，并释放对快照对象的引用。
+        _pluginPillsBar = null!;
+        _pluginPillViews = [];
+        _pluginPillMore = null!;
+        _trayPluginRow = null!;
+        _trayPluginActionButtons = [];
+        Array.Clear(_boundPluginPills);
+        Array.Clear(_boundTrayPluginActions);
+        base.OnDestroyView();
     }
 
     public override void OnSaveInstanceState(Bundle outState)
@@ -462,6 +539,331 @@ public sealed class ChatFragment : Fragment
             : GetString(Resource.String.chat_menu_inbox));
     }
 
+    /// <summary>
+    /// 后台快照变化回调：先切回主线程并确认视图存活，再收敛插件槽；
+    /// 仅当打开 / 关闭状态或快照内容可能改变富卡片时重绘时间线，避免纯计数刷新反复投影。
+    /// </summary>
+    private void OnChatPluginSlotsStateChanged()
+    {
+        Activity?.RunOnUiThread(() =>
+        {
+            if (View is null || _pluginPillsBar is null)
+            {
+                return;
+            }
+
+            var snapshot = _bridge.Agent.ChatPluginSlots.Snapshot;
+            var revisionChanged = snapshot.Revision != _pluginSlotsRenderedRevision;
+            var wasEnabled = _pluginSlotsRenderedEnabled;
+            RenderChatPluginSlots(snapshot);
+
+            // 从开切到关时必须重绘一次，把已渲染的富卡片回退为原工具行；开启态内更新同理。
+            if (revisionChanged && (snapshot.Enabled || wasEnabled))
+            {
+                ScheduleRender();
+            }
+        });
+    }
+
+    /// <summary>
+    /// 按不可变快照绑定顶栏状态胶囊与输入区快捷动作；开关关闭、远程会话或快照禁用时保持整条隐藏，
+    /// 与改动前默认可见性完全一致。所有控件均来自 <c>fragment_chat.xml</c> 的静态槽位。
+    /// </summary>
+    private void RenderChatPluginSlots(ChatPluginSlotsSnapshot snapshot)
+    {
+        if (_pluginPillsBar is null || _pluginPillMore is null || _trayPluginRow is null)
+        {
+            return;
+        }
+
+        var context = Context;
+        if (context is null)
+        {
+            return;
+        }
+
+        var enabled = !_isRemote
+            && snapshot.Enabled
+            && UiPrefs.ExperimentalPluginSduiEnabled(context);
+        _pluginSlotsRenderedRevision = snapshot.Revision;
+        _pluginSlotsRenderedEnabled = enabled;
+
+        if (!enabled)
+        {
+            _pluginPillsBar.Visibility = ViewStates.Gone;
+            _trayPluginRow.Visibility = ViewStates.Gone;
+            ClearPluginSlotContents();
+            return;
+        }
+
+        RenderPluginPills(snapshot, context);
+        RenderPluginTrayActions(snapshot);
+    }
+
+    /// <summary>隐藏并清空全部静态槽位，同时释放对旧快照项的引用，防止复用残留。</summary>
+    private void ClearPluginSlotContents()
+    {
+        for (var index = 0; index < _pluginPillViews.Length; index++)
+        {
+            _pluginPillViews[index].Visibility = ViewStates.Gone;
+            _pluginPillViews[index].Text = string.Empty;
+            _pluginPillViews[index].Alpha = 1f;
+            _boundPluginPills[index] = null;
+        }
+
+        _pluginPillMore.Visibility = ViewStates.Gone;
+        _pluginPillMore.Text = string.Empty;
+        _pluginPillMore.ContentDescription = string.Empty;
+
+        for (var index = 0; index < _trayPluginActionButtons.Length; index++)
+        {
+            _trayPluginActionButtons[index].Visibility = ViewStates.Gone;
+            _trayPluginActionButtons[index].Text = string.Empty;
+            _boundTrayPluginActions[index] = null;
+        }
+    }
+
+    private void RenderPluginPills(ChatPluginSlotsSnapshot snapshot, Context context)
+    {
+        var pillCount = Math.Min(snapshot.Pills.Count, _pluginPillViews.Length);
+        for (var index = 0; index < _pluginPillViews.Length; index++)
+        {
+            var pillView = _pluginPillViews[index];
+            if (index < pillCount)
+            {
+                var pill = snapshot.Pills[index];
+                _boundPluginPills[index] = pill;
+                pillView.Visibility = ViewStates.Visible;
+                pillView.Text = string.IsNullOrWhiteSpace(pill.ValueText)
+                    ? pill.Label
+                    : $"{pill.Label} · {pill.ValueText}";
+                // 陈旧值用同色而非红色强调，避免把“未刷新”误读成错误；透明度只做轻微降噪。
+                pillView.Alpha = pill.IsStale ? 0.68f : 1.0f;
+                ApplyPluginPillTone(pillView, pill.Tone);
+            }
+            else
+            {
+                _boundPluginPills[index] = null;
+                pillView.Visibility = ViewStates.Gone;
+                pillView.Text = string.Empty;
+                pillView.Alpha = 1f;
+            }
+        }
+
+        _pluginPillsBar.Visibility = snapshot.Pills.Count > 0 ? ViewStates.Visible : ViewStates.Gone;
+
+        if (snapshot.OverflowPillCount > 0)
+        {
+            _pluginPillMore.Visibility = ViewStates.Visible;
+            _pluginPillMore.Text = context.GetString(
+                Resource.String.chat_plugin_pills_overflow_fmt,
+                snapshot.OverflowPillCount);
+            _pluginPillMore.ContentDescription = context.GetString(
+                Resource.String.chat_plugin_pills_overflow_desc_fmt,
+                snapshot.OverflowPillCount);
+        }
+        else
+        {
+            _pluginPillMore.Visibility = ViewStates.Gone;
+            _pluginPillMore.Text = string.Empty;
+            _pluginPillMore.ContentDescription = string.Empty;
+        }
+    }
+
+    /// <summary>按受控 tone 白名单映射到 Material 3 语义容器色，未知值一律回落中性色。</summary>
+    private static void ApplyPluginPillTone(Chip pillView, string? tone)
+    {
+        var (backgroundAttr, foregroundAttr) = tone?.Trim().ToLowerInvariant() switch
+        {
+            "warn" => (Resource.Attribute.colorTertiaryContainer, Resource.Attribute.colorOnTertiaryContainer),
+            "danger" => (Resource.Attribute.colorErrorContainer, Resource.Attribute.colorOnErrorContainer),
+            "success" => (Resource.Attribute.colorSecondaryContainer, Resource.Attribute.colorOnSecondaryContainer),
+            "info" => (Resource.Attribute.colorPrimaryContainer, Resource.Attribute.colorOnPrimaryContainer),
+            _ => (Resource.Attribute.colorSurfaceContainerHigh, Resource.Attribute.colorOnSurfaceVariant),
+        };
+
+        pillView.ChipBackgroundColor = ColorStateList.ValueOf(new Color(Rows.Color(pillView, backgroundAttr)));
+        pillView.SetTextColor(new Color(Rows.Color(pillView, foregroundAttr)));
+    }
+
+    private void RenderPluginTrayActions(ChatPluginSlotsSnapshot snapshot)
+    {
+        var actionCount = Math.Min(snapshot.ComposerActions.Count, _trayPluginActionButtons.Length);
+        for (var index = 0; index < _trayPluginActionButtons.Length; index++)
+        {
+            var actionButton = _trayPluginActionButtons[index];
+            if (index < actionCount)
+            {
+                var action = snapshot.ComposerActions[index];
+                _boundTrayPluginActions[index] = action;
+                actionButton.Text = action.Label;
+                actionButton.Visibility = ViewStates.Visible;
+            }
+            else
+            {
+                _boundTrayPluginActions[index] = null;
+                actionButton.Text = string.Empty;
+                actionButton.Visibility = ViewStates.Gone;
+            }
+        }
+
+        _trayPluginRow.Visibility = snapshot.ComposerActions.Count > 0
+            ? ViewStates.Visible
+            : ViewStates.Gone;
+    }
+
+    private void OpenPluginPanelFromPill(ChatPluginPillItem? pill)
+    {
+        if (pill is null || string.IsNullOrWhiteSpace(pill.PackageName))
+        {
+            return;
+        }
+
+        StartActivity(PluginSduiActivity.CreateIntent(
+            RequireContext(),
+            pill.PackageName,
+            pill.PluginVersion,
+            pill.TabId));
+    }
+
+    /// <summary>从工具组插件面板入口直接打开对应插件的原生面板。</summary>
+    private void OpenPluginPanelFromEntry(ChatPluginPanelEntry entry)
+    {
+        if (entry is null || string.IsNullOrWhiteSpace(entry.PackageName))
+        {
+            return;
+        }
+
+        StartActivity(PluginSduiActivity.CreateIntent(
+            RequireContext(),
+            entry.PackageName,
+            entry.PluginVersion,
+            entry.TabId));
+    }
+
+    private void OnTrayPluginActionClicked(int index)
+    {
+        if (index < 0 || index >= _boundTrayPluginActions.Length
+            || _boundTrayPluginActions[index] is not { } action)
+        {
+            return;
+        }
+
+        if (string.Equals(action.Kind, SduiChatComposerActionKinds.OpenPanel, StringComparison.Ordinal))
+        {
+            CollapseComposerTray();
+            if (string.IsNullOrWhiteSpace(action.PackageName))
+            {
+                return;
+            }
+
+            StartActivity(PluginSduiActivity.CreateIntent(
+                RequireContext(),
+                action.PackageName,
+                action.PluginVersion,
+                action.TabId));
+            return;
+        }
+
+        if (string.Equals(action.Kind, SduiChatComposerActionKinds.SlashCommand, StringComparison.Ordinal))
+        {
+            CollapseComposerTray();
+            var commandText = action.Command?.Trim();
+            if (string.IsNullOrWhiteSpace(commandText))
+            {
+                return;
+            }
+
+            // 只填入输入框并聚焦，绝不自动发送：第三方清单不得借快捷动作直接触发指令。
+            _input.Text = commandText;
+            _input.RequestFocus();
+            _input.SetSelection(_input.Text?.Length ?? 0);
+        }
+    }
+
+    /// <summary>
+    /// 溢出胶囊入口：优先消费快照中的 <see cref="ChatPluginSlotsSnapshot.PanelEntries"/>（含被截断的第 4+ 个插件），
+    /// 为空时回退到可见胶囊与快捷托盘动作；仅按 (包名, 版本) 去重，使用系统列表直达对应面板，
+    /// 不读取额外插件字段、不动态创建控件。
+    /// </summary>
+    private void ShowPluginPanelPicker(ChatPluginSlotsSnapshot snapshot)
+    {
+        var seenEntries = new HashSet<string>(StringComparer.Ordinal);
+        var panelEntries = new List<(string Label, string PackageName, string? PluginVersion, string? TabId)>();
+
+        void Collect(string? label, string packageName, string? pluginVersion, string? tabId)
+        {
+            if (string.IsNullOrWhiteSpace(packageName))
+            {
+                return;
+            }
+
+            var dedupeKey = packageName + "\u001f" + (pluginVersion ?? string.Empty);
+            if (!seenEntries.Add(dedupeKey))
+            {
+                return;
+            }
+
+            var displayLabel = string.IsNullOrWhiteSpace(label) ? packageName : label.Trim();
+            panelEntries.Add((displayLabel, packageName, pluginVersion, tabId));
+        }
+
+        if (snapshot.PanelEntries is { Count: > 0 } snapshotEntries)
+        {
+            foreach (var entry in snapshotEntries)
+            {
+                Collect(entry.Label, entry.PackageName, entry.PluginVersion, entry.TabId);
+            }
+        }
+        else
+        {
+            // 兼容旧快照（PanelEntries 为 null 或空）：从可见胶囊与快捷托盘动作临时聚合。
+            foreach (var pill in snapshot.Pills)
+            {
+                var label = string.IsNullOrWhiteSpace(pill.ValueText)
+                    ? pill.Label
+                    : $"{pill.Label} · {pill.ValueText}";
+                Collect(label, pill.PackageName, pill.PluginVersion, pill.TabId);
+            }
+
+            foreach (var action in snapshot.ComposerActions)
+            {
+                Collect(action.Label, action.PackageName, action.PluginVersion, action.TabId);
+            }
+        }
+
+        if (panelEntries.Count == 0)
+        {
+            return;
+        }
+
+        var labels = new string[panelEntries.Count];
+        for (var index = 0; index < panelEntries.Count; index++)
+        {
+            labels[index] = panelEntries[index].Label;
+        }
+
+        var context = RequireContext();
+        new MaterialAlertDialogBuilder(context)
+            .SetTitle(Resource.String.chat_plugin_more_title)!
+            .SetItems(labels, (_, args) =>
+            {
+                if (args.Which < 0 || args.Which >= panelEntries.Count)
+                {
+                    return;
+                }
+
+                var entry = panelEntries[args.Which];
+                StartActivity(PluginSduiActivity.CreateIntent(
+                    context,
+                    entry.PackageName,
+                    entry.PluginVersion,
+                    entry.TabId));
+            })!
+            .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })!
+            .Show();
+    }
+
     private void ShowInbox()
     {
         var manager = ParentFragmentManager;
@@ -529,7 +931,15 @@ public sealed class ChatFragment : Fragment
         }
 
         // 工具分组、Turn Footer 与流式 Live 行由投影器生成；审批 / 问答卡固定在 RequestSlot，不进入列表。
-        var items = ChatTimelineProjector.Project(s.Transcript);
+        // 第三方插件工具富卡片只在本地会话且实验开关开启时参与投影；关闭时传 null，投影结果与改动前完全一致。
+        Func<string, string?, ChatPluginToolCardData?>? tryRenderToolCard = null;
+        Func<string, ChatPluginPanelEntry?>? tryResolveToolPlugin = null;
+        if (!_isRemote && UiPrefs.ExperimentalPluginSduiEnabled(ctx))
+        {
+            tryRenderToolCard = _bridge.Agent.ChatPluginSlots.TryRenderToolCard;
+            tryResolveToolPlugin = _bridge.Agent.ChatPluginSlots.TryResolvePluginForTool;
+        }
+        var items = ChatTimelineProjector.Project(s.Transcript, tryRenderToolCard, tryResolveToolPlugin);
         _adapter.Submit(items);
         // 内容高度变化后重新评估回底按钮，避免用户停留在上方时新消息到达却看不到入口。
         _list.Post(() => UpdateScrollToBottomVisibility(_list));

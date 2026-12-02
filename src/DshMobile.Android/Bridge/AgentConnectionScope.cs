@@ -1,10 +1,12 @@
 using Android.Content;
+using DshMobile.Agent.Domain;
 using DshMobile.Agent.Engines;
 using DshMobile.Agent.Presentation;
 using DshMobile.Agent.Protocol;
 using DshMobile.Agent.Sdui;
 using DshMobile.Agent.Transport;
 using DshMobile.App.Notifications;
+using DshMobile.App.Ui;
 using DshMobile.Application.Runtime;
 using DshMobile.Core.Diagnostics;
 using DshMobile.Runtime;
@@ -35,8 +37,10 @@ public sealed class AgentConnectionScope : IDisposable
     private readonly PluginCatalogCache _catalogCache = new();
     private readonly RuntimeLayout _layout;
     private readonly Action<string> _log;
+    private readonly Func<bool> _chatPluginSlotsEnabled;
     private readonly WorkLeaseManager? _leases;
     private readonly IDisposable _stoppingHook;
+    private readonly SemaphoreSlim _chatSlotsRefreshGate = new(1, 1);
     private readonly Lock _leaseSyncGate = new();
     private readonly Lock _remoteGate = new();
     private readonly Lock _tokenGate = new();
@@ -46,6 +50,8 @@ public sealed class AgentConnectionScope : IDisposable
     private IDisposable? _reconcileLease;
     private IDisposable? _approvalLease;
     private RemoteTargetBundle? _remoteBundle;
+    private int _chatSlotsRefreshPending;
+    private int _chatSlotsManifestRefreshInFlight;
     private int _disposed;
 
     public AgentConnectionScope(
@@ -63,6 +69,9 @@ public sealed class AgentConnectionScope : IDisposable
         _layout = layout;
         _log = log;
         _leases = leases;
+
+        // 本作用域驻留应用生命周期：实验开关的读取委托只捕获应用上下文，绝不强引用传入的 Activity。
+        var appContext = context.ApplicationContext ?? context;
 
         var connOptions = new RemoteConnectionOptions(new Uri(RuntimeConstants.DshBaseUrl));
         _connection = new DshRemoteConnection(
@@ -87,6 +96,14 @@ public sealed class AgentConnectionScope : IDisposable
             restartHostAsync ?? (ct => runtime.RestartWebHostAsync(ct)));
         // 实验性 SDUI：缓存根目录固定为 user-data/.dsh/dshmobile，存储内部再追加 sdui-cache/。
         PluginSduiStore = new PluginSduiStore(Path.Combine(layout.UserDataDir, ".dsh", "dshmobile"), _pluginOperations);
+        // ADR-0046 阶段 2：对话页插件槽协调器，只消费本地宿主已落盘的 SDUI 文档；
+        // 远程 SSH 会话有自己的独立网关与清单栈，不在此处共享。
+        _chatPluginSlotsEnabled = () => UiPrefs.ExperimentalPluginSduiEnabled(appContext);
+        ChatPluginSlots = new ChatPluginSlotService(
+            PluginSduiStore,
+            _gateway,
+            _chatPluginSlotsEnabled,
+            log: _log);
         // ADR-0038：原生面板改为契约派生（零模型依赖），不再有应用级生成协调器。
         // ADR-0042：应用级后台只读试跑；派生落盘后异步探测，页面销毁不取消。
         PluginProbeCoordinator = new PluginProbeCoordinator(_gateway, _log);
@@ -105,6 +122,7 @@ public sealed class AgentConnectionScope : IDisposable
 
         Chat.StateChanged += OnChatStateChanged;
         Sessions.StateChanged += OnSessionsStateChanged;
+        Plugins.StateChanged += OnPluginsStateChanged;
         _requests.RequestsChanged += OnRequestsChanged;
         _connection.GenerationChanged += OnGenerationChanged;
         _stoppingHook = runtime.AddHostStoppingHook(NotifyHostStoppingAsync);
@@ -126,6 +144,12 @@ public sealed class AgentConnectionScope : IDisposable
     public PluginSduiStore PluginSduiStore { get; }
 
     /// <summary>
+    /// 对话页第三方插件受控槽位协调器（ADR-0046）：状态胶囊、快捷托盘动作与工具富卡片索引。
+    /// 只消费本地宿主已落盘的文档；开关关闭时保持 <c>Disabled</c> 空快照。
+    /// </summary>
+    public ChatPluginSlotService ChatPluginSlots { get; }
+
+    /// <summary>
     /// 插件原生面板的契约派生编排（ADR-0038 B4）：缓存 → 内置清单 → <c>sduiDescribe/describe</c> → 派生 →
     /// 只读试跑 → 版本化缓存。零模型依赖，页面销毁即取消当前派生。
     /// </summary>
@@ -136,6 +160,15 @@ public sealed class AgentConnectionScope : IDisposable
 
     /// <summary>按页面作用域创建插件 SDUI 渲染 ViewModel；调用方负责释放。</summary>
     public PluginSduiViewModel CreatePluginSduiViewModel() => new(_gateway, PluginProbeCoordinator);
+
+    /// <summary>
+    /// 宿主 describe 通道：只查询插件公开契约（含可选 <c>LiveSdui</c> 发现声明），
+    /// 供插件 SDUI 面板在落静态缓存前探测是否会话语义。
+    /// </summary>
+    public Task<Outcome<SduiDescribeResult>> DescribePluginContractAsync(
+        string packageName,
+        CancellationToken ct = default) =>
+        _gateway.DescribePluginContractAsync(packageName, ct);
 
     public InboxViewModel Inbox { get; }
 
@@ -298,6 +331,9 @@ public sealed class AgentConnectionScope : IDisposable
             await _connection.ConnectAsync(handshakeCts.Token).ConfigureAwait(false);
             setPhase(DshHostPhase.Initializing);
             Plugins.NotifyHostStarted();
+            // 宿主刚就绪即异步聚合一次对话插件槽，缩短聊天页首次进入的空窗；
+            // 不跟随握手令牌（握手结束即取消），也不等待结果。
+            _ = RefreshChatPluginSlotsAsync(forcePills: true, CancellationToken.None);
             return new DshHostResult(true, RuntimeErrorCodes.Ok, null);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -313,6 +349,150 @@ public sealed class AgentConnectionScope : IDisposable
         {
             _connection.SetTrace(null);
         }
+    }
+
+    /// <summary>
+    /// 轻量异步刷新对话插件槽：聚合已启用插件的已落盘 SDUI 文档，再按开关与冷却刷新状态胶囊。
+    /// 仅针对本地宿主（远程 SSH 会话有独立栈）；开关关闭、宿主未就绪或已有刷新在途时立即返回，
+    /// 绝不在调用线程上等待网络或磁盘，任何失败都只记脱敏类型名、不向聊天主流程抛异常。
+    /// </summary>
+    public async Task RefreshChatPluginSlotsAsync(bool forcePills, CancellationToken ct = default)
+    {
+        if (Volatile.Read(ref _disposed) != 0)
+        {
+            return;
+        }
+
+        try
+        {
+            // 已有刷新在途时只登记一次补跑，避免插件列表频繁变化叠成并发风暴。
+            if (!await _chatSlotsRefreshGate.WaitAsync(0, ct).ConfigureAwait(false))
+            {
+                Interlocked.Exchange(ref _chatSlotsRefreshPending, 1);
+                return;
+            }
+
+            try
+            {
+                // 同一次调用链只允许补拉一次插件清单，防止「零已安装插件」时反复自我触发。
+                var allowInventoryRefresh = true;
+                do
+                {
+                    Interlocked.Exchange(ref _chatSlotsRefreshPending, 0);
+                    await RefreshChatPluginSlotsCoreAsync(forcePills, allowInventoryRefresh, ct)
+                        .ConfigureAwait(false);
+                    allowInventoryRefresh = false;
+                }
+                while (Volatile.Read(ref _chatSlotsRefreshPending) != 0 && !ct.IsCancellationRequested);
+            }
+            finally
+            {
+                _chatSlotsRefreshGate.Release();
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // 宿主停机或页面销毁：静默停止，不视为失败。
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // 槽位刷新失败只影响聊天顶栏与快捷托盘，绝不阻塞或中断聊天主流程。
+            _log($"chat_plugin_slots.refresh_failed ({ex.GetType().Name})");
+        }
+    }
+
+    private async Task RefreshChatPluginSlotsCoreAsync(
+        bool forcePills,
+        bool allowInventoryRefresh,
+        CancellationToken ct)
+    {
+        if (Volatile.Read(ref _disposed) != 0)
+        {
+            return;
+        }
+
+        // 开关关闭：只把协调器收敛为 Disabled 快照，不读取任何插件文档、也不补拉清单。
+        if (!ReadChatPluginSlotsEnabled())
+        {
+            await ChatPluginSlots.RefreshDescriptorsAsync([], ct).ConfigureAwait(false);
+            return;
+        }
+
+        // 只读取未筛选的全量条目：插件目录页的搜索/筛选只影响 UI 列表，
+        // 绝不能让 State.Entries 为 0 时把对话页插件槽一并清空。
+        var entries = Plugins.AllEntries;
+        if (entries.Count == 0 && allowInventoryRefresh && CanRefreshLocalPluginInventory(Plugins.State))
+        {
+            // 本地宿主已就绪但还没有列表：补拉一次清单（是否补扫 guest CLI 包由缓存存在性决定）。
+            await RefreshLocalPluginInventoryOnceAsync(ct).ConfigureAwait(false);
+            entries = Plugins.AllEntries;
+        }
+
+        await ChatPluginSlots.RefreshDescriptorsAsync(entries, ct).ConfigureAwait(false);
+        await ChatPluginSlots.RefreshStatusPillsAsync(forcePills, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>读取实验开关；委托本身已 fail-closed，这里再兜一层，避免开关异常影响调用方。</summary>
+    private bool ReadChatPluginSlotsEnabled()
+    {
+        try
+        {
+            return _chatPluginSlotsEnabled();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// 本地宿主就绪且没有其他插件操作在途时才补拉清单。
+    /// 首帧尚未探测能力（CanListPlugins 未就绪）时也允许补拉，由 Plugins.RefreshAsync 内部的
+    /// ProbeCapabilitiesAsync 自动探测；仅当已确认 plugins.unsupported 时才停止补拉。
+    /// </summary>
+    private static bool CanRefreshLocalPluginInventory(PluginsUiState state) =>
+        state.IsHostReady &&
+        !state.IsLoading &&
+        !state.IsMutating &&
+        !state.IsRestarting &&
+        !string.Equals(state.DiagnosticSummary, "plugins.unsupported", StringComparison.Ordinal);
+
+    /// <summary>轻量补拉一次插件清单：同一时刻只允许一个补拉，失败静默（由既有诊断展示）。</summary>
+    private async Task RefreshLocalPluginInventoryOnceAsync(CancellationToken ct)
+    {
+        if (Interlocked.CompareExchange(ref _chatSlotsManifestRefreshInFlight, 1, 0) != 0)
+        {
+            return;
+        }
+
+        try
+        {
+            // 已有任何版本化 SDUI 缓存时补扫 guest CLI 包以拿到真实版本，命中 sdui-cache/<pkg>@<ver>.json；
+            // 零缓存用户保持 false，避免冷启动直接进对话页时额外拉起 CLI。
+            var includeCliPackages = PluginSduiStore.HasCachedDocuments();
+            await Plugins.RefreshAsync(includeCliPackages, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _chatSlotsManifestRefreshInFlight, 0);
+        }
+    }
+
+    /// <summary>插件列表或宿主就绪状态变化时触发；事件可能在任意线程发布，只做一次异步调度。</summary>
+    private void OnPluginsStateChanged(PluginsUiState state)
+    {
+        if (Volatile.Read(ref _disposed) != 0)
+        {
+            return;
+        }
+
+        // 宿主未就绪且没有可用列表时，等就绪通知到达后再刷新，避免启动阶段空转。
+        if (!state.IsHostReady && state.Entries.Count == 0)
+        {
+            return;
+        }
+
+        _ = RefreshChatPluginSlotsAsync(forcePills: false);
     }
 
     /// <summary>绑定当前启动令牌源；切换宿主时先解绑旧源，避免同一作用域重复订阅或泄漏事件处理器。</summary>
@@ -472,10 +652,13 @@ public sealed class AgentConnectionScope : IDisposable
         UnbindTokenSource();
         Chat.StateChanged -= OnChatStateChanged;
         Sessions.StateChanged -= OnSessionsStateChanged;
+        Plugins.StateChanged -= OnPluginsStateChanged;
         _requests.RequestsChanged -= OnRequestsChanged;
         _connection.GenerationChanged -= OnGenerationChanged;
         _stoppingHook.Dispose();
         PluginProbeCoordinator.Dispose();
+        // 槽位协调器只持有内存快照与并发闸门；释放后所有刷新入口立即静默返回。
+        ChatPluginSlots.Dispose();
         lock (_leaseSyncGate)
         {
             UpdateLeaseSlot(ref _chatLease, false, WorkLeaseKind.Chat, "chat.turn");
@@ -508,6 +691,8 @@ public sealed class AgentConnectionScope : IDisposable
         await _transcripts.DisposeAsync().ConfigureAwait(false);
         _gateway.Dispose();
         await _connection.DisposeAsync().ConfigureAwait(false);
+        // 最后再释放槽位刷新闸门：即使有在途刷新，也只会被静默收敛（异常已在刷新入口捕获）。
+        _chatSlotsRefreshGate.Dispose();
     }
 
     private sealed class RemoteTargetBundle : IAsyncDisposable

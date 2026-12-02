@@ -11,9 +11,11 @@ using DshMobile.Agent.Domain;
 using DshMobile.Agent.Engines;
 using DshMobile.Agent.Presentation;
 using DshMobile.Agent.Rendering;
+using DshMobile.Agent.Sdui;
 using DshMobile.App.Ui;
 using Google.Android.Material.Button;
 using Google.Android.Material.Dialog;
+using Google.Android.Material.ProgressIndicator;
 using Google.Android.Material.Snackbar;
 
 namespace DshMobile.App.Chat;
@@ -40,21 +42,25 @@ internal sealed class ChatTimelineAdapter : RecyclerView.Adapter
     private const int TypeToolGroup = 9;
     private const int TypeReplyFooter = 10;
     private const int TypeLiveStatus = 11;
+    private const int TypePluginToolCard = 12;
 
     private readonly MarkdownRenderCache _mdCache;
     private readonly Action<Action> _postToUi;
     private readonly Action<string, bool>? _onOpenWorkspaceFile;
+    private readonly Action<ChatPluginPanelEntry>? _onOpenPluginPanel;
     private readonly HashSet<string> _expandedItems = new(StringComparer.Ordinal);
     private List<ChatTimelineItem> _items = [];
 
     public ChatTimelineAdapter(
         MarkdownRenderCache mdCache,
         Action<Action> postToUi,
-        Action<string, bool>? onOpenWorkspaceFile = null)
+        Action<string, bool>? onOpenWorkspaceFile = null,
+        Action<ChatPluginPanelEntry>? onOpenPluginPanel = null)
     {
         _mdCache = mdCache;
         _postToUi = postToUi;
         _onOpenWorkspaceFile = onOpenWorkspaceFile;
+        _onOpenPluginPanel = onOpenPluginPanel;
         HasStableIds = true;
     }
 
@@ -73,6 +79,7 @@ internal sealed class ChatTimelineAdapter : RecyclerView.Adapter
         ToolGroupTimelineItem => TypeToolGroup,
         ReplyFooterTimelineItem => TypeReplyFooter,
         LiveStatusTimelineItem => TypeLiveStatus,
+        PluginToolCardTimelineItem => TypePluginToolCard,
         _ => TypeNotice,
     };
 
@@ -98,9 +105,11 @@ internal sealed class ChatTimelineAdapter : RecyclerView.Adapter
             TypeToolGroup => new ToolGroupHolder(
                 inflater.Inflate(Resource.Layout.item_chat_tool_group, parent, false)!,
                 _expandedItems,
-                _onOpenWorkspaceFile),
+                _onOpenWorkspaceFile,
+                _onOpenPluginPanel),
             TypeReplyFooter => new ReplyFooterHolder(inflater.Inflate(Resource.Layout.item_chat_reply_footer, parent, false)!),
             TypeLiveStatus => new LiveStatusHolder(inflater.Inflate(Resource.Layout.item_chat_live_status, parent, false)!),
+            TypePluginToolCard => new PluginToolCardHolder(inflater.Inflate(Resource.Layout.item_chat_plugin_tool_card, parent, false)!),
             _ => new NoticeHolder(inflater.Inflate(Resource.Layout.item_chat_notice, parent, false)!, _expandedItems),
         };
     }
@@ -130,6 +139,9 @@ internal sealed class ChatTimelineAdapter : RecyclerView.Adapter
                 break;
             case LiveStatusHolder h when item is LiveStatusTimelineItem l:
                 h.Bind(l);
+                break;
+            case PluginToolCardHolder h when item is PluginToolCardTimelineItem p:
+                h.Bind(p);
                 break;
             case CommandHolder h when item is ChatRowTimelineItem { Row: CommandRow c }:
                 h.Bind(c);
@@ -179,7 +191,8 @@ internal sealed class ChatTimelineAdapter : RecyclerView.Adapter
                     && oldGroup.HasActive == newGroup.HasActive
                     && oldGroup.HasError == newGroup.HasError
                     && oldGroup.HasEditOperation == newGroup.HasEditOperation
-                    && oldGroup.Tools.SequenceEqual(newGroup.Tools);
+                    && oldGroup.Tools.SequenceEqual(newGroup.Tools)
+                    && oldGroup.PluginPanel == newGroup.PluginPanel;
             }
             if (oldItem is ReplyFooterTimelineItem oldFooter && newItem is ReplyFooterTimelineItem newFooter)
             {
@@ -189,6 +202,17 @@ internal sealed class ChatTimelineAdapter : RecyclerView.Adapter
             if (oldItem is LiveStatusTimelineItem oldLive && newItem is LiveStatusTimelineItem newLive)
             {
                 return oldLive.Kind == newLive.Kind;
+            }
+            if (oldItem is PluginToolCardTimelineItem oldCard && newItem is PluginToolCardTimelineItem newCard)
+            {
+                // 富卡片数据全部不可变；行集合在每次投影后都会新建，必须按值逐行比较。
+                return oldCard.TurnSeq == newCard.TurnSeq
+                    && string.Equals(oldCard.CallId, newCard.CallId, StringComparison.Ordinal)
+                    && string.Equals(oldCard.Card.PackageName, newCard.Card.PackageName, StringComparison.Ordinal)
+                    && string.Equals(oldCard.Card.Title, newCard.Card.Title, StringComparison.Ordinal)
+                    && string.Equals(oldCard.Card.StatusText, newCard.Card.StatusText, StringComparison.Ordinal)
+                    && oldCard.Card.Percent == newCard.Card.Percent
+                    && oldCard.Card.Rows.SequenceEqual(newCard.Card.Rows);
             }
             return false;
         }
@@ -440,7 +464,14 @@ internal sealed class ChatTimelineAdapter : RecyclerView.Adapter
             _detailJson.Text = summary.DetailJson ?? string.Empty;
 
             _hasOutput = !string.IsNullOrWhiteSpace(row.OutputSummary);
-            _output.Text = row.OutputSummary ?? string.Empty;
+            // 切片 2 / S1：已完成的成功工具输出若是标量 JSON，展示美化后的键值文本；
+            // 终端 / 代码类工具与任何不适配的 JSON 均由格式化器返回 false，保持原文。
+            var normalizedOutput = NormalizeNewLines(row.OutputSummary ?? string.Empty);
+            _output.Text = row.Phase == ToolPhase.Completed
+                && !row.IsError
+                && ToolOutputFormatter.TryFormatStructuredJson(row.ToolName, normalizedOutput, out var structuredOutput)
+                ? structuredOutput
+                : row.OutputSummary ?? string.Empty;
 
             _workspacePath = WorkspacePathExtractor.TryExtractWorkspaceFilePath(row.ArgumentsJson);
             if (_workspacePath is { } safePath)
@@ -496,8 +527,10 @@ internal sealed class ChatTimelineAdapter : RecyclerView.Adapter
         private readonly LinearLayout _steps;
         private readonly View _filesScroll;
         private readonly LinearLayout _filesContainer;
+        private readonly MaterialButton _openPluginButton;
         private readonly HashSet<string> _expanded;
         private readonly Action<string, bool>? _onOpenWorkspaceFile;
+        private readonly Action<ChatPluginPanelEntry>? _onOpenPluginPanel;
         private readonly List<ToolStepView> _stepViews = [];
         private ToolGroupTimelineItem? _group;
         private string? _expandKey;
@@ -506,10 +539,12 @@ internal sealed class ChatTimelineAdapter : RecyclerView.Adapter
         public ToolGroupHolder(
             View itemView,
             HashSet<string> expanded,
-            Action<string, bool>? onOpenWorkspaceFile) : base(itemView)
+            Action<string, bool>? onOpenWorkspaceFile,
+            Action<ChatPluginPanelEntry>? onOpenPluginPanel) : base(itemView)
         {
             _expanded = expanded;
             _onOpenWorkspaceFile = onOpenWorkspaceFile;
+            _onOpenPluginPanel = onOpenPluginPanel;
             _icon = itemView.FindViewById<ImageView>(Resource.Id.chat_tool_group_icon)!;
             _summary = itemView.FindViewById<TextView>(Resource.Id.chat_tool_group_summary)!;
             _duration = itemView.FindViewById<TextView>(Resource.Id.chat_tool_group_duration)!;
@@ -519,9 +554,19 @@ internal sealed class ChatTimelineAdapter : RecyclerView.Adapter
             _steps = itemView.FindViewById<LinearLayout>(Resource.Id.chat_tool_group_steps)!;
             _filesScroll = itemView.FindViewById<View>(Resource.Id.chat_tool_group_files_scroll)!;
             _filesContainer = itemView.FindViewById<LinearLayout>(Resource.Id.chat_tool_group_files_container)!;
+            _openPluginButton = itemView.FindViewById<MaterialButton>(Resource.Id.chat_tool_group_open_plugin_btn)!;
 
             // 头部始终切换整个工具组的展开 / 折叠，成功组与含失败步骤的组行为一致。
             itemView.FindViewById(Resource.Id.chat_tool_group_header)!.Click += (_, _) => ToggleGroup();
+
+            // 点击时读取当前绑定组，避免视图复用时把旧插件面板入口带到新分组。
+            _openPluginButton.Click += (_, _) =>
+            {
+                if (_group?.PluginPanel is { } panel)
+                {
+                    _onOpenPluginPanel?.Invoke(panel);
+                }
+            };
         }
 
         public void Bind(ToolGroupTimelineItem group)
@@ -550,7 +595,30 @@ internal sealed class ChatTimelineAdapter : RecyclerView.Adapter
             }
 
             RenderFiles(group, ctx);
+            RenderPluginPanel(group, ctx);
             ApplyGroupState();
+        }
+
+        /// <summary>命中插件工具渲染器时显示直达面板入口；无入口时隐藏并清空文本，防止复用残留。</summary>
+        private void RenderPluginPanel(ToolGroupTimelineItem group, Context ctx)
+        {
+            if (group.PluginPanel is not { } panel)
+            {
+                _openPluginButton.Visibility = ViewStates.Gone;
+                _openPluginButton.Text = string.Empty;
+                _openPluginButton.ContentDescription = string.Empty;
+                return;
+            }
+
+            _openPluginButton.Text = Rows.Fmt(
+                ctx,
+                Resource.String.chat_tool_group_open_plugin_fmt,
+                panel.Label);
+            _openPluginButton.ContentDescription = Rows.Fmt(
+                ctx,
+                Resource.String.chat_tool_group_open_plugin_desc_fmt,
+                panel.Label);
+            _openPluginButton.Visibility = ViewStates.Visible;
         }
 
         private void ToggleGroup()
@@ -680,6 +748,94 @@ internal sealed class ChatTimelineAdapter : RecyclerView.Adapter
     }
 
     /// <summary>
+    /// 第三方插件工具结果富卡片：复用静态 XML 中预置的标题 / 状态 / 确定性进度与 6 组键值行，
+    /// 未使用的槽位一律保持 <see cref="ViewStates.Gone"/>，绝不按插件数据动态创建控件。
+    /// </summary>
+    private sealed class PluginToolCardHolder : RecyclerView.ViewHolder
+    {
+        private readonly TextView _title;
+        private readonly TextView _status;
+        private readonly LinearProgressIndicator _progress;
+        private readonly (View Row, TextView Label, TextView Value)[] _rows;
+
+        public PluginToolCardHolder(View itemView) : base(itemView)
+        {
+            _title = itemView.FindViewById<TextView>(Resource.Id.chat_plugin_tool_title)!;
+            _status = itemView.FindViewById<TextView>(Resource.Id.chat_plugin_tool_status)!;
+            _progress = itemView.FindViewById<LinearProgressIndicator>(Resource.Id.chat_plugin_tool_progress)!;
+            _rows =
+            [
+                CreateRow(itemView, Resource.Id.chat_plugin_tool_row_0, Resource.Id.chat_plugin_tool_row_0_label, Resource.Id.chat_plugin_tool_row_0_value),
+                CreateRow(itemView, Resource.Id.chat_plugin_tool_row_1, Resource.Id.chat_plugin_tool_row_1_label, Resource.Id.chat_plugin_tool_row_1_value),
+                CreateRow(itemView, Resource.Id.chat_plugin_tool_row_2, Resource.Id.chat_plugin_tool_row_2_label, Resource.Id.chat_plugin_tool_row_2_value),
+                CreateRow(itemView, Resource.Id.chat_plugin_tool_row_3, Resource.Id.chat_plugin_tool_row_3_label, Resource.Id.chat_plugin_tool_row_3_value),
+                CreateRow(itemView, Resource.Id.chat_plugin_tool_row_4, Resource.Id.chat_plugin_tool_row_4_label, Resource.Id.chat_plugin_tool_row_4_value),
+                CreateRow(itemView, Resource.Id.chat_plugin_tool_row_5, Resource.Id.chat_plugin_tool_row_5_label, Resource.Id.chat_plugin_tool_row_5_value),
+            ];
+        }
+
+        public void Bind(PluginToolCardTimelineItem item)
+        {
+            var card = item.Card;
+            _title.Text = card.Title;
+
+            if (string.IsNullOrWhiteSpace(card.StatusText))
+            {
+                _status.Visibility = ViewStates.Gone;
+                _status.Text = string.Empty;
+            }
+            else
+            {
+                _status.Visibility = ViewStates.Visible;
+                _status.Text = card.StatusText;
+            }
+
+            if (card.Percent is { } percent)
+            {
+                _progress.Visibility = ViewStates.Visible;
+                _progress.Progress = Math.Clamp(percent, 0, 100);
+            }
+            else
+            {
+                _progress.Visibility = ViewStates.Gone;
+                _progress.Progress = 0;
+            }
+
+            // 静态 XML 预置 6 组槽位；数据不足时把多余槽位清空并隐藏，避免复用残留。
+            for (var index = 0; index < _rows.Length; index++)
+            {
+                var (rowView, labelView, valueView) = _rows[index];
+                if (index < card.Rows.Count)
+                {
+                    var row = card.Rows[index];
+                    rowView.Visibility = ViewStates.Visible;
+                    labelView.Text = row.Label;
+                    valueView.Text = row.Value;
+                    valueView.Typeface = row.Monospace ? Typeface.Monospace : Typeface.Default;
+                }
+                else
+                {
+                    rowView.Visibility = ViewStates.Gone;
+                    labelView.Text = string.Empty;
+                    valueView.Text = string.Empty;
+                    valueView.Typeface = Typeface.Default;
+                }
+            }
+        }
+
+        private static (View Row, TextView Label, TextView Value) CreateRow(
+            View itemView,
+            int rowId,
+            int labelId,
+            int valueId) =>
+            (
+                itemView.FindViewById(rowId)!,
+                itemView.FindViewById<TextView>(labelId)!,
+                itemView.FindViewById<TextView>(valueId)!
+            );
+    }
+
+    /// <summary>
     /// 单个工具步骤：统一 18dp 单色线性图标 + 中文摘要 + 真实耗时；
     /// 展开后把参数 / 命令与输出合并进同一张 14dp 圆角终端卡片。
     /// </summary>
@@ -745,9 +901,19 @@ internal sealed class ChatTimelineAdapter : RecyclerView.Adapter
             var args = ChatTimelineProjector.FormatBeautifiedToolArguments(tool);
             _fullOutput = tool.OutputSummary ?? string.Empty;
             var normalizedOutput = NormalizeNewLines(_fullOutput);
-            var truncatedOutput = string.IsNullOrWhiteSpace(normalizedOutput)
+            // 切片 2 / S1：仅对“已完成且无错误”的标量 JSON 输出做键值美化；
+            // 参数行仍保留，终端卡片继续交给 ApplyTerminalSyntax，只高亮 `$ ` 命令行。
+            var displayOutput = normalizedOutput;
+            if (tool.Phase == ToolPhase.Completed
+                && !tool.IsError
+                && ToolOutputFormatter.TryFormatStructuredJson(tool.ToolName, normalizedOutput, out var structuredOutput))
+            {
+                displayOutput = NormalizeNewLines(structuredOutput);
+            }
+
+            var truncatedOutput = string.IsNullOrWhiteSpace(displayOutput)
                 ? string.Empty
-                : ChatTimelineProjector.TruncateLines(normalizedOutput, VisibleOutputLines);
+                : ChatTimelineProjector.TruncateLines(displayOutput, VisibleOutputLines);
 
             var sections = new List<string>(2);
             if (!string.IsNullOrWhiteSpace(args))

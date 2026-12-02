@@ -117,6 +117,24 @@ public sealed class PluginSduiStore
     public string CacheDirectory => _cacheRootDirectory;
 
     /// <summary>
+    /// 只读判断版本化缓存目录是否存在且至少包含一个 <c>*.json</c> 文档。
+    /// 目录不存在、不可访问或枚举失败时返回 <see langword="false"/>，不抛错也不改动任何文件。
+    /// </summary>
+    public bool HasCachedDocuments()
+    {
+        try
+        {
+            return Directory.Exists(_cacheRootDirectory) &&
+                   Directory.EnumerateFiles(_cacheRootDirectory, "*.json").Any();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // 缓存目录探测只是优化路径：任何 IO/权限异常都按“无缓存”处理，不影响冷启动主流程。
+            return false;
+        }
+    }
+
+    /// <summary>
     /// ADR-0038 输入 B：读取包内 <c>lib/types/**/*.d.ts</c>。读取边界与限长由宿主侧实现，
     /// 本方法只转发；未注入运行时桥接时返回稳定 fail-closed。
     /// </summary>

@@ -227,4 +227,13 @@
     <string name="plugins_status_updates_checked">插件更新检查完成</string>
     <string name="plugins_status_updates_partial">部分插件检查失败，已保留可确认的结果</string>
     <string name="plugins_status_upgraded">插件已更新，重启 DSH 后生效</string>
+
+    <!-- 对话页第三方插件受控槽位（ADR-0046 阶段 2：顶栏状态胶囊 + 输入区快捷托盘 + 时间线工具富卡片） -->
+    <string name="chat_plugin_pills_overflow_fmt">+%1$d 更多</string>
+    <string name="chat_plugin_pills_overflow_desc_fmt">还有 %1$d 个插件状态</string>
+    <string name="chat_plugin_more_title">对话插件面板</string>
+
+    <!-- 工具组直达第三方插件面板入口（切片 2 / 任务 2.2） -->
+    <string name="chat_tool_group_open_plugin_fmt">%1$s · 面板</string>
+    <string name="chat_tool_group_open_plugin_desc_fmt">打开 %1$s 的插件面板</string>
 </resources>

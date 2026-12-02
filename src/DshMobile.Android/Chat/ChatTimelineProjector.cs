@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using DshMobile.Agent.Engines;
 using DshMobile.Agent.Presentation;
+using DshMobile.Agent.Sdui;
 
 namespace DshMobile.App.Chat;
 
@@ -46,7 +47,8 @@ internal sealed record ToolGroupTimelineItem(
     bool HasActive,
     bool HasError,
     IReadOnlyList<string> WorkspaceFiles,
-    bool HasEditOperation) : ChatTimelineItem(ItemId);
+    bool HasEditOperation,
+    ChatPluginPanelEntry? PluginPanel = null) : ChatTimelineItem(ItemId);
 
 /// <summary>助手 Turn 末尾的元信息 / 复制入口；仅在存在真实耗时或可复制正文时生成。</summary>
 internal sealed record ReplyFooterTimelineItem(
@@ -59,6 +61,17 @@ internal sealed record ReplyFooterTimelineItem(
 internal sealed record LiveStatusTimelineItem(
     string ItemId,
     LiveStatusKind Kind) : ChatTimelineItem(ItemId);
+
+/// <summary>
+/// 第三方插件工具结果富卡片（ADR-0046）；仅在业务层成功渲染出
+/// <see cref="ChatPluginToolCardData"/> 时生成，紧跟对应工具分组之后。
+/// <c>ItemId</c> 形如 <c>plugincard:{turnSeq}:{callId}</c>，在同一 Turn 内保持稳定。
+/// </summary>
+internal sealed record PluginToolCardTimelineItem(
+    string ItemId,
+    long TurnSeq,
+    string CallId,
+    ChatPluginToolCardData Card) : ChatTimelineItem(ItemId);
 
 /// <summary>
 /// 将 <see cref="ChatSnapshot"/> 投影为 RecyclerView 时间线列表项（UI-S2 / A1）：
@@ -82,7 +95,19 @@ internal static class ChatTimelineProjector
     /// <see cref="ToolGroupTimelineItem"/>，并在 Turn 末尾追加 Footer、在末尾追加 Live 指示行。
     /// 审批 / 问答卡由固定 RequestSlot 呈现，不进入时间线。
     /// </summary>
-    public static IReadOnlyList<ChatTimelineItem> Project(ChatSnapshot snapshot)
+    /// <param name="snapshot">待投影的聊天快照。</param>
+    /// <param name="tryRenderToolCard">
+    /// 可选工具富卡片渲染委托：入参为工具名与输出摘要，返回非空时在对应工具分组后追加
+    /// <see cref="PluginToolCardTimelineItem"/>。默认 <c>null</c> 保持既有投影行为不变。
+    /// </param>
+    /// <param name="tryResolveToolPlugin">
+    /// 可选插件面板入口解析委托：入参为工具名，返回组内首个命中的非空
+    /// <see cref="ChatPluginPanelEntry"/> 填入工具组。默认 <c>null</c> 表示不提供入口。
+    /// </param>
+    public static IReadOnlyList<ChatTimelineItem> Project(
+        ChatSnapshot snapshot,
+        Func<string, string?, ChatPluginToolCardData?>? tryRenderToolCard = null,
+        Func<string, ChatPluginPanelEntry?>? tryResolveToolPlugin = null)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
 
@@ -129,7 +154,30 @@ internal static class ChatTimelineProjector
                     }
 
                     hasAssistantOutput = true;
-                    items.Add(BuildToolGroup(turnSeq, tools));
+                    items.Add(BuildToolGroup(turnSeq, tools, tryResolveToolPlugin));
+
+                    // 先保持既有工具分组顺序，再为组内每个成功完成的调用追加可能的富卡片。
+                    // 失败 / 未完成的调用没有稳定结果，不生成卡片。
+                    if (tryRenderToolCard is not null)
+                    {
+                        foreach (var tool in tools)
+                        {
+                            if (tool.Phase != ToolPhase.Completed || tool.IsError)
+                            {
+                                continue;
+                            }
+
+                            var card = tryRenderToolCard(tool.ToolName, tool.OutputSummary);
+                            if (card is not null)
+                            {
+                                items.Add(new PluginToolCardTimelineItem(
+                                    $"plugincard:{turnSeq}:{tool.CallId}",
+                                    turnSeq,
+                                    tool.CallId,
+                                    card));
+                            }
+                        }
+                    }
                     continue;
                 }
 
@@ -400,7 +448,10 @@ internal static class ChatTimelineProjector
         return builder.ToString();
     }
 
-    private static ToolGroupTimelineItem BuildToolGroup(long turnSeq, List<ToolCallRow> tools)
+    private static ToolGroupTimelineItem BuildToolGroup(
+        long turnSeq,
+        List<ToolCallRow> tools,
+        Func<string, ChatPluginPanelEntry?>? tryResolveToolPlugin)
     {
         var counts = new Dictionary<ToolCategory, int>
         {
@@ -430,6 +481,20 @@ internal static class ChatTimelineProjector
             }
         }
 
+        // 组内按工具顺序查找首个可解析的插件面板入口；未提供解析委托时保持 null。
+        ChatPluginPanelEntry? pluginPanel = null;
+        if (tryResolveToolPlugin is not null)
+        {
+            foreach (var tool in tools)
+            {
+                pluginPanel = tryResolveToolPlugin(tool.ToolName);
+                if (pluginPanel is not null)
+                {
+                    break;
+                }
+            }
+        }
+
         var firstTool = tools[0];
         var firstId = string.IsNullOrWhiteSpace(firstTool.CallId) ? firstTool.ItemId : firstTool.CallId;
         return new ToolGroupTimelineItem(
@@ -440,7 +505,8 @@ internal static class ChatTimelineProjector
             hasActive,
             hasError,
             workspaceFiles,
-            counts[ToolCategory.Edit] > 0);
+            counts[ToolCategory.Edit] > 0,
+            pluginPanel);
     }
 
     private static LiveStatusKind ResolveLiveStatus(ChatSnapshot snapshot)

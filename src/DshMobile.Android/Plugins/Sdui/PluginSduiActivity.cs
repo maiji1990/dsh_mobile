@@ -43,6 +43,9 @@ internal sealed class PluginSduiActivity : AppCompatActivity, IPluginSduiAdapter
     /// <summary>Intent 附加项：插件版本，可为空。</summary>
     public const string ExtraVersion = "extra_sdui_ver";
 
+    /// <summary>Intent 附加项：文档加载完成后要直达的初始页签 ID，可为空（空则沿用文档首个页签）。</summary>
+    public const string ExtraInitialTab = "extra_sdui_initial_tab";
+
     private const int MaxTabChips = 8;
 
     /// <summary>从后台/息屏返回时刷新自动数据源的最小间隔，避免频繁切换造成重复请求。</summary>
@@ -65,9 +68,11 @@ internal sealed class PluginSduiActivity : AppCompatActivity, IPluginSduiAdapter
     private RecyclerView _recycler = null!;
 
     private string? _loadErrorText;
+    private string? _requestedInitialTabId;
     private PendingSduiFormRequest? _shownFormRequest;
     private IDisposable? _activeFormDialog;
     private bool _isBindingTabs;
+    private int _initialTabApplied;
     private int _renderScheduled;
     private int _destroyed;
     private long _lastFeedbackSequence;
@@ -75,8 +80,15 @@ internal sealed class PluginSduiActivity : AppCompatActivity, IPluginSduiAdapter
     private bool _hasCompletedInitialResume;
     private long _lastResumeRefreshElapsedMs;
 
-    /// <summary>构造打开原生面板页的 Intent；版本为空时不携带版本参数。</summary>
-    public static Intent CreateIntent(Context context, string packageName, string? version)
+    /// <summary>
+    /// 构造打开原生面板页的 Intent；版本为空时不携带版本参数，
+    /// <paramref name="initialTabId"/> 为空/空白时不携带初始页签（兼容旧 3 参调用）。
+    /// </summary>
+    public static Intent CreateIntent(
+        Context context,
+        string packageName,
+        string? version,
+        string? initialTabId = null)
     {
         ArgumentNullException.ThrowIfNull(context);
 
@@ -85,6 +97,11 @@ internal sealed class PluginSduiActivity : AppCompatActivity, IPluginSduiAdapter
         if (!string.IsNullOrWhiteSpace(version))
         {
             intent.PutExtra(ExtraVersion, version);
+        }
+
+        if (!string.IsNullOrWhiteSpace(initialTabId))
+        {
+            intent.PutExtra(ExtraInitialTab, initialTabId.Trim());
         }
 
         return intent;
@@ -103,6 +120,8 @@ internal sealed class PluginSduiActivity : AppCompatActivity, IPluginSduiAdapter
         }
 
         var pluginVersion = Intent?.GetStringExtra(ExtraVersion)?.Trim();
+        // 初始页签只记录、不立即切换：必须等文档加载成功并确认页签存在后才生效。
+        _requestedInitialTabId = Intent?.GetStringExtra(ExtraInitialTab)?.Trim();
 
         Edges.Enable(Window!);
         SetContentView(Resource.Layout.activity_plugin_sdui);
@@ -474,6 +493,8 @@ internal sealed class PluginSduiActivity : AppCompatActivity, IPluginSduiAdapter
                     ct)
                 .ConfigureAwait(false);
             Volatile.Write(ref _hasLoadedDocument, true);
+            // 文档就绪后按需直达初始页签；仅首次生效，之后尊重用户手动切换。
+            ApplyRequestedInitialTabOnce(loadResult.Document);
         }
         catch (OperationCanceledException)
         {
@@ -484,6 +505,35 @@ internal sealed class PluginSduiActivity : AppCompatActivity, IPluginSduiAdapter
             if (!ct.IsCancellationRequested)
             {
                 RunOnUiThread(ShowLoadFailure);
+            }
+        }
+    }
+
+    private void ApplyRequestedInitialTabOnce(PluginSduiDocument document)
+    {
+        if (Interlocked.Exchange(ref _initialTabApplied, 1) != 0)
+        {
+            return;
+        }
+
+        if (Volatile.Read(ref _destroyed) != 0)
+        {
+            return;
+        }
+
+        var requestedTabId = _requestedInitialTabId;
+        if (string.IsNullOrWhiteSpace(requestedTabId) || document.Tabs is not { Count: > 0 } tabs)
+        {
+            return;
+        }
+
+        foreach (var tab in tabs)
+        {
+            if (string.Equals(tab.Id, requestedTabId, StringComparison.Ordinal))
+            {
+                // ViewModel 内部加锁并重建渲染项，页签选中态由随后的 StateChanged 统一绑定。
+                _viewModel.SelectTab(requestedTabId);
+                return;
             }
         }
     }

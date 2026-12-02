@@ -138,6 +138,21 @@ public sealed class PluginsViewModel : IPluginsActions, IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// 未受搜索关键词与筛选模式影响的全量已安装条目快照。
+    /// 供对话页插件槽等非 UI 消费方使用，避免插件目录页筛选出 0 条时被误判为“没有已安装插件”。
+    /// </summary>
+    public IReadOnlyList<PluginEntryView> AllEntries
+    {
+        get
+        {
+            lock (_stateLock)
+            {
+                return _allEntries;
+            }
+        }
+    }
+
     public event Action<PluginsUiState>? StateChanged;
 
     /// <summary>宿主停机时刷新连接标志，保留既有列表与待重启提示状态。</summary>
@@ -157,6 +172,7 @@ public sealed class PluginsViewModel : IPluginsActions, IAsyncDisposable
         PublishState(s => s with
         {
             IsHostReady = true,
+            CanListPlugins = _gateway.Capabilities.PluginInventory,
             RequiresDshRestart = _service.RequiresDshRestart,
             IsFullWebUiCompatEnabled = _service.IsFullWebUiCompatEnabled,
         });
