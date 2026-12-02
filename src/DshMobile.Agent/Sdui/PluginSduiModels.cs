@@ -40,6 +40,12 @@ public sealed class PluginSduiDocument
     /// <summary>可被区块引用的动作声明，最多 32 个。</summary>
     public IReadOnlyList<SduiActionSpec> Actions { get; init; } = [];
 
+    /// <summary>
+    /// 对话界面第三方插件受控原生扩展槽（ADR-0046，可选）：状态胶囊、快捷托盘动作与时间线工具富卡片。
+    /// 旧文档与旧缓存缺失该属性时行为与 SDUI v1 完全一致。
+    /// </summary>
+    public SduiChatSlotsSpec? ChatSlots { get; init; }
+
     // ADR-0038 决策 5：以下三项为可选缓存元数据，旧缓存缺失时按 legacy 处理（不删除、不重写）。
     // 仅由缓存写入路径填充；插件包内置清单里即使出现同名字段也不可信，读取清单时会强制改写为 manifest。
 
@@ -365,4 +371,117 @@ public static class SduiFormFieldTypes
     public const string Number = "number";
     public const string Select = "select";
     public const string Bool = "bool";
+}
+
+/// <summary>
+/// 对话界面第三方插件受控原生扩展槽（ADR-0046）。三个集合相互独立，均可缺省；
+/// 任意集合超过单插件上限、引用非法源或含控制字符时整份文档按 fail-closed 拒绝。
+/// </summary>
+public sealed class SduiChatSlotsSpec
+{
+    /// <summary>状态胶囊候选，单插件最多 3 个；聚合层全局最多展示 3 个。</summary>
+    public IReadOnlyList<SduiChatStatusPillSpec> StatusPills { get; init; } = [];
+
+    /// <summary>快捷托盘动作，单插件最多 2 个；聚合层全局最多展示 4 个。</summary>
+    public IReadOnlyList<SduiChatComposerActionSpec> ComposerActions { get; init; } = [];
+
+    /// <summary>时间线工具富卡片渲染器，单插件最多 4 个。</summary>
+    public IReadOnlyList<SduiChatToolRendererSpec> ToolRenderers { get; init; } = [];
+}
+
+/// <summary>
+/// 对话顶栏状态胶囊：只读一个 <c>kind = rpc</c> 且 <c>autoLoad = true</c> 的数据源，
+/// 通过 <see cref="ValueBind"/> 的 <c>sources.&lt;id&gt;...&lt;/c> 路径取得展示值。
+/// </summary>
+public sealed class SduiChatStatusPillSpec
+{
+    /// <summary>胶囊标签，去空白后长度 1..24，禁止控制字符。</summary>
+    public string Label { get; init; } = string.Empty;
+
+    /// <summary>取值绑定路径，必须是 <c>sources.&lt;数据源&gt;.&lt;路径&gt;</c>，且数据源须为自动加载的只读 rpc 源。</summary>
+    public string ValueBind { get; init; } = string.Empty;
+
+    /// <summary>取值格式化方式，取值见 <see cref="SduiValueFormats"/>。</summary>
+    public string? Format { get; init; }
+
+    /// <summary>展示单位，去空白后最多 16 字符。</summary>
+    public string? Unit { get; init; }
+
+    /// <summary>默认语义色调；取值见 <see cref="SduiChatPillTones"/>。</summary>
+    public string? Tone { get; init; }
+
+    /// <summary>色调绑定路径，必须是同一数据源下的 <c>sources.&lt;id&gt;.&lt;路径&gt;</c>。</summary>
+    public string? ToneBind { get; init; }
+
+    /// <summary>刷新间隔（秒），存在时必须大于等于 60；缺省由聚合层按 120 秒处理。</summary>
+    public int? RefreshIntervalSec { get; init; }
+
+    /// <summary>可见性条件；绑定必须是同一数据源下的 <c>sources.&lt;id&gt;.&lt;路径&gt;</c>。</summary>
+    public SduiCondition? VisibleWhen { get; init; }
+
+    /// <summary>点击胶囊后跳转的面板初始标签页 ID；存在时必须命中文档 <c>tabs[].id</c>。</summary>
+    public string? TabId { get; init; }
+}
+
+/// <summary>对话状态胶囊允许的语义色调（受控白名单）。</summary>
+public static class SduiChatPillTones
+{
+    public const string Info = "info";
+    public const string Success = "success";
+    public const string Warn = "warn";
+    public const string Danger = "danger";
+    public const string Neutral = "neutral";
+}
+
+/// <summary>对话输入区快捷托盘动作：只能打开插件面板或执行原生斜杠命令。</summary>
+public sealed class SduiChatComposerActionSpec
+{
+    /// <summary>动作 ID，单插件内唯一，去空白后长度 1..32，仅允许字母、数字、下划线、点和连字符。</summary>
+    public string Id { get; init; } = string.Empty;
+
+    /// <summary>托盘按钮文本，去空白后长度 1..20，禁止控制字符。</summary>
+    public string Label { get; init; } = string.Empty;
+
+    /// <summary>动作类型，取值见 <see cref="SduiChatComposerActionKinds"/>。</summary>
+    public string Kind { get; init; } = string.Empty;
+
+    /// <summary>
+    /// 斜杠命令文本。仅 <c>slash_command</c> 必填：必须以 <c>/</c> 开头、不含控制字符、长度不超过 120。
+    /// </summary>
+    public string? Command { get; init; }
+
+    /// <summary>打开面板时的初始标签页 ID；仅 <c>open_panel</c> 可选，存在时必须命中文档 <c>tabs[].id</c>。</summary>
+    public string? TabId { get; init; }
+}
+
+/// <summary>对话快捷托盘动作类型常量（受控白名单）。</summary>
+public static class SduiChatComposerActionKinds
+{
+    public const string OpenPanel = "open_panel";
+    public const string SlashCommand = "slash_command";
+}
+
+/// <summary>
+/// 时间线工具结果富卡片渲染器：把工具输出 JSON 对象中的少量字段映射为静态行、进度与状态文本。
+/// 所有绑定根只能是 <c>result.*</c>，不读取 <c>sources</c> / <c>ui</c> / <c>form</c>。
+/// </summary>
+public sealed class SduiChatToolRendererSpec
+{
+    /// <summary>
+    /// 工具名匹配模式：精确工具名，或单一尾部 <c>前缀*</c>；拒绝纯 <c>*</c>、中间/多个星号与任何控制字符。
+    /// 去空白后长度 1..80。
+    /// </summary>
+    public string ToolNamePattern { get; init; } = string.Empty;
+
+    /// <summary>富卡片标题，去空白后长度 1..40，禁止控制字符。</summary>
+    public string Title { get; init; } = string.Empty;
+
+    /// <summary>静态键值行，数量 1..6；每行 <see cref="SduiMetricOrKvItem.ValueBind"/> 必须为 <c>result.*</c>。</summary>
+    public IReadOnlyList<SduiMetricOrKvItem> Items { get; init; } = [];
+
+    /// <summary>进度百分比绑定，可空；存在时必须是 <c>result.*</c>。</summary>
+    public string? PercentBind { get; init; }
+
+    /// <summary>状态文本绑定，可空；存在时必须是 <c>result.*</c>。</summary>
+    public string? StatusBind { get; init; }
 }

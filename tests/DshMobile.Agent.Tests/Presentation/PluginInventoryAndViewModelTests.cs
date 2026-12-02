@@ -293,6 +293,44 @@ public sealed class PluginInventoryAndViewModelTests
     }
 
     [Fact]
+    public async Task AllEntries_RemainsUnfiltered_WhenSearchAndFilterModeHideEveryVisibleEntry()
+    {
+        var gw = new StubPluginGateway();
+        var ops = new StubPluginOperations
+        {
+            InstalledPackages =
+            [
+                new("@thirdparty/my-ui-plugin", "1.2.3", HasCustomWebUi: true),
+                new("pending-restart-plugin", "0.5.0", HasCustomWebUi: false),
+            ],
+        };
+        var service = new PluginInventoryService(gw, ops);
+        await using var vm = new PluginsViewModel(gw, service);
+
+        await vm.RefreshAsync(includeCliPackages: true);
+        Assert.Equal(4, vm.AllEntries.Count);
+        var allEntryIds = vm.AllEntries.Select(entry => entry.EntryId).ToArray();
+
+        // 真机 Bug 场景：插件目录页搜索 opencode 命中 0 条，只能影响 State.Entries。
+        vm.SetSearchQuery("opencode");
+        Assert.Empty(vm.State.Entries);
+        Assert.Equal(4, vm.AllEntries.Count);
+        Assert.Equal(allEntryIds, vm.AllEntries.Select(entry => entry.EntryId).ToArray());
+
+        // 筛选模式同样不得影响未筛选的全量快照。
+        vm.SetSearchQuery(string.Empty);
+        vm.SetFilterMode(PluginFilterMode.Updatable);
+        Assert.Empty(vm.State.Entries);
+        Assert.Equal(4, vm.AllEntries.Count);
+        Assert.Equal(allEntryIds, vm.AllEntries.Select(entry => entry.EntryId).ToArray());
+
+        // 清除筛选后可见列表恢复，全量快照始终保留同一组条目。
+        vm.SetFilterMode(PluginFilterMode.All);
+        Assert.Equal(4, vm.State.Entries.Count);
+        Assert.Equal(allEntryIds, vm.AllEntries.Select(entry => entry.EntryId).ToArray());
+    }
+
+    [Fact]
     public async Task LocalMultiTokenSearch_MatchesAcrossFields_AndRanksByRelevanceWithStableTieBreak()
     {
         var gw = new RichSearchPluginGateway();

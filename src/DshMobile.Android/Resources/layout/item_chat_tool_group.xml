@@ -126,4 +126,25 @@
             android:layout_height="wrap_content"
             android:orientation="horizontal" />
     </HorizontalScrollView>
+
+    <!-- 第三方插件面板直达入口：静态预置、默认隐藏，仅在命中插件工具渲染器时显示 -->
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/chat_tool_group_open_plugin_btn"
+        style="@style/Widget.Material3.Button.TextButton"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="26dp"
+        android:insetBottom="0dp"
+        android:insetTop="0dp"
+        android:minHeight="32dp"
+        android:minWidth="0dp"
+        android:paddingStart="8dp"
+        android:paddingEnd="8dp"
+        android:textAppearance="?attr/textAppearanceLabelMedium"
+        android:textColor="?attr/colorPrimary"
+        android:visibility="gone"
+        app:icon="@drawable/ic_article"
+        app:iconPadding="4dp"
+        app:iconSize="14dp"
+        app:iconTint="?attr/colorPrimary" />
 </LinearLayout>

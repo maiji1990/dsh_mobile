@@ -213,6 +213,96 @@
             android:visibility="gone" />
     </LinearLayout>
 
+    <!-- ADR-0046：对话顶栏第三方插件状态胶囊条（静态 3 个胶囊槽 + 1 个溢出槽，默认整条隐藏）。
+         只由 ChatFragment 按 ChatPluginSlots 快照绑定文本与可见性，此处不动态创建任何控件。 -->
+    <LinearLayout
+        android:id="@+id/chat_plugin_pills_bar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="?attr/colorSurface"
+        android:orientation="vertical"
+        android:visibility="gone">
+
+        <HorizontalScrollView
+            android:id="@+id/chat_plugin_pills_scroll"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:clipToPadding="false"
+            android:paddingStart="12dp"
+            android:paddingTop="2dp"
+            android:paddingEnd="12dp"
+            android:paddingBottom="2dp"
+            android:scrollbars="none">
+
+            <com.google.android.material.chip.ChipGroup
+                android:id="@+id/chat_plugin_pills_group"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                app:chipSpacingHorizontal="8dp"
+                app:singleLine="true">
+
+                <!-- 状态胶囊：可点击但非筛选态；长文案单行省略，避免撑破顶栏 -->
+                <com.google.android.material.chip.Chip
+                    android:id="@+id/chat_plugin_pill_0"
+                    style="@style/Widget.Material3.Chip.Assist"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:maxWidth="220dp"
+                    android:textSize="12sp"
+                    android:visibility="gone"
+                    app:chipMinHeight="32dp"
+                    app:ensureMinTouchTargetSize="false" />
+
+                <com.google.android.material.chip.Chip
+                    android:id="@+id/chat_plugin_pill_1"
+                    style="@style/Widget.Material3.Chip.Assist"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:maxWidth="220dp"
+                    android:textSize="12sp"
+                    android:visibility="gone"
+                    app:chipMinHeight="32dp"
+                    app:ensureMinTouchTargetSize="false" />
+
+                <com.google.android.material.chip.Chip
+                    android:id="@+id/chat_plugin_pill_2"
+                    style="@style/Widget.Material3.Chip.Assist"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:maxWidth="220dp"
+                    android:textSize="12sp"
+                    android:visibility="gone"
+                    app:chipMinHeight="32dp"
+                    app:ensureMinTouchTargetSize="false" />
+
+                <!-- 溢出槽：只显示「+N 更多」，不展开（阶段 2 约定） -->
+                <com.google.android.material.chip.Chip
+                    android:id="@+id/chat_plugin_pill_more"
+                    style="@style/Widget.Material3.Chip.Assist"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:maxWidth="160dp"
+                    android:textSize="12sp"
+                    android:visibility="gone"
+                    app:chipMinHeight="32dp"
+                    app:ensureMinTouchTargetSize="false" />
+            </com.google.android.material.chip.ChipGroup>
+        </HorizontalScrollView>
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="@dimen/dshm_hairline"
+            android:background="?attr/colorOutlineVariant" />
+    </LinearLayout>
+
     <!-- 消息流区域：自然占满中间剩余空间，无悬浮遮挡 -->
     <FrameLayout
         android:id="@+id/chat_content_frame"
@@ -401,6 +491,114 @@
                         app:iconTint="?attr/colorOnSurfaceVariant"
                         app:strokeWidth="0dp" />
                 </LinearLayout>
+
+                <!-- ADR-0046：输入区第三方插件快捷动作托盘（静态 4 个按钮槽，默认隐藏；只做打开面板或斜杠命令） -->
+                <HorizontalScrollView
+                    android:id="@+id/chat_tray_plugin_row"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:clipToPadding="false"
+                    android:paddingStart="4dp"
+                    android:paddingEnd="4dp"
+                    android:paddingBottom="6dp"
+                    android:scrollbars="none"
+                    android:visibility="gone">
+
+                    <LinearLayout
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/chat_tray_plugin_action_0"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="6dp"
+                            android:ellipsize="end"
+                            android:insetTop="0dp"
+                            android:insetBottom="0dp"
+                            android:maxLines="1"
+                            android:maxWidth="200dp"
+                            android:minWidth="0dp"
+                            android:minHeight="34dp"
+                            android:paddingStart="12dp"
+                            android:paddingEnd="12dp"
+                            android:textAppearance="@style/TextAppearance.DshMobile.Label"
+                            android:textSize="12sp"
+                            android:visibility="gone"
+                            app:cornerRadius="10dp"
+                            app:strokeColor="?attr/colorOutlineVariant"
+                            app:strokeWidth="@dimen/dshm_hairline" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/chat_tray_plugin_action_1"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="6dp"
+                            android:ellipsize="end"
+                            android:insetTop="0dp"
+                            android:insetBottom="0dp"
+                            android:maxLines="1"
+                            android:maxWidth="200dp"
+                            android:minWidth="0dp"
+                            android:minHeight="34dp"
+                            android:paddingStart="12dp"
+                            android:paddingEnd="12dp"
+                            android:textAppearance="@style/TextAppearance.DshMobile.Label"
+                            android:textSize="12sp"
+                            android:visibility="gone"
+                            app:cornerRadius="10dp"
+                            app:strokeColor="?attr/colorOutlineVariant"
+                            app:strokeWidth="@dimen/dshm_hairline" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/chat_tray_plugin_action_2"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="6dp"
+                            android:ellipsize="end"
+                            android:insetTop="0dp"
+                            android:insetBottom="0dp"
+                            android:maxLines="1"
+                            android:maxWidth="200dp"
+                            android:minWidth="0dp"
+                            android:minHeight="34dp"
+                            android:paddingStart="12dp"
+                            android:paddingEnd="12dp"
+                            android:textAppearance="@style/TextAppearance.DshMobile.Label"
+                            android:textSize="12sp"
+                            android:visibility="gone"
+                            app:cornerRadius="10dp"
+                            app:strokeColor="?attr/colorOutlineVariant"
+                            app:strokeWidth="@dimen/dshm_hairline" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/chat_tray_plugin_action_3"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="6dp"
+                            android:ellipsize="end"
+                            android:insetTop="0dp"
+                            android:insetBottom="0dp"
+                            android:maxLines="1"
+                            android:maxWidth="200dp"
+                            android:minWidth="0dp"
+                            android:minHeight="34dp"
+                            android:paddingStart="12dp"
+                            android:paddingEnd="12dp"
+                            android:textAppearance="@style/TextAppearance.DshMobile.Label"
+                            android:textSize="12sp"
+                            android:visibility="gone"
+                            app:cornerRadius="10dp"
+                            app:strokeColor="?attr/colorOutlineVariant"
+                            app:strokeWidth="@dimen/dshm_hairline" />
+                    </LinearLayout>
+                </HorizontalScrollView>
 
                 <View
                     android:layout_width="match_parent"
