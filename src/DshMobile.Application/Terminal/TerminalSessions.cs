@@ -1,30 +1,41 @@
+#region
+
 using DshMobile.Core.Terminal;
 using DshMobile.Runtime;
 using Microsoft.Extensions.Logging;
+
+#endregion
 
 namespace DshMobile.Application.Terminal;
 
 /// <summary>Result of opening a terminal; failures carry a stable code.</summary>
 public readonly record struct TerminalOpenResult(TerminalSession? Session, string? ErrorCode)
 {
-    public static TerminalOpenResult Success(TerminalSession session) => new(session, null);
+    public static TerminalOpenResult Success(TerminalSession session)
+    {
+        return new TerminalOpenResult(session, null);
+    }
 
-    public static TerminalOpenResult Fail(string code) => new(null, code);
+    public static TerminalOpenResult Fail(string code)
+    {
+        return new TerminalOpenResult(null, code);
+    }
 }
 
 /// <summary>
-/// The set of open terminal sessions (ADR-0041 PR-TERM-3 / N-TERM3-04): monotonic ids, display numbers that reset only
-/// once every session is gone, one active session, a hard cap of four, and "close the active one → activate the first
-/// survivor".
+///     The set of open terminal sessions (ADR-0041 PR-TERM-3 / N-TERM3-04): monotonic ids, display numbers that reset only
+///     once every session is gone, one active session, a hard cap of four, and "close the active one → activate the first
+///     survivor".
 /// </summary>
 public sealed class TerminalSessions : IAsyncDisposable
 {
     /// <summary>Upper bound of concurrent sessions (ADR-0041: four; each is a guest shell + PTY).</summary>
     public const int MaxSessions = 4;
 
-    private readonly List<TerminalSession> _sessions = [];
     private readonly object _gate = new();
     private readonly ILogger<TerminalSessions>? _log;
+
+    private readonly List<TerminalSession> _sessions = [];
     private int _nextId;
     private int _nextOrdinal;
 
@@ -32,9 +43,6 @@ public sealed class TerminalSessions : IAsyncDisposable
     {
         _log = log;
     }
-
-    /// <summary>Raised when the session list, the active session or a session's state changes.</summary>
-    public event Action? Changed;
 
     public int Count
     {
@@ -61,16 +69,26 @@ public sealed class TerminalSessions : IAsyncDisposable
         }
     }
 
+    public async ValueTask DisposeAsync()
+    {
+        await CloseAllAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>Raised when the session list, the active session or a session's state changes.</summary>
+    public event Action? Changed;
+
     /// <summary>
-    /// Wraps an already-spawned PTY in a session; the caller owns spawning (the coordinator ensures the runtime first).
-    /// Fails with <see cref="TerminalErrorCodes.LimitReached"/> at the cap.
+    ///     Wraps an already-spawned PTY in a session; the caller owns spawning (the coordinator ensures the runtime first).
+    ///     Fails with <see cref="TerminalErrorCodes.LimitReached" /> at the cap.
     /// </summary>
-    public TerminalOpenResult Open(
+    public TerminalOpenResult Open
+    (
         ITerminalPty pty,
         TerminalOutput output,
         TerminalClipboardPolicy? clipboardPolicy = null,
         int columns = 80,
-        int rows = 24)
+        int rows = 24
+    )
     {
         ArgumentNullException.ThrowIfNull(pty);
         ArgumentNullException.ThrowIfNull(output);
@@ -78,14 +96,15 @@ public sealed class TerminalSessions : IAsyncDisposable
         TerminalSession session;
         lock (_gate)
         {
-            if (_sessions.Count >= MaxSessions)
-            {
-                return TerminalOpenResult.Fail(TerminalErrorCodes.LimitReached);
-            }
+            if (_sessions.Count >= MaxSessions) return TerminalOpenResult.Fail(TerminalErrorCodes.LimitReached);
 
             _nextId++;
             _nextOrdinal++;
-            session = new TerminalSession($"term-{_nextId}", _nextOrdinal, pty, output, clipboardPolicy, _log as ILogger<TerminalSession>, columns, rows);
+            session = new TerminalSession
+                (
+                 $"term-{_nextId}", _nextOrdinal, pty, output, clipboardPolicy, _log as ILogger<TerminalSession>,
+                 columns, rows
+                );
             session.Changed += OnSessionChanged;
             _sessions.Add(session);
             Active = session;
@@ -102,10 +121,7 @@ public sealed class TerminalSessions : IAsyncDisposable
         lock (_gate)
         {
             var session = _sessions.FirstOrDefault(s => string.Equals(s.Id, id, StringComparison.Ordinal));
-            if (session is null || ReferenceEquals(session, Active))
-            {
-                return session is not null;
-            }
+            if (session is null || ReferenceEquals(session, Active)) return session is not null;
 
             Active = session;
         }
@@ -121,10 +137,7 @@ public sealed class TerminalSessions : IAsyncDisposable
         lock (_gate)
         {
             session = _sessions.FirstOrDefault(s => string.Equals(s.Id, id, StringComparison.Ordinal));
-            if (session is null)
-            {
-                return false;
-            }
+            if (session is null) return false;
         }
 
         await session.CloseAsync().ConfigureAwait(false);
@@ -133,10 +146,7 @@ public sealed class TerminalSessions : IAsyncDisposable
         {
             session.Changed -= OnSessionChanged;
             _sessions.Remove(session);
-            if (ReferenceEquals(Active, session))
-            {
-                Active = _sessions.FirstOrDefault();
-            }
+            if (ReferenceEquals(Active, session)) Active = _sessions.FirstOrDefault();
 
             if (_sessions.Count == 0)
             {
@@ -158,10 +168,7 @@ public sealed class TerminalSessions : IAsyncDisposable
             sessions = [.. _sessions];
         }
 
-        foreach (var session in sessions)
-        {
-            await CloseAsync(session.Id).ConfigureAwait(false);
-        }
+        foreach (var session in sessions) await CloseAsync(session.Id).ConfigureAwait(false);
     }
 
     public TerminalSession? GetById(string id)
@@ -172,15 +179,14 @@ public sealed class TerminalSessions : IAsyncDisposable
         }
     }
 
-    public async ValueTask DisposeAsync() => await CloseAllAsync().ConfigureAwait(false);
-
     private void OnSessionChanged(TerminalSession session)
     {
         if (session.State == TerminalSessionState.Exited)
-        {
-            _log?.LogInformation("terminal session {Id} exited (code {Code}, signal {Signal})",
-                session.Id, session.Exit?.ExitCode, session.Exit?.Signal);
-        }
+            _log?.LogInformation
+                (
+                 "terminal session {Id} exited (code {Code}, signal {Signal})",
+                 session.Id, session.Exit?.ExitCode, session.Exit?.Signal
+                );
 
         Changed?.Invoke();
     }

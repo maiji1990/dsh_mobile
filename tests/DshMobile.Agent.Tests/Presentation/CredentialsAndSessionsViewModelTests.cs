@@ -1,7 +1,11 @@
-using System.Text.Json;
+#region
+
 using DshMobile.Agent.Domain;
 using DshMobile.Agent.Engines;
 using DshMobile.Agent.Presentation;
+using System.Text.Json;
+
+#endregion
 
 namespace DshMobile.Agent.Tests.Presentation;
 
@@ -11,10 +15,7 @@ public sealed class CredentialsAndSessionsViewModelTests : IDisposable
 
     public void Dispose()
     {
-        if (Directory.Exists(_cacheDir))
-        {
-            Directory.Delete(_cacheDir, recursive: true);
-        }
+        if (Directory.Exists(_cacheDir)) Directory.Delete(_cacheDir, true);
     }
 
     [Fact]
@@ -42,7 +43,8 @@ public sealed class CredentialsAndSessionsViewModelTests : IDisposable
         await vm.SaveCredentialAsync("DSH_TEST_REF", "sk-custom-987654");
         var customEntry = Assert.Single(vm.State.Entries, e => e.Ref == "DSH_TEST_REF");
         Assert.True(customEntry.Configured);
-        Assert.DoesNotContain("sk-custom-987654", await File.ReadAllTextAsync(customRefsPath), StringComparison.Ordinal);
+        Assert.DoesNotContain
+            ("sk-custom-987654", await File.ReadAllTextAsync(customRefsPath), StringComparison.Ordinal);
 
         await using var vm2 = new CredentialsViewModel(gw, customRefsPath);
         await vm2.RefreshAsync();
@@ -62,17 +64,22 @@ public sealed class CredentialsAndSessionsViewModelTests : IDisposable
         // N-05-04: 预先落盘单条会话缓存，模拟冷启不连宿主先显示真实历史
         var store = new KeptTranscriptStore(_cacheDir);
         var cachedScope = new SessionKey("local", "web", "sess-cached");
-        await store.SaveAsync(new ChatSnapshot(
-            Revision: 1,
-            Session: cachedScope,
-            CursorSeq: 12,
-            Phase: RunPhase.Completed,
-            IsDetachedCache: false,
-            IsPartialHistory: true,
-            FailureCode: null,
-            Rows: [new UserMessageRow("msg:u1", 2, "u1", "缓存里的问题", 0, false)],
-            Counters: TranscriptCounters.Zero,
-            SessionTitle: "旧会话标题"));
+        await store.SaveAsync
+            (
+             new ChatSnapshot
+                 (
+                  1,
+                  cachedScope,
+                  12,
+                  RunPhase.Completed,
+                  false,
+                  true,
+                  null,
+                  [new UserMessageRow("msg:u1", 2, "u1", "缓存里的问题", 0, false)],
+                  TranscriptCounters.Zero,
+                  "旧会话标题"
+                 )
+            );
 
         var gw = new StubPr05Gateway { CatalogAvailable = false };
         await using var transcripts = new TranscriptEngine(coalesceWindow: TimeSpan.FromMilliseconds(5));
@@ -95,7 +102,7 @@ public sealed class CredentialsAndSessionsViewModelTests : IDisposable
         Assert.Equal("sess-cached", vm.State.ActiveSession.SessionId);
         Assert.False(vm.State.Transcript.IsDetachedCache);
         Assert.Equal(2, vm.State.Transcript.Rows.Count); // 1 条用户消息 + 1 条助手消息（来自服务端窗口）
-        Assert.True(vm.State.NeedsCredentialOnboarding);   // 无可用模型且无已配置凭据
+        Assert.True(vm.State.NeedsCredentialOnboarding); // 无可用模型且无已配置凭据
 
         // F19: 同一会话忽略引导后，重新刷新就绪态不再重复弹窗
         vm.DismissCredentialOnboarding();
@@ -175,8 +182,11 @@ public sealed class CredentialsAndSessionsViewModelTests : IDisposable
         Assert.Equal("排查构建失败", sessionsVm.State.Sessions[0].DisplayTitle);
 
         // Pending 审批计数应联动映射为角标
-        requests.IngestApprovalRequest(new SessionKey("local", "web", "sess-cached"), "c-1",
-            new ApprovalRequestView("ev-s-1", "sess-cached", "bash", "call-s1"));
+        requests.IngestApprovalRequest
+            (
+             new SessionKey("local", "web", "sess-cached"), "c-1",
+             new ApprovalRequestView("ev-s-1", "sess-cached", "bash", "call-s1")
+            );
         Assert.Equal(1, sessionsVm.State.Sessions.First(s => s.SessionId == "sess-cached").PendingRequestCount);
 
         // 搜索过滤
@@ -205,61 +215,80 @@ public sealed class CredentialsAndSessionsViewModelTests : IDisposable
     private sealed class StubPr05Gateway : DefaultDshGateway
     {
         private readonly Dictionary<string, string> _secrets = new(StringComparer.Ordinal);
+
         private readonly List<SessionSummaryView> _sessions =
         [
-            new("sess-cached", 2000, false, false, true,
-                Title: "排查构建失败", Cwd: "/root/projects", AgentPreset: "build", Origin: "web"),
-            new("sess-other", 1000, true, false, true,
-                ParentSessionId: "sess-cached", Cwd: "/root/proj", Origin: "remote"),
+            new
+                (
+                 "sess-cached", 2000, false, false, true,
+                 Title: "排查构建失败", Cwd: "/root/projects", AgentPreset: "build", Origin: "web"
+                ),
+            new
+                (
+                 "sess-other", 1000, true, false, true,
+                 "sess-cached", Cwd: "/root/proj", Origin: "remote"
+                )
         ];
 
         public bool CancelSupported { get; set; } = true;
         public bool CatalogAvailable { get; set; } = true;
         public int CreateCalls { get; private set; }
+
+        public override DshCapabilities Capabilities => new
+            (
+             true,
+             true,
+             true,
+             true,
+             true,
+             true,
+             true,
+             true,
+             true,
+             CancelSupported,
+             true,
+             true,
+             true,
+             false,
+             false,
+             false
+            );
+
         public override event Action<ForwardedGatewayEvent>? ForwardedEvent
         {
             add { }
             remove { }
         }
 
-        public override DshCapabilities Capabilities => new(
-            Prompt: true,
-            PromptImages: true,
-            SlashCommands: true,
-            StreamingEvents: true,
-            Approvals: true,
-            UserQuestions: true,
-            ResumeKnownSession: true,
-            ListSessions: true,
-            HistoryReplay: true,
-            CancelSession: CancelSupported,
-            SwitchModelInSession: true,
-            ManageCredentials: true,
-            ServerPromptIdempotency: true,
-            PluginInventory: false,
-            PluginMutation: false,
-            GitOperations: false);
-
-        public override Task<Outcome<DshCapabilities>> ProbeCapabilitiesAsync(CancellationToken ct = default) =>
-            Task.FromResult(Outcome<DshCapabilities>.Ok(Capabilities));
-
-        public override Task<Outcome<IReadOnlyList<string>>> DiscoverCredentialRefsAsync(CancellationToken ct = default) =>
-            Task.FromResult(Outcome<IReadOnlyList<string>>.Ok(["DEEPSEEK_API_KEY", "CUSTOM_PROVIDER_KEY"]));
-
-        public override Task<Outcome<IReadOnlyDictionary<string, CredentialStatusView>>> DescribeCredentialsAsync(
-            IReadOnlyList<string> refs,
-            CancellationToken ct = default)
+        public override Task<Outcome<DshCapabilities>> ProbeCapabilitiesAsync(CancellationToken ct = default)
         {
-            IReadOnlyDictionary<string, CredentialStatusView> result = refs.ToDictionary(
-                r => r,
-                r => _secrets.ContainsKey(r)
-                    ? new CredentialStatusView(r, true, "file", true, "••••••••")
-                    : new CredentialStatusView(r, false, null, true, null),
-                StringComparer.Ordinal);
+            return Task.FromResult(Outcome<DshCapabilities>.Ok(Capabilities));
+        }
+
+        public override Task<Outcome<IReadOnlyList<string>>> DiscoverCredentialRefsAsync(CancellationToken ct = default)
+        {
+            return Task.FromResult(Outcome<IReadOnlyList<string>>.Ok(["DEEPSEEK_API_KEY", "CUSTOM_PROVIDER_KEY"]));
+        }
+
+        public override Task<Outcome<IReadOnlyDictionary<string, CredentialStatusView>>> DescribeCredentialsAsync
+        (
+            IReadOnlyList<string> refs,
+            CancellationToken ct = default
+        )
+        {
+            IReadOnlyDictionary<string, CredentialStatusView> result = refs.ToDictionary
+                (
+                 r => r,
+                 r => _secrets.ContainsKey(r)
+                          ? new CredentialStatusView(r, true, "file", true, "••••••••")
+                          : new CredentialStatusView(r, false, null, true),
+                 StringComparer.Ordinal
+                );
             return Task.FromResult(Outcome<IReadOnlyDictionary<string, CredentialStatusView>>.Ok(result));
         }
 
-        public override Task<Outcome<Unit>> SetCredentialAsync(string credentialRef, string value, CancellationToken ct = default)
+        public override Task<Outcome<Unit>> SetCredentialAsync
+            (string credentialRef, string value, CancellationToken ct = default)
         {
             _secrets[credentialRef] = value;
             return Task.FromResult(Outcome<Unit>.Ok(Unit.Value));
@@ -271,98 +300,175 @@ public sealed class CredentialsAndSessionsViewModelTests : IDisposable
             return Task.FromResult(Outcome<Unit>.Ok(Unit.Value));
         }
 
-        public override Task<Outcome<IReadOnlyList<SessionSummaryView>>> ListSessionsAsync(CancellationToken ct = default) =>
-            Task.FromResult(Outcome<IReadOnlyList<SessionSummaryView>>.Ok(_sessions.ToArray()));
+        public override Task<Outcome<IReadOnlyList<SessionSummaryView>>> ListSessionsAsync
+            (CancellationToken ct = default)
+        {
+            return Task.FromResult(Outcome<IReadOnlyList<SessionSummaryView>>.Ok(_sessions.ToArray()));
+        }
 
-        public override Task<Outcome<string>> CreateOrResumeSessionAsync(CreateOrResumeSessionRequest request, CancellationToken ct = default)
+        public override Task<Outcome<string>> CreateOrResumeSessionAsync
+            (CreateOrResumeSessionRequest request, CancellationToken ct = default)
         {
             CreateCalls++;
             return Task.FromResult(Outcome<string>.Ok(request.SessionId ?? "sess-new"));
         }
 
-        public override Task<Outcome<string>> RenameSessionAsync(string sessionId, string title, CancellationToken ct = default)
+        public override Task<Outcome<string>> RenameSessionAsync
+            (string sessionId, string title, CancellationToken ct = default)
         {
             for (var i = 0; i < _sessions.Count; i++)
-            {
                 if (_sessions[i].SessionId == sessionId)
-                {
                     _sessions[i] = _sessions[i] with { Title = title };
-                }
-            }
+
             return Task.FromResult(Outcome<string>.Ok(title));
         }
 
-        public override Task<Outcome<string>> ForkSessionAsync(string sessionId, long? atSeq = null, CancellationToken ct = default)
+        public override Task<Outcome<string>> ForkSessionAsync
+            (string sessionId, long? atSeq = null, CancellationToken ct = default)
         {
             var forkedId = "sess-forked";
-            _sessions.Add(new SessionSummaryView(forkedId, 3000, false, false, true, ParentSessionId: sessionId));
+            _sessions.Add(new SessionSummaryView(forkedId, 3000, false, false, true, sessionId));
             return Task.FromResult(Outcome<string>.Ok(forkedId));
         }
 
-        public override Task<Outcome<ModelCatalogView>> GetModelCatalogAsync(CancellationToken ct = default) =>
-            Task.FromResult(Outcome<ModelCatalogView>.Ok(new ModelCatalogView(
-                new ModelSelectionSpec("deepseek-official", "deepseek-chat"),
-                CatalogAvailable ? ["deepseek-official"] : [],
-                CatalogAvailable
-                    ? [
-                        new ModelProviderGroupView("deepseek-official", "DeepSeek", [
-                            new ModelInfoView("deepseek-chat", "DeepSeek Chat", "通用模型", []),
-                            new ModelInfoView("deepseek-reasoner", "DeepSeek Reasoner", "推理模型",
-                                [new ModelEffortView("medium", "中"), new ModelEffortView("high", "高")], "medium"),
-                        ]),
-                    ]
-                    : [],
-                [])));
+        public override Task<Outcome<ModelCatalogView>> GetModelCatalogAsync(CancellationToken ct = default)
+        {
+            return Task.FromResult
+                (
+                 Outcome<ModelCatalogView>.Ok
+                     (
+                      new ModelCatalogView
+                          (
+                           new ModelSelectionSpec("deepseek-official", "deepseek-chat"),
+                           CatalogAvailable ? ["deepseek-official"] : [],
+                           CatalogAvailable
+                               ?
+                               [
+                                   new ModelProviderGroupView
+                                       (
+                                        "deepseek-official", "DeepSeek", [
+                                                                             new ModelInfoView
+                                                                                 (
+                                                                                  "deepseek-chat", "DeepSeek Chat",
+                                                                                  "通用模型", []
+                                                                                 ),
+                                                                             new ModelInfoView
+                                                                                 (
+                                                                                  "deepseek-reasoner",
+                                                                                  "DeepSeek Reasoner", "推理模型",
+                                                                                  [
+                                                                                      new ModelEffortView
+                                                                                          ("medium", "中"),
+                                                                                      new ModelEffortView("high", "高")
+                                                                                  ], "medium"
+                                                                                 )
+                                                                         ]
+                                       )
+                               ]
+                               : [],
+                           []
+                          )
+                     )
+                );
+        }
 
-        public override Task<Outcome<ModelSelectionSpec>> SelectSessionModelAsync(
+        public override Task<Outcome<ModelSelectionSpec>> SelectSessionModelAsync
+        (
             string sessionId,
             ModelSelectionSpec selection,
-            CancellationToken ct = default) =>
-            Task.FromResult(Outcome<ModelSelectionSpec>.Ok(selection));
+            CancellationToken ct = default
+        )
+        {
+            return Task.FromResult(Outcome<ModelSelectionSpec>.Ok(selection));
+        }
 
-        public override Task<Outcome<SessionPageView>> LoadSessionEventsAsync(
+        public override Task<Outcome<SessionPageView>> LoadSessionEventsAsync
+        (
             string sessionId,
             long? throughSeq = null,
             long? beforeSeq = null,
             int? maxMessages = null,
-            CancellationToken ct = default)
+            CancellationToken ct = default
+        )
         {
             if (beforeSeq is <= 10)
-            {
-                return Task.FromResult(Outcome<SessionPageView>.Ok(new SessionPageView(
-                [
-                    new SessionWireEventView("turn/start", 1, 100, JsonElement.Parse("""{"turn":1}""")),
-                    new SessionWireEventView("user/message", 2, 101, JsonElement.Parse("""{"id":"old-u","source":{"kind":"user"},"content":[{"type":"text","text":"更早历史问题"}]}""")),
-                    new SessionWireEventView("assistant/message", 3, 102, JsonElement.Parse("""{"id":"old-a","content":[{"type":"text","text":"更早历史回答"}]}""")),
-                    new SessionWireEventView("turn/end", 4, 103, JsonElement.Parse("""{"turn":1,"reason":{"kind":"completed"}}""")),
-                ], HasMore: false, Cursor: 4)));
-            }
-            return Task.FromResult(Outcome<SessionPageView>.Ok(new SessionPageView([], HasMore: false, Cursor: 12)));
+                return Task.FromResult
+                    (
+                     Outcome<SessionPageView>.Ok
+                         (
+                          new SessionPageView
+                              (
+                               [
+                                   new SessionWireEventView("turn/start", 1, 100, JsonElement.Parse("""{"turn":1}""")),
+                                   new SessionWireEventView
+                                       (
+                                        "user/message", 2, 101,
+                                        JsonElement.Parse
+                                            (
+                                             """{"id":"old-u","source":{"kind":"user"},"content":[{"type":"text","text":"更早历史问题"}]}"""
+                                            )
+                                       ),
+                                   new SessionWireEventView
+                                       (
+                                        "assistant/message", 3, 102,
+                                        JsonElement.Parse
+                                            ("""{"id":"old-a","content":[{"type":"text","text":"更早历史回答"}]}""")
+                                       ),
+                                   new SessionWireEventView
+                                       (
+                                        "turn/end", 4, 103,
+                                        JsonElement.Parse("""{"turn":1,"reason":{"kind":"completed"}}""")
+                                       )
+                               ], false, 4
+                              )
+                         )
+                    );
+            return Task.FromResult(Outcome<SessionPageView>.Ok(new SessionPageView([], false, 12)));
         }
 
-        public override async Task<Outcome<IAsyncDisposable>> FollowSessionAsync(
+        public override async Task<Outcome<IAsyncDisposable>> FollowSessionAsync
+        (
             string sessionId,
             Func<SessionFollowUpdate, ValueTask> onUpdate,
             int? maxMessages = null,
             bool activate = true,
-            CancellationToken ct = default)
+            CancellationToken ct = default
+        )
         {
-            await onUpdate(new SessionFollowSnapshotUpdate(
-                sessionId,
-                Cursor: 12,
-                HasMore: true,
-                Events:
-                [
-                    new SessionWireEventView("turn/start", 10, 200, JsonElement.Parse("""{"turn":2}""")),
-                    new SessionWireEventView("user/message", 11, 201, JsonElement.Parse("""{"id":"u1","source":{"kind":"user"},"content":[{"type":"text","text":"缓存里的问题"}]}""")),
-                    new SessionWireEventView("assistant/message", 12, 202, JsonElement.Parse("""{"id":"a1","content":[{"type":"text","text":"实时恢复的回答"}]}""")),
-                ]));
+            await onUpdate
+                (
+                 new SessionFollowSnapshotUpdate
+                     (
+                      sessionId,
+                      12,
+                      true,
+                      [
+                          new SessionWireEventView("turn/start", 10, 200, JsonElement.Parse("""{"turn":2}""")),
+                          new SessionWireEventView
+                              (
+                               "user/message", 11, 201,
+                               JsonElement.Parse
+                                   (
+                                    """{"id":"u1","source":{"kind":"user"},"content":[{"type":"text","text":"缓存里的问题"}]}"""
+                                   )
+                              ),
+                          new SessionWireEventView
+                              (
+                               "assistant/message", 12, 202,
+                               JsonElement.Parse("""{"id":"a1","content":[{"type":"text","text":"实时恢复的回答"}]}""")
+                              )
+                      ]
+                     )
+                );
             return Outcome<IAsyncDisposable>.Ok(new NoopDisposable());
         }
 
         private sealed class NoopDisposable : IAsyncDisposable
         {
-            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+            public ValueTask DisposeAsync()
+            {
+                return ValueTask.CompletedTask;
+            }
         }
     }
 }

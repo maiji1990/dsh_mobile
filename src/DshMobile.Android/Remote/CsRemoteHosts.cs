@@ -1,38 +1,53 @@
-// Ported from this repo's native/native-bridge/src/main/java/dshmobile/nativebridge/RemoteHosts.kt (prefs, store,
-// lastUnknownFingerprint; transition code for ADR-0006). Registered in docs/UPSTREAMS.md.
+#region
 
-using System.Text.Json;
 using Android.Content;
 using DshMobile.Core.Contracts;
 using DshMobile.Runtime.Remote;
+using System.Text.Json;
+
+#endregion
 
 namespace DshMobile.App.Remote;
 
 /// <summary>
-/// The owner of the remote host profile list (ADR-0016, MIGRATION row 45): the same SharedPreferences file and key as
-/// DSHBox <c>RemoteHosts</c>, so profiles and pins written before the migration are kept. Process-wide and serialized.
-/// The last unconfirmed host key is the one the connection saw: <see cref="Trust"/> pins nothing else.
+///     The owner of the remote host profile list (ADR-0016, MIGRATION row 45): the same SharedPreferences file and key as
+///     DSHBox <c>RemoteHosts</c>, so profiles and pins written before the migration are kept. Process-wide and serialized.
+///     The last unconfirmed host key is the one the connection saw: <see cref="Trust" /> pins nothing else.
 /// </summary>
 internal static class CsRemoteHosts
 {
     private static readonly Lock Gate = new();
     private static (string HostId, string Fingerprint)? _lastUnknown;
 
-    private static ISharedPreferences Prefs(Context c) =>
-        c.ApplicationContext!.GetSharedPreferences(RemoteHostProfile.PreferencesName, FileCreationMode.Private)!;
+    private static ISharedPreferences Prefs(Context c)
+    {
+        return c.ApplicationContext!.GetSharedPreferences(RemoteHostProfile.PreferencesName, FileCreationMode.Private)!;
+    }
 
     /// <summary>The raw stored list (absent = null, read as "[]").</summary>
-    public static string? Stored(Context c) => Prefs(c).GetString(RemoteHostProfile.PreferencesKey, null);
+    public static string? Stored(Context c)
+    {
+        return Prefs(c).GetString(RemoteHostProfile.PreferencesKey, null);
+    }
 
-    public static IReadOnlyList<RemoteHostProfile> List(Context c) => RemoteHostProfile.ParseStored(Stored(c));
+    public static IReadOnlyList<RemoteHostProfile> List(Context c)
+    {
+        return RemoteHostProfile.ParseStored(Stored(c));
+    }
 
-    private static void Store(Context c, IReadOnlyList<RemoteHostProfile> all) =>
-        Prefs(c).Edit()!.PutString(RemoteHostProfile.PreferencesKey, RemoteHostStore.Render(all))!.Apply(); // legacy: apply()
+    private static void Store(Context c, IReadOnlyList<RemoteHostProfile> all)
+    {
+        Prefs(c).Edit()!.PutString(RemoteHostProfile.PreferencesKey, RemoteHostStore.Render(all))!.Apply();
+        // legacy: apply()
+    }
 
-    /// <summary>Saves a <c>remote.hosts.save</c>-shaped request; throws <see cref="RemoteProfileException"/> on a rejected one.</summary>
+    /// <summary>
+    ///     Saves a <c>remote.hosts.save</c>-shaped request; throws <see cref="RemoteProfileException" /> on a rejected
+    ///     one.
+    /// </summary>
     public static RemoteHostProfile Save(Context c, RemoteHostRequest request)
     {
-        var json = System.Text.Json.JsonSerializer.SerializeToElement(request, ContractsJsonContext.Default.RemoteHostRequest);
+        var json = JsonSerializer.SerializeToElement(request, ContractsJsonContext.Default.RemoteHostRequest);
         lock (Gate)
         {
             var (all, saved) = RemoteHostStore.Save(List(c), json, () => Guid.NewGuid().ToString());
@@ -58,28 +73,28 @@ internal static class CsRemoteHosts
         {
             var all = RemoteHostStore.Remove(List(c), hostId);
             Store(c, all);
-            if (_lastUnknown is { } seen && seen.HostId == hostId)
-            {
-                _lastUnknown = null;
-            }
+            if (_lastUnknown is { } seen && seen.HostId == hostId) _lastUnknown = null;
             return all;
         }
     }
 
     /// <summary>
-    /// Records what a C# connection attempt to <paramref name="profile"/> presented. Legacy rule: only an unpinned profile
-    /// whose connection saw a key (HOST_KEY_UNKNOWN) makes that key trustable; any other outcome leaves the record alone.
+    ///     Records what a C# connection attempt to <paramref name="profile" /> presented. Legacy rule: only an unpinned
+    ///     profile
+    ///     whose connection saw a key (HOST_KEY_UNKNOWN) makes that key trustable; any other outcome leaves the record alone.
     /// </summary>
     public static void Presented(RemoteHostProfile profile, RemoteConnectAttempt attempt)
     {
-        if (profile.PinnedFingerprint is null && attempt.Code == RemoteCodes.HostKeyUnknown && attempt.Fingerprint is { } fp)
-        {
+        if (profile.PinnedFingerprint is null && attempt.Code == RemoteCodes.HostKeyUnknown &&
+            attempt.Fingerprint is { } fp)
             lock (Gate)
             {
                 _lastUnknown = (profile.Id, fp);
             }
-        }
     }
 
-    public static RemoteHost ToDto(RemoteHostProfile p) => new(p.Id, p.Label, p.Host, p.Port, p.User, p.DshPort, p.PinnedFingerprint);
+    public static RemoteHost ToDto(RemoteHostProfile p)
+    {
+        return new RemoteHost(p.Id, p.Label, p.Host, p.Port, p.User, p.DshPort, p.PinnedFingerprint);
+    }
 }

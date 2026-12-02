@@ -1,12 +1,12 @@
-// Ported from DSHBox v1.5.1 (7c9d33c) sandbox-manager/src/main/java/com/dshbox/app/sandbox/DshLayer.kt
-// (installedVersion, installFromBundle, versionFromPackage) and BundleManager.verifySha256 (GPL-3.0-or-later).
-// Parity: tests/TestVectors/dsh-layer.json runs against both (native-bridge LegacyDshLayerParityTest,
-// DshLayerParityTests).
+#region
 
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
+
+#endregion
 
 namespace DshMobile.Runtime.Layers;
 
@@ -19,22 +19,25 @@ public static class DshLayerErrorCodes
     public const string HealthFailed = "DSH_HEALTH_FAILED";
 }
 
-/// <summary>Outcome of a DSH layer install. <paramref name="Version"/> is the installed version afterwards.</summary>
-public sealed record DshLayerResult(bool Ok, string Code, string? Message, string? Version, bool Changed, long ElapsedMs);
+/// <summary>Outcome of a DSH layer install. <paramref name="Version" /> is the installed version afterwards.</summary>
+public sealed record DshLayerResult
+    (bool Ok, string Code, string? Message, string? Version, bool Changed, long ElapsedMs);
 
-/// <summary>What <see cref="DshLayerInstaller.Decide"/> would do with an incoming layer, before anything is read.</summary>
+/// <summary>What <see cref="DshLayerInstaller.Decide" /> would do with an incoming layer, before anything is read.</summary>
 public sealed record DshLayerDecision(bool Install, string? Installed, string? Incoming);
 
 /// <summary>
-/// Outcome of <see cref="DshLayerInstaller.Recover"/>: <paramref name="Action"/> is <c>none</c> (no interrupted install),
-/// <c>restored</c> (the layer from before the interrupted install is back), <c>completed</c> (the new layer had been
-/// placed; only the clean-up was left) or <c>failed</c> (the journal is kept, the next call tries again).
+///     Outcome of <see cref="DshLayerInstaller.Recover" />: <paramref name="Action" /> is <c>none</c> (no interrupted
+///     install),
+///     <c>restored</c> (the layer from before the interrupted install is back), <c>completed</c> (the new layer had been
+///     placed; only the clean-up was left) or <c>failed</c> (the journal is kept, the next call tries again).
 /// </summary>
 public sealed record DshLayerRecovery(bool Ok, string Action, string? Message);
 
 /// <summary>
-/// The filesystem primitives the layer swap uses. Production uses the real ones; tests inject failures (rename refused,
-/// disk full while copying, process death at any step) to prove the old layer survives every one of them.
+///     The filesystem primitives the layer swap uses. Production uses the real ones; tests inject failures (rename
+///     refused,
+///     disk full while copying, process death at any step) to prove the old layer survives every one of them.
 /// </summary>
 internal sealed class LayerFileOps
 {
@@ -57,40 +60,66 @@ internal sealed class LayerFileOps
         using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
         {
             fs.Write(Encoding.UTF8.GetBytes(content));
-            fs.Flush(flushToDisk: true);
+            fs.Flush(true);
         }
-        File.Move(tmp, path, overwrite: true);
+
+        File.Move(tmp, path, true);
     }
 }
 
 /// <summary>
-/// The standalone DSH layer at <c>runtime-current/dsh</c> (guest <c>/opt/dshapp/runtime</c>). Same semantics as the
-/// legacy <c>DshLayer</c>:
-/// <list type="bullet">
-/// <item>version arbitration first: with an incoming version and no downgrade allowed, an installed version that is the
-/// same or newer is kept (<c>Changed = false</c>) — before the checksum is even looked at;</item>
-/// <item>then SHA-256 (a blank expected digest never matches), extraction into a private staging directory, and the
-/// shape check (<c>node_modules/@deepseek-ai/dsh/lib/bin.js</c>) before the live layer is touched;</item>
-/// <item>swap (a journaled transaction, <see cref="JournalFile"/>): the current <c>dsh</c> is renamed aside to
-/// <see cref="AsideDir"/> (same parent, so the rename cannot hit a missing directory; if it still fails the install is
-/// refused and nothing changes), staging is renamed to <c>dsh</c> (copy as fallback), the version is recorded, and only
-/// then is the old layer retired: to <c>previous/dsh</c> when <c>previous/</c> exists (an older <c>previous/dsh</c> is
-/// dropped), otherwise deleted. If the new layer cannot be placed, the old one is renamed back. The end states equal
-/// the legacy <c>DshLayer</c> (pinned by the vectors), but the old layer is never deleted before the new one is in
-/// place — the legacy code deleted it right away when <c>previous/</c> did not exist;</item>
-/// <item>an install interrupted by process death is finished or undone by <see cref="Recover"/> (run first by every
-/// install, and by the coordinator before a start);</item>
-/// <item><c>.dshmobile/version</c> = incoming version, else the discovered package version, else <c>unknown</c>.</item>
-/// </list>
-/// Only <c>dsh</c>, <c>previous/dsh</c>, the aside / staging directories and the journal are touched; never
-/// <c>user-data</c>. <c>previous/</c> itself is never created here (whether body imports keep a rollback copy is a
-/// separate decision, MIGRATION §7). The caller makes sure no DSH process holds the layer. DSH's own files are never
-/// rewritten (Android link compatibility is the runtime shim's job).
+///     The standalone DSH layer at <c>runtime-current/dsh</c> (guest <c>/opt/dshapp/runtime</c>). Same semantics as the
+///     legacy <c>DshLayer</c>:
+///     <list type="bullet">
+///         <item>
+///             version arbitration first: with an incoming version and no downgrade allowed, an installed version that is
+///             the
+///             same or newer is kept (<c>Changed = false</c>) — before the checksum is even looked at;
+///         </item>
+///         <item>
+///             then SHA-256 (a blank expected digest never matches), extraction into a private staging directory, and the
+///             shape check (<c>node_modules/@deepseek-ai/dsh/lib/bin.js</c>) before the live layer is touched;
+///         </item>
+///         <item>
+///             swap (a journaled transaction, <see cref="JournalFile" />): the current <c>dsh</c> is renamed aside to
+///             <see cref="AsideDir" /> (same parent, so the rename cannot hit a missing directory; if it still fails the
+///             install is
+///             refused and nothing changes), staging is renamed to <c>dsh</c> (copy as fallback), the version is recorded,
+///             and only
+///             then is the old layer retired: to <c>previous/dsh</c> when <c>previous/</c> exists (an older
+///             <c>previous/dsh</c> is
+///             dropped), otherwise deleted. If the new layer cannot be placed, the old one is renamed back. The end states
+///             equal
+///             the legacy <c>DshLayer</c> (pinned by the vectors), but the old layer is never deleted before the new one
+///             is in
+///             place — the legacy code deleted it right away when <c>previous/</c> did not exist;
+///         </item>
+///         <item>
+///             an install interrupted by process death is finished or undone by <see cref="Recover" /> (run first by every
+///             install, and by the coordinator before a start);
+///         </item>
+///         <item><c>.dshmobile/version</c> = incoming version, else the discovered package version, else <c>unknown</c>.</item>
+///     </list>
+///     Only <c>dsh</c>, <c>previous/dsh</c>, the aside / staging directories and the journal are touched; never
+///     <c>user-data</c>. <c>previous/</c> itself is never created here (whether body imports keep a rollback copy is a
+///     separate decision, MIGRATION §7). The caller makes sure no DSH process holds the layer. DSH's own files are never
+///     rewritten (Android link compatibility is the runtime shim's job).
 /// </summary>
 public sealed class DshLayerInstaller(RuntimeLayout layout, Func<string, bool>? hostPathExists = null)
 {
     public const string VersionFile = RuntimeConstants.LayerStateDir + "/version";
     public const string BinJs = "node_modules/@deepseek-ai/dsh/lib/bin.js";
+
+    private const string PhaseBegin = "begin";
+    private const string PhasePlaced = "placed";
+
+    /// <summary>
+    ///     vNext PR-05: placed but not yet committed — the new layer is at <c>dsh</c>, the old one still aside, while an
+    ///     update health check runs. <see cref="CommitProbed" /> commits, <see cref="AbortProbed" /> (or a
+    ///     <see cref="Recover" />
+    ///     in a process that is not holding the probe, e.g. after the app was killed mid-check) restores the old layer.
+    /// </summary>
+    private const string PhaseProbing = "probing";
 
     public string DshDir => layout.LayerDir("dsh");
 
@@ -108,18 +137,12 @@ public sealed class DshLayerInstaller(RuntimeLayout layout, Func<string, bool>? 
     /// <summary>The filesystem primitives of the swap (tests inject faults).</summary>
     internal LayerFileOps Ops { get; init; } = LayerFileOps.Real;
 
-    private const string PhaseBegin = "begin";
-    private const string PhasePlaced = "placed";
-
-    /// <summary>
-    /// vNext PR-05: placed but not yet committed — the new layer is at <c>dsh</c>, the old one still aside, while an
-    /// update health check runs. <see cref="CommitProbed"/> commits, <see cref="AbortProbed"/> (or a <see cref="Recover"/>
-    /// in a process that is not holding the probe, e.g. after the app was killed mid-check) restores the old layer.
-    /// </summary>
-    private const string PhaseProbing = "probing";
-
     /// <summary>Legacy <c>isInstalled</c>: bin.js or a version record.</summary>
-    public bool IsInstalled => File.Exists(Path.Combine(DshDir, BinJs)) || File.Exists(Path.Combine(DshDir, VersionFile));
+    public bool IsInstalled => File.Exists(Path.Combine(DshDir, BinJs)) || File.Exists
+                                   (Path.Combine(DshDir, VersionFile));
+
+    /// <summary>Whether an install is held at <c>probing</c> (new layer in place, old one aside, health check pending).</summary>
+    public bool IsHeldForProbe => ReadJournal() is { Phase: PhaseProbing };
 
     /// <summary><c>.dshmobile/version</c> (trimmed, non-empty), else the package version, else null.</summary>
     public string? InstalledVersion()
@@ -130,54 +153,100 @@ public sealed class DshLayerInstaller(RuntimeLayout layout, Func<string, bool>? 
             var v = File.ReadAllText(vf, Encoding.UTF8).Trim();
             return v.Length > 0 ? v : null;
         }
+
         return VersionFromPackage(DshDir);
     }
 
     public DshLayerDecision Decide(string? newVersion, bool allowDowngrade)
     {
         var current = InstalledVersion();
-        var keep = !allowDowngrade && current is not null && newVersion is not null && Versions.Compare(current, newVersion) >= 0;
+        var keep = !allowDowngrade && current is not null && newVersion is not null &&
+                   Versions.Compare(current, newVersion) >= 0;
         return new DshLayerDecision(!keep, current, newVersion);
     }
 
-    public Task<DshLayerResult> InstallFromFileAsync(string bundlePath, string? expectedSha256, string? newVersion, bool allowDowngrade, CancellationToken ct, bool holdForProbe = false, bool verifyPackageVersion = false)
+    public Task<DshLayerResult> InstallFromFileAsync
+    (
+        string bundlePath,
+        string? expectedSha256,
+        string? newVersion,
+        bool allowDowngrade,
+        CancellationToken ct,
+        bool holdForProbe = false,
+        bool verifyPackageVersion = false
+    )
     {
         ArgumentException.ThrowIfNullOrEmpty(bundlePath);
         return File.Exists(bundlePath)
-            ? InstallCoreAsync(() => File.OpenRead(bundlePath), expectedSha256, newVersion, allowDowngrade, ct, holdForProbe, verifyPackageVersion)
-            : Task.FromResult(new DshLayerResult(false, DshLayerErrorCodes.BundleNotFound, $"dsh bundle not found: {bundlePath}", InstalledVersion(), false, 0));
+                   ? InstallCoreAsync
+                       (
+                        () => File.OpenRead(bundlePath), expectedSha256, newVersion, allowDowngrade, ct, holdForProbe,
+                        verifyPackageVersion
+                       )
+                   : Task.FromResult
+                       (
+                        new DshLayerResult
+                            (
+                             false, DshLayerErrorCodes.BundleNotFound, $"dsh bundle not found: {bundlePath}",
+                             InstalledVersion(), false, 0
+                            )
+                       );
     }
 
     /// <summary>
-    /// Installs from a re-openable source (an APK asset or a file): read once for the checksum, once for extraction
-    /// (hashed again while extracting, so a source that changed in between is refused).
+    ///     Installs from a re-openable source (an APK asset or a file): read once for the checksum, once for extraction
+    ///     (hashed again while extracting, so a source that changed in between is refused).
     /// </summary>
-    /// <param name="holdForProbe">vNext PR-05: stop at <c>probing</c> (old layer kept aside) instead of committing; the caller
-    /// runs a health check and then calls <see cref="CommitProbed"/> or <see cref="AbortProbed"/>.</param>
-    public Task<DshLayerResult> InstallAsync(Func<Stream> open, string? expectedSha256, string? newVersion, bool allowDowngrade, CancellationToken ct, bool holdForProbe = false) =>
-        InstallCoreAsync(open, expectedSha256, newVersion, allowDowngrade, ct, holdForProbe, verifyPackageVersion: false);
+    /// <param name="holdForProbe">
+    ///     vNext PR-05: stop at <c>probing</c> (old layer kept aside) instead of committing; the caller
+    ///     runs a health check and then calls <see cref="CommitProbed" /> or <see cref="AbortProbed" />.
+    /// </param>
+    public Task<DshLayerResult> InstallAsync
+    (
+        Func<Stream> open,
+        string? expectedSha256,
+        string? newVersion,
+        bool allowDowngrade,
+        CancellationToken ct,
+        bool holdForProbe = false
+    )
+    {
+        return InstallCoreAsync(open, expectedSha256, newVersion, allowDowngrade, ct, holdForProbe, false);
+    }
 
-    private async Task<DshLayerResult> InstallCoreAsync(Func<Stream> open, string? expectedSha256, string? newVersion, bool allowDowngrade, CancellationToken ct, bool holdForProbe, bool verifyPackageVersion)
+    private async Task<DshLayerResult> InstallCoreAsync
+    (
+        Func<Stream> open,
+        string? expectedSha256,
+        string? newVersion,
+        bool allowDowngrade,
+        CancellationToken ct,
+        bool holdForProbe,
+        bool verifyPackageVersion
+    )
     {
         ArgumentNullException.ThrowIfNull(open);
         var sw = Stopwatch.StartNew();
         var recovery = Recover();
         if (!recovery.Ok)
-        {
-            return Fail(DshLayerErrorCodes.InstallFailed, "an earlier interrupted DSH install could not be recovered: " + recovery.Message, sw);
-        }
+            return Fail
+                (
+                 DshLayerErrorCodes.InstallFailed,
+                 "an earlier interrupted DSH install could not be recovered: " + recovery.Message, sw
+                );
         if (!verifyPackageVersion && Decide(newVersion, allowDowngrade) is { Install: false } decision)
-        {
-            return new DshLayerResult(true, "OK", $"installed {decision.Installed} >= incoming {newVersion}", decision.Installed, false, sw.ElapsedMilliseconds);
-        }
+            return new DshLayerResult
+                (
+                 true, "OK", $"installed {decision.Installed} >= incoming {newVersion}", decision.Installed, false,
+                 sw.ElapsedMilliseconds
+                );
         var dsh = DshDir;
         var staging = StagingDir;
         try
         {
-            if (!verifyPackageVersion && expectedSha256 is not null && !await Sha256MatchesAsync(open, expectedSha256, ct).ConfigureAwait(false))
-            {
+            if (!verifyPackageVersion && expectedSha256 is not null &&
+                !await Sha256MatchesAsync(open, expectedSha256, ct).ConfigureAwait(false))
                 return Fail(DshLayerErrorCodes.Sha256Mismatch, "dsh bundle failed SHA-256 verification", sw);
-            }
 
             // Stage 1: extract + validate away from the live layer.
             LayerInstaller.DeleteTree(staging);
@@ -189,37 +258,42 @@ public sealed class DshLayerInstaller(RuntimeLayout layout, Func<string, bool>? 
             {
                 using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
                 var hashing = new LayerInstaller.HashingReadStream(raw, hash);
-                extracted = await LayerExtractor.ExtractAsync(hashing, new DiskExtractionTarget(staging), ct, hostPathExists).ConfigureAwait(false);
-                if (extracted.Ok)
-                {
-                    await hashing.CopyToAsync(Stream.Null, ct).ConfigureAwait(false);
-                }
+                extracted = await LayerExtractor.ExtractAsync
+                                (hashing, new DiskExtractionTarget(staging), ct, hostPathExists).ConfigureAwait(false);
+                if (extracted.Ok) await hashing.CopyToAsync(Stream.Null, ct).ConfigureAwait(false);
                 actual = Convert.ToHexStringLower(hash.GetHashAndReset());
             }
-            if (!extracted.Ok)
-            {
-                return Fail(extracted.Code, extracted.Message, sw);
-            }
+
+            if (!extracted.Ok) return Fail(extracted.Code, extracted.Message, sw);
             if (expectedSha256 is not null && !actual.Equals(expectedSha256.Trim(), StringComparison.OrdinalIgnoreCase))
-            {
-                return Fail(DshLayerErrorCodes.Sha256Mismatch, "dsh bundle changed between verification and extraction", sw);
-            }
+                return Fail
+                    (DshLayerErrorCodes.Sha256Mismatch, "dsh bundle changed between verification and extraction", sw);
             if (!File.Exists(Path.Combine(staging, BinJs)))
-            {
-                return Fail(DshLayerErrorCodes.BundleInvalid, "Selected file is not a valid DSH layer package (missing node_modules/@deepseek-ai/dsh/lib/bin.js)", sw);
-            }
-            var discovered = ReadPackageVersion(staging, productOnly: verifyPackageVersion);
+                return Fail
+                    (
+                     DshLayerErrorCodes.BundleInvalid,
+                     "Selected file is not a valid DSH layer package (missing node_modules/@deepseek-ai/dsh/lib/bin.js)",
+                     sw
+                    );
+            var discovered = ReadPackageVersion(staging, verifyPackageVersion);
             if (verifyPackageVersion)
             {
-                if (discovered is null || !string.Equals(discovered, newVersion?.TrimStart('v'), StringComparison.Ordinal))
-                {
-                    return Fail(DshLayerErrorCodes.BundleInvalid, $"DSH package version ({discovered ?? "missing"}) does not match the archive name ({newVersion})", sw);
-                }
+                if (discovered is null || !string.Equals
+                        (discovered, newVersion?.TrimStart('v'), StringComparison.Ordinal))
+                    return Fail
+                        (
+                         DshLayerErrorCodes.BundleInvalid,
+                         $"DSH package version ({discovered ?? "missing"}) does not match the archive name ({newVersion})",
+                         sw
+                        );
                 var current = InstalledVersion();
-                if (!allowDowngrade && current is not null && Versions.Compare(WithoutBuildMetadata(current), WithoutBuildMetadata(discovered)) >= 0)
-                {
-                    return new DshLayerResult(true, "OK", $"installed {current} >= incoming {discovered}", current, false, sw.ElapsedMilliseconds);
-                }
+                if (!allowDowngrade && current is not null && Versions.Compare
+                        (WithoutBuildMetadata(current), WithoutBuildMetadata(discovered)) >= 0)
+                    return new DshLayerResult
+                        (
+                         true, "OK", $"installed {current} >= incoming {discovered}", current, false,
+                         sw.ElapsedMilliseconds
+                        );
                 newVersion = discovered;
             }
 
@@ -230,13 +304,24 @@ public sealed class DshLayerInstaller(RuntimeLayout layout, Func<string, bool>? 
             if (hadOld && !Ops.Rename(dsh, AsideDir))
             {
                 Ops.DeleteFile(JournalFile);
-                return Fail(DshLayerErrorCodes.InstallFailed, "Cannot move the current DSH layer aside; nothing was changed", sw);
+                return Fail
+                    (
+                     DshLayerErrorCodes.InstallFailed, "Cannot move the current DSH layer aside; nothing was changed",
+                     sw
+                    );
             }
+
             if (!Place(staging, dsh))
             {
                 var undo = Recover();
-                return Fail(DshLayerErrorCodes.InstallFailed, "Cannot place new DSH layer (both rename and copy failed); " +
-                    (undo.Ok ? "the previous layer was kept" : "restoring the previous layer failed, retried on the next install or start: " + undo.Message), sw);
+                return Fail
+                    (
+                     DshLayerErrorCodes.InstallFailed, "Cannot place new DSH layer (both rename and copy failed); " +
+                                                       (undo.Ok
+                                                            ? "the previous layer was kept"
+                                                            : "restoring the previous layer failed, retried on the next install or start: " +
+                                                              undo.Message), sw
+                    );
             }
 
             // Stage 3: version record (legacy: failure only logged), then commit.
@@ -245,23 +330,37 @@ public sealed class DshLayerInstaller(RuntimeLayout layout, Func<string, bool>? 
                 Directory.CreateDirectory(Path.Combine(dsh, RuntimeConstants.LayerStateDir));
                 Ops.WriteFile(Path.Combine(dsh, VersionFile), version); // no newline, no BOM
             }
-            catch (Exception e) when (!verifyPackageVersion && (e is IOException or UnauthorizedAccessException))
+            catch (Exception e) when (!verifyPackageVersion && e is IOException or UnauthorizedAccessException)
             {
             }
+
             if (holdForProbe)
             {
                 WriteJournal(PhaseProbing, hadOld);
-                return new DshLayerResult(true, "OK", "installed; held for the update health check (old layer kept aside)", InstalledVersion(), true, sw.ElapsedMilliseconds);
+                return new DshLayerResult
+                    (
+                     true, "OK", "installed; held for the update health check (old layer kept aside)",
+                     InstalledVersion(), true, sw.ElapsedMilliseconds
+                    );
             }
+
             WriteJournal(PhasePlaced, hadOld);
             var done = Recover(); // retires the old layer and drops the journal
-            return new DshLayerResult(true, "OK", done.Ok ? null : "new layer installed; clean-up of the old layer is retried later: " + done.Message,
-                InstalledVersion(), true, sw.ElapsedMilliseconds);
+            return new DshLayerResult
+                (
+                 true, "OK",
+                 done.Ok ? null : "new layer installed; clean-up of the old layer is retried later: " + done.Message,
+                 InstalledVersion(), true, sw.ElapsedMilliseconds
+                );
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
         {
             var undo = Recover();
-            return Fail(DshLayerErrorCodes.InstallFailed, "dsh install failed: " + e.Message + (undo.Ok ? "" : "; recovery pending: " + undo.Message), sw);
+            return Fail
+                (
+                 DshLayerErrorCodes.InstallFailed,
+                 "dsh install failed: " + e.Message + (undo.Ok ? "" : "; recovery pending: " + undo.Message), sw
+                );
         }
         finally
         {
@@ -278,10 +377,7 @@ public sealed class DshLayerInstaller(RuntimeLayout layout, Func<string, bool>? 
     /// <summary>Staging → <c>dsh</c> by rename, else by copy; a partial copy is removed again. False when neither worked.</summary>
     private bool Place(string staging, string dsh)
     {
-        if (Ops.Rename(staging, dsh))
-        {
-            return true;
-        }
+        if (Ops.Rename(staging, dsh)) return true;
         try
         {
             Ops.CopyTree(staging, dsh);
@@ -294,46 +390,49 @@ public sealed class DshLayerInstaller(RuntimeLayout layout, Func<string, bool>? 
     }
 
     /// <summary>
-    /// Finishes or undoes an install that did not complete (process death, a failed placement, a failed clean-up),
-    /// according to <see cref="JournalFile"/>:
-    /// <list type="bullet">
-    /// <item><c>begin</c>: the new layer was not committed. Whatever sits at <c>dsh</c> is dropped if the old layer is
-    /// aside (or if there was no old layer) and the old layer is renamed back — the installed version is the one from
-    /// before the install;</item>
-    /// <item><c>placed</c>: the new layer and its version record are in place; the old layer is retired (to
-    /// <c>previous/dsh</c> when <c>previous/</c> exists, else deleted).</item>
-    /// </list>
-    /// Then the journal is removed. Staging leftovers are always removed; without a journal nothing else is touched,
-    /// except an aside layer with no <c>dsh</c> next to it, which is put back. The caller makes sure no DSH process holds the layer.
+    ///     Finishes or undoes an install that did not complete (process death, a failed placement, a failed clean-up),
+    ///     according to <see cref="JournalFile" />:
+    ///     <list type="bullet">
+    ///         <item>
+    ///             <c>begin</c>: the new layer was not committed. Whatever sits at <c>dsh</c> is dropped if the old layer is
+    ///             aside (or if there was no old layer) and the old layer is renamed back — the installed version is the one
+    ///             from
+    ///             before the install;
+    ///         </item>
+    ///         <item>
+    ///             <c>placed</c>: the new layer and its version record are in place; the old layer is retired (to
+    ///             <c>previous/dsh</c> when <c>previous/</c> exists, else deleted).
+    ///         </item>
+    ///     </list>
+    ///     Then the journal is removed. Staging leftovers are always removed; without a journal nothing else is touched,
+    ///     except an aside layer with no <c>dsh</c> next to it, which is put back. The caller makes sure no DSH process holds
+    ///     the layer.
     /// </summary>
-    /// <param name="keepProbing">The caller is the process holding a <c>probing</c> install (its health check is running):
-    /// leave it alone. Every other caller — notably the first one after the app was killed mid-check — undoes it.</param>
+    /// <param name="keepProbing">
+    ///     The caller is the process holding a <c>probing</c> install (its health check is running):
+    ///     leave it alone. Every other caller — notably the first one after the app was killed mid-check — undoes it.
+    /// </param>
     public DshLayerRecovery Recover(bool keepProbing = false)
     {
         var dsh = DshDir;
         var aside = AsideDir;
         try
         {
-            if (LayerInstaller.Exists(StagingDir))
-            {
+            if (LayerInstaller.Exists
+                    (StagingDir))
                 Ops.DeleteTree(StagingDir); // an extraction the process did not survive
-            }
             var journal = ReadJournal();
             if (journal is null)
             {
                 if (LayerInstaller.Exists(aside) && !LayerInstaller.Exists(dsh))
-                {
                     return Ops.Rename(aside, dsh)
-                        ? new DshLayerRecovery(true, "restored", "aside layer without a journal put back")
-                        : new DshLayerRecovery(false, "failed", "cannot rename the aside layer back to dsh");
-                }
+                               ? new DshLayerRecovery(true, "restored", "aside layer without a journal put back")
+                               : new DshLayerRecovery(false, "failed", "cannot rename the aside layer back to dsh");
                 return new DshLayerRecovery(true, "none", null);
             }
+
             var (phase, hadOld) = journal.Value;
-            if (phase == PhaseProbing && keepProbing)
-            {
-                return new DshLayerRecovery(true, "held", null);
-            }
+            if (phase == PhaseProbing && keepProbing) return new DshLayerRecovery(true, "held", null);
             string action;
             if (phase == PhasePlaced)
             {
@@ -346,17 +445,14 @@ public sealed class DshLayerInstaller(RuntimeLayout layout, Func<string, bool>? 
                 // dsh is still the old layer.
                 if (LayerInstaller.Exists(aside) || !hadOld)
                 {
-                    if (LayerInstaller.Exists(dsh))
-                    {
-                        Ops.DeleteTree(dsh);
-                    }
+                    if (LayerInstaller.Exists(dsh)) Ops.DeleteTree(dsh);
                     if (LayerInstaller.Exists(aside) && !Ops.Rename(aside, dsh))
-                    {
                         return new DshLayerRecovery(false, "failed", "cannot rename the aside layer back to dsh");
-                    }
                 }
+
                 action = "restored";
             }
+
             Ops.DeleteFile(JournalFile);
             return new DshLayerRecovery(true, action, null);
         }
@@ -366,16 +462,10 @@ public sealed class DshLayerInstaller(RuntimeLayout layout, Func<string, bool>? 
         }
     }
 
-    /// <summary>Whether an install is held at <c>probing</c> (new layer in place, old one aside, health check pending).</summary>
-    public bool IsHeldForProbe => ReadJournal() is { Phase: PhaseProbing };
-
     /// <summary>The health check passed: commit the held install (retire the old layer, drop the journal).</summary>
     public DshLayerRecovery CommitProbed()
     {
-        if (!IsHeldForProbe)
-        {
-            return new DshLayerRecovery(false, "failed", "no DSH install is held for a health check");
-        }
+        if (!IsHeldForProbe) return new DshLayerRecovery(false, "failed", "no DSH install is held for a health check");
         try
         {
             WriteJournal(PhasePlaced, ReadJournal()!.Value.HadOld);
@@ -384,33 +474,30 @@ public sealed class DshLayerInstaller(RuntimeLayout layout, Func<string, bool>? 
         {
             return new DshLayerRecovery(false, "failed", "cannot commit: " + e.Message);
         }
+
         return Recover();
     }
 
     /// <summary>The health check failed (or was abandoned): put the old layer back, drop the new one.</summary>
-    public DshLayerRecovery AbortProbed() =>
-        IsHeldForProbe ? Recover(keepProbing: false) : new DshLayerRecovery(false, "failed", "no DSH install is held for a health check");
+    public DshLayerRecovery AbortProbed()
+    {
+        return IsHeldForProbe
+                   ? Recover(false)
+                   : new DshLayerRecovery(false, "failed", "no DSH install is held for a health check");
+    }
 
     /// <summary>Legacy end state for the replaced layer: <c>previous/dsh</c> when <c>previous/</c> exists, else gone.</summary>
     private void RetireAside()
     {
         var aside = AsideDir;
-        if (!LayerInstaller.Exists(aside))
-        {
-            return;
-        }
+        if (!LayerInstaller.Exists(aside)) return;
         var previous = PreviousDshDir;
         if (Directory.Exists(Path.GetDirectoryName(previous)))
         {
-            if (LayerInstaller.Exists(previous))
-            {
-                Ops.DeleteTree(previous);
-            }
-            if (Ops.Rename(aside, previous))
-            {
-                return;
-            }
+            if (LayerInstaller.Exists(previous)) Ops.DeleteTree(previous);
+            if (Ops.Rename(aside, previous)) return;
         }
+
         Ops.DeleteTree(aside);
     }
 
@@ -422,42 +509,31 @@ public sealed class DshLayerInstaller(RuntimeLayout layout, Func<string, bool>? 
 
     private (string Phase, bool HadOld)? ReadJournal()
     {
-        if (!File.Exists(JournalFile))
-        {
-            return null;
-        }
+        if (!File.Exists(JournalFile)) return null;
         var phase = "";
         var hadOld = true; // unreadable: assume there was an old layer, so nothing at dsh is deleted without one aside
         foreach (var line in File.ReadAllLines(JournalFile, Encoding.UTF8))
         {
             var eq = line.IndexOf('=', StringComparison.Ordinal);
-            if (eq <= 0)
-            {
-                continue;
-            }
+            if (eq <= 0) continue;
             var (key, value) = (line[..eq].Trim(), line[(eq + 1)..].Trim());
             if (key == "phase")
-            {
                 phase = value;
-            }
-            else if (key == "hadOld")
-            {
-                hadOld = value != "false";
-            }
+            else if (key == "hadOld") hadOld = value != "false";
         }
+
         return (phase, hadOld);
     }
 
-    private DshLayerResult Fail(string code, string? message, Stopwatch sw) =>
-        new(false, code, message, InstalledVersion(), false, sw.ElapsedMilliseconds);
+    private DshLayerResult Fail(string code, string? message, Stopwatch sw)
+    {
+        return new DshLayerResult(false, code, message, InstalledVersion(), false, sw.ElapsedMilliseconds);
+    }
 
     /// <summary>Legacy <c>verifySha256</c>: a blank expected digest never matches; case-insensitive.</summary>
     private static async Task<bool> Sha256MatchesAsync(Func<Stream> open, string expected, CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(expected))
-        {
-            return false;
-        }
+        if (string.IsNullOrWhiteSpace(expected)) return false;
         var s = open();
         await using (s.ConfigureAwait(false))
         {
@@ -467,31 +543,28 @@ public sealed class DshLayerInstaller(RuntimeLayout layout, Func<string, bool>? 
     }
 
     /// <summary>
-    /// The version encoded in a DSH layer archive name — the release artifact's shape <c>&lt;version&gt;.tar.zst</c>
-    /// (or <c>.tar.gz</c>), with an optional legacy <c>-patched</c> marker removed. Returns null for malformed names.
+    ///     The version encoded in a DSH layer archive name — the release artifact's shape <c>&lt;version&gt;.tar.zst</c>
+    ///     (or <c>.tar.gz</c>), with an optional legacy <c>-patched</c> marker removed. Returns null for malformed names.
     /// </summary>
     public static string? VersionFromFileName(string fileName)
     {
         var name = Path.GetFileName(fileName);
         if (name.EndsWith(".tar.zst", StringComparison.Ordinal))
-        {
             name = name[..^".tar.zst".Length];
-        }
         else if (name.EndsWith(".tar.gz", StringComparison.Ordinal))
-        {
             name = name[..^".tar.gz".Length];
-        }
         else
-        {
             return null;
-        }
-        if (name.EndsWith("-patched", StringComparison.Ordinal))
-        {
-            name = name[..^"-patched".Length];
-        }
+        if (name.EndsWith("-patched", StringComparison.Ordinal)) name = name[..^"-patched".Length];
         // The pinned DSH releases use numeric major.minor.patch with an optional prerelease or build suffix.
-        return System.Text.RegularExpressions.Regex.IsMatch(name, @"\Av?(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?\z",
-            System.Text.RegularExpressions.RegexOptions.CultureInvariant | System.Text.RegularExpressions.RegexOptions.NonBacktracking) ? name : null;
+        return Regex.IsMatch
+                   (
+                    name,
+                    @"\Av?(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?\z",
+                    RegexOptions.CultureInvariant | RegexOptions.NonBacktracking
+                   )
+                   ? name
+                   : null;
     }
 
     private static string WithoutBuildMetadata(string version)
@@ -501,10 +574,13 @@ public sealed class DshLayerInstaller(RuntimeLayout layout, Func<string, bool>? 
     }
 
     /// <summary>
-    /// The real product version from <c>node_modules/@deepseek-ai/dsh/package.json</c>, else the layer-root stub
-    /// <c>package.json</c>; both BOM-tolerant (the shipped stub starts with a UTF-8 BOM). Unreadable files are skipped.
+    ///     The real product version from <c>node_modules/@deepseek-ai/dsh/package.json</c>, else the layer-root stub
+    ///     <c>package.json</c>; both BOM-tolerant (the shipped stub starts with a UTF-8 BOM). Unreadable files are skipped.
     /// </summary>
-    public static string? VersionFromPackage(string dshDirRoot) => ReadPackageVersion(dshDirRoot, productOnly: false);
+    public static string? VersionFromPackage(string dshDirRoot)
+    {
+        return ReadPackageVersion(dshDirRoot, false);
+    }
 
     private static string? ReadPackageVersion(string dshDirRoot, bool productOnly)
     {
@@ -513,34 +589,32 @@ public sealed class DshLayerInstaller(RuntimeLayout layout, Func<string, bool>? 
         foreach (var rel in candidates)
         {
             var pkg = Path.Combine(dshDirRoot, rel);
-            if (!File.Exists(pkg))
-            {
-                continue;
-            }
+            if (!File.Exists(pkg)) continue;
             try
             {
-                using var doc = JsonDocument.Parse(File.ReadAllText(pkg, Encoding.UTF8).TrimStart('﻿'),
-                    new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip });
-                if (doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.TryGetProperty("version", out var v))
+                using var doc = JsonDocument.Parse
+                    (
+                     File.ReadAllText(pkg, Encoding.UTF8).TrimStart('﻿'),
+                     new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip }
+                    );
+                if (doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.TryGetProperty
+                        ("version", out var v))
                 {
                     if (productOnly && (v.ValueKind != JsonValueKind.String ||
-                        !doc.RootElement.TryGetProperty("name", out var name) || name.ValueKind != JsonValueKind.String ||
-                        !name.ValueEquals("@deepseek-ai/dsh")))
-                    {
+                                        !doc.RootElement.TryGetProperty("name", out var name) ||
+                                        name.ValueKind != JsonValueKind.String ||
+                                        !name.ValueEquals("@deepseek-ai/dsh")))
                         return null;
-                    }
                     // org.json optString: strings as-is, other values by their JSON text.
                     var text = v.ValueKind == JsonValueKind.String ? v.GetString() : v.GetRawText();
-                    if (!string.IsNullOrEmpty(text))
-                    {
-                        return text;
-                    }
+                    if (!string.IsNullOrEmpty(text)) return text;
                 }
             }
             catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException)
             {
             }
         }
+
         return null;
     }
 }

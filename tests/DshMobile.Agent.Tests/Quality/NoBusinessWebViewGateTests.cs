@@ -1,13 +1,17 @@
+#region
+
 using System.Buffers.Binary;
 using System.IO.Compression;
 using System.Text;
 using System.Text.RegularExpressions;
 
+#endregion
+
 namespace DshMobile.Agent.Tests.Quality;
 
 /// <summary>
-/// PR-09（N-09-03）永久 CI 门禁：
-/// 全仓源码、布局 XML、Manifest、项目依赖与净构建 APK 产物中禁止存在业务 WebView 或已移除的 WebUI 宿主栈。
+///     PR-09（N-09-03）永久 CI 门禁：
+///     全仓源码、布局 XML、Manifest、项目依赖与净构建 APK 产物中禁止存在业务 WebView 或已移除的 WebUI 宿主栈。
 /// </summary>
 public sealed partial class NoBusinessWebViewGateTests
 {
@@ -25,7 +29,7 @@ public sealed partial class NoBusinessWebViewGateTests
         "DshOriginPolicy",
         "WaitingForWebUi",
         "HomeAction.OpenDsh",
-        "Xamarin.AndroidX.WebKit",
+        "Xamarin.AndroidX.WebKit"
     ];
 
     private static readonly string[] ForbiddenXmlTokens =
@@ -35,7 +39,7 @@ public sealed partial class NoBusinessWebViewGateTests
         "DshWebActivity",
         "activity_web",
         "home_open_native_chat",
-        "nav_home",
+        "nav_home"
     ];
 
     private static readonly string[] ForbiddenApkPathTokens =
@@ -44,7 +48,7 @@ public sealed partial class NoBusinessWebViewGateTests
         "fragment_home",
         "dshwebactivity",
         "webview",
-        "webkit",
+        "webkit"
     ];
 
     private static readonly string[] ForbiddenApkBinaryResourceTokens =
@@ -61,7 +65,7 @@ public sealed partial class NoBusinessWebViewGateTests
         "nav_home",
         "Xamarin.AndroidX.WebKit",
         "WebView",
-        "WebKit",
+        "WebKit"
     ];
 
     private static readonly string[] ForbiddenApkDexTokens =
@@ -77,7 +81,7 @@ public sealed partial class NoBusinessWebViewGateTests
         "HomeAction.OpenDsh",
         "Xamarin.AndroidX.WebKit",
         "WebViewClient",
-        "WebChromeClient",
+        "WebChromeClient"
     ];
 
     [GeneratedRegex(@"<!--[\s\S]*?-->", RegexOptions.Compiled)]
@@ -91,17 +95,11 @@ public sealed partial class NoBusinessWebViewGateTests
 
         foreach (var file in Directory.EnumerateFiles(srcRoot, "*.cs", SearchOption.AllDirectories))
         {
-            if (IsBuildArtifact(file))
-            {
-                continue;
-            }
+            if (IsBuildArtifact(file)) continue;
 
             var raw = File.ReadAllText(file);
             var codeOnly = StripCSharpComments(raw);
-            foreach (var token in ForbiddenCodeTokens)
-            {
-                Assert.DoesNotContain(token, codeOnly, StringComparison.Ordinal);
-            }
+            foreach (var token in ForbiddenCodeTokens) Assert.DoesNotContain(token, codeOnly, StringComparison.Ordinal);
 
             // 仅剥离注释后检查裸 WebView 类名，允许注释中出现「绝不内嵌 WebView」等说明文字。
             Assert.DoesNotContain("WebView", codeOnly, StringComparison.Ordinal);
@@ -125,10 +123,7 @@ public sealed partial class NoBusinessWebViewGateTests
 
         foreach (var csproj in Directory.EnumerateFiles(srcRoot, "*.csproj", SearchOption.AllDirectories))
         {
-            if (IsBuildArtifact(csproj))
-            {
-                continue;
-            }
+            if (IsBuildArtifact(csproj)) continue;
             var content = File.ReadAllText(csproj);
             Assert.DoesNotContain("WebKit", content, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("WebView", content, StringComparison.OrdinalIgnoreCase);
@@ -137,31 +132,26 @@ public sealed partial class NoBusinessWebViewGateTests
         var manifestPath = Path.Combine(srcRoot, "DshMobile.Android", "AndroidManifest.xml");
         var manifestNoComments = XmlCommentRegex().Replace(File.ReadAllText(manifestPath), string.Empty);
         foreach (var token in ForbiddenXmlTokens)
-        {
             Assert.DoesNotContain(token, manifestNoComments, StringComparison.OrdinalIgnoreCase);
-        }
         Assert.DoesNotContain("WebView", manifestNoComments, StringComparison.OrdinalIgnoreCase);
 
         var resDir = Path.Combine(srcRoot, "DshMobile.Android", "Resources");
         foreach (var xml in Directory.EnumerateFiles(resDir, "*.xml", SearchOption.AllDirectories))
         {
-            if (IsBuildArtifact(xml))
-            {
-                continue;
-            }
+            if (IsBuildArtifact(xml)) continue;
             var xmlNoComments = XmlCommentRegex().Replace(File.ReadAllText(xml), string.Empty);
             foreach (var token in ForbiddenXmlTokens)
-            {
                 Assert.DoesNotContain(token, xmlNoComments, StringComparison.OrdinalIgnoreCase);
-            }
             Assert.DoesNotContain("WebView", xmlNoComments, StringComparison.Ordinal);
         }
 
         Assert.False(File.Exists(Path.Combine(srcRoot, "DshMobile.Android", "DshWebActivity.cs")));
         Assert.False(File.Exists(Path.Combine(srcRoot, "DshMobile.Android", "WebUi", "CSharpWebUiController.cs")));
-        Assert.False(File.Exists(Path.Combine(srcRoot, "DshMobile.Android", "Resources", "layout", "activity_web.xml")));
+        Assert.False
+            (File.Exists(Path.Combine(srcRoot, "DshMobile.Android", "Resources", "layout", "activity_web.xml")));
         Assert.False(File.Exists(Path.Combine(srcRoot, "DshMobile.Android", "Home", "HomeFragment.cs")));
-        Assert.False(File.Exists(Path.Combine(srcRoot, "DshMobile.Android", "Resources", "layout", "fragment_home.xml")));
+        Assert.False
+            (File.Exists(Path.Combine(srcRoot, "DshMobile.Android", "Resources", "layout", "fragment_home.xml")));
     }
 
     [Fact]
@@ -171,39 +161,47 @@ public sealed partial class NoBusinessWebViewGateTests
         try
         {
             var cleanApk = Path.Combine(tempDir.FullName, "clean.apk");
-            WriteSyntheticApk(
-                cleanApk,
-                dexEntries:
-                [
-                    ("classes.dex", BuildMinimalDex(
-                        "Lio/github/maiji1990/dshmobile/MainActivity;",
-                        "Landroid/webkit/MimeTypeMap;",
-                        "Landroid/webkit/WebView;",
-                        "android.webkit.")),
-                    ("classes2.dex", BuildMinimalDex(
-                        "Android.Webkit.WebView+IFindListenerImplementor, Mono.Android",
-                        "Lmono/android/webkit/WebView_FindListenerImplementor;",
-                        "WebView_FindListenerImplementor.java",
-                        "n_onFindResultReceived:(IIZ)V:GetOnFindResultReceived_IIZHandler:Android.Webkit.WebView+IFindListenerInvoker, Mono.Android, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null\n"))
-                ],
-                manifestBytes: Encoding.UTF8.GetBytes("MainActivity"),
-                resourcesBytes: Encoding.Unicode.GetBytes("app_name"));
+            WriteSyntheticApk
+                (
+                 cleanApk,
+                 [
+                     ("classes.dex", BuildMinimalDex
+                          (
+                           "Lio/github/maiji1990/dshmobile/MainActivity;",
+                           "Landroid/webkit/MimeTypeMap;",
+                           "Landroid/webkit/WebView;",
+                           "android.webkit."
+                          )),
+                     ("classes2.dex", BuildMinimalDex
+                          (
+                           "Android.Webkit.WebView+IFindListenerImplementor, Mono.Android",
+                           "Lmono/android/webkit/WebView_FindListenerImplementor;",
+                           "WebView_FindListenerImplementor.java",
+                           "n_onFindResultReceived:(IIZ)V:GetOnFindResultReceived_IIZHandler:Android.Webkit.WebView+IFindListenerInvoker, Mono.Android, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null\n"
+                          ))
+                 ],
+                 Encoding.UTF8.GetBytes("MainActivity"),
+                 Encoding.Unicode.GetBytes("app_name")
+                );
 
             Assert.Empty(FindApkViolations(cleanApk));
 
             // 模拟 F27：增量构建在 classes.dex 中残留已删除类型的 Java 调用包装字符串。
             var staleDexApk = Path.Combine(tempDir.FullName, "stale-dex.apk");
-            WriteSyntheticApk(
-                staleDexApk,
-                dexEntries:
-                [
-                    ("classes.dex", BuildMinimalDex(
-                        "Lcrc64deadbeef/DshWebActivity;",
-                        "Lcrc64deadbeef/CSharpWebUiController;",
-                        "Landroid/webkit/WebViewClient;"))
-                ],
-                manifestBytes: Encoding.UTF8.GetBytes("MainActivity"),
-                resourcesBytes: []);
+            WriteSyntheticApk
+                (
+                 staleDexApk,
+                 [
+                     ("classes.dex", BuildMinimalDex
+                          (
+                           "Lcrc64deadbeef/DshWebActivity;",
+                           "Lcrc64deadbeef/CSharpWebUiController;",
+                           "Landroid/webkit/WebViewClient;"
+                          ))
+                 ],
+                 Encoding.UTF8.GetBytes("MainActivity"),
+                 []
+                );
 
             var staleViolations = FindApkViolations(staleDexApk);
             Assert.Contains(staleViolations, v => v.Contains("DshWebActivity", StringComparison.Ordinal));
@@ -212,15 +210,16 @@ public sealed partial class NoBusinessWebViewGateTests
 
             // 非 Mono.Android 的任意自定义 WebView 类或 Manifest UTF-16LE / 布局条目也必须被拦截。
             var customWebViewApk = Path.Combine(tempDir.FullName, "custom-webview.apk");
-            WriteSyntheticApk(
-                customWebViewApk,
-                dexEntries:
-                [
-                    ("classes.dex", BuildMinimalDex("Lio/github/maiji1990/dshmobile/EmbeddedWebViewHelper;"))
-                ],
-                manifestBytes: Encoding.Unicode.GetBytes("android.webkit.WebView"),
-                resourcesBytes: [],
-                extraEntries: [("res/layout/activity_web.xml", "<LinearLayout/>"u8.ToArray())]);
+            WriteSyntheticApk
+                (
+                 customWebViewApk,
+                 [
+                     ("classes.dex", BuildMinimalDex("Lio/github/maiji1990/dshmobile/EmbeddedWebViewHelper;"))
+                 ],
+                 Encoding.Unicode.GetBytes("android.webkit.WebView"),
+                 [],
+                 [("res/layout/activity_web.xml", "<LinearLayout/>"u8.ToArray())]
+                );
 
             var customViolations = FindApkViolations(customWebViewApk);
             Assert.Contains(customViolations, v => v.Contains("EmbeddedWebViewHelper", StringComparison.Ordinal));
@@ -229,7 +228,7 @@ public sealed partial class NoBusinessWebViewGateTests
         }
         finally
         {
-            tempDir.Delete(recursive: true);
+            tempDir.Delete(true);
         }
     }
 
@@ -238,17 +237,17 @@ public sealed partial class NoBusinessWebViewGateTests
     {
         var apkPath = Environment.GetEnvironmentVariable(VerifyApkPathEnvVar);
         if (string.IsNullOrWhiteSpace(apkPath))
-        {
             // 未显式指定待验 APK 时跳过产物扫描（由净构建脚本与 CI 在构建后注入 DSHM_VERIFY_APK_PATH 强制执行）。
             return;
-        }
 
         Assert.True(File.Exists(apkPath), $"Specified APK does not exist: {apkPath}");
         var violations = FindApkViolations(apkPath);
-        Assert.True(
-            violations.Count == 0,
-            $"APK artifact contains business WebView or removed legacy references ({apkPath}):{Environment.NewLine}" +
-            string.Join(Environment.NewLine, violations));
+        Assert.True
+            (
+             violations.Count == 0,
+             $"APK artifact contains business WebView or removed legacy references ({apkPath}):{Environment.NewLine}" +
+             string.Join(Environment.NewLine, violations)
+            );
     }
 
     internal static IReadOnlyList<string> FindApkViolations(string apkPath)
@@ -264,12 +263,8 @@ public sealed partial class NoBusinessWebViewGateTests
             var fullName = entry.FullName;
 
             foreach (var token in ForbiddenApkPathTokens)
-            {
                 if (fullName.Contains(token, StringComparison.OrdinalIgnoreCase))
-                {
                     violations.Add($"ZIP entry path contains forbidden token '{token}': {fullName}");
-                }
-            }
 
             if (string.Equals(fullName, "AndroidManifest.xml", StringComparison.Ordinal))
             {
@@ -289,14 +284,8 @@ public sealed partial class NoBusinessWebViewGateTests
             }
         }
 
-        if (!hasManifest)
-        {
-            violations.Add("APK missing AndroidManifest.xml");
-        }
-        if (dexCount == 0)
-        {
-            violations.Add("APK contains no classes*.dex entries");
-        }
+        if (!hasManifest) violations.Add("APK missing AndroidManifest.xml");
+        if (dexCount == 0) violations.Add("APK contains no classes*.dex entries");
 
         return violations;
     }
@@ -308,13 +297,9 @@ public sealed partial class NoBusinessWebViewGateTests
         var utf16 = Encoding.Unicode.GetString(bytes);
 
         foreach (var token in ForbiddenApkBinaryResourceTokens)
-        {
             if (ascii.Contains(token, StringComparison.OrdinalIgnoreCase) ||
                 utf16.Contains(token, StringComparison.OrdinalIgnoreCase))
-            {
                 violations.Add($"{entry.FullName} contains forbidden token '{token}'");
-            }
-        }
     }
 
     private static void ScanDexEntry(ZipArchiveEntry entry, List<string> violations)
@@ -332,7 +317,7 @@ public sealed partial class NoBusinessWebViewGateTests
 
         var stringCount = BinaryPrimitives.ReadUInt32LittleEndian(dex.AsSpan(56, 4));
         var stringTableOff = BinaryPrimitives.ReadUInt32LittleEndian(dex.AsSpan(60, 4));
-        var tableEnd = (long)stringTableOff + stringCount * 4L;
+        var tableEnd = stringTableOff + stringCount * 4L;
         if (stringTableOff < 0x70 || tableEnd > dex.Length)
         {
             violations.Add($"{entry.FullName} has out-of-range string_ids table ({stringTableOff}..{tableEnd})");
@@ -353,36 +338,27 @@ public sealed partial class NoBusinessWebViewGateTests
             {
             }
 
-            if (pos >= dex.Length)
-            {
-                continue;
-            }
+            if (pos >= dex.Length) continue;
 
             var end = Array.IndexOf(dex, (byte)0, pos);
-            if (end <= pos)
-            {
-                continue;
-            }
+            if (end <= pos) continue;
 
             var str = Encoding.UTF8.GetString(dex, pos, end - pos);
 
             var hitForbidden = false;
             foreach (var token in ForbiddenApkDexTokens)
-            {
                 if (str.Contains(token, StringComparison.OrdinalIgnoreCase))
                 {
-                    violations.Add($"{entry.FullName} contains forbidden business/legacy token '{token}': {str.TrimEnd()}");
+                    violations.Add
+                        ($"{entry.FullName} contains forbidden business/legacy token '{token}': {str.TrimEnd()}");
                     hitForbidden = true;
                 }
-            }
 
             if (!hitForbidden &&
                 (str.Contains("WebView", StringComparison.OrdinalIgnoreCase) ||
                  str.Contains("WebKit", StringComparison.OrdinalIgnoreCase)) &&
                 !IsAllowedPlatformWebKitDexString(str))
-            {
                 violations.Add($"{entry.FullName} contains unapproved WebView/WebKit string: {str.TrimEnd()}");
-            }
         }
     }
 
@@ -390,31 +366,25 @@ public sealed partial class NoBusinessWebViewGateTests
     {
         var text = value.TrimEnd('\r', '\n');
         if (text is "Landroid/webkit/MimeTypeMap;"
-            or "android.webkit."
-            or "Landroid/webkit/DownloadListener;"
-            or "Landroid/webkit/WebIconDatabase$IconListener;"
-            or "Landroid/webkit/WebView;"
-            or "Landroid/webkit/WebView$FindListener;"
-            or "Landroid/webkit/WebView$PictureListener;"
-            or "WebView_FindListenerImplementor.java"
-            or "WebView_PictureListenerImplementor.java")
-        {
+                 or "android.webkit."
+                 or "Landroid/webkit/DownloadListener;"
+                 or "Landroid/webkit/WebIconDatabase$IconListener;"
+                 or "Landroid/webkit/WebView;"
+                 or "Landroid/webkit/WebView$FindListener;"
+                 or "Landroid/webkit/WebView$PictureListener;"
+                 or "WebView_FindListenerImplementor.java"
+                 or "WebView_PictureListenerImplementor.java")
             return true;
-        }
 
         // 只放行 Mono.Android 自动生成的 webkit 接口实现代理，绝不放行 crc64 业务类或 WebViewClient。
         if (text.StartsWith("Lmono/android/webkit/", StringComparison.Ordinal) &&
             text.EndsWith("Implementor;", StringComparison.Ordinal))
-        {
             return true;
-        }
 
         if (text.Contains(", Mono.Android", StringComparison.Ordinal) &&
             (text.StartsWith("Android.Webkit.", StringComparison.Ordinal) ||
              text.StartsWith("n_on", StringComparison.Ordinal)))
-        {
             return true;
-        }
 
         return false;
     }
@@ -427,27 +397,22 @@ public sealed partial class NoBusinessWebViewGateTests
         return ms.ToArray();
     }
 
-    private static void WriteSyntheticApk(
+    private static void WriteSyntheticApk
+    (
         string path,
         (string Name, byte[] Data)[] dexEntries,
         byte[] manifestBytes,
         byte[] resourcesBytes,
-        (string Name, byte[] Data)[]? extraEntries = null)
+        (string Name, byte[] Data)[]? extraEntries = null
+    )
     {
         using var zip = ZipFile.Open(path, ZipArchiveMode.Create);
         WriteZipEntry(zip, "AndroidManifest.xml", manifestBytes);
         WriteZipEntry(zip, "resources.arsc", resourcesBytes);
-        foreach (var (name, data) in dexEntries)
-        {
-            WriteZipEntry(zip, name, data);
-        }
+        foreach (var (name, data) in dexEntries) WriteZipEntry(zip, name, data);
         if (extraEntries is not null)
-        {
             foreach (var (name, data) in extraEntries)
-            {
                 WriteZipEntry(zip, name, data);
-            }
-        }
     }
 
     private static void WriteZipEntry(ZipArchive zip, string name, byte[] data)
@@ -485,9 +450,7 @@ public sealed partial class NoBusinessWebViewGateTests
         BinaryPrimitives.WriteInt32LittleEndian(buffer.AsSpan(60, 4), tablePos);
 
         for (var i = 0; i < strings.Length; i++)
-        {
             BinaryPrimitives.WriteInt32LittleEndian(buffer.AsSpan(tablePos + i * 4, 4), offsets[i]);
-        }
 
         return buffer;
     }
@@ -498,25 +461,32 @@ public sealed partial class NoBusinessWebViewGateTests
         {
             var b = (byte)(value & 0x7F);
             value >>= 7;
-            if (value != 0)
-            {
-                b |= 0x80;
-            }
+            if (value != 0) b |= 0x80;
             stream.WriteByte(b);
-        } while (value != 0);
+        }
+        while (value != 0);
     }
 
     private static bool IsBuildArtifact(string path)
     {
         var segments = path.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-        return segments.Any(s => string.Equals(s, "bin", StringComparison.OrdinalIgnoreCase)
-                              || string.Equals(s, "obj", StringComparison.OrdinalIgnoreCase));
+        return segments.Any
+            (s => string.Equals(s, "bin", StringComparison.OrdinalIgnoreCase)
+               || string.Equals(s, "obj", StringComparison.OrdinalIgnoreCase)
+            );
     }
 
-    private static string StripCSharpComments(string source) =>
-        string.Join('\n', source.Split('\n').Select(line =>
-        {
-            var idx = line.IndexOf("//", StringComparison.Ordinal);
-            return idx >= 0 ? line[..idx] : line;
-        }));
+    private static string StripCSharpComments(string source)
+    {
+        return string.Join
+            (
+             '\n', source.Split('\n').Select
+                 (line =>
+                  {
+                      var idx = line.IndexOf("//", StringComparison.Ordinal);
+                      return idx >= 0 ? line[..idx] : line;
+                  }
+                 )
+            );
+    }
 }

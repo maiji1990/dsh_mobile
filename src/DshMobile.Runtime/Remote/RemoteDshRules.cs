@@ -1,69 +1,65 @@
-// Ported from this repo's native/native-bridge/src/main/java/dshmobile/nativebridge/RemoteHosts.kt (startDsh,
-// readTokenLine, stopDsh, refreshLiveness, set / fail; transition code for ADR-0006 — DSHBox has no remote-host
-// feature). Registered in docs/UPSTREAMS.md. Behaviour locked by tests/TestVectors/remote-ssh.json (launchOutput,
-// afterStart, stillRunning) and LegacySourceContractTests.Remote.
+#region
 
 using DshMobile.Core.Contracts;
+using System.Globalization;
+using System.Text;
+
+#endregion
 
 namespace DshMobile.Runtime.Remote;
 
 /// <summary>
-/// Line reader of the remote <c>dsh web</c> output (legacy <c>readTokenLine</c>): each stream keeps its own partial
-/// line; complete lines (split on '\n', one trailing '\r' removed) are checked for the launch URL; every other line goes,
-/// redacted and cut to 160 chars, into one shared tail of the last 6 lines (for the failure message). Only the token is
-/// kept from the launch line; the line itself is never stored.
+///     Line reader of the remote <c>dsh web</c> output (legacy <c>readTokenLine</c>): each stream keeps its own partial
+///     line; complete lines (split on '\n', one trailing '\r' removed) are checked for the launch URL; every other line
+///     goes,
+///     redacted and cut to 160 chars, into one shared tail of the last 6 lines (for the failure message). Only the token
+///     is
+///     kept from the launch line; the line itself is never stored.
 /// </summary>
 public sealed class LaunchOutputReader
 {
-    private readonly System.Text.StringBuilder[] _partial;
-    private readonly Queue<string> _tail = new();
     private readonly Lock _gate = new();
+    private readonly StringBuilder[] _partial;
+    private readonly Queue<string> _tail = new();
 
     public LaunchOutputReader(int streams = 2)
     {
-        _partial = [.. Enumerable.Range(0, streams).Select(_ => new System.Text.StringBuilder())];
+        _partial = [.. Enumerable.Range(0, streams).Select(_ => new StringBuilder())];
     }
 
     /// <summary>The token, once a launch line was seen on any stream.</summary>
     public string? Token { get; private set; }
 
-    /// <summary>Feeds decoded text of stream <paramref name="stream"/>; returns the token when this chunk completed the launch line.</summary>
+    /// <summary>
+    ///     Feeds decoded text of stream <paramref name="stream" />; returns the token when this chunk completed the
+    ///     launch line.
+    /// </summary>
     public string? Feed(int stream, string chunk)
     {
         ArgumentNullException.ThrowIfNull(chunk);
         lock (_gate)
         {
             if (Token is not null)
-            {
                 return null; // legacy stops reading at the launch line; later output is drained and dropped
-            }
             var sb = _partial[stream];
             sb.Append(chunk);
             while (true)
             {
                 var text = sb.ToString();
                 var nl = text.IndexOf('\n', StringComparison.Ordinal);
-                if (nl < 0)
-                {
-                    return null;
-                }
+                if (nl < 0) return null;
                 var line = text[..nl];
-                if (line.EndsWith('\r'))
-                {
-                    line = line.TrimEnd('\r');
-                }
+                if (line.EndsWith('\r')) line = line.TrimEnd('\r');
                 sb.Remove(0, nl + 1);
                 if (RemoteLaunchToken.TokenFrom(line) is { } token)
                 {
                     Token = token;
                     return token;
                 }
+
                 var red = RemoteLaunchToken.Redact(line);
                 _tail.Enqueue(red.Length > 160 ? red[..160] : red);
-                while (_tail.Count > 6)
-                {
-                    _tail.Dequeue();
-                }
+                while (_tail.Count > 6) _tail.Dequeue();
             }
         }
     }
@@ -95,47 +91,52 @@ public static class RemoteDshRules
 
     /// <summary>Legacy <c>httpStatus</c> timeouts.</summary>
     public static readonly TimeSpan HttpConnectTimeout = TimeSpan.FromSeconds(5);
+
     public static readonly TimeSpan HttpReadTimeout = TimeSpan.FromSeconds(10);
 
-    /// <summary>The fixed remote command. <paramref name="dshPort"/> is a validated integer (1024..65535), never caller text.</summary>
+    /// <summary>The fixed remote command. <paramref name="dshPort" /> is a validated integer (1024..65535), never caller text.</summary>
     public static string StartCommand(int dshPort)
     {
         if (dshPort is < 1024 or > 65535)
-        {
             throw new ArgumentOutOfRangeException(nameof(dshPort), dshPort, "dshPort must be 1024..65535");
-        }
-        return $"dsh --profile web --port {dshPort.ToString(System.Globalization.CultureInfo.InvariantCulture)}";
+        return $"dsh --profile web --port {dshPort.ToString(CultureInfo.InvariantCulture)}";
     }
 
     /// <summary>
-    /// Legacy end of <c>startDsh</c>: state READY either way; OK only when the forwarded unauthenticated GET answered 401
-    /// (auth enforced). Kotlin prints a null status as "null".
+    ///     Legacy end of <c>startDsh</c>: state READY either way; OK only when the forwarded unauthenticated GET answered 401
+    ///     (auth enforced). Kotlin prints a null status as "null".
     /// </summary>
-    public static RemoteOutcome AfterStart(int? http) =>
-        http == 401
-            ? new(RemoteCodes.Ok, null)
-            : new(RemoteCodes.DshStartFailed, $"forwarded DSH answered HTTP {(http is { } h ? h.ToString(System.Globalization.CultureInfo.InvariantCulture) : "null")} instead of 401");
+    public static RemoteOutcome AfterStart(int? http)
+    {
+        return http == 401
+                   ? new RemoteOutcome(RemoteCodes.Ok, null)
+                   : new RemoteOutcome
+                       (
+                        RemoteCodes.DshStartFailed,
+                        $"forwarded DSH answered HTTP {(http is { } h ? h.ToString(CultureInfo.InvariantCulture) : "null")} instead of 401"
+                       );
+    }
 
     /// <summary>
-    /// Legacy <c>stopDsh</c> verdict: no forward → unknown; an answer in 200..499 → still running; no answer while the
-    /// session is up → not running (nothing listens remotely any more); no answer and no session → unknown.
+    ///     Legacy <c>stopDsh</c> verdict: no forward → unknown; an answer in 200..499 → still running; no answer while the
+    ///     session is up → not running (nothing listens remotely any more); no answer and no session → unknown.
     /// </summary>
     public static bool? StillRunning(bool hadForward, int? http, bool sessionConnected)
     {
-        if (!hadForward)
-        {
-            return null;
-        }
-        if (http is { } h)
-        {
-            return h is >= 200 and <= 499;
-        }
+        if (!hadForward) return null;
+        if (http is { } h) return h is >= 200 and <= 499;
         return sessionConnected ? false : null;
     }
 
     /// <summary>Legacy <c>set</c>: messages are kept to 500 characters.</summary>
-    public static string? Cap(string? message) => message is { Length: > 500 } m ? m[..500] : message;
+    public static string? Cap(string? message)
+    {
+        return message is { Length: > 500 } m ? m[..500] : message;
+    }
 
     /// <summary>Legacy <c>fail</c>: DSH start / forward failures keep the session; every other failure drops it.</summary>
-    public static bool KeepsSession(string code) => code is RemoteCodes.DshStartFailed or RemoteCodes.ForwardFailed;
+    public static bool KeepsSession(string code)
+    {
+        return code is RemoteCodes.DshStartFailed or RemoteCodes.ForwardFailed;
+    }
 }

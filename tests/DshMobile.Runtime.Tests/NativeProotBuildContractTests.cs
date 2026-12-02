@@ -1,22 +1,28 @@
+#region
+
 using System.Text.RegularExpressions;
+
+#endregion
 
 namespace DshMobile.Runtime.Tests;
 
 /// <summary>
-/// ADR-0014 source contract for the in-repo PRoot build (native/proot): every source is pinned (https + SHA-256 +
-/// exact version, AGENTS.md rule 10), the PowerShell and bash scripts stay in step, the compiled-in version follows
-/// the lock, and the MSBuild switch swaps exactly the four DSHBox files. The binaries themselves are checked by the
-/// build scripts (NEEDED, exports, alignment, loader entry), not here.
+///     ADR-0014 source contract for the in-repo PRoot build (native/proot): every source is pinned (https + SHA-256 +
+///     exact version, AGENTS.md rule 10), the PowerShell and bash scripts stay in step, the compiled-in version follows
+///     the lock, and the MSBuild switch swaps exactly the four DSHBox files. The binaries themselves are checked by the
+///     build scripts (NEEDED, exports, alignment, loader entry), not here.
 /// </summary>
 public partial class NativeProotBuildContractTests
 {
     private static string ProotDir => Path.Combine(Repo.Root, "native", "proot");
 
-    private static List<string[]> LockEntries() =>
-        File.ReadAllLines(Path.Combine(ProotDir, "sources.lock"))
-            .Where(l => l.Length > 0 && !l.StartsWith('#'))
-            .Select(l => l.Split('|'))
-            .ToList();
+    private static List<string[]> LockEntries()
+    {
+        return File.ReadAllLines(Path.Combine(ProotDir, "sources.lock"))
+                   .Where(l => l.Length > 0 && !l.StartsWith('#'))
+                   .Select(l => l.Split('|'))
+                   .ToList();
+    }
 
     [GeneratedRegex("^[0-9a-f]{64}$")]
     private static partial Regex Sha256();
@@ -42,6 +48,7 @@ public partial class NativeProotBuildContractTests
                 Assert.StartsWith("https://", url, StringComparison.Ordinal);
                 Assert.Contains(version, url, StringComparison.Ordinal);
             }
+
             Assert.Matches(Sha256(), sha);
             Assert.Equal($"{name}-{version}", top);
             Assert.False(string.IsNullOrWhiteSpace(license));
@@ -65,13 +72,14 @@ public partial class NativeProotBuildContractTests
             "compat/talloc", "termux-parity.h", "--version-script=exports.txt", "-fvisibility=hidden",
             "max-page-size=16384", "--rosegment", "-ltalloc", "-landroid-shmem", "-Wl,-rpath,$ORIGIN",
             "process_vm", "seccomp_filter", "pokedata_workaround", "talloc_lib_init", "SHA256SUMS",
-            "GIT_CEILING_DIRECTORIES", "patches",
+            "GIT_CEILING_DIRECTORIES", "patches"
         ];
         foreach (var token in shared)
         {
             Assert.True(ps.Replace('\\', '/').Contains(token, StringComparison.Ordinal), $"build.ps1 lacks {token}");
             Assert.True(sh.Contains(token, StringComparison.Ordinal), $"build.sh lacks {token}");
         }
+
         Assert.Contains("$api = 24", ps, StringComparison.Ordinal);
         Assert.Contains("api=24", sh, StringComparison.Ordinal);
     }
@@ -85,9 +93,7 @@ public partial class NativeProotBuildContractTests
         var csproj = File.ReadAllText(Path.Combine(Repo.Root, "src", "DshMobile.Android", "DshMobile.Android.csproj"));
         Assert.Contains(@"<DshProotDir>$(NativeArtifactsDir)proot\</DshProotDir>", csproj, StringComparison.Ordinal);
         foreach (var abi in new[] { "arm64-v8a", "x86_64" })
-        {
             Assert.Contains($@"$(DshProotDir){abi}\*.so", csproj, StringComparison.Ordinal);
-        }
         Assert.DoesNotContain("jniLibs", csproj, StringComparison.Ordinal);
     }
 
@@ -96,14 +102,17 @@ public partial class NativeProotBuildContractTests
     public void ProotPatches_AreOrderedAndDocumented()
     {
         var patchDir = Path.Combine(ProotDir, "patches");
-        var patches = Directory.GetFiles(patchDir, "*.patch").Select(Path.GetFileName).OrderBy(n => n, StringComparer.Ordinal).ToList();
-        Assert.Equal(
-        [
-            "01-statx-fast-exit.patch",
-            "02-seccomp-optional-skip-close.patch",
-            "03-canon-ro-prefix-cache.patch",
-            "04-canon-nearest-ancestor.patch",
-        ], patches);
+        var patches = Directory.GetFiles(patchDir, "*.patch").Select(Path.GetFileName).OrderBy
+            (n => n, StringComparer.Ordinal).ToList();
+        Assert.Equal
+            (
+             [
+                 "01-statx-fast-exit.patch",
+                 "02-seccomp-optional-skip-close.patch",
+                 "03-canon-ro-prefix-cache.patch",
+                 "04-canon-nearest-ancestor.patch"
+             ], patches
+            );
         foreach (var name in patches)
         {
             var text = File.ReadAllText(Path.Combine(patchDir, name!));

@@ -1,4 +1,9 @@
+#region
+
+using DshMobile.Runtime.Layers;
 using DshMobile.Runtime.Migration;
+
+#endregion
 
 namespace DshMobile.Runtime.Tests;
 
@@ -9,15 +14,18 @@ public sealed class DshboxNameMigrationTests : IDisposable
 
     public void Dispose()
     {
-        if (Directory.Exists(_dir))
-        {
-            Directory.Delete(_dir, recursive: true);
-        }
+        if (Directory.Exists(_dir)) Directory.Delete(_dir, true);
     }
 
-    private RuntimeLayout Layout() => new(Path.Combine(_dir, "files"), null, Path.Combine(_dir, "lib"));
+    private RuntimeLayout Layout()
+    {
+        return new RuntimeLayout(Path.Combine(_dir, "files"), null, Path.Combine(_dir, "lib"));
+    }
 
-    private string F(RuntimeLayout l, string relative) => Path.Combine([l.FilesDir, .. relative.Split('/')]);
+    private string F(RuntimeLayout l, string relative)
+    {
+        return Path.Combine([l.FilesDir, .. relative.Split('/')]);
+    }
 
     private void Write(RuntimeLayout l, string relative, string text)
     {
@@ -26,7 +34,10 @@ public sealed class DshboxNameMigrationTests : IDisposable
         File.WriteAllText(path, text);
     }
 
-    private string Read(RuntimeLayout l, string relative) => File.ReadAllText(F(l, relative));
+    private string Read(RuntimeLayout l, string relative)
+    {
+        return File.ReadAllText(F(l, relative));
+    }
 
     [Fact]
     public void FreshInstall_HasNothingToMigrate_AndWritesTheMarker()
@@ -44,7 +55,11 @@ public sealed class DshboxNameMigrationTests : IDisposable
     {
         var l = Layout();
         Write(l, "user-data/.dsh/dshbox/bin/dsh", "#!/bin/sh\n");
-        Write(l, "user-data/.dsh/dshbox/plugin-market/market-and-safe-mode-overlay.yml", "x: /root/projects/.dsh/dshbox/bin\n");
+        Write
+            (
+             l, "user-data/.dsh/dshbox/plugin-market/market-and-safe-mode-overlay.yml",
+             "x: /root/projects/.dsh/dshbox/bin\n"
+            );
         Write(l, "user-data/keep.txt", "user\n");
         Write(l, "runtime/runtime-current/base/.dshbox/layer-base.sha256", "aa");
         Write(l, "runtime/runtime-current/base/.dshbox/env.d/base.sh", "export LANG=C.UTF-8\n");
@@ -56,7 +71,11 @@ public sealed class DshboxNameMigrationTests : IDisposable
 
         Assert.True(r.Ok, r.Describe());
         Assert.Equal("#!/bin/sh\n", Read(l, "user-data/.dsh/dshmobile/bin/dsh"));
-        Assert.Equal("x: /root/projects/.dsh/dshmobile/bin\n", Read(l, "user-data/.dsh/dshmobile/plugin-market/market-and-safe-mode-overlay.yml"));
+        Assert.Equal
+            (
+             "x: /root/projects/.dsh/dshmobile/bin\n",
+             Read(l, "user-data/.dsh/dshmobile/plugin-market/market-and-safe-mode-overlay.yml")
+            );
         Assert.False(Directory.Exists(F(l, "user-data/.dsh/dshbox")));
         Assert.Equal("user\n", Read(l, "user-data/keep.txt"));
         Assert.Equal("aa", Read(l, "runtime/runtime-current/base/.dshmobile/layer-base.sha256"));
@@ -108,15 +127,26 @@ public sealed class DshboxNameMigrationTests : IDisposable
     public void PnpmModulesYaml_StoreDir_IsRewritten()
     {
         var l = Layout();
-        Write(l, "user-data/.dsh/plugins/p/node_modules/.modules.yaml", "storeDir: /opt/dshbox-cache/pnpm-store/v10\nvirtualStoreDir: .pnpm\n");
+        Write
+            (
+             l, "user-data/.dsh/plugins/p/node_modules/.modules.yaml",
+             "storeDir: /opt/dshbox-cache/pnpm-store/v10\nvirtualStoreDir: .pnpm\n"
+            );
         Write(l, "user-data/.dsh/plugins/p/node_modules/pkg/notes.yaml", "storeDir: /opt/dshbox-cache/pnpm-store\n");
 
         var r = DshboxNameMigration.Run(l);
 
         Assert.True(r.Ok, r.Describe());
-        Assert.Equal("storeDir: /opt/dshmobile-cache/pnpm-store/v10\nvirtualStoreDir: .pnpm\n", Read(l, "user-data/.dsh/plugins/p/node_modules/.modules.yaml"));
+        Assert.Equal
+            (
+             "storeDir: /opt/dshmobile-cache/pnpm-store/v10\nvirtualStoreDir: .pnpm\n",
+             Read(l, "user-data/.dsh/plugins/p/node_modules/.modules.yaml")
+            );
         // Only pnpm's own metadata and our config files are touched, not package contents.
-        Assert.Equal("storeDir: /opt/dshbox-cache/pnpm-store\n", Read(l, "user-data/.dsh/plugins/p/node_modules/pkg/notes.yaml"));
+        Assert.Equal
+            (
+             "storeDir: /opt/dshbox-cache/pnpm-store\n", Read(l, "user-data/.dsh/plugins/p/node_modules/pkg/notes.yaml")
+            );
     }
 
     [Fact]
@@ -124,9 +154,7 @@ public sealed class DshboxNameMigrationTests : IDisposable
     {
         var text = "/opt/dshbox-cache/a /opt/dshbox/b /root/projects/.dsh/dshbox/c";
         foreach (var (o, n) in DshboxNameMigration.GuestPathRewrites)
-        {
             text = text.Replace(o, n, StringComparison.Ordinal);
-        }
         Assert.Equal("/opt/dshmobile-cache/a /opt/dshmobile/b /root/projects/.dsh/dshmobile/c", text);
     }
 
@@ -146,7 +174,7 @@ public sealed class DshboxNameMigrationTests : IDisposable
     public void LayerStateDir_IsTheOneTheInstallersWrite()
     {
         Assert.Equal(".dshmobile", RuntimeConstants.LayerStateDir);
-        Assert.Equal(".dshmobile/version", Layers.DshLayerInstaller.VersionFile);
+        Assert.Equal(".dshmobile/version", DshLayerInstaller.VersionFile);
         Assert.Equal(Path.Combine(Layout().FilesDir, "dshmobile"), Layout().ShimDir);
     }
 }

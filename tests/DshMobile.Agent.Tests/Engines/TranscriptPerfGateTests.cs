@@ -1,13 +1,18 @@
-using System.Text.Json;
+#region
+
 using DshMobile.Agent.Domain;
 using DshMobile.Agent.Engines;
 using Microsoft.Extensions.Time.Testing;
+using System.Text.Json;
+
+#endregion
 
 namespace DshMobile.Agent.Tests.Engines;
 
 /// <summary>
-/// Deterministic PR-03 performance gate (`Stream6000` + `CoalescingPublisher` + `SkippedWhileHidden`) (`N-03-08`).
-/// Replaces wall-clock guesses with deterministic <see cref="FakeTimeProvider"/> and <see cref="TranscriptCounters"/> assertions.
+///     Deterministic PR-03 performance gate (`Stream6000` + `CoalescingPublisher` + `SkippedWhileHidden`) (`N-03-08`).
+///     Replaces wall-clock guesses with deterministic <see cref="FakeTimeProvider" /> and
+///     <see cref="TranscriptCounters" /> assertions.
 /// </summary>
 public sealed class TranscriptPerfGateTests
 {
@@ -16,16 +21,19 @@ public sealed class TranscriptPerfGateTests
     {
         var time = new FakeTimeProvider();
         var publishes = 0;
-        await using var pub = new CoalescingPublisher(
-            () => { Interlocked.Increment(ref publishes); return ValueTask.CompletedTask; },
-            TimeSpan.FromMilliseconds(50),
-            time);
+        await using var pub = new CoalescingPublisher
+            (
+             () =>
+             {
+                 Interlocked.Increment(ref publishes);
+                 return ValueTask.CompletedTask;
+             },
+             TimeSpan.FromMilliseconds(50),
+             time
+            );
 
         // Hidden mode (0 subscribers): all updates skipped from derive/publish.
-        for (var i = 0; i < 10; i++)
-        {
-            pub.NotifyDirty();
-        }
+        for (var i = 0; i < 10; i++) pub.NotifyDirty();
         Assert.Equal(0, publishes);
         Assert.Equal(10, pub.SkippedWhileHidden);
 
@@ -45,6 +53,7 @@ public sealed class TranscriptPerfGateTests
                 time.Advance(TimeSpan.FromMilliseconds(2));
                 pub.NotifyDirty();
             }
+
             Assert.Equal(2, publishes);
 
             time.Advance(TimeSpan.FromMilliseconds(50));
@@ -64,14 +73,50 @@ public sealed class TranscriptPerfGateTests
         // 1. Seed 100 settled historical turns (must reuse turn prefix rows during live streaming)
         for (var t = 1; t <= 100; t++)
         {
-            handle.PostFollowUpdate(scope, new SessionFollowEventUpdate(new SessionWireEventView(
-                "turn/start", seq++, t * 10, JsonElement.Parse($$"""{"turn":{{t}}}"""))));
-            handle.PostFollowUpdate(scope, new SessionFollowEventUpdate(new SessionWireEventView(
-                "user/message", seq++, t * 10 + 1, JsonElement.Parse($$"""{"id":"u-{{t}}","content":[{"type":"text","text":"Question {{t}}"}]}"""))));
-            handle.PostFollowUpdate(scope, new SessionFollowEventUpdate(new SessionWireEventView(
-                "assistant/message", seq++, t * 10 + 2, JsonElement.Parse($$"""{"id":"a-{{t}}","content":[{"type":"text","text":"Answer {{t}}"}]}"""))));
-            handle.PostFollowUpdate(scope, new SessionFollowEventUpdate(new SessionWireEventView(
-                "turn/end", seq++, t * 10 + 3, JsonElement.Parse("{\"turn\":" + t + ",\"reason\":{\"kind\":\"completed\"}}"))));
+            handle.PostFollowUpdate
+                (
+                 scope, new SessionFollowEventUpdate
+                     (
+                      new SessionWireEventView
+                          (
+                           "turn/start", seq++, t * 10, JsonElement.Parse($$"""{"turn":{{t}}}""")
+                          )
+                     )
+                );
+            handle.PostFollowUpdate
+                (
+                 scope, new SessionFollowEventUpdate
+                     (
+                      new SessionWireEventView
+                          (
+                           "user/message", seq++, t * 10 + 1,
+                           JsonElement.Parse
+                               ($$"""{"id":"u-{{t}}","content":[{"type":"text","text":"Question {{t}}"}]}""")
+                          )
+                     )
+                );
+            handle.PostFollowUpdate
+                (
+                 scope, new SessionFollowEventUpdate
+                     (
+                      new SessionWireEventView
+                          (
+                           "assistant/message", seq++, t * 10 + 2,
+                           JsonElement.Parse($$"""{"id":"a-{{t}}","content":[{"type":"text","text":"Answer {{t}}"}]}""")
+                          )
+                     )
+                );
+            handle.PostFollowUpdate
+                (
+                 scope, new SessionFollowEventUpdate
+                     (
+                      new SessionWireEventView
+                          (
+                           "turn/end", seq++, t * 10 + 3,
+                           JsonElement.Parse("{\"turn\":" + t + ",\"reason\":{\"kind\":\"completed\"}}")
+                          )
+                     )
+                );
         }
 
         await handle.WaitForIdleDrainAsync();
@@ -80,9 +125,18 @@ public sealed class TranscriptPerfGateTests
         var observedSnapshots = 0;
         using var sub = handle.Subscribe(_ => Interlocked.Increment(ref observedSnapshots));
 
-        handle.PostFollowUpdate(scope, new SessionFollowEventUpdate(new SessionWireEventView(
-            "turn/start", seq++, 9000, JsonElement.Parse("""{"turn":101}"""))));
-        handle.PostFollowAssistantStartOrChunk(scope, "start", "att-101", 1, 0, """{"type":"start","attemptId":"att-101","revision":1}""");
+        handle.PostFollowUpdate
+            (
+             scope, new SessionFollowEventUpdate
+                 (
+                  new SessionWireEventView
+                      (
+                       "turn/start", seq++, 9000, JsonElement.Parse("""{"turn":101}""")
+                      )
+                 )
+            );
+        handle.PostFollowAssistantStartOrChunk
+            (scope, "start", "att-101", 1, 0, """{"type":"start","attemptId":"att-101","revision":1}""");
 
         var chunkIndex = 0;
         // 600 deltas * 10 words each = 6,000 words
@@ -90,8 +144,11 @@ public sealed class TranscriptPerfGateTests
         {
             var words = string.Join(' ', Enumerable.Repeat("tokenword", 10)) + (c % 5 == 4 ? "\n" : " ");
             var payload = JsonSerializer.Serialize(words);
-            handle.PostFollowAssistantStartOrChunk(scope, "chunk", "att-101", 1, chunkIndex++,
-                $$$"""{"type":"chunk","attemptId":"att-101","revision":1,"index":{{{c}}},"chunk":{"type":"text-delta","index":0,"text":{{{payload}}}}}""");
+            handle.PostFollowAssistantStartOrChunk
+                (
+                 scope, "chunk", "att-101", 1, chunkIndex++,
+                 $$$"""{"type":"chunk","attemptId":"att-101","revision":1,"index":{{{c}}},"chunk":{"type":"text-delta","index":0,"text":{{{payload}}}}}"""
+                );
 
             if (c % 25 == 24)
             {
@@ -102,14 +159,20 @@ public sealed class TranscriptPerfGateTests
 
         // Append a 400-line unclosed code block in increments
         var fenceIdx = chunkIndex++;
-        handle.PostFollowAssistantStartOrChunk(scope, "chunk", "att-101", 1, fenceIdx,
-            $$$"""{"type":"chunk","attemptId":"att-101","revision":1,"index":{{{fenceIdx}}},"chunk":{"type":"text-delta","index":0,"text":"\n```csharp\n"}}""");
+        handle.PostFollowAssistantStartOrChunk
+            (
+             scope, "chunk", "att-101", 1, fenceIdx,
+             $$$"""{"type":"chunk","attemptId":"att-101","revision":1,"index":{{{fenceIdx}}},"chunk":{"type":"text-delta","index":0,"text":"\n```csharp\n"}}"""
+            );
 
         for (var line = 1; line <= 400; line++)
         {
             var idx = chunkIndex++;
-            handle.PostFollowAssistantStartOrChunk(scope, "chunk", "att-101", 1, idx,
-                $$$"""{"type":"chunk","attemptId":"att-101","revision":1,"index":{{{idx}}},"chunk":{"type":"text-delta","index":0,"text":"Console.WriteLine({{{line}}});\n"}}""");
+            handle.PostFollowAssistantStartOrChunk
+                (
+                 scope, "chunk", "att-101", 1, idx,
+                 $$$"""{"type":"chunk","attemptId":"att-101","revision":1,"index":{{{idx}}},"chunk":{"type":"text-delta","index":0,"text":"Console.WriteLine({{{line}}});\n"}}"""
+                );
             if (line % 50 == 0)
             {
                 await handle.WaitForIdleDrainAsync();
@@ -117,8 +180,16 @@ public sealed class TranscriptPerfGateTests
             }
         }
 
-        handle.PostFollowUpdate(scope, new SessionFollowEventUpdate(new SessionWireEventView(
-            "turn/end", seq++, 99999, JsonElement.Parse("""{"turn":101,"reason":{"kind":"completed"}}"""))));
+        handle.PostFollowUpdate
+            (
+             scope, new SessionFollowEventUpdate
+                 (
+                  new SessionWireEventView
+                      (
+                       "turn/end", seq++, 99999, JsonElement.Parse("""{"turn":101,"reason":{"kind":"completed"}}""")
+                      )
+                 )
+            );
 
         var finalSnap = await handle.WaitForIdleDrainAsync();
         var counters = finalSnap.Counters;
@@ -129,11 +200,18 @@ public sealed class TranscriptPerfGateTests
         // 2. Active tail markdown chunks stay bounded (400-line fence split into <=16-line slices)
         var turn101MdRows = finalSnap.Rows.OfType<MarkdownBlockRow>().Where(r => r.TurnSeq == 101).ToList();
         Assert.True(turn101MdRows.Count >= 25);
-        Assert.All(turn101MdRows, row =>
-        {
-            var lineCount = row.Markdown.Split('\n').Length;
-            Assert.True(lineCount <= StreamingBlocks.MaxTailLines + 2, $"Row exceeded 16-line cap cleanly (+fence closer): {lineCount}");
-        });
+        Assert.All
+            (
+             turn101MdRows, row =>
+             {
+                 var lineCount = row.Markdown.Split('\n').Length;
+                 Assert.True
+                     (
+                      lineCount <= StreamingBlocks.MaxTailLines + 2,
+                      $"Row exceeded 16-line cap cleanly (+fence closer): {lineCount}"
+                     );
+             }
+            );
         // 3. Reused 100 settled turn prefixes without re-deriving history per live chunk
         Assert.True(counters.PrefixTurnReuseHits >= 100);
         // 4. TailChars is cumulative across the completed turn (NOT zero after turn/end!)
@@ -141,9 +219,11 @@ public sealed class TranscriptPerfGateTests
         Assert.True(counters.TailChars > 0, "Cumulative TailChars must remain non-zero after turn/end");
         Assert.True(counters.TailReparses > 0, "TailReparses must count actual block re-evaluations");
         var naiveQuadraticEstimate = 20_000_000L; // ~ (6000w * 10chars) cumulative reparse over ~1000 frames / 2
-        Assert.True(
-            counters.TailChars < naiveQuadraticEstimate / 8,
-            $"Expected sub-quadratic tail chars (< {naiveQuadraticEstimate / 8}), got {counters.TailChars}");
+        Assert.True
+            (
+             counters.TailChars < naiveQuadraticEstimate / 8,
+             $"Expected sub-quadratic tail chars (< {naiveQuadraticEstimate / 8}), got {counters.TailChars}"
+            );
         // 5. RowWrites stays bounded proportional to distinct turns + finalized slices, not chunk count
         Assert.InRange(counters.RowWrites, 100, 1000);
         // 6. History RPC was never needlessly visited during pure live streaming
@@ -162,8 +242,12 @@ public sealed class TranscriptPerfGateTests
             accumulated += chunkChars;
             naiveTailChars += accumulated;
         }
+
         const long budget = 2_500_000L;
-        Assert.True(naiveTailChars > budget, $"Expected naive quadratic reparser ({naiveTailChars}) to violate gate ({budget})");
+        Assert.True
+            (
+             naiveTailChars > budget, $"Expected naive quadratic reparser ({naiveTailChars}) to violate gate ({budget})"
+            );
     }
 
     [Fact]
@@ -174,13 +258,22 @@ public sealed class TranscriptPerfGateTests
         await using var engine = new TranscriptEngine(time);
         var handle = engine.GetOrCreateSession(scope);
 
-        handle.PostFollowUpdate(scope, new SessionFollowEventUpdate(new SessionWireEventView(
-            "turn/start", 1, 100, JsonElement.Parse("""{"turn":1}"""))));
+        handle.PostFollowUpdate
+            (
+             scope, new SessionFollowEventUpdate
+                 (
+                  new SessionWireEventView
+                      (
+                       "turn/start", 1, 100, JsonElement.Parse("""{"turn":1}""")
+                      )
+                 )
+            );
         for (var i = 0; i < 15; i++)
-        {
-            handle.PostFollowAssistantStartOrChunk(scope, i == 0 ? "start" : "chunk", "att-h", 1, i,
-                $$$"""{"type":"chunk","attemptId":"att-h","revision":1,"index":{{{i}}},"chunk":{"type":"text-delta","text":"hi "}}""");
-        }
+            handle.PostFollowAssistantStartOrChunk
+                (
+                 scope, i == 0 ? "start" : "chunk", "att-h", 1, i,
+                 $$$"""{"type":"chunk","attemptId":"att-h","revision":1,"index":{{{i}}},"chunk":{"type":"text-delta","text":"hi "}}"""
+                );
 
         // Wait for pump to drain WITHOUT any UI subscribers -> SkippedWhileHidden > 0, Publishes == 0
         var hiddenSnap = await handle.WaitForIdleDrainAsync();
@@ -199,20 +292,27 @@ public sealed class TranscriptPerfGateTests
 
 internal static class TranscriptTestExtensions
 {
-    public static void PostFollowAssistantStartOrChunk(
+    public static void PostFollowAssistantStartOrChunk
+    (
         this TranscriptHandle handle,
         SessionKey scope,
         string frameType,
         string attemptId,
         long revision,
         int _,
-        string rawJson)
+        string rawJson
+    )
     {
         using var doc = JsonDocument.Parse(rawJson);
-        handle.PostFollowUpdate(scope, new SessionFollowAssistantStreamUpdate(
-            frameType,
-            attemptId,
-            revision,
-            doc.RootElement.Clone()));
+        handle.PostFollowUpdate
+            (
+             scope, new SessionFollowAssistantStreamUpdate
+                 (
+                  frameType,
+                  attemptId,
+                  revision,
+                  doc.RootElement.Clone()
+                 )
+            );
     }
 }

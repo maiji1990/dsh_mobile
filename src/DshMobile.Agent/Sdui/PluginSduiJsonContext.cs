@@ -1,16 +1,22 @@
+#region
+
 using System.Text.Json;
 using System.Text.Json.Serialization;
+
+#endregion
 
 namespace DshMobile.Agent.Sdui;
 
 /// <summary>
-/// 插件 SDUI 文档的源生成 JSON 上下文（Slice 1B）。
-/// 反射序列化在 TrimMode=full / AOT 下不可用，因此全部读写只经本上下文完成。
+///     插件 SDUI 文档的源生成 JSON 上下文（Slice 1B）。
+///     反射序列化在 TrimMode=full / AOT 下不可用，因此全部读写只经本上下文完成。
 /// </summary>
-[JsonSourceGenerationOptions(
-    PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
-    DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-    ReadCommentHandling = JsonCommentHandling.Skip)]
+[JsonSourceGenerationOptions
+    (
+        PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+        ReadCommentHandling = JsonCommentHandling.Skip
+    )]
 [JsonSerializable(typeof(PluginSduiDocument))]
 [JsonSerializable(typeof(SduiDescribeRequest))]
 [JsonSerializable(typeof(SduiDescribeResult))]

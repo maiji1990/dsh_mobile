@@ -1,69 +1,60 @@
+#region
+
+using DshMobile.Core.Network;
+using DshMobile.Runtime.Updates;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
-using DshMobile.Core.Network;
-using DshMobile.Runtime.Updates;
+
+#endregion
 
 namespace DshMobile.Runtime.Tests.Network;
 
-/// <summary>Multi-source download (ADR-0040 decision 5): order, fall-through, cross-source resume, SHA blacklist and aggregation.</summary>
+/// <summary>
+///     Multi-source download (ADR-0040 decision 5): order, fall-through, cross-source resume, SHA blacklist and
+///     aggregation.
+/// </summary>
 public sealed class MirrorDownloadTests : IDisposable
 {
+    private static readonly byte[] Body = Enumerable.Range(0, 120_000).Select(i => (byte)(i * 31 % 251)).ToArray();
     private readonly TempFiles _files = new();
-
-    public void Dispose() => _files.Dispose();
 
     private RuntimeLayout Layout => _files.Layout;
 
-    private static readonly byte[] Body = Enumerable.Range(0, 120_000).Select(i => (byte)(i * 31 % 251)).ToArray();
-
-    private static ReleaseArtifact Artifact(byte[]? content = null, string? sha = null, string archive = "a.bin") => new(
-        "dsh", "0.2.2", "arm64", archive,
-        new Uri("https://github.com/o/r/releases/download/t/" + archive),
-        sha ?? Convert.ToHexStringLower(SHA256.HashData(content ?? Body)),
-        (content ?? Body).Length,
-        null, "24.x", "deepseek-ai/deepseek-harness", "t", new string('b', 40));
-
-    private static VerifiedRelease Release(ReleaseArtifact artifact) => new(
-        new ReleaseManifest(1, "preview", new DateTimeOffset(2026, 11, 16, 0, 0, 0, TimeSpan.Zero), new DateTimeOffset(2026, 12, 16, 0, 0, 0, TimeSpan.Zero), [artifact]),
-        "ed25519:0000000000000000");
-
-    private static SourceEndpoint Mirror(string id = "mirror", string host = "mirror.example.com", bool enabled = true) =>
-        new(id, id, SourceKind.GitHub, "https://" + host + "/", SourceRouteMode.PrefixProxy, Enabled: enabled);
-
-    private sealed class Chain(params SourceEndpoint[] endpoints) : ISourceChainProvider
+    public void Dispose()
     {
-        public Task<IReadOnlyList<SourceEndpoint>> GetChainAsync(SourceKind kind, CancellationToken ct) =>
-            Task.FromResult<IReadOnlyList<SourceEndpoint>>(endpoints);
+        _files.Dispose();
     }
 
-    /// <summary>Routes by host; records what was asked so assertions never touch disposed headers.</summary>
-    private sealed class Router : HttpMessageHandler
+    private static ReleaseArtifact Artifact(byte[]? content = null, string? sha = null, string archive = "a.bin")
     {
-        private readonly Dictionary<string, Func<HttpRequestMessage, HttpResponseMessage>> _routes = new(StringComparer.OrdinalIgnoreCase);
+        return new ReleaseArtifact
+            (
+             "dsh", "0.2.2", "arm64", archive,
+             new Uri("https://github.com/o/r/releases/download/t/" + archive),
+             sha ?? Convert.ToHexStringLower(SHA256.HashData(content ?? Body)),
+             (content ?? Body).Length,
+             null, "24.x", "deepseek-ai/deepseek-harness", "t", new string('b', 40)
+            );
+    }
 
-        public List<(string Host, string Method, string? Range, bool HasIfRange)> Requests { get; } = [];
+    private static VerifiedRelease Release(ReleaseArtifact artifact)
+    {
+        return new VerifiedRelease
+            (
+             new ReleaseManifest
+                 (
+                  1, "preview", new DateTimeOffset(2026, 11, 16, 0, 0, 0, TimeSpan.Zero),
+                  new DateTimeOffset(2026, 12, 16, 0, 0, 0, TimeSpan.Zero), [artifact]
+                 ),
+             "ed25519:0000000000000000"
+            );
+    }
 
-        public Router Route(string host, Func<HttpRequestMessage, HttpResponseMessage> handler)
-        {
-            _routes[host] = handler;
-            return this;
-        }
-
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
-        {
-            var host = request.RequestUri!.Host;
-            var range = request.Headers.Range?.ToString();
-            var ifRange = request.Headers.Contains("If-Range");
-            Requests.Add((host, request.Method.Method, range, ifRange));
-            if (!_routes.TryGetValue(host, out var handler))
-            {
-                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound) { RequestMessage = request });
-            }
-            var response = handler(request);
-            response.RequestMessage = request;
-            return Task.FromResult(response);
-        }
+    private static SourceEndpoint Mirror(string id = "mirror", string host = "mirror.example.com", bool enabled = true)
+    {
+        return new SourceEndpoint
+            (id, id, SourceKind.GitHub, "https://" + host + "/", SourceRouteMode.PrefixProxy, Enabled: enabled);
     }
 
     private static HttpResponseMessage Full(byte[] body, long total, HttpStatusCode status = HttpStatusCode.OK)
@@ -85,10 +76,7 @@ public sealed class MirrorDownloadTests : IDisposable
     {
         var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([]) };
         response.Content.Headers.ContentLength = length;
-        if (ranges)
-        {
-            response.Headers.AcceptRanges.Add("bytes");
-        }
+        if (ranges) response.Headers.AcceptRanges.Add("bytes");
         return response;
     }
 
@@ -106,13 +94,14 @@ public sealed class MirrorDownloadTests : IDisposable
         return new HttpResponseMessage(HttpStatusCode.OK) { Content = content };
     }
 
-    private (ArtifactDownloader D, ArtifactStore Store, HttpClient Http) Downloader(
-        Router router, ISourceChainProvider? chain = null, List<(string Id, string Reason)>? bad = null)
+    private (ArtifactDownloader D, ArtifactStore Store, HttpClient Http) Downloader
+        (Router router, ISourceChainProvider? chain = null, List<(string Id, string Reason)>? bad = null)
     {
         var store = new ArtifactStore(Layout);
         var http = new HttpClient(router);
         var markBad = bad is null ? null : new Action<string, string>((id, reason) => bad.Add((id, reason)));
-        return (new ArtifactDownloader(http, store, _ => long.MaxValue, chain, markBad) { ReadIdleTimeout = TimeSpan.FromMilliseconds(80) }, store, http);
+        return (new ArtifactDownloader(http, store, _ => long.MaxValue, chain, markBad)
+                    { ReadIdleTimeout = TimeSpan.FromMilliseconds(80) }, store, http);
     }
 
     [Fact]
@@ -136,8 +125,8 @@ public sealed class MirrorDownloadTests : IDisposable
     public async Task Chain_FallsThroughToOfficial_AndKeepsTheDiagnostic()
     {
         var router = new Router()
-            .Route("mirror.example.com", _ => new HttpResponseMessage(HttpStatusCode.BadGateway))
-            .Route("github.com", _ => Full(Body, Body.Length));
+                    .Route("mirror.example.com", _ => new HttpResponseMessage(HttpStatusCode.BadGateway))
+                    .Route("github.com", _ => Full(Body, Body.Length));
         var (d, _, http) = Downloader(router, new Chain(Mirror()));
         using (http)
         using (d)
@@ -155,8 +144,8 @@ public sealed class MirrorDownloadTests : IDisposable
     public async Task Chain_AllSourcesFail_ReturnsAggregatedCodeAndEveryDiagnostic()
     {
         var router = new Router()
-            .Route("mirror.example.com", _ => new HttpResponseMessage(HttpStatusCode.BadGateway))
-            .Route("github.com", _ => new HttpResponseMessage(HttpStatusCode.InternalServerError));
+                    .Route("mirror.example.com", _ => new HttpResponseMessage(HttpStatusCode.BadGateway))
+                    .Route("github.com", _ => new HttpResponseMessage(HttpStatusCode.InternalServerError));
         var (d, _, http) = Downloader(router, new Chain(Mirror()));
         using (http)
         using (d)
@@ -176,10 +165,13 @@ public sealed class MirrorDownloadTests : IDisposable
     public async Task Chain_ResumesAcrossSources_WhenTheNewSourceSupportsRanges()
     {
         var router = new Router()
-            .Route("mirror.example.com", _ => Failing(Body, 50_000))
-            .Route("github.com", request => request.Method == HttpMethod.Head
-                ? Head(Body.Length, ranges: true)
-                : Ranged(50_000, Body.Length, Body));
+                    .Route("mirror.example.com", _ => Failing(Body, 50_000))
+                    .Route
+                         (
+                          "github.com", request => request.Method == HttpMethod.Head
+                                                       ? Head(Body.Length, true)
+                                                       : Ranged(50_000, Body.Length, Body)
+                         );
         var (d, _, http) = Downloader(router, new Chain(Mirror()));
         using (http)
         using (d)
@@ -201,10 +193,13 @@ public sealed class MirrorDownloadTests : IDisposable
     public async Task Chain_RestartsFromZero_WhenTheNewSourceHasNoRangeSupport()
     {
         var router = new Router()
-            .Route("mirror.example.com", _ => Failing(Body, 40_000))
-            .Route("github.com", request => request.Method == HttpMethod.Head
-                ? Head(Body.Length, ranges: false)
-                : Full(Body, Body.Length));
+                    .Route("mirror.example.com", _ => Failing(Body, 40_000))
+                    .Route
+                         (
+                          "github.com", request => request.Method == HttpMethod.Head
+                                                       ? Head(Body.Length, false)
+                                                       : Full(Body, Body.Length)
+                         );
         var (d, _, http) = Downloader(router, new Chain(Mirror()));
         using (http)
         using (d)
@@ -224,8 +219,8 @@ public sealed class MirrorDownloadTests : IDisposable
     {
         var wrong = new byte[Body.Length];
         var router = new Router()
-            .Route("mirror.example.com", _ => Full(wrong, Body.Length))
-            .Route("github.com", _ => Full(Body, Body.Length));
+                    .Route("mirror.example.com", _ => Full(wrong, Body.Length))
+                    .Route("github.com", _ => Full(Body, Body.Length));
         var bad = new List<(string Id, string Reason)>();
         var (d, _, http) = Downloader(router, new Chain(Mirror()), bad);
         using (http)
@@ -246,7 +241,8 @@ public sealed class MirrorDownloadTests : IDisposable
     {
         var router = new Router().Route("github.com", _ => Full(Body, Body.Length));
         var disabled = Mirror("disabled", enabled: false);
-        var insecure = new SourceEndpoint("insecure", "insecure", SourceKind.GitHub, "http://127.0.0.1/", SourceRouteMode.PrefixProxy);
+        var insecure = new SourceEndpoint
+            ("insecure", "insecure", SourceKind.GitHub, "http://127.0.0.1/", SourceRouteMode.PrefixProxy);
         var (d, _, http) = Downloader(router, new Chain(disabled, insecure));
         using (http)
         using (d)
@@ -280,14 +276,14 @@ public sealed class MirrorDownloadTests : IDisposable
     [Fact]
     public async Task LegacyJournal_WithoutSourceId_StillResumesOnTheSameSource()
     {
-        var router = new Router().Route("github.com", request =>
-        {
-            if (request.Method == HttpMethod.Head)
-            {
-                return Head(Body.Length, ranges: true);
-            }
-            return request.Headers.Range is null ? Full(Body, Body.Length) : Ranged(30_000, Body.Length, Body);
-        });
+        var router = new Router().Route
+            (
+             "github.com", request =>
+             {
+                 if (request.Method == HttpMethod.Head) return Head(Body.Length, true);
+                 return request.Headers.Range is null ? Full(Body, Body.Length) : Ranged(30_000, Body.Length, Body);
+             }
+            );
         var a = Artifact();
         var store = new ArtifactStore(Layout);
         Directory.CreateDirectory(store.PartialDir);
@@ -309,13 +305,16 @@ public sealed class MirrorDownloadTests : IDisposable
     public async Task Chain_RequestsCarryNoCredentials()
     {
         var router = new Router()
-            .Route("mirror.example.com", _ => new HttpResponseMessage(HttpStatusCode.BadGateway))
-            .Route("github.com", request =>
-            {
-                Assert.False(request.Headers.Contains("Authorization"));
-                Assert.False(request.Headers.Contains("Cookie"));
-                return Full(Body, Body.Length);
-            });
+                    .Route("mirror.example.com", _ => new HttpResponseMessage(HttpStatusCode.BadGateway))
+                    .Route
+                         (
+                          "github.com", request =>
+                          {
+                              Assert.False(request.Headers.Contains("Authorization"));
+                              Assert.False(request.Headers.Contains("Cookie"));
+                              return Full(Body, Body.Length);
+                          }
+                         );
         var (d, _, http) = Downloader(router, new Chain(Mirror()));
         using (http)
         using (d)
@@ -325,18 +324,54 @@ public sealed class MirrorDownloadTests : IDisposable
         }
     }
 
+    private sealed class Chain(params SourceEndpoint[] endpoints) : ISourceChainProvider
+    {
+        public Task<IReadOnlyList<SourceEndpoint>> GetChainAsync(SourceKind kind, CancellationToken ct)
+        {
+            return Task.FromResult<IReadOnlyList<SourceEndpoint>>(endpoints);
+        }
+    }
+
+    /// <summary>Routes by host; records what was asked so assertions never touch disposed headers.</summary>
+    private sealed class Router : HttpMessageHandler
+    {
+        private readonly Dictionary<string, Func<HttpRequestMessage, HttpResponseMessage>> _routes = new
+            (StringComparer.OrdinalIgnoreCase);
+
+        public List<(string Host, string Method, string? Range, bool HasIfRange)> Requests { get; } = [];
+
+        public Router Route(string host, Func<HttpRequestMessage, HttpResponseMessage> handler)
+        {
+            _routes[host] = handler;
+            return this;
+        }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            var host = request.RequestUri!.Host;
+            var range = request.Headers.Range?.ToString();
+            var ifRange = request.Headers.Contains("If-Range");
+            Requests.Add((host, request.Method.Method, range, ifRange));
+            if (!_routes.TryGetValue(host, out var handler))
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound) { RequestMessage = request });
+            var response = handler(request);
+            response.RequestMessage = request;
+            return Task.FromResult(response);
+        }
+    }
+
     private sealed class FailingStream(byte[] bytes, long failAfter) : MemoryStream(bytes)
     {
         public override int Read(byte[] buffer, int offset, int count)
         {
-            if (Position >= failAfter)
-            {
-                throw new IOException("connection reset by peer");
-            }
+            if (Position >= failAfter) throw new IOException("connection reset by peer");
             return base.Read(buffer, offset, (int)Math.Min(count, failAfter - Position));
         }
 
-        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken ct) => Task.FromResult(Read(buffer, offset, count));
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken ct)
+        {
+            return Task.FromResult(Read(buffer, offset, count));
+        }
 
         public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default)
         {
@@ -354,12 +389,37 @@ public sealed class MirrorDownloadTests : IDisposable
         public override bool CanSeek => false;
         public override bool CanWrite => false;
         public override long Length => throw new NotSupportedException();
-        public override long Position { get => 0; set => throw new NotSupportedException(); }
-        public override void Flush() { }
-        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
-        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
-        public override void SetLength(long value) => throw new NotSupportedException();
-        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        public override long Position
+        {
+            get => 0;
+            set => throw new NotSupportedException();
+        }
+
+        public override void Flush()
+        {
+        }
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            throw new NotSupportedException();
+        }
+
+        public override long Seek(long offset, SeekOrigin origin)
+        {
+            throw new NotSupportedException();
+        }
+
+        public override void SetLength(long value)
+        {
+            throw new NotSupportedException();
+        }
+
+        public override void Write(byte[] buffer, int offset, int count)
+        {
+            throw new NotSupportedException();
+        }
+
         public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default)
         {
             await Task.Delay(Timeout.InfiniteTimeSpan, ct).ConfigureAwait(false);

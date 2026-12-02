@@ -1,6 +1,10 @@
+#region
+
 using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+
+#endregion
 
 namespace DshMobile.Runtime.Updates;
 
@@ -9,6 +13,7 @@ public static class UpdateErrorCodes
 {
     /// <summary>The app pins no release public key yet: nothing can be trusted, so nothing is offered.</summary>
     public const string NoTrustedKeys = "UPDATE_NO_TRUSTED_KEYS";
+
     public const string FetchFailed = "MANIFEST_FETCH_FAILED";
     public const string TooLarge = "MANIFEST_TOO_LARGE";
     public const string SignatureMissing = "MANIFEST_SIGNATURE_MISSING";
@@ -20,7 +25,10 @@ public static class UpdateErrorCodes
     public const string NotYetValid = "MANIFEST_NOT_YET_VALID";
     public const string Rollback = "MANIFEST_ROLLBACK";
 
-    /// <summary>The anti-replay record (<see cref="ReleaseAcceptanceStore"/>) cannot be read: nothing is trusted until it is repaired.</summary>
+    /// <summary>
+    ///     The anti-replay record (<see cref="ReleaseAcceptanceStore" />) cannot be read: nothing is trusted until it is
+    ///     repaired.
+    /// </summary>
     public const string StateUnreadable = "UPDATE_STATE_UNREADABLE";
 
     /// <summary>A verified manifest could not be recorded as accepted; it is not offered (its replay floor would be lost).</summary>
@@ -45,7 +53,8 @@ public static class ReleaseChannels
 }
 
 /// <summary>One downloadable artifact of a release manifest (schema 1). Optional fields are null when absent.</summary>
-public sealed record ReleaseArtifact(
+public sealed record ReleaseArtifact
+(
     string Kind,
     string Version,
     string Abi,
@@ -58,26 +67,37 @@ public sealed record ReleaseArtifact(
     string? SourceRepo,
     string? SourceTag,
     string? SourceCommit,
-    string? ProvidesNode = null);
+    string? ProvidesNode = null
+);
 
-/// <summary>A release manifest whose signature has been verified and whose content passed <see cref="ReleaseManifestParser"/>.</summary>
-public sealed record ReleaseManifest(
+/// <summary>
+///     A release manifest whose signature has been verified and whose content passed
+///     <see cref="ReleaseManifestParser" />.
+/// </summary>
+public sealed record ReleaseManifest
+(
     int Schema,
     string Channel,
     DateTimeOffset GeneratedAt,
     DateTimeOffset ExpiresAt,
-    IReadOnlyList<ReleaseArtifact> Artifacts);
+    IReadOnlyList<ReleaseArtifact> Artifacts
+);
 
-/// <summary>Thrown by the parser; the message names the offending field (shown with <see cref="UpdateErrorCodes.SchemaInvalid"/>).</summary>
+/// <summary>
+///     Thrown by the parser; the message names the offending field (shown with
+///     <see cref="UpdateErrorCodes.SchemaInvalid" />).
+/// </summary>
 public sealed class ReleaseManifestException(string message) : Exception(message);
 
 /// <summary>
-/// Strict reader for release manifest schema 1 (ADR-0022). Runs only on bytes whose signature already verified; still
-/// strict, because a signed manifest with an ambiguous meaning is a bug in the release pipeline that must not reach an
-/// installer: duplicate JSON keys, non-https or credential-bearing URLs, archive names with paths, digests that are not
-/// 64 lowercase hex, artifacts listed twice, and DSH layers without their pinned source (repo, tag, commit) are refused.
-/// Unknown properties are ignored (they are covered by the signature; a breaking change bumps <c>schema</c>).
-/// Uses <see cref="JsonDocument"/> only (trimming / AOT safe, no reflection).
+///     Strict reader for release manifest schema 1 (ADR-0022). Runs only on bytes whose signature already verified; still
+///     strict, because a signed manifest with an ambiguous meaning is a bug in the release pipeline that must not reach an
+///     installer: duplicate JSON keys, non-https or credential-bearing URLs, archive names with paths, digests that are
+///     not
+///     64 lowercase hex, artifacts listed twice, and DSH layers without their pinned source (repo, tag, commit) are
+///     refused.
+///     Unknown properties are ignored (they are covered by the signature; a breaking change bumps <c>schema</c>).
+///     Uses <see cref="JsonDocument" /> only (trimming / AOT safe, no reflection).
 /// </summary>
 public static partial class ReleaseManifestParser
 {
@@ -85,6 +105,8 @@ public static partial class ReleaseManifestParser
 
     /// <summary>Generous upper bound for one artifact (a full Debian base layer is a few hundred MB).</summary>
     public const long MaxArtifactBytes = 4L * 1024 * 1024 * 1024;
+
+    private static readonly string[] ArchiveSuffixes = [".tar.zst", ".tar.gz", ".tar", ".zip", ".apk"];
 
     [GeneratedRegex("^[0-9a-f]{64}$")]
     private static partial Regex Sha256Hex();
@@ -110,44 +132,40 @@ public static partial class ReleaseManifestParser
     [GeneratedRegex(@"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?(Z|[+\-]\d{2}:\d{2})$")]
     private static partial Regex Rfc3339();
 
-    private static readonly string[] ArchiveSuffixes = [".tar.zst", ".tar.gz", ".tar", ".zip", ".apk"];
-
     public static ReleaseManifest Parse(ReadOnlySpan<byte> utf8)
     {
         JsonDocument doc;
         try
         {
-            var reader = new Utf8JsonReader(utf8, new JsonReaderOptions { CommentHandling = JsonCommentHandling.Disallow, AllowTrailingCommas = false });
+            var reader = new Utf8JsonReader
+                (
+                 utf8,
+                 new JsonReaderOptions { CommentHandling = JsonCommentHandling.Disallow, AllowTrailingCommas = false }
+                );
             doc = JsonDocument.ParseValue(ref reader);
         }
         catch (JsonException e)
         {
             throw new ReleaseManifestException("not valid JSON: " + e.Message);
         }
+
         using (doc)
         {
             var root = doc.RootElement;
             RequireObject(root, "manifest");
-            var schema = root.TryGetProperty("schema", out var s) && s.ValueKind == JsonValueKind.Number && s.TryGetInt32(out var n) ? n : -1;
-            if (schema != Schema)
-            {
-                throw new ReleaseManifestException($"schema must be {Schema}");
-            }
+            var schema = root.TryGetProperty
+                             ("schema", out var s) && s.ValueKind == JsonValueKind.Number && s.TryGetInt32(out var n)
+                             ? n
+                             : -1;
+            if (schema != Schema) throw new ReleaseManifestException($"schema must be {Schema}");
             var channel = RequiredString(root, "channel", "manifest");
             if (channel is not (ReleaseChannels.Stable or ReleaseChannels.Preview))
-            {
                 throw new ReleaseManifestException("channel must be 'stable' or 'preview'");
-            }
             var generated = RequiredTime(root, "generatedAt");
             var expires = RequiredTime(root, "expiresAt");
-            if (expires <= generated)
-            {
-                throw new ReleaseManifestException("expiresAt must be after generatedAt");
-            }
+            if (expires <= generated) throw new ReleaseManifestException("expiresAt must be after generatedAt");
             if (!root.TryGetProperty("artifacts", out var arr) || arr.ValueKind != JsonValueKind.Array)
-            {
                 throw new ReleaseManifestException("artifacts must be an array");
-            }
             var artifacts = new List<ReleaseArtifact>();
             var seen = new HashSet<(string, string, string)>();
             var i = 0;
@@ -155,11 +173,11 @@ public static partial class ReleaseManifestParser
             {
                 var artifact = ParseArtifact(a, $"artifacts[{i++}]");
                 if (!seen.Add((artifact.Kind, artifact.Version, artifact.Abi)))
-                {
-                    throw new ReleaseManifestException($"{artifact.Kind} {artifact.Version} ({artifact.Abi}) is listed twice");
-                }
+                    throw new ReleaseManifestException
+                        ($"{artifact.Kind} {artifact.Version} ({artifact.Abi}) is listed twice");
                 artifacts.Add(artifact);
             }
+
             return new ReleaseManifest(schema, channel, generated, expires, artifacts);
         }
     }
@@ -169,66 +187,58 @@ public static partial class ReleaseManifestParser
         RequireObject(a, at);
         var kind = RequiredString(a, "kind", at);
         if (!ReleaseKinds.All.Contains(kind))
-        {
-            throw new ReleaseManifestException($"{at}.kind '{kind}' is not one of {string.Join(", ", ReleaseKinds.All)}");
-        }
+            throw new ReleaseManifestException
+                ($"{at}.kind '{kind}' is not one of {string.Join(", ", ReleaseKinds.All)}");
         var version = Matching(a, "version", at, VersionToken());
         var abi = Matching(a, "abi", at, AbiToken());
         var archive = Matching(a, "archive", at, FileName());
         if (!ArchiveSuffixes.Any(x => archive.EndsWith(x, StringComparison.Ordinal)))
-        {
-            throw new ReleaseManifestException($"{at}.archive must end with one of {string.Join(", ", ArchiveSuffixes)}");
-        }
+            throw new ReleaseManifestException
+                ($"{at}.archive must end with one of {string.Join(", ", ArchiveSuffixes)}");
         var urlText = RequiredString(a, "url", at);
         if (!Uri.TryCreate(urlText, UriKind.Absolute, out var url) || url.Scheme != Uri.UriSchemeHttps
-            || url.UserInfo.Length > 0 || url.Fragment.Length > 0 || url.Host.Length == 0)
-        {
-            throw new ReleaseManifestException($"{at}.url must be an absolute https URL without credentials or fragment");
-        }
+                                                                   || url.UserInfo.Length > 0 ||
+                                                                      url.Fragment.Length > 0 || url.Host.Length == 0)
+            throw new ReleaseManifestException
+                ($"{at}.url must be an absolute https URL without credentials or fragment");
         var sha = Matching(a, "sha256", at, Sha256Hex());
-        var size = a.TryGetProperty("size", out var z) && z.ValueKind == JsonValueKind.Number && z.TryGetInt64(out var len) ? len : 0;
+        var size = a.TryGetProperty("size", out var z) && z.ValueKind == JsonValueKind.Number && z.TryGetInt64
+                       (out var len)
+                       ? len
+                       : 0;
         if (size <= 0 || size > MaxArtifactBytes)
-        {
             throw new ReleaseManifestException($"{at}.size must be 1..{MaxArtifactBytes}");
-        }
         var minApp = Optional(a, "minAppVersion", at, VersionToken());
         var providesNode = Optional(a, "providesNode", at, VersionToken());
         if (providesNode is not null && kind != ReleaseKinds.Runtime)
-        {
             throw new ReleaseManifestException($"{at}.providesNode is only valid for runtime artifacts");
-        }
         var requiresNode = Optional(a, "requiresNode", at, Token());
         var repo = Optional(a, "sourceRepo", at, RepoSlug());
         var tag = Optional(a, "sourceTag", at, Token());
         var commit = Optional(a, "sourceCommit", at, CommitHex());
         if (kind == ReleaseKinds.Dsh && (repo is null || tag is null || commit is null))
-        {
             throw new ReleaseManifestException($"{at}: a dsh layer must pin sourceRepo, sourceTag and sourceCommit");
-        }
-        return new ReleaseArtifact(kind, version, abi, archive, url, sha, size, minApp, requiresNode, repo, tag, commit, providesNode);
+        return new ReleaseArtifact
+            (kind, version, abi, archive, url, sha, size, minApp, requiresNode, repo, tag, commit, providesNode);
     }
 
     /// <summary>Objects must not repeat a key: parsers disagree on which copy wins, and the signature covers both.</summary>
     private static void RequireObject(JsonElement e, string at)
     {
-        if (e.ValueKind != JsonValueKind.Object)
-        {
-            throw new ReleaseManifestException($"{at} must be an object");
-        }
+        if (e.ValueKind != JsonValueKind.Object) throw new ReleaseManifestException($"{at} must be an object");
         var names = new HashSet<string>(StringComparer.Ordinal);
         foreach (var p in e.EnumerateObject())
-        {
             if (!names.Add(p.Name))
-            {
                 throw new ReleaseManifestException($"{at} repeats the key '{p.Name}'");
-            }
-        }
     }
 
-    private static string RequiredString(JsonElement e, string name, string at) =>
-        e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String && v.GetString() is { Length: > 0 } s
-            ? s
-            : throw new ReleaseManifestException($"{at}.{name} must be a non-empty string");
+    private static string RequiredString(JsonElement e, string name, string at)
+    {
+        return e.TryGetProperty
+                   (name, out var v) && v.ValueKind == JsonValueKind.String && v.GetString() is { Length: > 0 } s
+                   ? s
+                   : throw new ReleaseManifestException($"{at}.{name} must be a non-empty string");
+    }
 
     private static string Matching(JsonElement e, string name, string at, Regex rule)
     {
@@ -238,10 +248,7 @@ public static partial class ReleaseManifestParser
 
     private static string? Optional(JsonElement e, string name, string at, Regex rule)
     {
-        if (!e.TryGetProperty(name, out var v) || v.ValueKind == JsonValueKind.Null)
-        {
-            return null;
-        }
+        if (!e.TryGetProperty(name, out var v) || v.ValueKind == JsonValueKind.Null) return null;
         return Matching(e, name, at, rule);
     }
 
@@ -249,8 +256,10 @@ public static partial class ReleaseManifestParser
     {
         var s = RequiredString(e, name, "manifest");
         // RFC 3339 with Z or an explicit offset; never a local time.
-        return Rfc3339().IsMatch(s) && DateTimeOffset.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.None, out var t)
-            ? t
-            : throw new ReleaseManifestException($"manifest.{name} '{s}' is not an RFC 3339 time with Z or an offset");
+        return Rfc3339().IsMatch(s) && DateTimeOffset.TryParse
+                   (s, CultureInfo.InvariantCulture, DateTimeStyles.None, out var t)
+                   ? t
+                   : throw new ReleaseManifestException
+                         ($"manifest.{name} '{s}' is not an RFC 3339 time with Z or an offset");
     }
 }

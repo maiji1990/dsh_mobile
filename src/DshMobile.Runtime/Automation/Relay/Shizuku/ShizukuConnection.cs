@@ -1,10 +1,3 @@
-// Decision rules ported from DSHBox pilot/interlock-relay-core (GPL-3.0, v1.5.1 @ 7c9d33c1f29dd2c42dde6c7e2fcdf38814f491c4):
-//   src/main/java/interlock/relay/core/exec/shizuku/ShizukuState.kt (ping / sync / requestAuthorization)
-// Registered in docs/UPSTREAMS.md.
-//
-// Security: this only decides whether to *ask*. Shizuku v11+ keeps the grant inside the Shizuku server; the user
-// confirms it in Shizuku's own dialog, `pm grant` cannot replace it, and nothing here ever answers that dialog.
-
 namespace DshMobile.Runtime.Automation.Relay.Shizuku;
 
 /// <summary>What the "connect Shizuku" action can do right now.</summary>
@@ -23,11 +16,12 @@ public enum ShizukuConnectState
     PermanentlyDenied,
 
     /// <summary>Asking shows Shizuku's own grant dialog, which the user answers.</summary>
-    CanRequest,
+    CanRequest
 }
 
 /// <summary>A probe of the Shizuku client (all false / -1 when the binder is absent).</summary>
-public sealed record ShizukuProbe(bool PreV11, bool BinderAlive, bool PermissionGranted, bool ShouldShowRationale, int Version, int Uid);
+public sealed record ShizukuProbe
+    (bool PreV11, bool BinderAlive, bool PermissionGranted, bool ShouldShowRationale, int Version, int Uid);
 
 public static class ShizukuConnection
 {
@@ -45,18 +39,9 @@ public static class ShizukuConnection
     public static ShizukuConnectState Decide(ShizukuProbe probe)
     {
         ArgumentNullException.ThrowIfNull(probe);
-        if (probe.BinderAlive && probe.PreV11)
-        {
-            return ShizukuConnectState.Unsupported;
-        }
-        if (!Alive(probe))
-        {
-            return ShizukuConnectState.NotRunning;
-        }
-        if (probe.PermissionGranted)
-        {
-            return ShizukuConnectState.Granted;
-        }
+        if (probe.BinderAlive && probe.PreV11) return ShizukuConnectState.Unsupported;
+        if (!Alive(probe)) return ShizukuConnectState.NotRunning;
+        if (probe.PermissionGranted) return ShizukuConnectState.Granted;
         return probe.ShouldShowRationale ? ShizukuConnectState.PermanentlyDenied : ShizukuConnectState.CanRequest;
     }
 }

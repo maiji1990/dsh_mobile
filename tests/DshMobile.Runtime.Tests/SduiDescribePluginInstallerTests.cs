@@ -1,28 +1,33 @@
+#region
+
 using DshMobile.Runtime.Plugins;
+
+#endregion
 
 namespace DshMobile.Runtime.Tests;
 
 /// <summary>
-/// ADR-0038 B2：Host-only <c>@dshmobile/sdui-describe</c> 运行时安装器。
-/// 覆盖文件落盘、cordis 补丁原子追加、幂等、保留既有条目与拒绝破坏非序列文件。
+///     ADR-0038 B2：Host-only <c>@dshmobile/sdui-describe</c> 运行时安装器。
+///     覆盖文件落盘、cordis 补丁原子追加、幂等、保留既有条目与拒绝破坏非序列文件。
 /// </summary>
 public sealed class SduiDescribePluginInstallerTests : IDisposable
 {
-    private readonly string _root = Path.Combine(
-        Path.GetTempPath(),
-        $"dshm-sdui-describe-{Guid.NewGuid():N}");
+    private readonly string _root = Path.Combine
+        (
+         Path.GetTempPath(),
+         $"dshm-sdui-describe-{Guid.NewGuid():N}"
+        );
 
-    private RuntimeLayout Layout => new(
-        Path.Combine(_root, "files"),
-        Path.Combine(_root, "cache"),
-        Path.Combine(_root, "native"));
+    private RuntimeLayout Layout => new
+        (
+         Path.Combine(_root, "files"),
+         Path.Combine(_root, "cache"),
+         Path.Combine(_root, "native")
+        );
 
     public void Dispose()
     {
-        if (Directory.Exists(_root))
-        {
-            Directory.Delete(_root, recursive: true);
-        }
+        if (Directory.Exists(_root)) Directory.Delete(_root, true);
     }
 
     [Fact]
@@ -37,13 +42,17 @@ public sealed class SduiDescribePluginInstallerTests : IDisposable
         Assert.Equal(RuntimeErrorCodes.Ok, result.Code);
 
         var directory = SduiDescribePluginInstaller.PackageDirectory(layout);
-        Assert.Equal(
-            Path.Combine(
-                GuestPluginService.WebProfileHostDir(layout),
-                "node_modules",
-                "@dshmobile",
-                "sdui-describe"),
-            directory);
+        Assert.Equal
+            (
+             Path.Combine
+                 (
+                  GuestPluginService.WebProfileHostDir(layout),
+                  "node_modules",
+                  "@dshmobile",
+                  "sdui-describe"
+                 ),
+             directory
+            );
         var packageJson = File.ReadAllText(Path.Combine(directory, "package.json"));
         Assert.Contains("\"name\": \"@dshmobile/sdui-describe\"", packageJson, StringComparison.Ordinal);
         Assert.DoesNotContain("\"dsh\"", packageJson, StringComparison.Ordinal); // Host-only：不得声明 client 面
@@ -56,24 +65,28 @@ public sealed class SduiDescribePluginInstallerTests : IDisposable
         Assert.Contains("registryOf", indexJs, StringComparison.Ordinal);
 
         var patch = File.ReadAllText(GuestPluginService.WebProfilePatchFile(layout));
-        Assert.Equal(
-            "- insert:\n    - id: dshmobile-sdui-describe\n      name: '@dshmobile/sdui-describe'\n      inject: [typert]\n",
-            patch);
+        Assert.Equal
+            (
+             "- insert:\n    - id: dshmobile-sdui-describe\n      name: '@dshmobile/sdui-describe'\n      inject: [typert]\n",
+             patch
+            );
     }
 
     [Fact]
     public void EnsureInstalled_IsIdempotent()
     {
         var layout = Layout;
-        Assert.Equal(
-            SduiDescribeInstallStatus.InstalledRestartRequired,
-            SduiDescribePluginInstaller.EnsureInstalled(layout).Status);
+        Assert.Equal
+            (
+             SduiDescribeInstallStatus.InstalledRestartRequired,
+             SduiDescribePluginInstaller.EnsureInstalled(layout).Status
+            );
 
         var second = SduiDescribePluginInstaller.EnsureInstalled(layout);
 
         Assert.Equal(SduiDescribeInstallStatus.UpToDate, second.Status);
         var patch = File.ReadAllText(GuestPluginService.WebProfilePatchFile(layout));
-        Assert.Equal(1, patch.Split("- insert:", StringSplitOptions.None).Length - 1);
+        Assert.Equal(1, patch.Split("- insert:").Length - 1);
     }
 
     [Fact]
@@ -82,9 +95,11 @@ public sealed class SduiDescribePluginInstallerTests : IDisposable
         var layout = Layout;
         var patchFile = GuestPluginService.WebProfilePatchFile(layout);
         Directory.CreateDirectory(Path.GetDirectoryName(patchFile)!);
-        File.WriteAllText(
-            patchFile,
-            "# user comment\n- id: existing-plugin\n  disabled: true\n- insert:\n    - id: another-plugin\n      name: 'another-plugin'\n");
+        File.WriteAllText
+            (
+             patchFile,
+             "# user comment\n- id: existing-plugin\n  disabled: true\n- insert:\n    - id: another-plugin\n      name: 'another-plugin'\n"
+            );
         var directory = SduiDescribePluginInstaller.PackageDirectory(layout);
         Directory.CreateDirectory(directory);
         File.WriteAllText(Path.Combine(directory, "index.js"), "stale");
@@ -95,7 +110,7 @@ public sealed class SduiDescribePluginInstallerTests : IDisposable
         var patch = File.ReadAllText(patchFile);
         Assert.StartsWith("# user comment\n- id: existing-plugin\n  disabled: true\n", patch, StringComparison.Ordinal);
         Assert.Contains("- id: another-plugin", patch, StringComparison.Ordinal);
-        Assert.Equal(1, patch.Split("id: dshmobile-sdui-describe", StringSplitOptions.None).Length - 1);
+        Assert.Equal(1, patch.Split("id: dshmobile-sdui-describe").Length - 1);
         Assert.NotEqual("stale", File.ReadAllText(Path.Combine(directory, "index.js")));
     }
 
@@ -106,16 +121,18 @@ public sealed class SduiDescribePluginInstallerTests : IDisposable
         var layout = Layout;
         var patchFile = GuestPluginService.WebProfilePatchFile(layout);
         Directory.CreateDirectory(Path.GetDirectoryName(patchFile)!);
-        File.WriteAllText(
-            patchFile,
-            "# user comment\n- insert:\n    - id: dshmobile-sdui-describe\n      name: '@dshmobile/sdui-describe'\n");
+        File.WriteAllText
+            (
+             patchFile,
+             "# user comment\n- insert:\n    - id: dshmobile-sdui-describe\n      name: '@dshmobile/sdui-describe'\n"
+            );
 
         var result = SduiDescribePluginInstaller.EnsureInstalled(layout);
 
         Assert.Equal(SduiDescribeInstallStatus.InstalledRestartRequired, result.Status);
         var patch = File.ReadAllText(patchFile);
         Assert.Contains("inject: [typert]", patch, StringComparison.Ordinal);
-        Assert.Equal(1, patch.Split("id: dshmobile-sdui-describe", StringSplitOptions.None).Length - 1);
+        Assert.Equal(1, patch.Split("id: dshmobile-sdui-describe").Length - 1);
         Assert.StartsWith("# user comment\n- insert:\n", patch, StringComparison.Ordinal);
 
         // 第二次必须是 no-op，避免每次启动都要求重启 DSH。
@@ -128,9 +145,11 @@ public sealed class SduiDescribePluginInstallerTests : IDisposable
         var layout = Layout;
         var patchFile = GuestPluginService.WebProfilePatchFile(layout);
         Directory.CreateDirectory(Path.GetDirectoryName(patchFile)!);
-        File.WriteAllText(
-            patchFile,
-            "- insert:\n    - id: dshmobile-sdui-describe\n      name: '@dshmobile/sdui-describe'\n      inject: [other, typert]\n");
+        File.WriteAllText
+            (
+             patchFile,
+             "- insert:\n    - id: dshmobile-sdui-describe\n      name: '@dshmobile/sdui-describe'\n      inject: [other, typert]\n"
+            );
 
         var result = SduiDescribePluginInstaller.EnsureInstalled(layout);
 
@@ -144,15 +163,19 @@ public sealed class SduiDescribePluginInstallerTests : IDisposable
     public void EnsureInstalled_PatchOnlyUpgrade_StillRequiresRestart()
     {
         var layout = Layout;
-        Assert.Equal(
-            SduiDescribeInstallStatus.InstalledRestartRequired,
-            SduiDescribePluginInstaller.EnsureInstalled(layout).Status);
+        Assert.Equal
+            (
+             SduiDescribeInstallStatus.InstalledRestartRequired,
+             SduiDescribePluginInstaller.EnsureInstalled(layout).Status
+            );
 
         // 插件文件已是期望内容，只把补丁回退成旧版（缺 inject）：仍必须要求重启 DSH 才会生效。
         var patchFile = GuestPluginService.WebProfilePatchFile(layout);
-        File.WriteAllText(
-            patchFile,
-            "- insert:\n    - id: dshmobile-sdui-describe\n      name: '@dshmobile/sdui-describe'\n");
+        File.WriteAllText
+            (
+             patchFile,
+             "- insert:\n    - id: dshmobile-sdui-describe\n      name: '@dshmobile/sdui-describe'\n"
+            );
 
         var result = SduiDescribePluginInstaller.EnsureInstalled(layout);
 
@@ -181,17 +204,23 @@ public sealed class SduiDescribePluginInstallerTests : IDisposable
     public void EmbeddedAssets_MatchRepositoryPluginSources()
     {
         var layout = Layout;
-        Assert.Equal(
-            SduiDescribeInstallStatus.InstalledRestartRequired,
-            SduiDescribePluginInstaller.EnsureInstalled(layout).Status);
+        Assert.Equal
+            (
+             SduiDescribeInstallStatus.InstalledRestartRequired,
+             SduiDescribePluginInstaller.EnsureInstalled(layout).Status
+            );
 
         var directory = SduiDescribePluginInstaller.PackageDirectory(layout);
         var repoDirectory = Repo.PathOf("runtime-bundle", "plugins", "dshmobile-sdui-describe");
-        Assert.Equal(
-            File.ReadAllText(Path.Combine(repoDirectory, "package.json")),
-            File.ReadAllText(Path.Combine(directory, "package.json")));
-        Assert.Equal(
-            File.ReadAllText(Path.Combine(repoDirectory, "index.js")),
-            File.ReadAllText(Path.Combine(directory, "index.js")));
+        Assert.Equal
+            (
+             File.ReadAllText(Path.Combine(repoDirectory, "package.json")),
+             File.ReadAllText(Path.Combine(directory, "package.json"))
+            );
+        Assert.Equal
+            (
+             File.ReadAllText(Path.Combine(repoDirectory, "index.js")),
+             File.ReadAllText(Path.Combine(directory, "index.js"))
+            );
     }
 }

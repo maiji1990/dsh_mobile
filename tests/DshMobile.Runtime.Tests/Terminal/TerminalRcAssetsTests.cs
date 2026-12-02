@@ -1,12 +1,18 @@
-using System.Diagnostics;
+#region
+
 using DshMobile.Runtime.Terminal;
+using System.Diagnostics;
+using System.Text;
+
+#endregion
 
 namespace DshMobile.Runtime.Tests.Terminal;
 
 /// <summary>Managed terminal rc: encoding, load order, atomic replace, idempotence, symlink refusal, bash behaviour.</summary>
 public sealed class TerminalRcAssetsTests : IDisposable
 {
-    private readonly string _tempDir = Path.Combine(Path.GetTempPath(), "dsh-term-rc-tests-" + Guid.NewGuid().ToString("N"));
+    private readonly string _tempDir = Path.Combine
+        (Path.GetTempPath(), "dsh-term-rc-tests-" + Guid.NewGuid().ToString("N"));
 
     public TerminalRcAssetsTests()
     {
@@ -17,7 +23,7 @@ public sealed class TerminalRcAssetsTests : IDisposable
     {
         try
         {
-            Directory.Delete(_tempDir, recursive: true);
+            Directory.Delete(_tempDir, true);
         }
         catch (IOException)
         {
@@ -37,7 +43,7 @@ public sealed class TerminalRcAssetsTests : IDisposable
         Assert.False(bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF);
         Assert.DoesNotContain((byte)'\r', bytes);
 
-        var text = System.Text.Encoding.UTF8.GetString(bytes);
+        var text = Encoding.UTF8.GetString(bytes);
         var profileIdx = text.IndexOf("/etc/profile", StringComparison.Ordinal);
         var bashrcIdx = text.IndexOf("/etc/bash.bashrc", StringComparison.Ordinal);
         var ps1Idx = text.IndexOf("PS1=", StringComparison.Ordinal);
@@ -152,10 +158,7 @@ public sealed class TerminalRcAssetsTests : IDisposable
     [Fact]
     public void StagedRc_PassesRealBashSyntaxAndOverrideSmoke_OnLinux()
     {
-        if (!OperatingSystem.IsLinux() || !File.Exists("/bin/bash"))
-        {
-            return;
-        }
+        if (!OperatingSystem.IsLinux() || !File.Exists("/bin/bash")) return;
 
         var staged = TerminalRcAssets.Stage(_tempDir);
         Assert.True(staged.Ok);
@@ -167,9 +170,11 @@ public sealed class TerminalRcAssetsTests : IDisposable
         Directory.CreateDirectory(fakeHome);
         File.WriteAllText(Path.Combine(fakeHome, ".bashrc"), "PS1='CUSTOM> '\n");
 
-        var probe = RunBash(
-            ["--rcfile", staged.HostPath!, "-i", "-c", "printf 'ps1=%s ls=%s' \"$PS1\" \"$(alias ls)\""],
-            fakeHome);
+        var probe = RunBash
+            (
+             ["--rcfile", staged.HostPath!, "-i", "-c", "printf 'ps1=%s ls=%s' \"$PS1\" \"$(alias ls)\""],
+             fakeHome
+            );
 
         Assert.Equal(0, probe.ExitCode);
         Assert.Contains("ps1=CUSTOM> ", probe.StdOut, StringComparison.Ordinal);
@@ -179,10 +184,7 @@ public sealed class TerminalRcAssetsTests : IDisposable
     [Fact]
     public async Task StagedRc_EmitsOsc133Markers_AndPreservesExitStatus_OnLinux()
     {
-        if (!OperatingSystem.IsLinux() || !File.Exists("/bin/bash"))
-        {
-            return;
-        }
+        if (!OperatingSystem.IsLinux() || !File.Exists("/bin/bash")) return;
 
         var staged = TerminalRcAssets.Stage(_tempDir);
         Assert.True(staged.Ok);
@@ -195,7 +197,7 @@ public sealed class TerminalRcAssetsTests : IDisposable
             RedirectStandardInput = true,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
-            UseShellExecute = false,
+            UseShellExecute = false
         };
         psi.Environment["HOME"] = home;
         psi.Environment["TERM"] = "xterm-256color";
@@ -213,7 +215,7 @@ public sealed class TerminalRcAssetsTests : IDisposable
         proc.StandardInput.WriteLine("exit");
         proc.StandardInput.Close();
         proc.WaitForExit(5000);
-        var transcript = (await stdout) + (await stderr);
+        var transcript = await stdout + await stderr;
 
         Assert.Contains("\u001b]133;A", transcript, StringComparison.Ordinal);
         Assert.Contains("\u001b]133;B", transcript, StringComparison.Ordinal);
@@ -228,14 +230,11 @@ public sealed class TerminalRcAssetsTests : IDisposable
         {
             RedirectStandardOutput = true,
             RedirectStandardError = true,
-            UseShellExecute = false,
+            UseShellExecute = false
         };
         psi.Environment["HOME"] = homeDir;
         psi.Environment["TERM"] = "xterm-256color";
-        foreach (var arg in args)
-        {
-            psi.ArgumentList.Add(arg);
-        }
+        foreach (var arg in args) psi.ArgumentList.Add(arg);
 
         using var proc = Process.Start(psi)!;
         var stdout = proc.StandardOutput.ReadToEnd();

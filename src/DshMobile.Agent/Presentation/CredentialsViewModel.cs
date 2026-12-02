@@ -1,26 +1,34 @@
+#region
+
 using DshMobile.Agent.Domain;
 using DshMobile.Agent.Protocol;
+
+#endregion
 
 namespace DshMobile.Agent.Presentation;
 
 /// <summary>单条凭据状态视图（只含脱敏展示，绝不携带明文密钥，N-05-01）。</summary>
-public sealed record CredentialEntryView(
+public sealed record CredentialEntryView
+(
     string Ref,
     string DisplayName,
     bool Configured,
     string? Source,
     bool Writable,
     string? Masked,
-    bool IsDefaultPrimary);
+    bool IsDefaultPrimary
+);
 
 /// <summary>原生凭据与 Provider 配置页的不可变状态快照（N-05-01）。</summary>
-public sealed record CredentialsUiState(
+public sealed record CredentialsUiState
+(
     bool IsLoading,
     bool IsSaving,
     bool CanManageCredentials,
     IReadOnlyList<CredentialEntryView> Entries,
     string? FailureCode,
-    string? StatusKey)
+    string? StatusKey
+)
 {
     public bool HasAnyConfigured => Entries.Any(e => e.Configured);
 }
@@ -34,8 +42,8 @@ public interface ICredentialActions
 }
 
 /// <summary>
-/// 纯托管凭据配置 ViewModel（N-05-01）：严格经官方 <see cref="ICredentialGateway"/> 查询与写入，
-/// 不回显明文、不写日志、不落入恢复态。
+///     纯托管凭据配置 ViewModel（N-05-01）：严格经官方 <see cref="ICredentialGateway" /> 查询与写入，
+///     不回显明文、不写日志、不落入恢复态。
 /// </summary>
 public sealed class CredentialsViewModel : ICredentialActions, IAsyncDisposable
 {
@@ -47,31 +55,34 @@ public sealed class CredentialsViewModel : ICredentialActions, IAsyncDisposable
         "OPENAI_API_KEY",
         "ANTHROPIC_API_KEY",
         "GEMINI_API_KEY",
-        "OPENROUTER_API_KEY",
+        "OPENROUTER_API_KEY"
     ];
 
-    private readonly IDshGateway _gateway;
-    private readonly string? _customRefsPath;
-    private readonly Lock _stateLock = new();
-    private readonly SemaphoreSlim _opGate = new(1, 1);
     private readonly HashSet<string> _customRefs = new(StringComparer.Ordinal);
     private readonly List<string> _customRefsOrder = [];
+    private readonly string? _customRefsPath;
+
+    private readonly IDshGateway _gateway;
+    private readonly SemaphoreSlim _opGate = new(1, 1);
+    private readonly Lock _stateLock = new();
+    private int _disposed;
 
     private CredentialsUiState _state;
-    private int _disposed;
 
     public CredentialsViewModel(IDshGateway gateway, string? customRefsPath = null)
     {
         _gateway = gateway ?? throw new ArgumentNullException(nameof(gateway));
         _customRefsPath = string.IsNullOrWhiteSpace(customRefsPath) ? null : customRefsPath;
         LoadPersistedCustomRefs();
-        _state = new CredentialsUiState(
-            IsLoading: false,
-            IsSaving: false,
-            CanManageCredentials: gateway.Capabilities.ManageCredentials,
-            Entries: [],
-            FailureCode: null,
-            StatusKey: null);
+        _state = new CredentialsUiState
+            (
+             false,
+             false,
+             gateway.Capabilities.ManageCredentials,
+             [],
+             null,
+             null
+            );
     }
 
     public CredentialsUiState State
@@ -85,7 +96,12 @@ public sealed class CredentialsViewModel : ICredentialActions, IAsyncDisposable
         }
     }
 
-    public event Action<CredentialsUiState>? StateChanged;
+    public ValueTask DisposeAsync()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return ValueTask.CompletedTask;
+        _opGate.Dispose();
+        return ValueTask.CompletedTask;
+    }
 
     public async Task RefreshAsync(CancellationToken ct = default)
     {
@@ -94,7 +110,7 @@ public sealed class CredentialsViewModel : ICredentialActions, IAsyncDisposable
         try
         {
             PublishState(s => s with { IsLoading = true, FailureCode = null });
-            await RefreshInternalAsync(statusKeyOnSuccess: null, ct).ConfigureAwait(false);
+            await RefreshInternalAsync(null, ct).ConfigureAwait(false);
         }
         finally
         {
@@ -125,12 +141,14 @@ public sealed class CredentialsViewModel : ICredentialActions, IAsyncDisposable
             var capsOutcome = await EnsureCredentialCapabilityAsync(ct).ConfigureAwait(false);
             if (!capsOutcome.IsOk)
             {
-                PublishState(s => s with
-                {
-                    IsSaving = false,
-                    CanManageCredentials = false,
-                    FailureCode = capsOutcome.Error!.DiagnosticKey ?? capsOutcome.Error.Code.ToString(),
-                });
+                PublishState
+                    (s => s with
+                     {
+                         IsSaving = false,
+                         CanManageCredentials = false,
+                         FailureCode = capsOutcome.Error!.DiagnosticKey ?? capsOutcome.Error.Code.ToString()
+                     }
+                    );
                 return;
             }
 
@@ -138,17 +156,19 @@ public sealed class CredentialsViewModel : ICredentialActions, IAsyncDisposable
             var setOutcome = await _gateway.SetCredentialAsync(trimmedRef, secret, ct).ConfigureAwait(false);
             if (!setOutcome.IsOk)
             {
-                PublishState(s => s with
-                {
-                    IsSaving = false,
-                    FailureCode = setOutcome.Error!.DiagnosticKey ?? setOutcome.Error.Code.ToString(),
-                });
+                PublishState
+                    (s => s with
+                     {
+                         IsSaving = false,
+                         FailureCode = setOutcome.Error!.DiagnosticKey ?? setOutcome.Error.Code.ToString()
+                     }
+                    );
                 return;
             }
 
             // F16：保存自定义引用成功后立即纳入已知引用清单并持久化引用名（绝不写密钥值），刷新即可查看与清除。
-            AddCustomRef(trimmedRef, persist: true);
-            await RefreshInternalAsync(statusKeyOnSuccess: "credentials.status.saved", ct).ConfigureAwait(false);
+            AddCustomRef(trimmedRef, true);
+            await RefreshInternalAsync("credentials.status.saved", ct).ConfigureAwait(false);
         }
         finally
         {
@@ -172,12 +192,14 @@ public sealed class CredentialsViewModel : ICredentialActions, IAsyncDisposable
             var capsOutcome = await EnsureCredentialCapabilityAsync(ct).ConfigureAwait(false);
             if (!capsOutcome.IsOk)
             {
-                PublishState(s => s with
-                {
-                    IsSaving = false,
-                    CanManageCredentials = false,
-                    FailureCode = capsOutcome.Error!.DiagnosticKey ?? capsOutcome.Error.Code.ToString(),
-                });
+                PublishState
+                    (s => s with
+                     {
+                         IsSaving = false,
+                         CanManageCredentials = false,
+                         FailureCode = capsOutcome.Error!.DiagnosticKey ?? capsOutcome.Error.Code.ToString()
+                     }
+                    );
                 return;
             }
 
@@ -185,15 +207,17 @@ public sealed class CredentialsViewModel : ICredentialActions, IAsyncDisposable
             var unsetOutcome = await _gateway.UnsetCredentialAsync(trimmedRef, ct).ConfigureAwait(false);
             if (!unsetOutcome.IsOk)
             {
-                PublishState(s => s with
-                {
-                    IsSaving = false,
-                    FailureCode = unsetOutcome.Error!.DiagnosticKey ?? unsetOutcome.Error.Code.ToString(),
-                });
+                PublishState
+                    (s => s with
+                     {
+                         IsSaving = false,
+                         FailureCode = unsetOutcome.Error!.DiagnosticKey ?? unsetOutcome.Error.Code.ToString()
+                     }
+                    );
                 return;
             }
 
-            await RefreshInternalAsync(statusKeyOnSuccess: "credentials.status.cleared", ct).ConfigureAwait(false);
+            await RefreshInternalAsync("credentials.status.cleared", ct).ConfigureAwait(false);
         }
         finally
         {
@@ -201,21 +225,15 @@ public sealed class CredentialsViewModel : ICredentialActions, IAsyncDisposable
         }
     }
 
+    public event Action<CredentialsUiState>? StateChanged;
+
     private async Task<Outcome<DshCapabilities>> EnsureCredentialCapabilityAsync(CancellationToken ct)
     {
-        if (_gateway.Capabilities.ManageCredentials)
-        {
-            return Outcome<DshCapabilities>.Ok(_gateway.Capabilities);
-        }
+        if (_gateway.Capabilities.ManageCredentials) return Outcome<DshCapabilities>.Ok(_gateway.Capabilities);
         var probed = await _gateway.ProbeCapabilitiesAsync(ct).ConfigureAwait(false);
-        if (!probed.IsOk)
-        {
-            return probed;
-        }
+        if (!probed.IsOk) return probed;
         if (!probed.Value!.ManageCredentials)
-        {
             return Outcome<DshCapabilities>.Fail(DshFailureCode.Unsupported, "credentials.unsupported");
-        }
         return probed;
     }
 
@@ -224,32 +242,36 @@ public sealed class CredentialsViewModel : ICredentialActions, IAsyncDisposable
         var capsOutcome = await EnsureCredentialCapabilityAsync(ct).ConfigureAwait(false);
         if (!capsOutcome.IsOk)
         {
-            PublishState(s => s with
-            {
-                IsLoading = false,
-                IsSaving = false,
-                CanManageCredentials = false,
-                FailureCode = capsOutcome.Error!.DiagnosticKey ?? capsOutcome.Error.Code.ToString(),
-            });
+            PublishState
+                (s => s with
+                 {
+                     IsLoading = false,
+                     IsSaving = false,
+                     CanManageCredentials = false,
+                     FailureCode = capsOutcome.Error!.DiagnosticKey ?? capsOutcome.Error.Code.ToString()
+                 }
+                );
             return;
         }
 
         var discoverOutcome = await _gateway.DiscoverCredentialRefsAsync(ct).ConfigureAwait(false);
         var baseRefs = discoverOutcome.IsOk && discoverOutcome.Value is { Count: > 0 }
-            ? discoverOutcome.Value
-            : FallbackRefs;
+                           ? discoverOutcome.Value
+                           : FallbackRefs;
         var mergedRefs = MergeRefsWithCustom(baseRefs);
 
         var descOutcome = await _gateway.DescribeCredentialsAsync(mergedRefs, ct).ConfigureAwait(false);
         if (!descOutcome.IsOk)
         {
-            PublishState(s => s with
-            {
-                IsLoading = false,
-                IsSaving = false,
-                CanManageCredentials = true,
-                FailureCode = descOutcome.Error!.DiagnosticKey ?? descOutcome.Error.Code.ToString(),
-            });
+            PublishState
+                (s => s with
+                 {
+                     IsLoading = false,
+                     IsSaving = false,
+                     CanManageCredentials = true,
+                     FailureCode = descOutcome.Error!.DiagnosticKey ?? descOutcome.Error.Code.ToString()
+                 }
+                );
             return;
         }
 
@@ -257,30 +279,27 @@ public sealed class CredentialsViewModel : ICredentialActions, IAsyncDisposable
         var entries = new List<CredentialEntryView>(mergedRefs.Count + map.Count);
         var added = new HashSet<string>(StringComparer.Ordinal);
         foreach (var r in mergedRefs)
-        {
             if (added.Add(r))
             {
                 map.TryGetValue(r, out var info);
                 entries.Add(ToEntryView(r, info));
             }
-        }
-        foreach (var (r, info) in map)
-        {
-            if (added.Add(r))
-            {
-                entries.Add(ToEntryView(r, info));
-            }
-        }
 
-        PublishState(s => s with
-        {
-            IsLoading = false,
-            IsSaving = false,
-            CanManageCredentials = true,
-            Entries = entries,
-            FailureCode = null,
-            StatusKey = statusKeyOnSuccess,
-        });
+        foreach (var (r, info) in map)
+            if (added.Add(r))
+                entries.Add(ToEntryView(r, info));
+
+        PublishState
+            (s => s with
+             {
+                 IsLoading = false,
+                 IsSaving = false,
+                 CanManageCredentials = true,
+                 Entries = entries,
+                 FailureCode = null,
+                 StatusKey = statusKeyOnSuccess
+             }
+            );
     }
 
     private List<string> MergeRefsWithCustom(IReadOnlyList<string> discovered)
@@ -289,60 +308,39 @@ public sealed class CredentialsViewModel : ICredentialActions, IAsyncDisposable
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var r in discovered)
         {
-            if (merged.Count >= MaxDescribeRefs)
-            {
-                break;
-            }
-            if (RemoteDshGatewayClient.IsValidCredentialRef(r) && seen.Add(r))
-            {
-                merged.Add(r);
-            }
+            if (merged.Count >= MaxDescribeRefs) break;
+            if (RemoteDshGatewayClient.IsValidCredentialRef(r) && seen.Add(r)) merged.Add(r);
         }
+
         foreach (var custom in _customRefsOrder)
         {
-            if (merged.Count >= MaxDescribeRefs)
-            {
-                break;
-            }
-            if (seen.Add(custom))
-            {
-                merged.Add(custom);
-            }
+            if (merged.Count >= MaxDescribeRefs) break;
+            if (seen.Add(custom)) merged.Add(custom);
         }
+
         return merged;
     }
 
     private void AddCustomRef(string refName, bool persist)
     {
-        if (!RemoteDshGatewayClient.IsValidCredentialRef(refName))
-        {
-            return;
-        }
+        if (!RemoteDshGatewayClient.IsValidCredentialRef(refName)) return;
         if (_customRefs.Add(refName))
         {
             _customRefsOrder.Add(refName);
-            if (persist)
-            {
-                PersistCustomRefs();
-            }
+            if (persist) PersistCustomRefs();
         }
     }
 
     private void LoadPersistedCustomRefs()
     {
-        if (_customRefsPath is null || !File.Exists(_customRefsPath))
-        {
-            return;
-        }
+        if (_customRefsPath is null || !File.Exists(_customRefsPath)) return;
         try
         {
             foreach (var line in File.ReadLines(_customRefsPath))
             {
                 var candidate = line.Trim();
                 if (RemoteDshGatewayClient.IsValidCredentialRef(candidate) && _customRefs.Add(candidate))
-                {
                     _customRefsOrder.Add(candidate);
-                }
             }
         }
         catch (IOException ex)
@@ -357,20 +355,14 @@ public sealed class CredentialsViewModel : ICredentialActions, IAsyncDisposable
 
     private void PersistCustomRefs()
     {
-        if (_customRefsPath is null)
-        {
-            return;
-        }
+        if (_customRefsPath is null) return;
         try
         {
             var dir = Path.GetDirectoryName(_customRefsPath);
-            if (!string.IsNullOrEmpty(dir))
-            {
-                Directory.CreateDirectory(dir);
-            }
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
             var tmp = $"{_customRefsPath}.{Guid.NewGuid():N}.tmp";
             File.WriteAllLines(tmp, _customRefsOrder);
-            File.Move(tmp, _customRefsPath, overwrite: true);
+            File.Move(tmp, _customRefsPath, true);
         }
         catch (IOException ex)
         {
@@ -385,22 +377,24 @@ public sealed class CredentialsViewModel : ICredentialActions, IAsyncDisposable
     private static CredentialEntryView ToEntryView(string credentialRef, CredentialStatusView? info)
     {
         var displayName = credentialRef switch
-        {
-            "DEEPSEEK_API_KEY" => "DeepSeek API Key",
-            "OPENAI_API_KEY" => "OpenAI API Key",
-            "ANTHROPIC_API_KEY" => "Anthropic API Key",
-            "GEMINI_API_KEY" => "Google Gemini API Key",
-            "OPENROUTER_API_KEY" => "OpenRouter API Key",
-            _ => credentialRef,
-        };
-        return new CredentialEntryView(
-            Ref: credentialRef,
-            DisplayName: displayName,
-            Configured: info?.Configured ?? false,
-            Source: info?.Source,
-            Writable: info?.Writable ?? true,
-            Masked: info?.Masked,
-            IsDefaultPrimary: string.Equals(credentialRef, "DEEPSEEK_API_KEY", StringComparison.Ordinal));
+                          {
+                              "DEEPSEEK_API_KEY"   => "DeepSeek API Key",
+                              "OPENAI_API_KEY"     => "OpenAI API Key",
+                              "ANTHROPIC_API_KEY"  => "Anthropic API Key",
+                              "GEMINI_API_KEY"     => "Google Gemini API Key",
+                              "OPENROUTER_API_KEY" => "OpenRouter API Key",
+                              _                    => credentialRef
+                          };
+        return new CredentialEntryView
+            (
+             credentialRef,
+             displayName,
+             info?.Configured ?? false,
+             info?.Source,
+             info?.Writable ?? true,
+             info?.Masked,
+             string.Equals(credentialRef, "DEEPSEEK_API_KEY", StringComparison.Ordinal)
+            );
     }
 
     private void PublishState(Func<CredentialsUiState, CredentialsUiState> transform)
@@ -409,22 +403,10 @@ public sealed class CredentialsViewModel : ICredentialActions, IAsyncDisposable
         lock (_stateLock)
         {
             next = transform(_state);
-            if (ReferenceEquals(next, _state) || next == _state)
-            {
-                return;
-            }
+            if (ReferenceEquals(next, _state) || next == _state) return;
             _state = next;
         }
-        StateChanged?.Invoke(next);
-    }
 
-    public ValueTask DisposeAsync()
-    {
-        if (Interlocked.Exchange(ref _disposed, 1) != 0)
-        {
-            return ValueTask.CompletedTask;
-        }
-        _opGate.Dispose();
-        return ValueTask.CompletedTask;
+        StateChanged?.Invoke(next);
     }
 }

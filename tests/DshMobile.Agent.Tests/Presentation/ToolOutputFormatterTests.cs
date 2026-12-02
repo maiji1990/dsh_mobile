@@ -1,5 +1,10 @@
-using System.Text;
+#region
+
 using DshMobile.Agent.Presentation;
+using System.Globalization;
+using System.Text;
+
+#endregion
 
 namespace DshMobile.Agent.Tests.Presentation;
 
@@ -10,15 +15,17 @@ public sealed class ToolOutputFormatterTests
     public void TryFormatStructuredJson_FormatsScalarObject_WithInlineScalarArray()
     {
         const string json = """
-            {"name":"demo","count":3,"ok":true,"missing":null,"tags":["a","b"]}
-            """;
+                            {"name":"demo","count":3,"ok":true,"missing":null,"tags":["a","b"]}
+                            """;
 
         var ok = ToolOutputFormatter.TryFormatStructuredJson("plugin.status", json, out var formatted);
 
         Assert.True(ok);
-        Assert.Equal(
-            "name: demo\ncount: 3\nok: true\nmissing: null\ntags: [a, b]",
-            formatted);
+        Assert.Equal
+            (
+             "name: demo\ncount: 3\nok: true\nmissing: null\ntags: [a, b]",
+             formatted
+            );
     }
 
     [Fact]
@@ -44,43 +51,83 @@ public sealed class ToolOutputFormatterTests
     [Fact]
     public void TryFormatStructuredJson_RejectsNestedObjectOrComplexArray()
     {
-        Assert.False(ToolOutputFormatter.TryFormatStructuredJson(
-            "plugin.tool", """{"outer":{"inner":1}}""", out _));
-        Assert.False(ToolOutputFormatter.TryFormatStructuredJson(
-            "plugin.tool", """{"items":[["nested"]]}""", out _));
-        Assert.False(ToolOutputFormatter.TryFormatStructuredJson(
-            "plugin.tool", """{"items":[{"a":1}]}""", out _));
+        Assert.False
+            (
+             ToolOutputFormatter.TryFormatStructuredJson
+                 (
+                  "plugin.tool", """{"outer":{"inner":1}}""", out _
+                 )
+            );
+        Assert.False
+            (
+             ToolOutputFormatter.TryFormatStructuredJson
+                 (
+                  "plugin.tool", """{"items":[["nested"]]}""", out _
+                 )
+            );
+        Assert.False
+            (
+             ToolOutputFormatter.TryFormatStructuredJson
+                 (
+                  "plugin.tool", """{"items":[{"a":1}]}""", out _
+                 )
+            );
     }
 
     [Fact]
     public void TryFormatStructuredJson_RejectsMultilineOverlongOrFencedStrings()
     {
-        Assert.False(ToolOutputFormatter.TryFormatStructuredJson(
-            "plugin.tool", """{"text":"line1\nline2"}""", out _));
-        Assert.False(ToolOutputFormatter.TryFormatStructuredJson(
-            "plugin.tool", $$"""{"text":"{{new string('x', 161)}}"}""", out _));
-        Assert.False(ToolOutputFormatter.TryFormatStructuredJson(
-            "plugin.tool", """{"text":"before ```code``` after"}""", out _));
+        Assert.False
+            (
+             ToolOutputFormatter.TryFormatStructuredJson
+                 (
+                  "plugin.tool", """{"text":"line1\nline2"}""", out _
+                 )
+            );
+        Assert.False
+            (
+             ToolOutputFormatter.TryFormatStructuredJson
+                 (
+                  "plugin.tool", $$"""{"text":"{{new string('x', 161)}}"}""", out _
+                 )
+            );
+        Assert.False
+            (
+             ToolOutputFormatter.TryFormatStructuredJson
+                 (
+                  "plugin.tool", """{"text":"before ```code``` after"}""", out _
+                 )
+            );
     }
 
     [Fact]
     public void TryFormatStructuredJson_RejectsInlineArrayLongerThanFourScalars()
     {
-        Assert.True(ToolOutputFormatter.TryFormatStructuredJson(
-            "plugin.tool", """{"tags":["a","b","c","d"]}""", out _));
-        Assert.False(ToolOutputFormatter.TryFormatStructuredJson(
-            "plugin.tool", """{"tags":["a","b","c","d","e"]}""", out _));
+        Assert.True
+            (
+             ToolOutputFormatter.TryFormatStructuredJson
+                 (
+                  "plugin.tool", """{"tags":["a","b","c","d"]}""", out _
+                 )
+            );
+        Assert.False
+            (
+             ToolOutputFormatter.TryFormatStructuredJson
+                 (
+                  "plugin.tool", """{"tags":["a","b","c","d","e"]}""", out _
+                 )
+            );
     }
 
     [Fact]
     public void TryFormatStructuredJson_FormatsObjectArray_PreferringReadableKeys()
     {
         const string json = """
-            [
-              {"description":"ignored","name":"alpha","status":"ok","id":7},
-              {"title":"beta","status":"warn"}
-            ]
-            """;
+                            [
+                              {"description":"ignored","name":"alpha","status":"ok","id":7},
+                              {"title":"beta","status":"warn"}
+                            ]
+                            """;
 
         var ok = ToolOutputFormatter.TryFormatStructuredJson("plugin.list", json, out var formatted);
 
@@ -103,10 +150,20 @@ public sealed class ToolOutputFormatterTests
     public void TryFormatStructuredJson_RejectsArrayWithNonObjectOrNestedItem()
     {
         Assert.False(ToolOutputFormatter.TryFormatStructuredJson("plugin.list", """["a","b"]""", out _));
-        Assert.False(ToolOutputFormatter.TryFormatStructuredJson(
-            "plugin.list", """[{"name":"a","meta":{"k":1}}]""", out _));
-        Assert.False(ToolOutputFormatter.TryFormatStructuredJson(
-            "plugin.list", """[{"name":"a","tags":["x"]}]""", out _));
+        Assert.False
+            (
+             ToolOutputFormatter.TryFormatStructuredJson
+                 (
+                  "plugin.list", """[{"name":"a","meta":{"k":1}}]""", out _
+                 )
+            );
+        Assert.False
+            (
+             ToolOutputFormatter.TryFormatStructuredJson
+                 (
+                  "plugin.list", """[{"name":"a","tags":["x"]}]""", out _
+                 )
+            );
         Assert.False(ToolOutputFormatter.TryFormatStructuredJson("plugin.list", """[{}]""", out _));
     }
 
@@ -125,16 +182,26 @@ public sealed class ToolOutputFormatterTests
     [InlineData("mcp__filesystem__read_file")]
     public void TryFormatStructuredJson_SkipsTerminalCodeAndFileTools(string toolName)
     {
-        Assert.False(ToolOutputFormatter.TryFormatStructuredJson(
-            toolName, """{"name":"demo","status":"ok"}""", out var formatted));
+        Assert.False
+            (
+             ToolOutputFormatter.TryFormatStructuredJson
+                 (
+                  toolName, """{"name":"demo","status":"ok"}""", out var formatted
+                 )
+            );
         Assert.Equal(string.Empty, formatted);
     }
 
     [Fact]
     public void TryFormatStructuredJson_FormatsOrdinaryPluginJsonTool()
     {
-        Assert.True(ToolOutputFormatter.TryFormatStructuredJson(
-            "plugin.json_status", """{"name":"demo","status":"ok"}""", out var formatted));
+        Assert.True
+            (
+             ToolOutputFormatter.TryFormatStructuredJson
+                 (
+                  "plugin.json_status", """{"name":"demo","status":"ok"}""", out var formatted
+                 )
+            );
         Assert.Equal("name: demo\nstatus: ok", formatted);
     }
 
@@ -142,16 +209,16 @@ public sealed class ToolOutputFormatterTests
     public void TryFormatStructuredJson_RedactsSecretsInObjectAndArray()
     {
         const string objectJson = """
-            {"password":"hunter2","api_key":"sk-live-abcdef123456","note":"hi"}
-            """;
+                                  {"password":"hunter2","api_key":"sk-live-abcdef123456","note":"hi"}
+                                  """;
         Assert.True(ToolOutputFormatter.TryFormatStructuredJson("plugin.tool", objectJson, out var objectText));
         Assert.DoesNotContain("hunter2", objectText, StringComparison.Ordinal);
         Assert.DoesNotContain("sk-live-abcdef123456", objectText, StringComparison.Ordinal);
         Assert.Contains("[REDACTED]", objectText, StringComparison.Ordinal);
 
         const string arrayJson = """
-            [{"name":"alpha","password":"hunter2"},{"name":"beta","token":"sk-live-abcdef123456"}]
-            """;
+                                 [{"name":"alpha","password":"hunter2"},{"name":"beta","token":"sk-live-abcdef123456"}]
+                                 """;
         Assert.True(ToolOutputFormatter.TryFormatStructuredJson("plugin.list", arrayJson, out var arrayText));
         Assert.DoesNotContain("hunter2", arrayText, StringComparison.Ordinal);
         Assert.DoesNotContain("sk-live-abcdef123456", arrayText, StringComparison.Ordinal);
@@ -186,12 +253,9 @@ public sealed class ToolOutputFormatterTests
         var builder = new StringBuilder("{");
         for (var i = 0; i < count; i++)
         {
-            if (i > 0)
-            {
-                builder.Append(',');
-            }
+            if (i > 0) builder.Append(',');
 
-            builder.Append(System.Globalization.CultureInfo.InvariantCulture, $"\"p{i}\":{i}");
+            builder.Append(CultureInfo.InvariantCulture, $"\"p{i}\":{i}");
         }
 
         return builder.Append('}').ToString();

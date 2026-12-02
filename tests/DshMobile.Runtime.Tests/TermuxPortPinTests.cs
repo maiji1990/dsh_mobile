@@ -1,15 +1,19 @@
 namespace DshMobile.Runtime.Tests;
 
 /// <summary>
-/// PR-TERM-0 (ADR-0041): the Termux port is pinned before any code lands. These literals are the contract that the
-/// first translated files must carry in their headers (upstream path + commit + Apache-2.0); a deliberate upstream bump
-/// updates the docs and this test together.
+///     PR-TERM-0 (ADR-0041): the Termux port is pinned before any code lands. These literals are the contract that the
+///     first translated files must carry in their headers (upstream path + commit + Apache-2.0); a deliberate upstream
+///     bump
+///     updates the docs and this test together.
 /// </summary>
 public sealed class TermuxPortPinTests
 {
     private const string UpstreamCommit = "5b657c6adf4304e5198951ce815fe0205dcac29c";
 
-    private static string Read(params string[] parts) => File.ReadAllText(Repo.PathOf(parts));
+    private static string Read(params string[] parts)
+    {
+        return File.ReadAllText(Repo.PathOf(parts));
+    }
 
     [Fact]
     public void Upstreams_RegisterTermuxWithCommitModulesAndLicense()
@@ -42,6 +46,7 @@ public sealed class TermuxPortPinTests
 
         var plan = Read("docs", "plan", "DSH_Mobile_原生终端移植任务清单.md");
         Assert.Contains("PR-TERM-1", plan, StringComparison.Ordinal);
-        Assert.Contains("ACCEPTANCE_TERMINAL", plan + Read("docs", "native", "ACCEPTANCE_TERMINAL.md"), StringComparison.Ordinal);
+        Assert.Contains
+            ("ACCEPTANCE_TERMINAL", plan + Read("docs", "native", "ACCEPTANCE_TERMINAL.md"), StringComparison.Ordinal);
     }
 }

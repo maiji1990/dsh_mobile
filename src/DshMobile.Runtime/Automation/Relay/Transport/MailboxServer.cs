@@ -1,20 +1,13 @@
-// Ported from DSHBox pilot/interlock-relay-core (GPL-3.0, v1.5.1 @ 7c9d33c1f29dd2c42dde6c7e2fcdf38814f491c4):
-//   src/main/java/interlock/relay/core/transport/MailboxServer.kt
-// Registered in docs/UPSTREAMS.md. Locked by tests/TestVectors/relay-mailbox.json.
-//
-// Execution model: upstream runs the loop and every resumption on one Dispatchers.IO.limitedParallelism(1) view
-// (one thread at a time, interleaving at suspension points). The port uses one ExclusiveScheduler of a
-// ConcurrentExclusiveSchedulerPair for the same guarantee: awaits inside the loop and the resumptions continue on it.
-// Arrival marks: upstream FileObserver watches MOVED_TO only. FileSystemWatcher reports an in-directory rename as
-// Renamed (marked, settle skipped); a move from another directory surfaces as Created and is not distinguishable
-// from a direct write, so it only wakes the loop and the settle window applies (the conservative side).
+#region
 
+using DshMobile.Runtime.Automation.Relay.Logging;
+using DshMobile.Runtime.Automation.Relay.Storage;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Threading.Channels;
-using DshMobile.Runtime.Automation.Relay.Logging;
-using DshMobile.Runtime.Automation.Relay.Storage;
+
+#endregion
 
 namespace DshMobile.Runtime.Automation.Relay.Transport;
 
@@ -28,16 +21,22 @@ public abstract record HandlerResult
     public sealed record Parked(ParkedRequest Park) : HandlerResult;
 }
 
-/// <summary>Upstream <c>RelayRequestHandler</c>: the request passed shape checks; <paramref name="budgetMs"/> is host time left.</summary>
-public delegate Task<HandlerResult> RelayRequestHandler(RelayRequest request, long budgetMs, CancellationToken cancellationToken);
+/// <summary>
+///     Upstream <c>RelayRequestHandler</c>: the request passed shape checks; <paramref name="budgetMs" /> is host
+///     time left.
+/// </summary>
+public delegate Task<HandlerResult> RelayRequestHandler
+    (RelayRequest request, long budgetMs, CancellationToken cancellationToken);
 
 /// <summary>Upstream <c>ParkedRequest</c>: an in-memory park; nothing of it survives a process death.</summary>
-public sealed record ParkedRequest(
+public sealed record ParkedRequest
+(
     string RequestId,
     Func<CancellationToken, Task<RelayResponse>> Resume,
     long ApprovalDeadlineAtMs,
     long ExecutionDeadlineAtMs,
-    string ApprovalOwner);
+    string ApprovalOwner
+);
 
 /// <summary>Upstream <c>ParkedRequestBridge</c>.</summary>
 public interface IParkedRequestBridge
@@ -53,8 +52,8 @@ public interface IParkedRequestBridge
 /// <summary>Upstream <c>ParkedRegistry</c>: bounded, take-once.</summary>
 public sealed class ParkedRegistry(int capacity, long backstopGraceMs)
 {
-    private readonly Dictionary<string, ParkedRequest> _parks = new(StringComparer.Ordinal);
     private readonly Lock _gate = new();
+    private readonly Dictionary<string, ParkedRequest> _parks = new(StringComparer.Ordinal);
 
     public bool Register(ParkedRequest park)
     {
@@ -86,7 +85,7 @@ public sealed class ParkedRegistry(int capacity, long backstopGraceMs)
         lock (_gate)
         {
             return _parks.Values.Where(p => nowMs - p.ApprovalDeadlineAtMs >= backstopGraceMs)
-                .OrderBy(p => p.ApprovalDeadlineAtMs).Select(p => p.RequestId).ToList();
+                         .OrderBy(p => p.ApprovalDeadlineAtMs).Select(p => p.RequestId).ToList();
         }
     }
 
@@ -100,15 +99,17 @@ public sealed class ParkedRegistry(int capacity, long backstopGraceMs)
 }
 
 /// <summary>Upstream <c>MailboxServer.WorkLoopHealth</c>.</summary>
-public sealed record WorkLoopHealth(bool ChannelLive, int QueueDepth, long? OldestQueuedAgeMs, int InboxDepth, bool Stalled);
+public sealed record WorkLoopHealth
+    (bool ChannelLive, int QueueDepth, long? OldestQueuedAgeMs, int InboxDepth, bool Stalled);
 
 /// <summary>Upstream <c>MailboxServer.QueueCounts</c>.</summary>
 public readonly record struct QueueCounts(int Depth, long? OldestAgeMs);
 
 /// <summary>
-/// Upstream <c>MailboxServer</c>: consumes <c>inbox/</c>, processes serially, answers into <c>outbox/</c>. Preconditions
-/// are upstream's: one instance per inbox, ledger loaded and first sweep done before <see cref="Start"/>, Start/Stop
-/// from one thread, and a handler that shows UI marshals to the main thread itself.
+///     Upstream <c>MailboxServer</c>: consumes <c>inbox/</c>, processes serially, answers into <c>outbox/</c>.
+///     Preconditions
+///     are upstream's: one instance per inbox, ledger loaded and first sweep done before <see cref="Start" />, Start/Stop
+///     from one thread, and a handler that shows UI marshals to the main thread itself.
 /// </summary>
 public sealed class MailboxServer : IParkedRequestBridge
 {
@@ -132,38 +133,37 @@ public sealed class MailboxServer : IParkedRequestBridge
     public const long WriteReserveMs = 1_500;
     public const long ObserverRebuildMs = 30_000;
 
-    /// <summary>Field names the two phase events fill (must equal the template placeholders).</summary>
-    public static IReadOnlySet<string> CompletedFields { get; } = new HashSet<string> { "id", "state", "ms" };
-
-    public static IReadOnlySet<string> PublishedFields { get; } = new HashSet<string> { "id", "bytes" };
+    internal static readonly JsonElement JsonNull = JsonElement.Parse("null");
+    private readonly Dictionary<string, long> _admittedAt = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _arrivalMarks = new(StringComparer.Ordinal);
+    private readonly Lock _books = new();
+    private readonly Func<MailboxServer, CancellationToken, IRelayControlChannel?>? _controlFactory;
+    private readonly Dictionary<string, long> _firstSeen = new(StringComparer.Ordinal);
+    private readonly RelayRequestHandler _handler;
+    private readonly Func<bool> _isDeviceInteractive;
+    private readonly Func<long> _now;
+    private readonly Action _onMaintenance;
+    private readonly ParkedRegistry _parks = new(ParkedCapacity, ParkedBackstopGraceMs);
 
     private readonly RelayPaths _paths;
     private readonly StorageReaper _reaper;
     private readonly RunLog _runLog;
-    private readonly RelayRequestHandler _handler;
-    private readonly Func<bool> _isDeviceInteractive;
-    private readonly Action _onMaintenance;
-    private readonly Func<long> _now;
     private readonly RequestStateStore? _stateStore;
-    private readonly Func<MailboxServer, CancellationToken, IRelayControlChannel?>? _controlFactory;
 
-    private readonly TaskScheduler _work = new ConcurrentExclusiveSchedulerPair(TaskScheduler.Default, 1).ExclusiveScheduler;
-    private readonly ParkedRegistry _parks = new(ParkedCapacity, ParkedBackstopGraceMs);
-    private readonly Dictionary<string, long> _firstSeen = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, long> _admittedAt = new(StringComparer.Ordinal);
-    private readonly HashSet<string> _arrivalMarks = new(StringComparer.Ordinal);
-    private readonly Lock _books = new();
+    private readonly TaskScheduler _work = new ConcurrentExclusiveSchedulerPair(TaskScheduler.Default, 1)
+       .ExclusiveScheduler;
+
+    private IRelayControlChannel? _control;
+    private CancellationTokenSource? _cts;
+    private volatile bool _dirsOk;
+    private long _lastWorkAtMs;
+    private volatile CancellationTokenSource? _loopScope;
+    private FileSystemWatcher? _observer;
 
     private Channel<bool> _signals = NewSignals();
-    private CancellationTokenSource? _cts;
-    private volatile CancellationTokenSource? _loopScope;
-    private IRelayControlChannel? _control;
-    private FileSystemWatcher? _observer;
-    private Task? _job;
-    private long _lastWorkAtMs;
-    private volatile bool _dirsOk;
 
-    public MailboxServer(
+    public MailboxServer
+    (
         RelayPaths paths,
         StorageReaper reaper,
         RunLog runLog,
@@ -172,7 +172,8 @@ public sealed class MailboxServer : IParkedRequestBridge
         Action? onMaintenance = null,
         Func<long>? now = null,
         RequestStateStore? stateStore = null,
-        Func<MailboxServer, CancellationToken, IRelayControlChannel?>? controlFactory = null)
+        Func<MailboxServer, CancellationToken, IRelayControlChannel?>? controlFactory = null
+    )
     {
         _paths = paths;
         _reaper = reaper;
@@ -185,10 +186,15 @@ public sealed class MailboxServer : IParkedRequestBridge
         _controlFactory = controlFactory;
     }
 
-    public bool IsRunning => _job is { IsCompleted: false } && _dirsOk;
+    /// <summary>Field names the two phase events fill (must equal the template placeholders).</summary>
+    public static IReadOnlySet<string> CompletedFields { get; } = new HashSet<string> { "id", "state", "ms" };
 
-    /// <summary>The loop task (completes after <see cref="Stop"/>); null before a successful start.</summary>
-    public Task? Completion => _job;
+    public static IReadOnlySet<string> PublishedFields { get; } = new HashSet<string> { "id", "bytes" };
+
+    public bool IsRunning => Completion is { IsCompleted: false } && _dirsOk;
+
+    /// <summary>The loop task (completes after <see cref="Stop" />); null before a successful start.</summary>
+    public Task? Completion { get; private set; }
 
     private long LastWorkAtMs
     {
@@ -196,15 +202,33 @@ public sealed class MailboxServer : IParkedRequestBridge
         set => Interlocked.Exchange(ref _lastWorkAtMs, value);
     }
 
-    private static Channel<bool> NewSignals() =>
-        Channel.CreateBounded<bool>(new BoundedChannelOptions(Capacity) { FullMode = BoundedChannelFullMode.DropWrite });
+    public void ResumeParked(string requestId)
+    {
+        if (_parks.Take(requestId) is not { } park || _loopScope is not { } scope) return;
+        var token = scope.Token;
+        _ = Task.Factory.StartNew
+            (() => ResumeOneAsync(park, token), token, TaskCreationOptions.DenyChildAttach, _work).Unwrap();
+    }
+
+    public bool HasParkCapacity()
+    {
+        return _parks.Size() < ParkedCapacity;
+    }
+
+    public bool Register(ParkedRequest park)
+    {
+        return _parks.Register(park);
+    }
+
+    private static Channel<bool> NewSignals()
+    {
+        return Channel.CreateBounded<bool>
+            (new BoundedChannelOptions(Capacity) { FullMode = BoundedChannelFullMode.DropWrite });
+    }
 
     public void Start(CancellationToken outer = default)
     {
-        if (_job is { IsCompleted: false })
-        {
-            return;
-        }
+        if (Completion is { IsCompleted: false }) return;
         _paths.EnsureWritableDirs();
         if (!_paths.EnsureMailboxDirs())
         {
@@ -212,33 +236,34 @@ public sealed class MailboxServer : IParkedRequestBridge
             _runLog.Error(LogSubsystem.Storage, LogEvent.DirsUnavailable);
             return;
         }
+
         _dirsOk = true;
         // Crash recovery precedes all consumption and the control service (status must not read recovered rows as queued).
         _stateStore?.RecoverUnfinished();
         var cts = CancellationTokenSource.CreateLinkedTokenSource(outer);
         _cts = cts;
-        if (_stateStore is not null && _controlFactory is not null)
-        {
-            _control = _controlFactory(this, outer);
-        }
+        if (_stateStore is not null && _controlFactory is not null) _control = _controlFactory(this, outer);
         _signals = NewSignals();
         _loopScope = cts;
         var token = cts.Token;
-        _job = Task.Factory.StartNew(async () =>
-        {
-            _runLog.Info(LogSubsystem.Transport, LogEvent.ChannelStarted);
-            try
-            {
-                await LoopAsync(token);
-            }
-            catch (OperationCanceledException) when (token.IsCancellationRequested)
-            {
-            }
-            finally
-            {
-                StopWatching();
-            }
-        }, token, TaskCreationOptions.DenyChildAttach, _work).Unwrap();
+        Completion = Task.Factory.StartNew
+            (
+             async () =>
+             {
+                 _runLog.Info(LogSubsystem.Transport, LogEvent.ChannelStarted);
+                 try
+                 {
+                     await LoopAsync(token);
+                 }
+                 catch (OperationCanceledException) when (token.IsCancellationRequested)
+                 {
+                 }
+                 finally
+                 {
+                     StopWatching();
+                 }
+             }, token, TaskCreationOptions.DenyChildAttach, _work
+            ).Unwrap();
     }
 
     public void Stop()
@@ -247,7 +272,7 @@ public sealed class MailboxServer : IParkedRequestBridge
         _control = null;
         _cts?.Cancel();
         _cts = null;
-        _job = null;
+        Completion = null;
         _loopScope = null;
         _parks.Clear();
         _runLog.Info(LogSubsystem.Transport, LogEvent.ChannelStopped);
@@ -265,6 +290,7 @@ public sealed class MailboxServer : IParkedRequestBridge
                 {
                     _arrivalMarks.Add(e.Name ?? "");
                 }
+
                 _signals.Writer.TryWrite(true);
             };
             w.Created += (_, _) => _signals.Writer.TryWrite(true);
@@ -273,7 +299,11 @@ public sealed class MailboxServer : IParkedRequestBridge
         }
         catch (Exception cause)
         {
-            _runLog.Warn(LogSubsystem.Transport, LogEvent.ChannelDegraded, ("where", "startWatching"), ("cause", cause.GetType().Name));
+            _runLog.Warn
+                (
+                 LogSubsystem.Transport, LogEvent.ChannelDegraded, ("where", "startWatching"),
+                 ("cause", cause.GetType().Name)
+                );
         }
     }
 
@@ -291,10 +321,8 @@ public sealed class MailboxServer : IParkedRequestBridge
             _runLog.Warn(LogSubsystem.Transport, LogEvent.ChannelDegraded, ("dirs", healthy ? "true" : "false"));
             _dirsOk = healthy;
         }
-        if (!healthy || now - lastRebuild < ObserverRebuildMs)
-        {
-            return lastRebuild;
-        }
+
+        if (!healthy || now - lastRebuild < ObserverRebuildMs) return lastRebuild;
         RestartWatching();
         return now;
     }
@@ -312,23 +340,19 @@ public sealed class MailboxServer : IParkedRequestBridge
                 await Task.Delay(TimeSpan.FromMilliseconds(IdlePollMs), ct);
                 continue;
             }
+
             var waitMs = _isDeviceInteractive() ? PollIntervalMs() : IdlePollMs;
             await WaitSignalAsync(waitMs, ct);
             await DrainAsync(ct);
-            foreach (var id in _parks.Expired(_now()))
-            {
-                ResumeParked(id);
-            }
+            foreach (var id in _parks.Expired(_now())) ResumeParked(id);
             var after = _now();
             if (after - lastMaintenance >= MaintenanceIntervalMs)
             {
                 lastMaintenance = after;
                 Guarded("maintenance", _onMaintenance);
-                if (_stateStore is { } store)
-                {
-                    Guarded("state-purge", () => store.PurgeExpired(_now()));
-                }
+                if (_stateStore is { } store) Guarded("state-purge", () => store.PurgeExpired(_now()));
             }
+
             if (after - lastSweep >= SweepIntervalMs)
             {
                 lastSweep = after;
@@ -345,7 +369,8 @@ public sealed class MailboxServer : IParkedRequestBridge
         }
         catch (Exception cause)
         {
-            _runLog.Warn(LogSubsystem.Transport, LogEvent.ChannelDegraded, ("where", where), ("cause", cause.GetType().Name));
+            _runLog.Warn
+                (LogSubsystem.Transport, LogEvent.ChannelDegraded, ("where", where), ("cause", cause.GetType().Name));
         }
     }
 
@@ -362,7 +387,10 @@ public sealed class MailboxServer : IParkedRequestBridge
         }
     }
 
-    private long PollIntervalMs() => _now() - LastWorkAtMs < HotWindowMs ? HotPollMs : IdlePollMs;
+    private long PollIntervalMs()
+    {
+        return _now() - LastWorkAtMs < HotWindowMs ? HotPollMs : IdlePollMs;
+    }
 
     private static List<string>? ListFileNames(string dir)
     {
@@ -378,49 +406,47 @@ public sealed class MailboxServer : IParkedRequestBridge
 
     private async Task DrainAsync(CancellationToken ct)
     {
-        if (ListFileNames(_paths.InboxDir) is not { } all)
-        {
-            return;
-        }
+        if (ListFileNames(_paths.InboxDir) is not { } all) return;
         AnswerMalformedNames(all.Where(n => !RelayEnvelope.IsRequestFileName(n) && !IsIncomingPartName(n)).ToList());
         var pendingNames = all.Where(RelayEnvelope.IsRequestFileName).ToList();
         IReadOnlyList<string> ordered;
         lock (_books)
         {
-            foreach (var name in pendingNames)
-            {
-                _firstSeen.TryAdd(name, _now());
-            }
-            ordered = OrderPending(pendingNames.Select(n => (n, _firstSeen.TryGetValue(n, out var t) ? t : (long?)null)).ToList());
+            foreach (var name in pendingNames) _firstSeen.TryAdd(name, _now());
+            ordered = OrderPending
+                (pendingNames.Select(n => (n, _firstSeen.TryGetValue(n, out var t) ? t : (long?)null)).ToList());
         }
+
         var victims = EvictionVictims(ordered, MaxPendingFiles);
-        IReadOnlyList<string> queue = ordered;
+        var queue = ordered;
         if (victims.Count > 0)
         {
             queue = ordered.Take(ordered.Count - victims.Count).ToList();
             var counts = Counts(pendingNames, ListFileNames(_paths.ProcessingDir) ?? []);
-            _runLog.Warn(LogSubsystem.Transport, LogEvent.MailboxBackpressure,
-                ("pending", pendingNames.Count.ToString(CultureInfo.InvariantCulture)), ("evicted", victims.Count.ToString(CultureInfo.InvariantCulture)),
-                ("queueDepth", counts.Depth.ToString(CultureInfo.InvariantCulture)), ("oldestAgeMs", (counts.OldestAgeMs ?? 0L).ToString(CultureInfo.InvariantCulture)));
-            var reason = $"retryAfterMs={RetryAfterMs} queueDepth={counts.Depth} oldestAgeMs={counts.OldestAgeMs ?? 0L}";
-            foreach (var name in victims)
-            {
-                RejectAtSource(name, RelayError.QueueFull, reason);
-            }
+            _runLog.Warn
+                (
+                 LogSubsystem.Transport, LogEvent.MailboxBackpressure,
+                 ("pending", pendingNames.Count.ToString(CultureInfo.InvariantCulture)),
+                 ("evicted", victims.Count.ToString(CultureInfo.InvariantCulture)),
+                 ("queueDepth", counts.Depth.ToString(CultureInfo.InvariantCulture)),
+                 ("oldestAgeMs", (counts.OldestAgeMs ?? 0L).ToString(CultureInfo.InvariantCulture))
+                );
+            var reason =
+                $"retryAfterMs={RetryAfterMs} queueDepth={counts.Depth} oldestAgeMs={counts.OldestAgeMs ?? 0L}";
+            foreach (var name in victims) RejectAtSource(name, RelayError.QueueFull, reason);
         }
+
         var settling = false;
         var handled = 0;
         foreach (var name in queue)
         {
-            if (ct.IsCancellationRequested)
-            {
-                return;
-            }
+            if (ct.IsCancellationRequested) return;
             if (handled >= MaxPerRound)
             {
                 LastWorkAtMs = _now();
                 break;
             }
+
             handled++;
             var source = Path.Combine(_paths.InboxDir, name);
             bool settle;
@@ -431,6 +457,7 @@ public sealed class MailboxServer : IParkedRequestBridge
                     seenAt = _now();
                     _firstSeen[name] = seenAt;
                 }
+
                 settle = NeedsSettle(seenAt, _now(), _arrivalMarks.Contains(name));
                 if (!settle)
                 {
@@ -438,65 +465,69 @@ public sealed class MailboxServer : IParkedRequestBridge
                     _arrivalMarks.Remove(name);
                 }
             }
+
             if (settle)
             {
                 settling = true;
                 continue;
             }
+
             var working = Path.Combine(_paths.ProcessingDir, name);
             var id = RequestId(name);
             if (_stateStore is { } store && ClaimBlockedByInFlight(store.Get(id), _now(), File.Exists(working)))
             {
-                _runLog.Warn(LogSubsystem.Transport, LogEvent.RequestDropped, ("file", name), ("cause", "duplicate id still in flight"));
+                _runLog.Warn
+                    (
+                     LogSubsystem.Transport, LogEvent.RequestDropped, ("file", name),
+                     ("cause", "duplicate id still in flight")
+                    );
                 LastWorkAtMs = _now();
-                WriteResponse(Failure(id, RelayError.InternalError, _now(),
-                    "a request with this id is already in flight; wait for it to settle " +
-                    "and resubmit to get the recorded outcome, or use a fresh id"));
+                WriteResponse
+                    (
+                     Failure
+                         (
+                          id, RelayError.InternalError, _now(),
+                          "a request with this id is already in flight; wait for it to settle " +
+                          "and resubmit to get the recorded outcome, or use a fresh id"
+                         )
+                    );
                 if (!StorageReaper.TryDelete(source))
-                {
-                    _runLog.Warn(LogSubsystem.Transport, LogEvent.RequestDropped, ("file", name), ("cause", "conflict delete"));
-                }
+                    _runLog.Warn
+                        (LogSubsystem.Transport, LogEvent.RequestDropped, ("file", name), ("cause", "conflict delete"));
                 continue;
             }
+
             if (File.Exists(working) && !StorageReaper.TryDelete(working))
             {
-                _runLog.Warn(LogSubsystem.Transport, LogEvent.RequestDropped, ("file", name), ("cause", "stale target"));
+                _runLog.Warn
+                    (LogSubsystem.Transport, LogEvent.RequestDropped, ("file", name), ("cause", "stale target"));
                 continue;
             }
-            if (!TryRename(source, working))
-            {
-                continue;
-            }
+
+            if (!TryRename(source, working)) continue;
             _reaper.NoteProcessing(name);
             lock (_books)
             {
                 _admittedAt[name] = _now();
             }
+
             LastWorkAtMs = _now();
             var acceptedAt = LastWorkAtMs;
             _runLog.Info(LogSubsystem.Transport, LogEvent.CallAccepted, ("id", id));
             var parked = false;
             try
             {
-                if (!await AwaitCallSlotAsync(working, acceptedAt, ct))
-                {
-                    continue;
-                }
+                if (!await AwaitCallSlotAsync(working, acceptedAt, ct)) continue;
                 try
                 {
                     parked = await ProcessAsync(working, acceptedAt, ct);
                 }
                 finally
                 {
-                    if (!parked)
-                    {
-                        _reaper.EndCall();
-                    }
+                    if (!parked) _reaper.EndCall();
                 }
-                if (!parked)
-                {
-                    LogSettled(acceptedAt);
-                }
+
+                if (!parked) LogSettled(acceptedAt);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
@@ -519,31 +550,25 @@ public sealed class MailboxServer : IParkedRequestBridge
                 }
             }
         }
+
         var remainingInbox = (ListFileNames(_paths.InboxDir) ?? []).ToHashSet(StringComparer.Ordinal);
         var remainingProcessing = (ListFileNames(_paths.ProcessingDir) ?? []).ToHashSet(StringComparer.Ordinal);
         lock (_books)
         {
-            foreach (var k in _firstSeen.Keys.Where(k => !remainingInbox.Contains(k)).ToList())
-            {
-                _firstSeen.Remove(k);
-            }
+            foreach (var k in _firstSeen.Keys.Where(k => !remainingInbox.Contains(k)).ToList()) _firstSeen.Remove(k);
             _arrivalMarks.IntersectWith(remainingInbox);
             foreach (var k in _admittedAt.Keys.Where(k => !remainingProcessing.Contains(k)).ToList())
-            {
                 _admittedAt.Remove(k);
-            }
         }
-        if (settling)
-        {
-            LastWorkAtMs = _now();
-        }
+
+        if (settling) LastWorkAtMs = _now();
     }
 
     private static bool TryRename(string source, string target)
     {
         try
         {
-            File.Move(source, target, overwrite: true);
+            File.Move(source, target, true);
             return true;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -558,13 +583,14 @@ public sealed class MailboxServer : IParkedRequestBridge
         foreach (var name in rejected.Take(MaxMalformedPerRound))
         {
             var id = MalformedNameId(name);
-            _runLog.Warn(LogSubsystem.Transport, LogEvent.RequestDropped, ("id", id),
-                ("detail", "malformed request file name " + Take(name, 80)));
+            _runLog.Warn
+                (
+                 LogSubsystem.Transport, LogEvent.RequestDropped, ("id", id),
+                 ("detail", "malformed request file name " + Take(name, 80))
+                );
             var reply = Failure(id, RelayError.TransportMalformed, _now());
             if (!_reaper.WriteTextAtomic(Path.Combine(_paths.OutboxDir, name), RelayEncoding.Encode(reply)))
-            {
                 WriteResponse(reply);
-            }
             StorageReaper.TryDelete(Path.Combine(_paths.InboxDir, name));
         }
     }
@@ -572,14 +598,8 @@ public sealed class MailboxServer : IParkedRequestBridge
     private void RejectAtSource(string name, RelayError error, string reason)
     {
         var working = Path.Combine(_paths.ProcessingDir, name);
-        if (File.Exists(working) && !StorageReaper.TryDelete(working))
-        {
-            return;
-        }
-        if (!TryRename(Path.Combine(_paths.InboxDir, name), working))
-        {
-            return;
-        }
+        if (File.Exists(working) && !StorageReaper.TryDelete(working)) return;
+        if (!TryRename(Path.Combine(_paths.InboxDir, name), working)) return;
         var reply = Failure(RequestId(name), error, _now(), reason);
         SettleStateful(reply);
         WriteResponse(reply);
@@ -591,33 +611,45 @@ public sealed class MailboxServer : IParkedRequestBridge
         }
     }
 
-    private static string RequestId(string fileName) =>
-        fileName.EndsWith(RelayEnvelope.JsonSuffix, StringComparison.Ordinal) ? fileName[..^RelayEnvelope.JsonSuffix.Length] : fileName;
+    private static string RequestId(string fileName)
+    {
+        return fileName.EndsWith
+                   (RelayEnvelope.JsonSuffix, StringComparison.Ordinal)
+                   ? fileName[..^RelayEnvelope.JsonSuffix.Length]
+                   : fileName;
+    }
 
     private long? AdmittedSince(string id)
     {
         lock (_books)
         {
             return _admittedAt.TryGetValue(id + RelayEnvelope.JsonSuffix, out var a) ? a
-                : _admittedAt.TryGetValue(id, out var b) ? b : null;
+                   : _admittedAt.TryGetValue(id, out var b) ? b : null;
         }
     }
 
-    private long ElapsedSinceAdmitted(string id) => AdmittedSince(id) is { } admitted ? Math.Max(0L, _now() - admitted) : 0L;
+    private long ElapsedSinceAdmitted(string id)
+    {
+        return AdmittedSince(id) is { } admitted ? Math.Max(0L, _now() - admitted) : 0L;
+    }
 
-    private void LogSettled(long acceptedAt) =>
-        _runLog.Info(LogSubsystem.Transport, LogEvent.CallSettled, ("ms", (_now() - acceptedAt).ToString(CultureInfo.InvariantCulture)));
+    private void LogSettled(long acceptedAt)
+    {
+        _runLog.Info
+            (
+             LogSubsystem.Transport, LogEvent.CallSettled,
+             ("ms", (_now() - acceptedAt).ToString(CultureInfo.InvariantCulture))
+            );
+    }
 
     private async Task<bool> AwaitCallSlotAsync(string working, long acceptedAt, CancellationToken ct)
     {
         for (var i = 0; i < CallSlotAttempts; i++)
         {
-            if (_reaper.BeginCall())
-            {
-                return true;
-            }
+            if (_reaper.BeginCall()) return true;
             await Task.Delay(TimeSpan.FromMilliseconds(CallSlotRetryMs), ct);
         }
+
         var name = Path.GetFileName(working);
         _runLog.Warn(LogSubsystem.Transport, LogEvent.CallDeferred, ("id", name), ("cause", "sweep busy"));
         var reply = Failure(RequestId(name), RelayError.QueueFull, acceptedAt, QueueFullReason());
@@ -634,10 +666,7 @@ public sealed class MailboxServer : IParkedRequestBridge
         var name = Path.GetFileName(working);
         var id = RequestId(name);
         var store = _stateStore;
-        if (store?.Get(id) is not null)
-        {
-            store.MarkAdmitted(id);
-        }
+        if (store?.Get(id) is not null) store.MarkAdmitted(id);
         var length = FileLength(working);
         if (length > RelayEnvelope.MaxRequestBytes)
         {
@@ -645,9 +674,14 @@ public sealed class MailboxServer : IParkedRequestBridge
             SettleStateful(reply);
             WriteResponse(reply);
             StorageReaper.TryDelete(working);
-            _runLog.Error(LogSubsystem.Transport, LogEvent.RequestTooLarge, ("bytes", length.ToString(CultureInfo.InvariantCulture)));
+            _runLog.Error
+                (
+                 LogSubsystem.Transport, LogEvent.RequestTooLarge,
+                 ("bytes", length.ToString(CultureInfo.InvariantCulture))
+                );
             return false;
         }
+
         string text;
         try
         {
@@ -660,6 +694,7 @@ public sealed class MailboxServer : IParkedRequestBridge
             SettleStateful(Failure(id, RelayError.TransportMalformed, acceptedAt, "unreadable"));
             return false;
         }
+
         var decoded = RelayEnvelope.DecodeRequest(text, name);
         if (decoded is RelayDecodeResult.Rejected rejected)
         {
@@ -670,6 +705,7 @@ public sealed class MailboxServer : IParkedRequestBridge
             WriteResponse(reply);
             return false;
         }
+
         var request = ((RelayDecodeResult.Valid)decoded).Request;
         var budget = Budget(request.TimeoutMs, _now() - acceptedAt);
         HandlerResult result;
@@ -698,21 +734,17 @@ public sealed class MailboxServer : IParkedRequestBridge
                 result = new HandlerResult.Done(Failure(id, RelayError.InternalError, acceptedAt, t.GetType().Name));
             }
         }
+
         switch (result)
         {
             case HandlerResult.Done done:
                 SettleStateful(done.Response);
                 if (!WriteResponse(done.Response))
-                {
                     _runLog.Error(LogSubsystem.Transport, LogEvent.ResponseWriteFailed, ("id", request.Id));
-                }
                 StorageReaper.TryDelete(working);
                 return false;
             case HandlerResult.Parked:
-                if (store?.Get(id) is not null)
-                {
-                    store.MarkWaiting(id, relayUser: true);
-                }
+                if (store?.Get(id) is not null) store.MarkWaiting(id, true);
                 _reaper.EndCall();
                 _runLog.Warn(LogSubsystem.Transport, LogEvent.CallDeferred, ("id", id), ("cause", "awaiting_approval"));
                 return true;
@@ -733,34 +765,14 @@ public sealed class MailboxServer : IParkedRequestBridge
         }
     }
 
-    public void ResumeParked(string requestId)
-    {
-        if (_parks.Take(requestId) is not { } park || _loopScope is not { } scope)
-        {
-            return;
-        }
-        var token = scope.Token;
-        _ = Task.Factory.StartNew(() => ResumeOneAsync(park, token), token, TaskCreationOptions.DenyChildAttach, _work).Unwrap();
-    }
-
-    public bool HasParkCapacity() => _parks.Size() < ParkedCapacity;
-
-    public bool Register(ParkedRequest park) => _parks.Register(park);
-
     private async Task ResumeOneAsync(ParkedRequest park, CancellationToken ct)
     {
-        if (_loopScope is null)
-        {
-            return;
-        }
+        if (_loopScope is null) return;
         var working = Path.Combine(_paths.ProcessingDir, park.RequestId + RelayEnvelope.JsonSuffix);
         var acceptedAt = AdmittedSince(park.RequestId);
         try
         {
-            if (!await AwaitResumeSlotAsync(park, acceptedAt, ct))
-            {
-                return;
-            }
+            if (!await AwaitResumeSlotAsync(park, acceptedAt, ct)) return;
             try
             {
                 FinishParked(working, await ComputeResumedResponseAsync(park, acceptedAt, ct), acceptedAt);
@@ -776,10 +788,18 @@ public sealed class MailboxServer : IParkedRequestBridge
         }
         catch (Exception t)
         {
-            _runLog.Error(LogSubsystem.Transport, LogEvent.CallFailed, ("id", Path.GetFileName(working)), ("type", t.GetType().Name));
+            _runLog.Error
+                (
+                 LogSubsystem.Transport, LogEvent.CallFailed, ("id", Path.GetFileName(working)),
+                 ("type", t.GetType().Name)
+                );
             try
             {
-                FinishParked(working, Failure(park.RequestId, RelayError.InternalError, acceptedAt ?? _now(), t.GetType().Name), acceptedAt);
+                FinishParked
+                    (
+                     working, Failure(park.RequestId, RelayError.InternalError, acceptedAt ?? _now(), t.GetType().Name),
+                     acceptedAt
+                    );
             }
             catch (Exception)
             {
@@ -801,25 +821,22 @@ public sealed class MailboxServer : IParkedRequestBridge
     {
         for (var i = 0; i < CallSlotAttempts; i++)
         {
-            if (_reaper.BeginCall())
-            {
-                return true;
-            }
+            if (_reaper.BeginCall()) return true;
             await Task.Delay(TimeSpan.FromMilliseconds(CallSlotRetryMs), ct);
         }
-        _runLog.Warn(LogSubsystem.Transport, LogEvent.CallDeferred, ("id", park.RequestId), ("cause", "resume slot busy"));
+
+        _runLog.Warn
+            (LogSubsystem.Transport, LogEvent.CallDeferred, ("id", park.RequestId), ("cause", "resume slot busy"));
         var reply = Failure(park.RequestId, RelayError.QueueFull, acceptedAt ?? _now(), QueueFullReason());
         FinishParked(Path.Combine(_paths.ProcessingDir, park.RequestId + RelayEnvelope.JsonSuffix), reply, acceptedAt);
         return false;
     }
 
-    private async Task<RelayResponse> ComputeResumedResponseAsync(ParkedRequest park, long? acceptedAt, CancellationToken ct)
+    private async Task<RelayResponse> ComputeResumedResponseAsync
+        (ParkedRequest park, long? acceptedAt, CancellationToken ct)
     {
         var remaining = park.ExecutionDeadlineAtMs - _now();
-        if (remaining <= 0)
-        {
-            return Failure(park.RequestId, RelayError.TransportTimeout, acceptedAt ?? _now());
-        }
+        if (remaining <= 0) return Failure(park.RequestId, RelayError.TransportTimeout, acceptedAt ?? _now());
         using var call = CancellationTokenSource.CreateLinkedTokenSource(ct);
         try
         {
@@ -836,33 +853,33 @@ public sealed class MailboxServer : IParkedRequestBridge
     {
         SettleStateful(response);
         if (!WriteResponse(response))
-        {
             _runLog.Error(LogSubsystem.Transport, LogEvent.ResponseWriteFailed, ("id", response.Id));
-        }
         if (File.Exists(working) && !StorageReaper.TryDelete(working))
-        {
-            _runLog.Warn(LogSubsystem.Transport, LogEvent.RequestDropped, ("file", Path.GetFileName(working)), ("cause", "settle delete"));
-        }
+            _runLog.Warn
+                (
+                 LogSubsystem.Transport, LogEvent.RequestDropped, ("file", Path.GetFileName(working)),
+                 ("cause", "settle delete")
+                );
         LogSettled(acceptedAt ?? _now());
     }
 
     /// <summary>Upstream <c>settleStateful</c>: terminal state first, then the control frame that tells the same story.</summary>
     private void SettleStateful(RelayResponse response)
     {
-        if (_stateStore is not { } store || store.Get(response.Id) is null)
-        {
-            return;
-        }
+        if (_stateStore is not { } store || store.Get(response.Id) is null) return;
         var encoded = RelayEncoding.Encode(response);
         var phase = TerminalPhaseOf(response);
         var recorded = store.RecordTerminal(response.Id, phase, encoded);
-        _runLog.Info(LogSubsystem.Transport, LogEvent.RequestCompleted, ("id", response.Id),
-            ("state", (recorded?.Phase ?? RequestPhase.Unknown).Wire()), ("ms", ElapsedSinceAdmitted(response.Id).ToString(CultureInfo.InvariantCulture)));
+        _runLog.Info
+            (
+             LogSubsystem.Transport, LogEvent.RequestCompleted, ("id", response.Id),
+             ("state", (recorded?.Phase ?? RequestPhase.Unknown).Wire()),
+             ("ms", ElapsedSinceAdmitted(response.Id).ToString(CultureInfo.InvariantCulture))
+            );
         var frame = TerminalFrame(response.Id, response.Ok, recorded);
-        if (!_reaper.WriteTextAtomic(Path.Combine(_paths.ControlOutboxDir, response.Id + RelayEnvelope.JsonSuffix), frame))
-        {
+        if (!_reaper.WriteTextAtomic
+                (Path.Combine(_paths.ControlOutboxDir, response.Id + RelayEnvelope.JsonSuffix), frame))
             _runLog.Error(LogSubsystem.Transport, LogEvent.ResponseWriteFailed, ("id", response.Id));
-        }
     }
 
     private string QueueFullReason()
@@ -890,6 +907,7 @@ public sealed class MailboxServer : IParkedRequestBridge
         {
             counts = QueueCountsOf(inbox, processing, _firstSeen, _admittedAt, stamp);
         }
+
         var stalled = inbox.Count > 0 && stamp - LastWorkAtMs >= HotWindowMs;
         return new WorkLoopHealth(!stalled, counts.Depth, counts.OldestAgeMs, inbox.Count, stalled);
     }
@@ -897,80 +915,102 @@ public sealed class MailboxServer : IParkedRequestBridge
     private bool WriteResponse(RelayResponse response)
     {
         var target = Path.Combine(_paths.OutboxDir, response.Id + RelayEnvelope.JsonSuffix);
-        if (File.Exists(target))
-        {
+        if (File.Exists
+                (target))
             _runLog.Warn(LogSubsystem.Transport, LogEvent.ResponseOverwritten, ("id", response.Id));
-        }
         var encoded = RelayEncoding.Encode(response);
         if (encoded.Length > RelayEnvelope.MaxResponseChars)
         {
             _runLog.Warn(LogSubsystem.Transport, LogEvent.ResponseTooLarge, ("id", response.Id));
             var shrunk = RelayEncoding.Encode(Shrunk(response));
-            if (!_reaper.WriteTextAtomic(target, shrunk))
-            {
-                return false;
-            }
+            if (!_reaper.WriteTextAtomic(target, shrunk)) return false;
             LogResponsePublished(response.Id, shrunk);
             return true;
         }
-        if (!_reaper.WriteTextAtomic(target, encoded))
-        {
-            return false;
-        }
+
+        if (!_reaper.WriteTextAtomic(target, encoded)) return false;
         LogResponsePublished(response.Id, encoded);
         return true;
     }
 
-    private void LogResponsePublished(string id, string writtenBody) =>
-        _runLog.Info(LogSubsystem.Transport, LogEvent.ResponsePublished, ("id", id), ("bytes", Encoding.UTF8.GetByteCount(writtenBody).ToString(CultureInfo.InvariantCulture)));
+    private void LogResponsePublished(string id, string writtenBody)
+    {
+        _runLog.Info
+            (
+             LogSubsystem.Transport, LogEvent.ResponsePublished, ("id", id),
+             ("bytes", Encoding.UTF8.GetByteCount(writtenBody).ToString(CultureInfo.InvariantCulture))
+            );
+    }
 
-    private RelayResponse Failure(string id, RelayError error, long startedAt, string? reason = null) =>
-        RelayResponse.Failure(id, error, _now() - startedAt, reason);
+    private RelayResponse Failure(string id, RelayError error, long startedAt, string? reason = null)
+    {
+        return RelayResponse.Failure(id, error, _now() - startedAt, reason);
+    }
 
     // ---- pure functions (upstream companion) ----
 
     /// <summary>Upstream <c>writeResponse</c> oversize branch: same timing, no data/artifacts, REQUEST_TOO_LARGE.</summary>
-    public static RelayResponse Shrunk(RelayResponse response) => response with
+    public static RelayResponse Shrunk(RelayResponse response)
     {
-        Ok = false,
-        Data = null,
-        Artifacts = [],
-        Reason = $"response exceeds {RelayEnvelope.MaxResponseChars} chars",
-        Error = RelayError.RequestTooLarge,
-    };
+        return response with
+        {
+            Ok = false,
+            Data = null,
+            Artifacts = [],
+            Reason = $"response exceeds {RelayEnvelope.MaxResponseChars} chars",
+            Error = RelayError.RequestTooLarge
+        };
+    }
 
     /// <summary>Upstream <c>settleStateful</c> phase rule.</summary>
-    public static RequestPhase TerminalPhaseOf(RelayResponse response) =>
-        response.Ok ? RequestPhase.Succeeded
-        : response.Error == RelayError.GateCancelled ? RequestPhase.Cancelled
-        : RequestPhase.Failed;
+    public static RequestPhase TerminalPhaseOf(RelayResponse response)
+    {
+        return response.Ok ? RequestPhase.Succeeded
+               : response.Error == RelayError.GateCancelled ? RequestPhase.Cancelled
+               : RequestPhase.Failed;
+    }
 
     /// <summary>Upstream <c>process</c> budget: ttl minus time since claim minus a proportional write reserve.</summary>
-    public static long Budget(long timeoutMs, long sinceAcceptedMs) => timeoutMs - sinceAcceptedMs - Math.Min(WriteReserveMs, timeoutMs / 4);
+    public static long Budget(long timeoutMs, long sinceAcceptedMs)
+    {
+        return timeoutMs - sinceAcceptedMs - Math.Min(WriteReserveMs, timeoutMs / 4);
+    }
 
     /// <summary>Upstream <c>answerMalformedNames</c> id: <c>[A-Za-z0-9_-]</c> else '_', first 64, else "unnamed".</summary>
     public static string MalformedNameId(string fileName)
     {
-        var stem = fileName.EndsWith(RelayEnvelope.JsonSuffix, StringComparison.Ordinal) ? fileName[..^RelayEnvelope.JsonSuffix.Length] : fileName;
+        var stem = fileName.EndsWith
+                       (RelayEnvelope.JsonSuffix, StringComparison.Ordinal)
+                       ? fileName[..^RelayEnvelope.JsonSuffix.Length]
+                       : fileName;
         var sb = new StringBuilder(stem.Length);
         foreach (var c in stem)
-        {
             sb.Append(c is >= 'A' and <= 'Z' or >= 'a' and <= 'z' or >= '0' and <= '9' or '_' or '-' ? c : '_');
-        }
         var id = Take(sb.ToString(), 64);
         return id.Length == 0 ? "unnamed" : id;
     }
 
-    private static string Take(string s, int n) => s.Length <= n ? s : s[..n];
+    private static string Take(string s, int n)
+    {
+        return s.Length <= n ? s : s[..n];
+    }
 
-    public static IReadOnlyList<string> OrderPending(IReadOnlyList<(string Name, long? SeenAt)> entries) =>
-        entries.OrderBy(e => e.SeenAt is null).ThenBy(e => e.SeenAt ?? long.MaxValue).ThenBy(e => e.Name, StringComparer.Ordinal)
-            .Select(e => e.Name).ToList();
+    public static IReadOnlyList<string> OrderPending(IReadOnlyList<(string Name, long? SeenAt)> entries)
+    {
+        return entries.OrderBy(e => e.SeenAt is null).ThenBy(e => e.SeenAt ?? long.MaxValue).ThenBy
+                           (e => e.Name, StringComparer.Ordinal)
+                      .Select(e => e.Name).ToList();
+    }
 
-    public static IReadOnlyList<string> EvictionVictims(IReadOnlyList<string> orderedNames, int capacity) =>
-        orderedNames.Count <= capacity ? [] : orderedNames.Skip(capacity).ToList();
+    public static IReadOnlyList<string> EvictionVictims(IReadOnlyList<string> orderedNames, int capacity)
+    {
+        return orderedNames.Count <= capacity ? [] : orderedNames.Skip(capacity).ToList();
+    }
 
-    public static bool NeedsSettle(long seenAtMs, long nowMs, bool arrivedByRename) => !arrivedByRename && nowMs - seenAtMs < SettleMs;
+    public static bool NeedsSettle(long seenAtMs, long nowMs, bool arrivedByRename)
+    {
+        return !arrivedByRename && nowMs - seenAtMs < SettleMs;
+    }
 
     /// <summary>Upstream <c>terminalFramePayload</c>, in libcore key order.</summary>
     public static IReadOnlyList<KeyValuePair<string, object?>> TerminalFramePayload(string id, RequestState? recorded)
@@ -978,31 +1018,28 @@ public sealed class MailboxServer : IParkedRequestBridge
         var payload = new List<KeyValuePair<string, object?>>
         {
             new("state", (recorded?.Phase ?? RequestPhase.Unknown).Wire()),
-            new("targetId", id),
+            new("targetId", id)
         };
         if (recorded is null)
-        {
-            payload.Add(new("cause", "E_INTERNAL/terminal state not persisted; outcome unknown"));
-        }
+            payload.Add
+                (
+                 new KeyValuePair<string, object?>("cause", "E_INTERNAL/terminal state not persisted; outcome unknown")
+                );
         else
-        {
-            payload.Add(new("result", ResultObjectOrNull(recorded.ResultJson)));
-        }
+            payload.Add(new KeyValuePair<string, object?>("result", ResultObjectOrNull(recorded.ResultJson)));
         return payload;
     }
 
     /// <summary>The control frame <c>settleStateful</c> writes to <c>control-outbox/&lt;id&gt;.json</c>.</summary>
-    public static string TerminalFrame(string id, bool responseOk, RequestState? recorded) =>
-        RelayEncoding.EncodeControl(id, "submit", responseOk && recorded is not null, TerminalFramePayload(id, recorded));
-
-    internal static readonly JsonElement JsonNull = JsonElement.Parse("null");
+    public static string TerminalFrame(string id, bool responseOk, RequestState? recorded)
+    {
+        return RelayEncoding.EncodeControl
+            (id, "submit", responseOk && recorded is not null, TerminalFramePayload(id, recorded));
+    }
 
     internal static JsonElement ResultObjectOrNull(string? resultJson)
     {
-        if (resultJson is null)
-        {
-            return JsonNull;
-        }
+        if (resultJson is null) return JsonNull;
         try
         {
             using var doc = JsonDocument.Parse(resultJson);
@@ -1014,37 +1051,47 @@ public sealed class MailboxServer : IParkedRequestBridge
         }
     }
 
-    public static bool ClaimBlockedByInFlight(RequestState? existing, long nowMs, bool processingFileExists) =>
-        processingFileExists
-        || (existing is not null && !existing.IsTerminal && existing.Phase != RequestPhase.Queued
-            && !RequestStateStore.NonTerminalRecordExpired(existing, nowMs));
+    public static bool ClaimBlockedByInFlight(RequestState? existing, long nowMs, bool processingFileExists)
+    {
+        return processingFileExists
+            || (existing is not null && !existing.IsTerminal && existing.Phase != RequestPhase.Queued
+             && !RequestStateStore.NonTerminalRecordExpired(existing, nowMs));
+    }
 
-    public static bool IsIncomingPartName(string name) =>
-        name.StartsWith('.') || name.EndsWith(PartSuffix, StringComparison.Ordinal) || name.EndsWith(TempSuffix, StringComparison.Ordinal);
+    public static bool IsIncomingPartName(string name)
+    {
+        return name.StartsWith('.') || name.EndsWith(PartSuffix, StringComparison.Ordinal) || name.EndsWith
+                   (TempSuffix, StringComparison.Ordinal);
+    }
 
-    public static QueueCounts QueueCountsOf(
+    public static QueueCounts QueueCountsOf
+    (
         IReadOnlyCollection<string> inbox,
         IReadOnlyCollection<string> processing,
         IReadOnlyDictionary<string, long> seenAt,
         IReadOnlyDictionary<string, long> admittedAt,
-        long nowMs)
+        long nowMs
+    )
     {
         long? oldest = null;
         foreach (var name in inbox.Concat(processing))
         {
             long? stamp = seenAt.TryGetValue(name, out var s)
-                ? admittedAt.TryGetValue(name, out var a) ? Math.Min(s, a) : s
-                : admittedAt.TryGetValue(name, out var a2) ? a2 : null;
-            if (stamp is { } t && (oldest is null || t < oldest))
-            {
-                oldest = t;
-            }
+                              ? admittedAt.TryGetValue(name, out var a) ? Math.Min(s, a) : s
+                              : admittedAt.TryGetValue(name, out var a2)
+                                  ? a2
+                                  : null;
+            if (stamp is { } t && (oldest is null || t < oldest)) oldest = t;
         }
+
         return new QueueCounts(inbox.Count + processing.Count, oldest is { } o ? Math.Max(0L, nowMs - o) : null);
     }
 }
 
-/// <summary>The control channel the mailbox starts alongside itself when a state store is wired (upstream <c>ControlChannelServer</c>).</summary>
+/// <summary>
+///     The control channel the mailbox starts alongside itself when a state store is wired (upstream
+///     <c>ControlChannelServer</c>).
+/// </summary>
 public interface IRelayControlChannel
 {
     void Halt();

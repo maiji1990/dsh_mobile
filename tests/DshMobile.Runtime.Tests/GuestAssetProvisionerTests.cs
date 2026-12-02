@@ -1,28 +1,94 @@
-using System.Formats.Tar;
-using System.Security.Cryptography;
-using System.Text.RegularExpressions;
+#region
+
 using DshMobile.Core.Contracts;
 using DshMobile.Runtime.Automation;
 using DshMobile.Runtime.Guest;
 using DshMobile.Runtime.Hosting;
 using DshMobile.Runtime.Layers;
+using System.Formats.Tar;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
+
+#endregion
 
 namespace DshMobile.Runtime.Tests;
 
 /// <summary>
-/// The guest host files C# stages itself (legacy <c>provisionGuestAssets</c>), the C# profile probe, the runtime facts that
-/// replace the legacy <c>runtime.status</c>, and the layered rollback.
+///     The guest host files C# stages itself (legacy <c>provisionGuestAssets</c>), the C# profile probe, the runtime facts
+///     that
+///     replace the legacy <c>runtime.status</c>, and the layered rollback.
 /// </summary>
 public sealed partial class GuestAssetProvisionerTests : IDisposable
 {
+    private const string DshShim = """
+                                   #!/bin/sh
+                                   # DSH Mobile: `dsh` = the app-managed DSH layer's official CLI (same version and profiles as the WebUI).
+                                   # The hard-link shim is required: DSH publishes files with link(), which Android's data partition refuses.
+                                   # Note: `dsh web` would start a second web server and collide with the app's port 3080.
+                                   [ -n "$DSH_HOME" ] || DSH_HOME=/root/projects/.dsh
+                                   export DSH_HOME
+                                   BIN="${DSH_BIN:-/opt/dshapp/runtime/node_modules/@deepseek-ai/dsh/lib/bin.js}"
+                                   SHIM=""
+                                   [ -f /opt/dshmobile/link-shim.mjs ] && SHIM="--import /opt/dshmobile/link-shim.mjs"
+                                   exec /usr/local/bin/node --expose-internals $SHIM "$BIN" "$@"
+                                   """;
+
+    private const string PnpmShim = """
+                                    #!/bin/sh
+                                    # DSH Mobile: use the pinned pnpm package from the APK cache.
+                                    PNPM="/opt/dshmobile-cache/corepack/v1/pnpm/11.1.2/bin/pnpm.mjs"
+                                    if [ ! -f "$PNPM" ]; then
+                                      printf '%s\n' 'dshmobile: bundled pnpm entry point is missing' >&2
+                                      exit 127
+                                    fi
+                                    STORE=""
+                                    if [ -f ./.modules.yaml ]; then
+                                      RECORDED=$(sed -n 's/.*"storeDir"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' ./.modules.yaml 2>/dev/null | head -n 1)
+                                      if [ -z "$RECORDED" ]; then
+                                        RECORDED=$(sed -n 's/^storeDir:[[:space:]]*//p' ./.modules.yaml 2>/dev/null | head -n 1)
+                                      fi
+                                      if [ -n "$RECORDED" ] && [ -d "$RECORDED" ]; then
+                                        case "$RECORDED" in
+                                          */v[0-9]*) STORE=${RECORDED%/*} ;;
+                                          *) STORE="$RECORDED" ;;
+                                        esac
+                                      fi
+                                    fi
+                                    if [ -z "$STORE" ]; then
+                                      if [ -d /opt/dshmobile-cache ]; then
+                                        STORE=/opt/dshmobile-cache/pnpm-store
+                                      else
+                                        STORE=/root/projects/.dsh/pnpm-store
+                                      fi
+                                    fi
+                                    export pnpm_config_store_dir="$STORE"
+                                    export pnpm_config_package_import_method=copy
+                                    mkdir -p "$STORE" 2>/dev/null || true
+                                    exec /usr/local/bin/node "$PNPM" "$@"
+                                    """;
+
+    private static readonly byte[] Shim = "export const shim = 1;\n"u8.ToArray();
+    private static readonly byte[] ShimSo = [0x7F, (byte)'E', (byte)'L', (byte)'F', 1, 2, 3];
+
+    // ------------------------------------------------------------------ pinned wrapper text
+
+    /// <summary>
+    ///     The dsh wrapper matches the former bridge at 128c2ea (ADR-0018). The pnpm wrapper retains the bridge's
+    ///     store selection and copy mode, with the pinned pnpm entry point run directly by Node.
+    /// </summary>
+    private static readonly Dictionary<string, string> ExpectedShims = new()
+    {
+        // Raw literals take the checkout's line endings (CRLF on a Windows `* text=auto` checkout); the wrappers are LF.
+        ["dsh"] = DshShim.ReplaceLineEndings("\n") + "\n",
+        ["pnpm"] = PnpmShim.ReplaceLineEndings("\n") + "\n"
+    };
+
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "dshm-guestassets-" + Guid.NewGuid().ToString("N"));
 
     public void Dispose()
     {
-        if (Directory.Exists(_dir))
-        {
-            Directory.Delete(_dir, recursive: true);
-        }
+        if (Directory.Exists(_dir)) Directory.Delete(_dir, true);
     }
 
     private RuntimeLayout Layout(string? nativeLib = null)
@@ -32,39 +98,39 @@ public sealed partial class GuestAssetProvisionerTests : IDisposable
         return new RuntimeLayout(files, null, nativeLib ?? Path.Combine(_dir, "nolib"));
     }
 
-    private sealed class FakeAssets(Dictionary<string, byte[]> files) : IBundledAssets
-    {
-        public IReadOnlyList<string> List(string dir) =>
-            files.Keys.Where(k => k.StartsWith(dir + "/", StringComparison.Ordinal)).Select(k => k[(dir.Length + 1)..]).ToList();
-
-        public Stream Open(string path) => files.TryGetValue(path, out var b) ? new MemoryStream(b) : throw new FileNotFoundException(path);
-    }
-
-    private static readonly byte[] Shim = "export const shim = 1;\n"u8.ToArray();
-    private static readonly byte[] ShimSo = [0x7F, (byte)'E', (byte)'L', (byte)'F', 1, 2, 3];
-
     /// <summary>APK assets with a pnpm cache fixture and its checksum sidecar.</summary>
     private static FakeAssets Assets(string? sha = null)
     {
         using var stream = new MemoryStream();
-        using (var writer = new TarWriter(stream, TarEntryFormat.Ustar, leaveOpen: true))
+        using (var writer = new TarWriter(stream, TarEntryFormat.Ustar, true))
         {
             using var entryPoint = new MemoryStream("export {};\n"u8.ToArray());
-            writer.WriteEntry(new UstarTarEntry(TarEntryType.RegularFile, GuestToolchain.PnpmEntryPoint)
-            {
-                DataStream = entryPoint,
-                ModificationTime = DateTimeOffset.UnixEpoch,
-            });
+            writer.WriteEntry
+                (
+                 new UstarTarEntry(TarEntryType.RegularFile, GuestToolchain.PnpmEntryPoint)
+                 {
+                     DataStream = entryPoint,
+                     ModificationTime = DateTimeOffset.UnixEpoch
+                 }
+                );
         }
+
         var tar = stream.ToArray();
-        return new FakeAssets(new Dictionary<string, byte[]>
-        {
-            [GuestAssetProvisioner.LinkShimAsset] = Shim,
-            [GuestAssetProvisioner.LinkShimSoAsset] = ShimSo,
-            [$"{GuestToolchain.AssetDir}/{GuestToolchain.CorepackAsset}"] = tar,
-            [$"{GuestToolchain.AssetDir}/{GuestToolchain.CorepackAsset}.sha256"] =
-                System.Text.Encoding.UTF8.GetBytes((sha ?? Convert.ToHexStringLower(SHA256.HashData(tar))) + "  " + GuestToolchain.CorepackAsset + "\n"),
-        });
+        return new FakeAssets
+            (
+             new Dictionary<string, byte[]>
+             {
+                 [GuestAssetProvisioner.LinkShimAsset] = Shim,
+                 [GuestAssetProvisioner.LinkShimSoAsset] = ShimSo,
+                 [$"{GuestToolchain.AssetDir}/{GuestToolchain.CorepackAsset}"] = tar,
+                 [$"{GuestToolchain.AssetDir}/{GuestToolchain.CorepackAsset}.sha256"] =
+                     Encoding.UTF8.GetBytes
+                         (
+                          (sha ?? Convert.ToHexStringLower(SHA256.HashData(tar))) + "  " +
+                          GuestToolchain.CorepackAsset + "\n"
+                         )
+             }
+            );
     }
 
     [Fact]
@@ -76,18 +142,33 @@ public sealed partial class GuestAssetProvisionerTests : IDisposable
         Assert.Equal(Shim, File.ReadAllBytes(layout.ShimFile));
         Assert.Equal(ShimSo, File.ReadAllBytes(Path.Combine(layout.ShimDir, GuestAssetProvisioner.LinkShimSoName)));
         var dshmobile = Path.Combine(layout.GuestCacheDir, "dshmobile");
-        Assert.Equal(File.ReadAllBytes(Repo.PathOf("src", "DshMobile.Runtime", "Guest", "Assets", "dsh-probe.mjs")),
-            File.ReadAllBytes(Path.Combine(dshmobile, GuestAssetProvisioner.ProbeName)));
-        Assert.Equal(File.ReadAllBytes(Repo.PathOf("src", "DshMobile.Runtime", "Guest", "Assets", "dsh-e2e.mjs")),
-            File.ReadAllBytes(Path.Combine(dshmobile, GuestAssetProvisioner.E2eName)));
-        Assert.Equal(File.ReadAllBytes(Repo.PathOf("src", "DshMobile.Runtime", "Guest", "Assets", "startup-fs-cache-shim.mjs")),
-            File.ReadAllBytes(Path.Combine(dshmobile, GuestAssetProvisioner.StartupFsCacheShimName)));
+        Assert.Equal
+            (
+             File.ReadAllBytes(Repo.PathOf("src", "DshMobile.Runtime", "Guest", "Assets", "dsh-probe.mjs")),
+             File.ReadAllBytes(Path.Combine(dshmobile, GuestAssetProvisioner.ProbeName))
+            );
+        Assert.Equal
+            (
+             File.ReadAllBytes(Repo.PathOf("src", "DshMobile.Runtime", "Guest", "Assets", "dsh-e2e.mjs")),
+             File.ReadAllBytes(Path.Combine(dshmobile, GuestAssetProvisioner.E2eName))
+            );
+        Assert.Equal
+            (
+             File.ReadAllBytes(Repo.PathOf("src", "DshMobile.Runtime", "Guest", "Assets", "startup-fs-cache-shim.mjs")),
+             File.ReadAllBytes(Path.Combine(dshmobile, GuestAssetProvisioner.StartupFsCacheShimName))
+            );
         var trimPatchBytes = File.ReadAllBytes(Path.Combine(dshmobile, GuestAssetProvisioner.WebTrimPatchName));
-        Assert.Equal(File.ReadAllBytes(Repo.PathOf("src", "DshMobile.Runtime", "Guest", "Assets", "dsh-web-trim-patch.yml")),
-            trimPatchBytes);
+        Assert.Equal
+            (
+             File.ReadAllBytes(Repo.PathOf("src", "DshMobile.Runtime", "Guest", "Assets", "dsh-web-trim-patch.yml")),
+             trimPatchBytes
+            );
         // 突破口 C：hmr/otel/session-telemetry-otel 三个禁用项改变内容，钉值随之更新。
-        Assert.Equal("a1bc318f6e69b8c917936b833797b97701ade02ca5383146fdc902ead41046e7",
-            Convert.ToHexStringLower(SHA256.HashData(trimPatchBytes)));
+        Assert.Equal
+            (
+             "a1bc318f6e69b8c917936b833797b97701ade02ca5383146fdc902ead41046e7",
+             Convert.ToHexStringLower(SHA256.HashData(trimPatchBytes))
+            );
         Assert.True(UiFacadeAssets.Intact(layout.GuestCacheDir));
         var corepack = GuestToolchain.CorepackDir(layout);
         Assert.True(File.Exists(Path.Combine(corepack, GuestToolchain.ReadyMarker)));
@@ -138,7 +219,7 @@ public sealed partial class GuestAssetProvisionerTests : IDisposable
     public async Task Ensure_CorepackChecksumMismatch_IsAFailure_AndLeavesNoCache()
     {
         var layout = Layout();
-        var r = await GuestAssetProvisioner.EnsureAsync(layout, Assets(sha: new string('0', 64)), CancellationToken.None);
+        var r = await GuestAssetProvisioner.EnsureAsync(layout, Assets(new string('0', 64)), CancellationToken.None);
         Assert.False(r.Ok);
         Assert.Contains(r.Failures, f => f.Contains("sha256 mismatch", StringComparison.Ordinal));
         Assert.False(Directory.Exists(GuestToolchain.CorepackDir(layout)));
@@ -168,68 +249,9 @@ public sealed partial class GuestAssetProvisionerTests : IDisposable
         Assert.Equal(Path.Combine(layout.FilesDir, "guest-cache", "corepack"), GuestToolchain.CorepackDir(layout));
         Assert.Equal("/opt/dshmobile-cache/dshmobile/dsh-probe.mjs", GuestAssetProvisioner.GuestProbe);
         Assert.Equal("/opt/dshmobile-cache/dshmobile/dsh-e2e.mjs", GuestAssetProvisioner.GuestE2e);
-        Assert.Equal("/opt/dshmobile-cache/dshmobile/startup-fs-cache-shim.mjs", GuestAssetProvisioner.GuestStartupFsCacheShim);
+        Assert.Equal
+            ("/opt/dshmobile-cache/dshmobile/startup-fs-cache-shim.mjs", GuestAssetProvisioner.GuestStartupFsCacheShim);
     }
-
-    // ------------------------------------------------------------------ pinned wrapper text
-
-    /// <summary>
-    /// The dsh wrapper matches the former bridge at 128c2ea (ADR-0018). The pnpm wrapper retains the bridge's
-    /// store selection and copy mode, with the pinned pnpm entry point run directly by Node.
-    /// </summary>
-    private static readonly Dictionary<string, string> ExpectedShims = new()
-    {
-        // Raw literals take the checkout's line endings (CRLF on a Windows `* text=auto` checkout); the wrappers are LF.
-        ["dsh"] = DshShim.ReplaceLineEndings("\n") + "\n",
-        ["pnpm"] = PnpmShim.ReplaceLineEndings("\n") + "\n",
-    };
-
-    private const string DshShim = """
-#!/bin/sh
-# DSH Mobile: `dsh` = the app-managed DSH layer's official CLI (same version and profiles as the WebUI).
-# The hard-link shim is required: DSH publishes files with link(), which Android's data partition refuses.
-# Note: `dsh web` would start a second web server and collide with the app's port 3080.
-[ -n "$DSH_HOME" ] || DSH_HOME=/root/projects/.dsh
-export DSH_HOME
-BIN="${DSH_BIN:-/opt/dshapp/runtime/node_modules/@deepseek-ai/dsh/lib/bin.js}"
-SHIM=""
-[ -f /opt/dshmobile/link-shim.mjs ] && SHIM="--import /opt/dshmobile/link-shim.mjs"
-exec /usr/local/bin/node --expose-internals $SHIM "$BIN" "$@"
-""";
-
-    private const string PnpmShim = """
-#!/bin/sh
-# DSH Mobile: use the pinned pnpm package from the APK cache.
-PNPM="/opt/dshmobile-cache/corepack/v1/pnpm/11.1.2/bin/pnpm.mjs"
-if [ ! -f "$PNPM" ]; then
-  printf '%s\n' 'dshmobile: bundled pnpm entry point is missing' >&2
-  exit 127
-fi
-STORE=""
-if [ -f ./.modules.yaml ]; then
-  RECORDED=$(sed -n 's/.*"storeDir"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' ./.modules.yaml 2>/dev/null | head -n 1)
-  if [ -z "$RECORDED" ]; then
-    RECORDED=$(sed -n 's/^storeDir:[[:space:]]*//p' ./.modules.yaml 2>/dev/null | head -n 1)
-  fi
-  if [ -n "$RECORDED" ] && [ -d "$RECORDED" ]; then
-    case "$RECORDED" in
-      */v[0-9]*) STORE=${RECORDED%/*} ;;
-      *) STORE="$RECORDED" ;;
-    esac
-  fi
-fi
-if [ -z "$STORE" ]; then
-  if [ -d /opt/dshmobile-cache ]; then
-    STORE=/opt/dshmobile-cache/pnpm-store
-  else
-    STORE=/root/projects/.dsh/pnpm-store
-  fi
-fi
-export pnpm_config_store_dir="$STORE"
-export pnpm_config_package_import_method=copy
-mkdir -p "$STORE" 2>/dev/null || true
-exec /usr/local/bin/node "$PNPM" "$@"
-""";
 
     [Theory]
     [InlineData("dsh")]
@@ -238,11 +260,18 @@ exec /usr/local/bin/node "$PNPM" "$@"
     {
         var layout = Layout();
         GuestToolchain.WriteShims(layout);
-        Assert.Equal(ExpectedShims[file], (await File.ReadAllTextAsync(Path.Combine(GuestToolchain.ShimBinDir(layout), file))).Replace("\r\n", "\n", StringComparison.Ordinal));
+        Assert.Equal
+            (
+             ExpectedShims[file],
+             (await File.ReadAllTextAsync(Path.Combine(GuestToolchain.ShimBinDir(layout), file))).Replace
+                 ("\r\n", "\n", StringComparison.Ordinal)
+            );
         if (!OperatingSystem.IsWindows())
-        {
-            Assert.True(File.GetUnixFileMode(Path.Combine(GuestToolchain.ShimBinDir(layout), file)).HasFlag(UnixFileMode.OtherExecute));
-        }
+            Assert.True
+                (
+                 File.GetUnixFileMode(Path.Combine(GuestToolchain.ShimBinDir(layout), file)).HasFlag
+                     (UnixFileMode.OtherExecute)
+                );
     }
 
     /// <summary>The bridge's GuestToolchain.kt / RuntimeController.kt values at 128c2ea (pinned in PR-10).</summary>
@@ -264,17 +293,21 @@ exec /usr/local/bin/node "$PNPM" "$@"
     {
         // Legacy `node $GUEST_PROBE $profile`, built from argv with every token quoted (AGENTS.md rule 11).
         Assert.Equal("'node' '/opt/dshmobile-cache/dshmobile/dsh-probe.mjs' 'web'", DshProbe.Command("web"));
-        Assert.Equal("'node' '/opt/dshmobile-cache/dshmobile/dsh-probe.mjs' 'sdk-minimal'", DshProbe.Command("sdk-minimal"));
+        Assert.Equal
+            ("'node' '/opt/dshmobile-cache/dshmobile/dsh-probe.mjs' 'sdk-minimal'", DshProbe.Command("sdk-minimal"));
         Assert.Throws<ArgumentException>(() => DshProbe.Command("web; rm -rf /"));
     }
 
     [Fact]
     public void Probe_Parse_TakesTheLastResultLine()
     {
-        var run = new GuestProcessResult(true, 0,
-            "starting\nDSHPROBE {\"profile\":\"web\",\"status\":\"fail\",\"checks\":[]}\nnoise\n"
-            + "DSHPROBE {\"profile\":\"web\",\"status\":\"pass\",\"needsCredential\":false,\"shim\":true,\"checks\":[{\"name\":\"dump-config\",\"ok\":true,\"ms\":12,\"detail\":\"ok\"}]}\n",
-            null);
+        var run = new GuestProcessResult
+            (
+             true, 0,
+             "starting\nDSHPROBE {\"profile\":\"web\",\"status\":\"fail\",\"checks\":[]}\nnoise\n"
+           + "DSHPROBE {\"profile\":\"web\",\"status\":\"pass\",\"needsCredential\":false,\"shim\":true,\"checks\":[{\"name\":\"dump-config\",\"ok\":true,\"ms\":12,\"detail\":\"ok\"}]}\n",
+             null
+            );
         var o = DshProbe.Parse("web", run);
         Assert.Null(o.ErrorCode);
         Assert.Equal("pass", o.Result!.Status);
@@ -289,7 +322,11 @@ exec /usr/local/bin/node "$PNPM" "$@"
         Assert.Null(o.Result);
         Assert.Equal(DshProbe.NoResult, o.ErrorCode);
         Assert.Contains("Illegal instruction", o.Error, StringComparison.Ordinal);
-        Assert.Equal(DshProbe.Malformed, DshProbe.Parse("acp", new GuestProcessResult(true, 0, "DSHPROBE {not json", null)).ErrorCode);
+        Assert.Equal
+            (
+             DshProbe.Malformed,
+             DshProbe.Parse("acp", new GuestProcessResult(true, 0, "DSHPROBE {not json", null)).ErrorCode
+            );
     }
 
     [Fact]
@@ -314,8 +351,11 @@ exec /usr/local/bin/node "$PNPM" "$@"
         File.WriteAllText(Path.Combine(rc, "base", "etc", "os-release"), "ID=debian");
         Directory.CreateDirectory(Path.Combine(rc, "node", "bin"));
         File.WriteAllText(Path.Combine(rc, "node", "bin", "node"), "elf");
-        File.WriteAllText(Path.Combine(rc, "runtime-profile.json"),
-            $$"""{"bundle":{"version":"1"},"layers":[{"name":"base","sha256":"{{sha}}"}],"assembly":["base"]}""");
+        File.WriteAllText
+            (
+             Path.Combine(rc, "runtime-profile.json"),
+             $$"""{"bundle":{"version":"1"},"layers":[{"name":"base","sha256":"{{sha}}"}],"assembly":["base"]}"""
+            );
     }
 
     [Fact]
@@ -371,6 +411,7 @@ exec /usr/local/bin/node "$PNPM" "$@"
             Directory.CreateDirectory(Path.Combine(dir, layer));
             File.WriteAllText(Path.Combine(dir, layer, "marker"), marker + ":" + layer);
         }
+
         File.WriteAllText(Path.Combine(dir, "runtime-profile.json"), "{\"v\":\"" + marker + "\"}");
     }
 
@@ -379,7 +420,8 @@ exec /usr/local/bin/node "$PNPM" "$@"
     {
         var layout = Layout();
         Body(layout.RuntimeCurrentDir, "new");
-        Directory.CreateDirectory(Path.Combine(LayerRollback.PreviousDir(layout), "dsh")); // only the DSH layer's previous
+        Directory.CreateDirectory
+            (Path.Combine(LayerRollback.PreviousDir(layout), "dsh")); // only the DSH layer's previous
         var r = LayerRollback.Rollback(layout);
         Assert.False(r.Ok);
         Assert.Equal(LayerRollback.NoRollbackSlot, r.Code);
@@ -404,10 +446,12 @@ exec /usr/local/bin/node "$PNPM" "$@"
         Assert.True(r.Ok, r.Message);
         Assert.Equal(["base", "node", "android-side", "runtime-profile.json"], r.Restored);
         Assert.Equal("old:node", File.ReadAllText(Path.Combine(layout.LayerDir("node"), "marker")));
-        Assert.Equal("{\"v\":\"old\"}", File.ReadAllText(Path.Combine(layout.RuntimeCurrentDir, "runtime-profile.json")));
+        Assert.Equal
+            ("{\"v\":\"old\"}", File.ReadAllText(Path.Combine(layout.RuntimeCurrentDir, "runtime-profile.json")));
         Assert.Equal("new:base", File.ReadAllText(Path.Combine(LayerRollback.FailedDir(layout), "base", "marker")));
         Assert.Equal("dsh-current", File.ReadAllText(Path.Combine(layout.LayerDir("dsh"), "marker")));
-        Assert.Equal("dsh-previous", File.ReadAllText(Path.Combine(LayerRollback.PreviousDir(layout), "dsh", "marker")));
+        Assert.Equal
+            ("dsh-previous", File.ReadAllText(Path.Combine(LayerRollback.PreviousDir(layout), "dsh", "marker")));
         Assert.Equal("user", File.ReadAllText(Path.Combine(layout.UserDataDir, "keep")));
         Assert.False(LayerRollback.Available(layout)); // the previous body is now current: nothing more to roll back to
     }
@@ -428,8 +472,25 @@ exec /usr/local/bin/node "$PNPM" "$@"
         foreach (var layer in new[] { "base", "node", "android-side" })
         {
             Assert.Equal("new:" + layer, File.ReadAllText(Path.Combine(layout.LayerDir(layer), "marker")));
-            Assert.Equal("old:" + layer, File.ReadAllText(Path.Combine(LayerRollback.PreviousDir(layout), layer, "marker")));
+            Assert.Equal
+                ("old:" + layer, File.ReadAllText(Path.Combine(LayerRollback.PreviousDir(layout), layer, "marker")));
         }
-        Assert.Equal("{\"v\":\"new\"}", File.ReadAllText(Path.Combine(layout.RuntimeCurrentDir, "runtime-profile.json")));
+
+        Assert.Equal
+            ("{\"v\":\"new\"}", File.ReadAllText(Path.Combine(layout.RuntimeCurrentDir, "runtime-profile.json")));
+    }
+
+    private sealed class FakeAssets(Dictionary<string, byte[]> files) : IBundledAssets
+    {
+        public IReadOnlyList<string> List(string dir)
+        {
+            return files.Keys.Where(k => k.StartsWith(dir + "/", StringComparison.Ordinal)).Select
+                (k => k[(dir.Length + 1)..]).ToList();
+        }
+
+        public Stream Open(string path)
+        {
+            return files.TryGetValue(path, out var b) ? new MemoryStream(b) : throw new FileNotFoundException(path);
+        }
     }
 }

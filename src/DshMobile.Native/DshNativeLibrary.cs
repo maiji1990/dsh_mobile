@@ -1,13 +1,17 @@
+#region
+
 using System.Runtime.InteropServices;
+
+#endregion
 
 namespace DshMobile.Native;
 
 /// <summary>
-/// Entry points of the in-repo <c>libdshmobile_native.so</c> (native/dshmobile-native/src/dshm_native.c, ADR-0007).
-/// The library is intentionally tiny: PTY spawn / resize / read / write, waitpid and process-group kill. Built by
-/// native/build-native.* and packaged by src/DshMobile.Android; <see cref="Probe"/> reports
-/// <see cref="NativeErrorCodes.NativeUnavailable"/> where it is not loadable (desktop tests, a build without it).
-/// Signatures must match the C exports exactly (a source-contract test scans the C file).
+///     Entry points of the in-repo <c>libdshmobile_native.so</c> (native/dshmobile-native/src/dshm_native.c, ADR-0007).
+///     The library is intentionally tiny: PTY spawn / resize / read / write, waitpid and process-group kill. Built by
+///     native/build-native.* and packaged by src/DshMobile.Android; <see cref="Probe" /> reports
+///     <see cref="NativeErrorCodes.NativeUnavailable" /> where it is not loadable (desktop tests, a build without it).
+///     Signatures must match the C exports exactly (a source-contract test scans the C file).
 /// </summary>
 public static partial class DshNativeLibrary
 {
@@ -20,7 +24,8 @@ public static partial class DshNativeLibrary
     private static partial int AbiVersion();
 
     [LibraryImport(LibraryName, EntryPoint = "dshm_pty_spawn", StringMarshalling = StringMarshalling.Utf8)]
-    internal static partial int PtySpawn(string path, nint argv, nint envp, string? cwd, int rows, int cols, out int pid, out int errno);
+    internal static partial int PtySpawn
+        (string path, nint argv, nint envp, string? cwd, int rows, int cols, out int pid, out int errno);
 
     [LibraryImport(LibraryName, EntryPoint = "dshm_pty_resize")]
     internal static partial int PtyResize(int fd, int rows, int cols);
@@ -50,10 +55,7 @@ public static partial class DshNativeLibrary
 
     internal static unsafe int Write(int fd, ReadOnlySpan<byte> data)
     {
-        if (data.IsEmpty)
-        {
-            return 0;
-        }
+        if (data.IsEmpty) return 0;
         fixed (byte* p = data)
         {
             return WriteRaw(fd, p, data.Length);
@@ -67,8 +69,9 @@ public static partial class DshNativeLibrary
         {
             var v = AbiVersion();
             return v == ExpectedAbiVersion
-                ? NativeResult<int>.Success(v)
-                : NativeResult<int>.Fail(NativeErrorCodes.AbiMismatch, $"native ABI {v}, managed expects {ExpectedAbiVersion}");
+                       ? NativeResult<int>.Success(v)
+                       : NativeResult<int>.Fail
+                           (NativeErrorCodes.AbiMismatch, $"native ABI {v}, managed expects {ExpectedAbiVersion}");
         }
         catch (DllNotFoundException e)
         {

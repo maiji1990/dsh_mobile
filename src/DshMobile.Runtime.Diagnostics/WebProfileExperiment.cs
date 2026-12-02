@@ -1,6 +1,11 @@
+#region
+
+using DshMobile.Core.Diagnostics;
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
-using DshMobile.Core.Diagnostics;
+
+#endregion
 
 namespace DshMobile.Runtime.Diagnostics;
 
@@ -41,29 +46,28 @@ public static class WebProfileExperiments
     public static readonly TimeSpan CaptureTimeout = TimeSpan.FromSeconds(5);
 
     public static IReadOnlyList<WebProfileVariant> All { get; } =
-    [
-        new(Off, "off"),
-        new(Profile, "profile"),
-    ];
+        [
+            new(Off, "off"),
+            new(Profile, "profile")
+        ];
 
     public static bool TryGet(string id, out WebProfileVariant variant)
     {
         foreach (var v in All)
-        {
             if (string.Equals(v.Id, id, StringComparison.Ordinal))
             {
                 variant = v;
                 return true;
             }
-        }
+
         variant = null!;
         return false;
     }
 }
 
 /// <summary>
-/// One Web-profile diagnostic run (schema 1, separate JSONL stream - the E1-E4 schema is untouched). Only numbers and
-/// fixed codes; the raw CPU profile never appears here (docs/WEB_STARTUP_DIAGNOSIS.md).
+///     One Web-profile diagnostic run (schema 1, separate JSONL stream - the E1-E4 schema is untouched). Only numbers and
+///     fixed codes; the raw CPU profile never appears here (docs/WEB_STARTUP_DIAGNOSIS.md).
 /// </summary>
 public sealed record WebProfileRecord
 {
@@ -115,88 +119,70 @@ public sealed record WebProfileRecord
             WriteNumber(w, "stopLatencyMs", StopLatencyMs);
             WriteText(w, "result", Result);
             if (ErrorCode is null)
-            {
                 w.WriteNull("errorCode");
-            }
             else
-            {
                 WriteText(w, "errorCode", ErrorCode);
-            }
             w.WriteBoolean("profileStoredPrivately", ProfileStoredPrivately);
             if (CacheMode is null)
-            {
                 w.WriteNull("cacheMode");
-            }
             else
-            {
                 WriteText(w, "cacheMode", CacheMode);
-            }
             WriteInt(w, "compileCacheFileCount", CompileCacheFileCount);
             WriteLong(w, "compileCacheBytes", CompileCacheBytes);
-            w.WriteString("startedAt", StartedAt.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.fffZ", System.Globalization.CultureInfo.InvariantCulture));
+            w.WriteString
+                (
+                 "startedAt",
+                 StartedAt.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture)
+                );
             w.WriteEndObject();
         }
+
         return Encoding.UTF8.GetString(buffer.ToArray());
     }
 
-    private static void WriteText(Utf8JsonWriter w, string name, string value) =>
+    private static void WriteText(Utf8JsonWriter w, string name, string value)
+    {
         w.WriteString(name, IsToken(value) ? value : StartupTrace.Redacted);
+    }
 
     private static void WriteNumber(Utf8JsonWriter w, string name, double? value)
     {
         if (value is { } v && double.IsFinite(v))
-        {
             w.WriteNumber(name, Math.Round(v, 3, MidpointRounding.AwayFromZero));
-        }
         else
-        {
             w.WriteNull(name);
-        }
     }
 
     private static void WriteInt(Utf8JsonWriter w, string name, int? value)
     {
         if (value is { } v)
-        {
             w.WriteNumber(name, v);
-        }
         else
-        {
             w.WriteNull(name);
-        }
     }
 
     private static void WriteLong(Utf8JsonWriter w, string name, long? value)
     {
         if (value is { } v)
-        {
             w.WriteNumber(name, v);
-        }
         else
-        {
             w.WriteNull(name);
-        }
     }
 
     private static bool IsToken(string text)
     {
-        if (text.Length is 0 or > 48)
-        {
-            return false;
-        }
+        if (text.Length is 0 or > 48) return false;
         foreach (var ch in text)
-        {
             if (!(char.IsAsciiLetterOrDigit(ch) || ch is '.' or '_' or '-'))
-            {
                 return false;
-            }
-        }
+
         return true;
     }
 }
 
 /// <summary>The numeric summary the preload writes after the stop request (never contains names or paths).</summary>
-public sealed record WebProfileSummary(
+public sealed record WebProfileSummary
+(
     double? WallMs,
     double? NodeUserCpuMs,
     double? NodeSystemCpuMs,
@@ -204,49 +190,45 @@ public sealed record WebProfileSummary(
     double? EventLoopIdleMs,
     int? ProfileSampleCount,
     double? StopLatencyMs,
-    string? Error)
+    string? Error
+)
 {
     /// <summary>
-    /// Parses only the documented numeric fields and a fixed error-code allowlist. Anything else (a path, a module name,
-    /// a token) is ignored, and a malformed or unexpected payload returns null instead of a half-trusted summary.
+    ///     Parses only the documented numeric fields and a fixed error-code allowlist. Anything else (a path, a module name,
+    ///     a token) is ignored, and a malformed or unexpected payload returns null instead of a half-trusted summary.
     /// </summary>
     public static WebProfileSummary? TryParse(string json)
     {
-        if (string.IsNullOrWhiteSpace(json))
-        {
-            return null;
-        }
+        if (string.IsNullOrWhiteSpace(json)) return null;
         try
         {
             using var doc = JsonDocument.Parse(json);
             var root = doc.RootElement;
-            if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("schema", out var schema) || schema.GetInt32() != 1)
-            {
+            if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("schema", out var schema) ||
+                schema.GetInt32() != 1)
                 return null;
-            }
             string? error = null;
             if (root.TryGetProperty("error", out var err) && err.ValueKind != JsonValueKind.Null)
             {
-                if (err.ValueKind != JsonValueKind.String)
-                {
-                    return null;
-                }
+                if (err.ValueKind != JsonValueKind.String) return null;
                 var text = err.GetString();
-                if (text is not (WebProfileExperiments.ProfileEmpty or WebProfileExperiments.ProfileWriteFailed or WebProfileExperiments.ProfileUnavailable))
-                {
+                if (text is not (WebProfileExperiments.ProfileEmpty or WebProfileExperiments.ProfileWriteFailed
+                                                                    or WebProfileExperiments.ProfileUnavailable))
                     return null; // an unknown code is not handed back as "no error"
-                }
                 error = text;
             }
-            return new WebProfileSummary(
-                Number(root, "wallMs"),
-                Number(root, "nodeUserCpuMs"),
-                Number(root, "nodeSystemCpuMs"),
-                Number(root, "eventLoopActiveMs"),
-                Number(root, "eventLoopIdleMs"),
-                Int(root, "profileSampleCount"),
-                Number(root, "stopLatencyMs"),
-                error);
+
+            return new WebProfileSummary
+                (
+                 Number(root, "wallMs"),
+                 Number(root, "nodeUserCpuMs"),
+                 Number(root, "nodeSystemCpuMs"),
+                 Number(root, "eventLoopActiveMs"),
+                 Number(root, "eventLoopIdleMs"),
+                 Int(root, "profileSampleCount"),
+                 Number(root, "stopLatencyMs"),
+                 error
+                );
         }
         catch (Exception e) when (e is JsonException or InvalidOperationException or FormatException)
         {
@@ -254,9 +236,18 @@ public sealed record WebProfileSummary(
         }
     }
 
-    private static double? Number(JsonElement root, string name) =>
-        root.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetDouble(out var d) && double.IsFinite(d) ? d : null;
+    private static double? Number(JsonElement root, string name)
+    {
+        return root.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetDouble
+                   (out var d) && double.IsFinite(d)
+                   ? d
+                   : null;
+    }
 
-    private static int? Int(JsonElement root, string name) =>
-        root.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var i) ? i : null;
+    private static int? Int(JsonElement root, string name)
+    {
+        return root.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var i)
+                   ? i
+                   : null;
+    }
 }

@@ -1,13 +1,17 @@
-using System.Text.Json;
+#region
+
 using DshMobile.Agent.Domain;
 using DshMobile.Agent.Sdui;
+using System.Text.Json;
+
+#endregion
 
 namespace DshMobile.Agent.Tests.Sdui;
 
 /// <summary>
-/// Slice 1B-3：<see cref="PluginSduiViewModel"/> 的初始化、数据源并发加载、分段开关联动、
-/// 表单提交（敏感字段不外泄）与配置桥保存的端到端单元测试。
-/// 全部基于真实强类型签名，网关桩只替换 RPC / settings 通道。
+///     Slice 1B-3：<see cref="PluginSduiViewModel" /> 的初始化、数据源并发加载、分段开关联动、
+///     表单提交（敏感字段不外泄）与配置桥保存的端到端单元测试。
+///     全部基于真实强类型签名，网关桩只替换 RPC / settings 通道。
 /// </summary>
 public sealed class PluginSduiViewModelTests
 {
@@ -19,34 +23,34 @@ public sealed class PluginSduiViewModelTests
     private const string DocumentSource = "manifest:/dshmobile.sdui.json";
 
     private const string SchemaJson = """
-    {
-      "type": "object",
-      "dict": {
-        "apiBase": {
-          "type": "string",
-          "meta": { "description": { "zh": "接口地址", "en": "API base" } }
-        },
-        "maxAccounts": {
-          "type": "natural",
-          "meta": { "max": 10, "description": { "zh": "最大账号数", "en": "Max accounts" } }
-        }
-      }
-    }
-    """;
+                                      {
+                                        "type": "object",
+                                        "dict": {
+                                          "apiBase": {
+                                            "type": "string",
+                                            "meta": { "description": { "zh": "接口地址", "en": "API base" } }
+                                          },
+                                          "maxAccounts": {
+                                            "type": "natural",
+                                            "meta": { "max": 10, "description": { "zh": "最大账号数", "en": "Max accounts" } }
+                                          }
+                                        }
+                                      }
+                                      """;
 
     private const string UsageResultJson = """
-    {
-      "status": "正常",
-      "plan": "Pro",
-      "limit": 150000000,
-      "percent": 42.5,
-      "resetAt": "2024-01-01T00:00:00Z",
-      "items": [
-        { "title": "deepseek-v4", "subtitle": "12 次调用", "badge": "ok" },
-        { "title": "deepseek-v4-mini", "subtitle": "3 次调用", "badge": "ok" }
-      ]
-    }
-    """;
+                                           {
+                                             "status": "正常",
+                                             "plan": "Pro",
+                                             "limit": 150000000,
+                                             "percent": 42.5,
+                                             "resetAt": "2024-01-01T00:00:00Z",
+                                             "items": [
+                                               { "title": "deepseek-v4", "subtitle": "12 次调用", "badge": "ok" },
+                                               { "title": "deepseek-v4-mini", "subtitle": "3 次调用", "badge": "ok" }
+                                             ]
+                                           }
+                                           """;
 
     [Fact]
     public async Task InitializeAsync_LoadsSettingsAndAllRpcSourcesConcurrently_AndRendersAllBlockTypes()
@@ -108,7 +112,8 @@ public sealed class PluginSduiViewModelTests
         await viewModel.InitializeAsync(BuildDocument(), DocumentSource);
 
         Assert.Equal("7d", gateway.LastAnalyticsRange);
-        Assert.Equal("7d", Assert.Single(viewModel.State.RenderItems.OfType<SduiSegmentedSwitchRenderItem>()).SelectedValue);
+        Assert.Equal
+            ("7d", Assert.Single(viewModel.State.RenderItems.OfType<SduiSegmentedSwitchRenderItem>()).SelectedValue);
 
         var outcome = await viewModel.SelectSegmentedValueAsync("analyticsRange", "30d", "applyRange");
 
@@ -127,7 +132,8 @@ public sealed class PluginSduiViewModelTests
         Assert.Equal("30d", segmented.SelectedValue);
         Assert.Equal("applyRange", segmented.OnChangeActionId);
 
-        var entries = viewModel.State.RenderItems.OfType<SduiMetricGridRenderItem>().SelectMany(grid => grid.Items).ToArray();
+        var entries = viewModel.State.RenderItems.OfType<SduiMetricGridRenderItem>().SelectMany
+            (grid => grid.Items).ToArray();
         Assert.Equal("30d", entries.Single(entry => entry.Label == "统计区间").ValueText);
         Assert.Equal("12", entries.Single(entry => entry.Label == "数据点").ValueText);
     }
@@ -148,20 +154,24 @@ public sealed class PluginSduiViewModelTests
         var pending = viewModel.State.PendingFormRequest;
         Assert.NotNull(pending);
         Assert.Equal("submitAccount", pending!.SubmitActionId);
-        Assert.Equal(
-            new[] { "label", "password", "token" },
-            pending.Fields.Select(field => field.Key).ToArray());
+        Assert.Equal
+            (
+             new[] { "label", "password", "token" },
+             pending.Fields.Select(field => field.Key).ToArray()
+            );
         Assert.True(pending.Fields.Single(field => field.Key == "password").IsSecret);
         Assert.True(pending.Fields.Single(field => field.Key == "token").IsSecret);
 
-        var submitOutcome = await viewModel.SubmitFormAsync(
-            pending,
-            new Dictionary<string, string>(StringComparer.Ordinal)
-            {
-                ["label"] = "主账号",
-                ["password"] = password,
-                ["token"] = token,
-            });
+        var submitOutcome = await viewModel.SubmitFormAsync
+                                (
+                                 pending,
+                                 new Dictionary<string, string>(StringComparer.Ordinal)
+                                 {
+                                     ["label"] = "主账号",
+                                     ["password"] = password,
+                                     ["token"] = token
+                                 }
+                                );
 
         Assert.True(submitOutcome.IsOk, submitOutcome.Error?.DiagnosticKey);
 
@@ -182,9 +192,11 @@ public sealed class PluginSduiViewModelTests
         Assert.DoesNotContain(password, stateJson, StringComparison.Ordinal);
         Assert.DoesNotContain(token, stateJson, StringComparison.Ordinal);
 
-        var renderJson = string.Join(
-            '\n',
-            viewModel.State.RenderItems.Select(item => JsonSerializer.Serialize(item, item.GetType())));
+        var renderJson = string.Join
+            (
+             '\n',
+             viewModel.State.RenderItems.Select(item => JsonSerializer.Serialize(item, item.GetType()))
+            );
         Assert.DoesNotContain(password, renderJson, StringComparison.Ordinal);
         Assert.DoesNotContain(token, renderJson, StringComparison.Ordinal);
     }
@@ -196,8 +208,8 @@ public sealed class PluginSduiViewModelTests
         {
             RpcResultsByEndpoint = new Dictionary<string, JsonElement>(StringComparer.Ordinal)
             {
-                ["opencodeGoUsage/readAccount"] = ParseElement("""{"plan":"pro"}"""),
-            },
+                ["opencodeGoUsage/readAccount"] = ParseElement("""{"plan":"pro"}""")
+            }
         };
         await using var viewModel = new PluginSduiViewModel(gateway);
 
@@ -212,20 +224,26 @@ public sealed class PluginSduiViewModelTests
         Assert.Equal("q", pending!.SubmitSourceId);
         Assert.Null(pending.SubmitActionId);
 
-        var outcome = await viewModel.SubmitFormAsync(
-            pending,
-            new Dictionary<string, string>(StringComparer.Ordinal) { ["ref"] = "acct1" });
+        var outcome = await viewModel.SubmitFormAsync
+                          (
+                           pending,
+                           new Dictionary<string, string>(StringComparer.Ordinal) { ["ref"] = "acct1" }
+                          );
 
         Assert.True(outcome.IsOk);
         Assert.Null(viewModel.State.PendingFormRequest);
         Assert.Equal(1, gateway.InvokeCount("opencodeGoUsage/readAccount"));
-        var call = Assert.Single(
-            gateway.RpcCalls,
-            item => item.Endpoint == "opencodeGoUsage/readAccount");
+        var call = Assert.Single
+            (
+             gateway.RpcCalls,
+             item => item.Endpoint == "opencodeGoUsage/readAccount"
+            );
         Assert.Equal("""{"ref":"acct1"}""", call.Args.GetRawText());
-        Assert.Contains(
-            viewModel.State.RenderItems.OfType<SduiKeyValueListRenderItem>().SelectMany(item => item.Items),
-            entry => entry.Label == "套餐" && entry.ValueText == "pro");
+        Assert.Contains
+            (
+             viewModel.State.RenderItems.OfType<SduiKeyValueListRenderItem>().SelectMany(item => item.Items),
+             entry => entry.Label == "套餐" && entry.ValueText == "pro"
+            );
     }
 
     [Fact]
@@ -235,8 +253,8 @@ public sealed class PluginSduiViewModelTests
         {
             FailuresByEndpoint = new Dictionary<string, DshFailure>(StringComparer.Ordinal)
             {
-                ["opencodeGoUsage/readAccount"] = new DshFailure(DshFailureCode.Unauthorized, "gateway/unauthorized"),
-            },
+                ["opencodeGoUsage/readAccount"] = new(DshFailureCode.Unauthorized, "gateway/unauthorized")
+            }
         };
         await using var viewModel = new PluginSduiViewModel(gateway);
 
@@ -245,9 +263,11 @@ public sealed class PluginSduiViewModelTests
         var pending = viewModel.State.PendingFormRequest;
         Assert.NotNull(pending);
 
-        var outcome = await viewModel.SubmitFormAsync(
-            pending!,
-            new Dictionary<string, string>(StringComparer.Ordinal) { ["ref"] = "acct1" });
+        var outcome = await viewModel.SubmitFormAsync
+                          (
+                           pending!,
+                           new Dictionary<string, string>(StringComparer.Ordinal) { ["ref"] = "acct1" }
+                          );
 
         // AGENTS 规则 5：失败必须暴露稳定错误码与诊断键，UI 才能显示可诊断的原因。
         Assert.False(outcome.IsOk);
@@ -268,10 +288,9 @@ public sealed class PluginSduiViewModelTests
         var failed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         viewModel.StateChanged += state =>
         {
-            if (string.Equals(state.ProbeState, PluginSduiViewModel.ProbeStateAllFailed, StringComparison.Ordinal))
-            {
+            if (string.Equals
+                    (state.ProbeState, PluginSduiViewModel.ProbeStateAllFailed, StringComparison.Ordinal))
                 failed.TrySetResult();
-            }
         };
 
         await viewModel.InitializeAsync(BuildProbeDocument(), DocumentSource);
@@ -286,10 +305,7 @@ public sealed class PluginSduiViewModelTests
         // 重试：网关恢复后页级降级消失，不重新派生、不改文档。
         gateway.Fail = false;
         await viewModel.RetryProbeAsync();
-        for (var attempt = 0; attempt < 100 && viewModel.State.ProbeState is not null; attempt++)
-        {
-            await Task.Delay(20);
-        }
+        for (var attempt = 0; attempt < 100 && viewModel.State.ProbeState is not null; attempt++) await Task.Delay(20);
 
         Assert.Null(viewModel.State.ProbeState);
         Assert.DoesNotContain(viewModel.State.RenderItems, item => item is SduiStatusBannerRenderItem);
@@ -303,8 +319,8 @@ public sealed class PluginSduiViewModelTests
             FailuresByEndpoint = new Dictionary<string, DshFailure>(StringComparer.Ordinal)
             {
                 [ModelsEndpoint] = new(DshFailureCode.Unavailable, "opencode-go/usage-unavailable"),
-                [UsageEndpoint] = new(DshFailureCode.InvalidState, "gateway/input-invalid"),
-            },
+                [UsageEndpoint] = new(DshFailureCode.InvalidState, "gateway/input-invalid")
+            }
         };
         await using var viewModel = new PluginSduiViewModel(gateway);
 
@@ -330,9 +346,11 @@ public sealed class PluginSduiViewModelTests
         // 已经停在配置页签时不再提示“去配置”。
         viewModel.SelectTab("settings");
         Assert.Equal("settings", viewModel.State.ActiveTabId);
-        Assert.All(
-            viewModel.State.RenderItems.OfType<SduiSourceErrorRenderItem>(),
-            error => Assert.Null(error.SettingsTabId));
+        Assert.All
+            (
+             viewModel.State.RenderItems.OfType<SduiSourceErrorRenderItem>(),
+             error => Assert.Null(error.SettingsTabId)
+            );
     }
 
     [Fact]
@@ -352,12 +370,14 @@ public sealed class PluginSduiViewModelTests
 
         // 其余数据源不受影响，页面仍然完整可用。
         Assert.Single(viewModel.State.RenderItems.OfType<SduiQuotaBarRenderItem>());
-        var modelEntry = Assert.Single(
-            viewModel.State.RenderItems
-                .OfType<SduiMetricGridRenderItem>()
-                .SelectMany(grid => grid.Items)
-                .ToArray(),
-            entry => entry.Label == "模型数");
+        var modelEntry = Assert.Single
+            (
+             viewModel.State.RenderItems
+                      .OfType<SduiMetricGridRenderItem>()
+                      .SelectMany(grid => grid.Items)
+                      .ToArray(),
+             entry => entry.Label == "模型数"
+            );
         Assert.Equal(string.Empty, modelEntry.ValueText);
     }
 
@@ -370,9 +390,11 @@ public sealed class PluginSduiViewModelTests
         await using var viewModel = new PluginSduiViewModel(gateway);
         await viewModel.InitializeAsync(BuildDocument(), DocumentSource);
 
-        var field = Assert.Single(
-            viewModel.State.RenderItems.OfType<SduiSettingsBridgeFieldRenderItem>().ToArray(),
-            item => string.Join('.', item.Field.Path) == "apiBase").Field;
+        var field = Assert.Single
+            (
+             viewModel.State.RenderItems.OfType<SduiSettingsBridgeFieldRenderItem>().ToArray(),
+             item => string.Join('.', item.Field.Path) == "apiBase"
+            ).Field;
         Assert.Equal(PluginConfigFieldKind.Text, field.Kind);
 
         var describesBeforeSave = gateway.DescribeCalls;
@@ -397,12 +419,15 @@ public sealed class PluginSduiViewModelTests
         // 下一次渲染重建即可看到新值（配置桥字段 + 绑定 settings 数据源的指标同步刷新）。
         viewModel.SelectTab("overview");
 
-        var refreshedField = Assert.Single(
-            viewModel.State.RenderItems.OfType<SduiSettingsBridgeFieldRenderItem>().ToArray(),
-            item => string.Join('.', item.Field.Path) == "apiBase").Field;
+        var refreshedField = Assert.Single
+            (
+             viewModel.State.RenderItems.OfType<SduiSettingsBridgeFieldRenderItem>().ToArray(),
+             item => string.Join('.', item.Field.Path) == "apiBase"
+            ).Field;
         Assert.Contains(newApiBase, refreshedField.CurrentValueJson);
 
-        var entries = viewModel.State.RenderItems.OfType<SduiMetricGridRenderItem>().SelectMany(grid => grid.Items).ToArray();
+        var entries = viewModel.State.RenderItems.OfType<SduiMetricGridRenderItem>().SelectMany
+            (grid => grid.Items).ToArray();
         Assert.Equal(newApiBase, entries.Single(entry => entry.Label == "接口地址").ValueText);
     }
 
@@ -416,9 +441,11 @@ public sealed class PluginSduiViewModelTests
         await using var viewModel = new PluginSduiViewModel(gateway);
         await viewModel.InitializeAsync(BuildDocument(), DocumentSource);
 
-        var initialField = Assert.Single(
-            viewModel.State.RenderItems.OfType<SduiSettingsBridgeFieldRenderItem>().ToArray(),
-            item => string.Join('.', item.Field.Path) == "apiBase").Field;
+        var initialField = Assert.Single
+            (
+             viewModel.State.RenderItems.OfType<SduiSettingsBridgeFieldRenderItem>().ToArray(),
+             item => string.Join('.', item.Field.Path) == "apiBase"
+            ).Field;
         Assert.Contains(defaultApiBase, initialField.CurrentValueJson);
         Assert.False(initialField.HasUserOverride);
 
@@ -426,9 +453,11 @@ public sealed class PluginSduiViewModelTests
         var saveOutcome = await viewModel.SaveSettingsBridgeFieldAsync(SettingsNamespace, initialField, newApiBase);
         Assert.True(saveOutcome.IsOk, saveOutcome.Error?.DiagnosticKey);
 
-        var savedField = Assert.Single(
-            viewModel.State.RenderItems.OfType<SduiSettingsBridgeFieldRenderItem>().ToArray(),
-            item => string.Join('.', item.Field.Path) == "apiBase").Field;
+        var savedField = Assert.Single
+            (
+             viewModel.State.RenderItems.OfType<SduiSettingsBridgeFieldRenderItem>().ToArray(),
+             item => string.Join('.', item.Field.Path) == "apiBase"
+            ).Field;
         Assert.Contains(newApiBase, savedField.CurrentValueJson);
         Assert.True(savedField.HasUserOverride);
 
@@ -436,9 +465,11 @@ public sealed class PluginSduiViewModelTests
         var resetOutcome = await viewModel.ResetSettingsBridgeFieldAsync(SettingsNamespace, savedField);
         Assert.True(resetOutcome.IsOk, resetOutcome.Error?.DiagnosticKey);
 
-        var resetField = Assert.Single(
-            viewModel.State.RenderItems.OfType<SduiSettingsBridgeFieldRenderItem>().ToArray(),
-            item => string.Join('.', item.Field.Path) == "apiBase").Field;
+        var resetField = Assert.Single
+            (
+             viewModel.State.RenderItems.OfType<SduiSettingsBridgeFieldRenderItem>().ToArray(),
+             item => string.Join('.', item.Field.Path) == "apiBase"
+            ).Field;
         Assert.Contains(defaultApiBase, resetField.CurrentValueJson);
         Assert.DoesNotContain(newApiBase, resetField.CurrentValueJson);
         Assert.False(resetField.HasUserOverride);
@@ -451,13 +482,15 @@ public sealed class PluginSduiViewModelTests
         {
             RpcResultsByEndpoint = new Dictionary<string, JsonElement>(StringComparer.Ordinal)
             {
-                [UsageEndpoint] = ParseElement("""{"message":"已完成同步"}"""),
-            },
+                [UsageEndpoint] = ParseElement("""{"message":"已完成同步"}""")
+            }
         };
         await using var viewModel = new PluginSduiViewModel(gateway);
-        await viewModel.InitializeAsync(
-            BuildRpcActionDocument(CreateRpcAction("run", UsageEndpoint, toastResultBind: "result.message")),
-            DocumentSource);
+        await viewModel.InitializeAsync
+            (
+             BuildRpcActionDocument(CreateRpcAction("run", UsageEndpoint, "result.message")),
+             DocumentSource
+            );
 
         var before = viewModel.State.ActionFeedbackSequence;
         var outcome = await viewModel.InvokeButtonActionAsync("run");
@@ -484,20 +517,25 @@ public sealed class PluginSduiViewModelTests
         {
             RpcResultsByEndpoint = new Dictionary<string, JsonElement>(StringComparer.Ordinal)
             {
-                [UsageEndpoint] = ParseElement($$"""
-                {
-                  "status": "ok",
-                  "meta": { "apiBase": "https://internal.example/v1", "password": "{{nestedSecret}}" },
-                  "count": 3,
-                  "tail": "{{ignoredValue}}"
-                }
-                """),
-            },
+                [UsageEndpoint] = ParseElement
+                    (
+                     $$"""
+                       {
+                         "status": "ok",
+                         "meta": { "apiBase": "https://internal.example/v1", "password": "{{nestedSecret}}" },
+                         "count": 3,
+                         "tail": "{{ignoredValue}}"
+                       }
+                       """
+                    )
+            }
         };
         await using var viewModel = new PluginSduiViewModel(gateway);
-        await viewModel.InitializeAsync(
-            BuildRpcActionDocument(CreateRpcAction("run", UsageEndpoint, toastResultBind: null)),
-            DocumentSource);
+        await viewModel.InitializeAsync
+            (
+             BuildRpcActionDocument(CreateRpcAction("run", UsageEndpoint, null)),
+             DocumentSource
+            );
 
         var outcome = await viewModel.InvokeButtonActionAsync("run");
 
@@ -523,25 +561,35 @@ public sealed class PluginSduiViewModelTests
         {
             RpcResultsByEndpoint = new Dictionary<string, JsonElement>(StringComparer.Ordinal)
             {
-                [ModelsEndpoint] = ParseElement($$"""
-                { "message": "token={{secretToken}} saved password={{password}}" }
-                """),
-                [UsageEndpoint] = ParseElement($$"""
-                {
-                  "password": "{{password}}",
-                  "apiKey": "{{apiKey}}",
-                  "token": "{{secretToken}}",
-                  "safe": "ok"
-                }
-                """),
-            },
+                [ModelsEndpoint] = ParseElement
+                    (
+                     $$"""
+                       { "message": "token={{secretToken}} saved password={{password}}" }
+                       """
+                    ),
+                [UsageEndpoint] = ParseElement
+                    (
+                     $$"""
+                       {
+                         "password": "{{password}}",
+                         "apiKey": "{{apiKey}}",
+                         "token": "{{secretToken}}",
+                         "safe": "ok"
+                       }
+                       """
+                    )
+            }
         };
         await using var viewModel = new PluginSduiViewModel(gateway);
-        await viewModel.InitializeAsync(
-            BuildRpcActionDocument(
-                CreateRpcAction("toast", ModelsEndpoint, toastResultBind: "result.message"),
-                CreateRpcAction("auto", UsageEndpoint, toastResultBind: null)),
-            DocumentSource);
+        await viewModel.InitializeAsync
+            (
+             BuildRpcActionDocument
+                 (
+                  CreateRpcAction("toast", ModelsEndpoint, "result.message"),
+                  CreateRpcAction("auto", UsageEndpoint, null)
+                 ),
+             DocumentSource
+            );
 
         var toastOutcome = await viewModel.InvokeButtonActionAsync("toast");
         Assert.True(toastOutcome.IsOk, toastOutcome.Error?.DiagnosticKey);
@@ -563,9 +611,12 @@ public sealed class PluginSduiViewModelTests
         Assert.DoesNotContain(password, feedbackJson, StringComparison.Ordinal);
         Assert.DoesNotContain(apiKey, feedbackJson, StringComparison.Ordinal);
 
-        var renderJson = string.Join(
-            '\n',
-            viewModel.State.RenderItems.Select(renderItem => JsonSerializer.Serialize(renderItem, renderItem.GetType())));
+        var renderJson = string.Join
+            (
+             '\n',
+             viewModel.State.RenderItems.Select
+                 (renderItem => JsonSerializer.Serialize(renderItem, renderItem.GetType()))
+            );
         Assert.DoesNotContain(secretToken, renderJson, StringComparison.Ordinal);
         Assert.DoesNotContain(password, renderJson, StringComparison.Ordinal);
         Assert.DoesNotContain(apiKey, renderJson, StringComparison.Ordinal);
@@ -577,9 +628,11 @@ public sealed class PluginSduiViewModelTests
         var gateway = new FakeSduiGateway();
         gateway.FailingEndpoints.Add(UsageEndpoint);
         await using var viewModel = new PluginSduiViewModel(gateway);
-        await viewModel.InitializeAsync(
-            BuildRpcActionDocument(CreateRpcAction("run", UsageEndpoint, toastResultBind: null)),
-            DocumentSource);
+        await viewModel.InitializeAsync
+            (
+             BuildRpcActionDocument(CreateRpcAction("run", UsageEndpoint, null)),
+             DocumentSource
+            );
 
         var outcome = await viewModel.InvokeButtonActionAsync("run");
 
@@ -625,16 +678,18 @@ public sealed class PluginSduiViewModelTests
         // 1) 命名空间存在，但 schema 没有任何可配置字段。
         var emptySchemaGateway = new FakeSduiGateway
         {
-            SettingsSchemaJson = """{"type":"object","dict":{}}""",
+            SettingsSchemaJson = """{"type":"object","dict":{}}"""
         };
         await using (var viewModel = new PluginSduiViewModel(emptySchemaGateway))
         {
             await viewModel.InitializeAsync(BuildSettingsOnlyDocument(), DocumentSource);
             Assert.Single(viewModel.State.Tabs);
             Assert.DoesNotContain(viewModel.State.Tabs, tab => tab.Label == "设置");
-            Assert.DoesNotContain(
-                viewModel.State.RenderItems,
-                item => item is SduiSettingsBridgeHeaderRenderItem or SduiSettingsBridgeFieldRenderItem);
+            Assert.DoesNotContain
+                (
+                 viewModel.State.RenderItems,
+                 item => item is SduiSettingsBridgeHeaderRenderItem or SduiSettingsBridgeFieldRenderItem
+                );
         }
 
         // 2) describe 快照里根本没有该命名空间。
@@ -644,9 +699,11 @@ public sealed class PluginSduiViewModelTests
             await viewModel.InitializeAsync(BuildSettingsOnlyDocument(), DocumentSource);
             Assert.Single(viewModel.State.Tabs);
             Assert.DoesNotContain(viewModel.State.Tabs, tab => tab.Label == "设置");
-            Assert.DoesNotContain(
-                viewModel.State.RenderItems,
-                item => item is SduiSettingsBridgeHeaderRenderItem or SduiSettingsBridgeFieldRenderItem);
+            Assert.DoesNotContain
+                (
+                 viewModel.State.RenderItems,
+                 item => item is SduiSettingsBridgeHeaderRenderItem or SduiSettingsBridgeFieldRenderItem
+                );
         }
     }
 
@@ -710,8 +767,7 @@ public sealed class PluginSduiViewModelTests
         using var cts = new CancellationTokenSource();
         cts.Cancel();
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            () => viewModel.RefreshAutoLoadSourcesAsync(cts.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => viewModel.RefreshAutoLoadSourcesAsync(cts.Token));
 
         Assert.False(viewModel.State.IsLoading);
         Assert.Equal(1, gateway.InvokeCount(UsageEndpoint));
@@ -722,112 +778,121 @@ public sealed class PluginSduiViewModelTests
         var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(5);
         while (!predicate())
         {
-            if (DateTime.UtcNow >= deadline)
-            {
-                throw new TimeoutException("等待条件超时。");
-            }
+            if (DateTime.UtcNow >= deadline) throw new TimeoutException("等待条件超时。");
 
             await Task.Delay(10);
         }
     }
 
-    private static PluginSduiDocument BuildAutoLoadDocument() => new()
+    private static PluginSduiDocument BuildAutoLoadDocument()
     {
-        SchemaVersion = PluginSduiValidator.CurrentSchemaVersion,
-        PluginPackage = "dsh-opencode-go",
-        PluginVersion = "1.2.3",
-        Title = "自动加载测试",
-        Sources =
-        [
-            new SduiDataSource
-            {
-                Id = "auto",
-                Kind = SduiDataSourceKinds.Rpc,
-                Endpoint = UsageEndpoint,
-                ArgsTemplate = ParseElement("""{"input":{}}"""),
-                AutoLoad = true,
-            },
-            new SduiDataSource
-            {
-                Id = "manual",
-                Kind = SduiDataSourceKinds.Rpc,
-                Endpoint = ModelsEndpoint,
-                ArgsTemplate = ParseElement("""{"input":{}}"""),
-                AutoLoad = false,
-            },
-        ],
-        Tabs =
-        [
-            new SduiTabSpec
-            {
-                Id = "overview",
-                Label = "概览",
-                Blocks =
-                [
-                    new SduiBlockSpec
-                    {
-                        Type = SduiBlockTypes.StatusBanner,
-                        TitleBind = "sources.auto.status",
-                    },
-                ],
-            },
-        ],
-        Actions = [],
-    };
+        return new PluginSduiDocument
+        {
+            SchemaVersion = PluginSduiValidator.CurrentSchemaVersion,
+            PluginPackage = "dsh-opencode-go",
+            PluginVersion = "1.2.3",
+            Title = "自动加载测试",
+            Sources =
+            [
+                new SduiDataSource
+                {
+                    Id = "auto",
+                    Kind = SduiDataSourceKinds.Rpc,
+                    Endpoint = UsageEndpoint,
+                    ArgsTemplate = ParseElement("""{"input":{}}"""),
+                    AutoLoad = true
+                },
+                new SduiDataSource
+                {
+                    Id = "manual",
+                    Kind = SduiDataSourceKinds.Rpc,
+                    Endpoint = ModelsEndpoint,
+                    ArgsTemplate = ParseElement("""{"input":{}}"""),
+                    AutoLoad = false
+                }
+            ],
+            Tabs =
+            [
+                new SduiTabSpec
+                {
+                    Id = "overview",
+                    Label = "概览",
+                    Blocks =
+                    [
+                        new SduiBlockSpec
+                        {
+                            Type = SduiBlockTypes.StatusBanner,
+                            TitleBind = "sources.auto.status"
+                        }
+                    ]
+                }
+            ],
+            Actions = []
+        };
+    }
 
-    private static PluginSduiDocument BuildRpcActionDocument(params SduiActionSpec[] actions) => new()
+    private static PluginSduiDocument BuildRpcActionDocument(params SduiActionSpec[] actions)
     {
-        SchemaVersion = PluginSduiValidator.CurrentSchemaVersion,
-        PluginPackage = "dsh-opencode-go",
-        PluginVersion = "1.2.3",
-        Title = "动作反馈测试",
-        Sources = [],
-        Tabs =
-        [
-            new SduiTabSpec
-            {
-                Id = "main",
-                Label = "主页面",
-                Blocks =
-                [
-                    new SduiBlockSpec { Type = SduiBlockTypes.StatusBanner, Title = "动作反馈" },
-                ],
-            },
-        ],
-        Actions = actions,
-    };
+        return new PluginSduiDocument
+        {
+            SchemaVersion = PluginSduiValidator.CurrentSchemaVersion,
+            PluginPackage = "dsh-opencode-go",
+            PluginVersion = "1.2.3",
+            Title = "动作反馈测试",
+            Sources = [],
+            Tabs =
+            [
+                new SduiTabSpec
+                {
+                    Id = "main",
+                    Label = "主页面",
+                    Blocks =
+                    [
+                        new SduiBlockSpec { Type = SduiBlockTypes.StatusBanner, Title = "动作反馈" }
+                    ]
+                }
+            ],
+            Actions = actions
+        };
+    }
 
-    private static SduiActionSpec CreateRpcAction(string id, string endpoint, string? toastResultBind) => new()
+    private static SduiActionSpec CreateRpcAction(string id, string endpoint, string? toastResultBind)
     {
-        Id = id,
-        Kind = SduiActionKinds.Rpc,
-        Endpoint = endpoint,
-        PayloadTemplate = ParseElement("""{"input":{}}"""),
-        ToastResultBind = toastResultBind,
-    };
+        return new SduiActionSpec
+        {
+            Id = id,
+            Kind = SduiActionKinds.Rpc,
+            Endpoint = endpoint,
+            PayloadTemplate = ParseElement("""{"input":{}}"""),
+            ToastResultBind = toastResultBind
+        };
+    }
 
-    private static PluginSduiDocument BuildSettingsOnlyDocument() => new()
+    private static PluginSduiDocument BuildSettingsOnlyDocument()
     {
-        SchemaVersion = PluginSduiValidator.CurrentSchemaVersion,
-        PluginPackage = "dsh-opencode-go",
-        PluginVersion = "1.2.3",
-        Title = "配置自动挂载测试",
-        SettingsNamespace = SettingsNamespace,
-        Sources = [],
-        Tabs =
-        [
-            new SduiTabSpec
-            {
-                Id = "overview",
-                Label = "概览",
-                Blocks =
-                [
-                    new SduiBlockSpec { Type = SduiBlockTypes.StatusBanner, Title = "概览" },
-                ],
-            },
-        ],
-        Actions = [],
-    };
+        return new PluginSduiDocument
+        {
+            SchemaVersion = PluginSduiValidator.CurrentSchemaVersion,
+            PluginPackage = "dsh-opencode-go",
+            PluginVersion = "1.2.3",
+            Title = "配置自动挂载测试",
+            SettingsNamespace = SettingsNamespace,
+            Sources = [],
+            Tabs =
+            [
+                new SduiTabSpec
+                {
+                    Id = "overview",
+                    Label = "概览",
+                    Blocks =
+                    [
+                        new SduiBlockSpec { Type = SduiBlockTypes.StatusBanner, Title = "概览" }
+                    ]
+                }
+            ],
+            Actions = []
+        };
+    }
 
     private static JsonElement ParseElement(string json)
     {
@@ -835,160 +900,156 @@ public sealed class PluginSduiViewModelTests
         return document.RootElement.Clone();
     }
 
-    private static PluginSduiDocument BuildOnDemandDocument() => new()
+    private static PluginSduiDocument BuildOnDemandDocument()
     {
-        SchemaVersion = PluginSduiValidator.CurrentSchemaVersion,
-        PluginPackage = "dsh-opencode-go",
-        PluginVersion = "1.2.3",
-        Title = "按需查询",
-        Sources =
-        [
-            new SduiDataSource
-            {
-                Id = "q",
-                Kind = SduiDataSourceKinds.Rpc,
-                Endpoint = "opencodeGoUsage/readAccount",
-                ArgsTemplate = ParseElement("""{"ref":{"$bind":"form.ref","$default":""}}"""),
-                AutoLoad = false,
-            },
-        ],
-        Actions =
-        [
-            new SduiActionSpec
-            {
-                Id = "query",
-                Kind = SduiActionKinds.OpenForm,
-                Title = "查询",
-                SubmitSource = "q",
-                Fields =
-                [
-                    new SduiFormField
-                    {
-                        Key = "ref",
-                        Label = "Ref",
-                        Type = SduiFormFieldTypes.Text,
-                        Required = true,
-                    },
-                ],
-            },
-        ],
-        Tabs =
-        [
-            new SduiTabSpec
-            {
-                Id = "main",
-                Label = "Main",
-                Blocks =
-                [
-                    new SduiBlockSpec
-                    {
-                        Type = SduiBlockTypes.KeyValueList,
-                        Items = [new SduiMetricOrKvItem { Label = "套餐", ValueBind = "sources.q.plan" }],
-                    },
-                ],
-            },
-        ],
-    };
+        return new PluginSduiDocument
+        {
+            SchemaVersion = PluginSduiValidator.CurrentSchemaVersion,
+            PluginPackage = "dsh-opencode-go",
+            PluginVersion = "1.2.3",
+            Title = "按需查询",
+            Sources =
+            [
+                new SduiDataSource
+                {
+                    Id = "q",
+                    Kind = SduiDataSourceKinds.Rpc,
+                    Endpoint = "opencodeGoUsage/readAccount",
+                    ArgsTemplate = ParseElement("""{"ref":{"$bind":"form.ref","$default":""}}"""),
+                    AutoLoad = false
+                }
+            ],
+            Actions =
+            [
+                new SduiActionSpec
+                {
+                    Id = "query",
+                    Kind = SduiActionKinds.OpenForm,
+                    Title = "查询",
+                    SubmitSource = "q",
+                    Fields =
+                    [
+                        new SduiFormField
+                        {
+                            Key = "ref",
+                            Label = "Ref",
+                            Type = SduiFormFieldTypes.Text,
+                            Required = true
+                        }
+                    ]
+                }
+            ],
+            Tabs =
+            [
+                new SduiTabSpec
+                {
+                    Id = "main",
+                    Label = "Main",
+                    Blocks =
+                    [
+                        new SduiBlockSpec
+                        {
+                            Type = SduiBlockTypes.KeyValueList,
+                            Items = [new SduiMetricOrKvItem { Label = "套餐", ValueBind = "sources.q.plan" }]
+                        }
+                    ]
+                }
+            ]
+        };
+    }
 
-    private static PluginSduiDocument BuildProbeDocument() => new()
+    private static PluginSduiDocument BuildProbeDocument()
     {
-        SchemaVersion = PluginSduiValidator.CurrentSchemaVersion,
-        PluginPackage = "dsh-opencode-go",
-        PluginVersion = "1.0.0",
-        Title = "探测面板",
-        Sources =
-        [
-            new SduiDataSource
-            {
-                Id = "usage",
-                Kind = SduiDataSourceKinds.Rpc,
-                Endpoint = UsageEndpoint,
-                AutoLoad = true,
-            },
-        ],
-        Tabs =
-        [
-            new SduiTabSpec
-            {
-                Id = "main",
-                Label = "主面板",
-                Blocks =
-                [
-                    new SduiBlockSpec
-                    {
-                        Type = SduiBlockTypes.KeyValueList,
-                        Items = [new SduiMetricOrKvItem { Label = "套餐", ValueBind = "sources.usage.plan" }],
-                    },
-                ],
-            },
-        ],
-    };
-
-    private sealed class MutableFailureGateway : DefaultDshGateway
-    {
-        public bool Fail { get; set; } = true;
-
-        public override Task<Outcome<JsonElement>> InvokePluginRpcAsync(
-            string endpoint,
-            JsonElement args,
-            CancellationToken ct = default) =>
-            Task.FromResult(Fail
-                ? Outcome<JsonElement>.Fail(DshFailureCode.ProtocolMismatch, "gateway/input-invalid")
-                : Outcome<JsonElement>.Ok(ParseElement("""{"plan":"pro"}""")));
+        return new PluginSduiDocument
+        {
+            SchemaVersion = PluginSduiValidator.CurrentSchemaVersion,
+            PluginPackage = "dsh-opencode-go",
+            PluginVersion = "1.0.0",
+            Title = "探测面板",
+            Sources =
+            [
+                new SduiDataSource
+                {
+                    Id = "usage",
+                    Kind = SduiDataSourceKinds.Rpc,
+                    Endpoint = UsageEndpoint,
+                    AutoLoad = true
+                }
+            ],
+            Tabs =
+            [
+                new SduiTabSpec
+                {
+                    Id = "main",
+                    Label = "主面板",
+                    Blocks =
+                    [
+                        new SduiBlockSpec
+                        {
+                            Type = SduiBlockTypes.KeyValueList,
+                            Items = [new SduiMetricOrKvItem { Label = "套餐", ValueBind = "sources.usage.plan" }]
+                        }
+                    ]
+                }
+            ]
+        };
     }
 
     /// <summary>两个页签：usage 为当前页，settings 含配置桥；用于验证业务状态的「去配置」目标。</summary>
-    private static PluginSduiDocument BuildBusinessStateDocument() => new()
+    private static PluginSduiDocument BuildBusinessStateDocument()
     {
-        SchemaVersion = PluginSduiValidator.CurrentSchemaVersion,
-        PluginPackage = "dsh-opencode-go",
-        PluginVersion = "1.2.3",
-        Title = "业务状态面板",
-        SettingsNamespace = SettingsNamespace,
-        Sources =
-        [
-            new SduiDataSource
-            {
-                Id = "usage",
-                Kind = SduiDataSourceKinds.Rpc,
-                Endpoint = UsageEndpoint,
-                ArgsTemplate = ParseElement("""{"input":{}}"""),
-            },
-            new SduiDataSource
-            {
-                Id = "models",
-                Kind = SduiDataSourceKinds.Rpc,
-                Endpoint = ModelsEndpoint,
-                ArgsTemplate = ParseElement("""{"input":{}}"""),
-            },
-        ],
-        Tabs =
-        [
-            new SduiTabSpec
-            {
-                Id = "usage",
-                Label = "Usage",
-                Blocks =
-                [
-                    new SduiBlockSpec { Type = SduiBlockTypes.StatusBanner, Title = "Usage" },
-                ],
-            },
-            new SduiTabSpec
-            {
-                Id = "settings",
-                Label = "配置",
-                Blocks =
-                [
-                    new SduiBlockSpec
-                    {
-                        Type = SduiBlockTypes.SettingsBridge,
-                        Namespace = SettingsNamespace,
-                        Title = "配置",
-                    },
-                ],
-            },
-        ],
-    };
+        return new PluginSduiDocument
+        {
+            SchemaVersion = PluginSduiValidator.CurrentSchemaVersion,
+            PluginPackage = "dsh-opencode-go",
+            PluginVersion = "1.2.3",
+            Title = "业务状态面板",
+            SettingsNamespace = SettingsNamespace,
+            Sources =
+            [
+                new SduiDataSource
+                {
+                    Id = "usage",
+                    Kind = SduiDataSourceKinds.Rpc,
+                    Endpoint = UsageEndpoint,
+                    ArgsTemplate = ParseElement("""{"input":{}}""")
+                },
+                new SduiDataSource
+                {
+                    Id = "models",
+                    Kind = SduiDataSourceKinds.Rpc,
+                    Endpoint = ModelsEndpoint,
+                    ArgsTemplate = ParseElement("""{"input":{}}""")
+                }
+            ],
+            Tabs =
+            [
+                new SduiTabSpec
+                {
+                    Id = "usage",
+                    Label = "Usage",
+                    Blocks =
+                    [
+                        new SduiBlockSpec { Type = SduiBlockTypes.StatusBanner, Title = "Usage" }
+                    ]
+                },
+                new SduiTabSpec
+                {
+                    Id = "settings",
+                    Label = "配置",
+                    Blocks =
+                    [
+                        new SduiBlockSpec
+                        {
+                            Type = SduiBlockTypes.SettingsBridge,
+                            Namespace = SettingsNamespace,
+                            Title = "配置"
+                        }
+                    ]
+                }
+            ]
+        };
+    }
 
     private static PluginSduiDocument BuildDocument()
     {
@@ -1007,28 +1068,28 @@ public sealed class PluginSduiViewModelTests
                     Id = "usage",
                     Kind = SduiDataSourceKinds.Rpc,
                     Endpoint = UsageEndpoint,
-                    ArgsTemplate = ParseElement("""{"input":{}}"""),
+                    ArgsTemplate = ParseElement("""{"input":{}}""")
                 },
                 new SduiDataSource
                 {
                     Id = "models",
                     Kind = SduiDataSourceKinds.Rpc,
                     Endpoint = ModelsEndpoint,
-                    ArgsTemplate = ParseElement("""{"input":{}}"""),
+                    ArgsTemplate = ParseElement("""{"input":{}}""")
                 },
                 new SduiDataSource
                 {
                     Id = "analytics",
                     Kind = SduiDataSourceKinds.Rpc,
                     Endpoint = AnalyticsEndpoint,
-                    ArgsTemplate = ParseElement("""{"range":{"$bind":"ui.analyticsRange"}}"""),
+                    ArgsTemplate = ParseElement("""{"range":{"$bind":"ui.analyticsRange"}}""")
                 },
                 new SduiDataSource
                 {
                     Id = "prefs",
                     Kind = SduiDataSourceKinds.Settings,
-                    Namespace = SettingsNamespace,
-                },
+                    Namespace = SettingsNamespace
+                }
             ],
             InitialUiState = ParseElement("""{"analyticsRange":"7d"}"""),
             Tabs =
@@ -1043,7 +1104,7 @@ public sealed class PluginSduiViewModelTests
                         {
                             Type = SduiBlockTypes.StatusBanner,
                             Tone = "info",
-                            TitleBind = "sources.usage.status",
+                            TitleBind = "sources.usage.status"
                         },
                         new SduiBlockSpec
                         {
@@ -1051,7 +1112,7 @@ public sealed class PluginSduiViewModelTests
                             Label = "本月用量",
                             PercentBind = "sources.usage.percent",
                             StatusBind = "sources.usage.plan",
-                            ResetAtBind = "sources.usage.resetAt",
+                            ResetAtBind = "sources.usage.resetAt"
                         },
                         new SduiBlockSpec
                         {
@@ -1064,23 +1125,23 @@ public sealed class PluginSduiViewModelTests
                                     ValueBind = "sources.usage.limit",
                                     Unit = "USD",
                                     Format = SduiValueFormats.MicroCentsUsd,
-                                    Monospace = true,
+                                    Monospace = true
                                 },
                                 new SduiMetricOrKvItem
                                 {
                                     Label = "模型数",
                                     ValueBind = "sources.models.count",
-                                    Format = SduiValueFormats.Number,
-                                },
-                            ],
+                                    Format = SduiValueFormats.Number
+                                }
+                            ]
                         },
                         new SduiBlockSpec
                         {
                             Type = SduiBlockTypes.KeyValueList,
                             Items =
                             [
-                                new SduiMetricOrKvItem { Label = "套餐", ValueBind = "sources.usage.plan" },
-                            ],
+                                new SduiMetricOrKvItem { Label = "套餐", ValueBind = "sources.usage.plan" }
+                            ]
                         },
                         new SduiBlockSpec
                         {
@@ -1090,9 +1151,9 @@ public sealed class PluginSduiViewModelTests
                             Options =
                             [
                                 new SduiOptionItem { Value = "7d", Label = "7 天" },
-                                new SduiOptionItem { Value = "30d", Label = "30 天" },
+                                new SduiOptionItem { Value = "30d", Label = "30 天" }
                             ],
-                            OnChangeActionId = "applyRange",
+                            OnChangeActionId = "applyRange"
                         },
                         new SduiBlockSpec
                         {
@@ -1104,9 +1165,9 @@ public sealed class PluginSduiViewModelTests
                                 {
                                     Label = "数据点",
                                     ValueBind = "sources.analytics.points",
-                                    Format = SduiValueFormats.Number,
-                                },
-                            ],
+                                    Format = SduiValueFormats.Number
+                                }
+                            ]
                         },
                         new SduiBlockSpec
                         {
@@ -1116,32 +1177,32 @@ public sealed class PluginSduiViewModelTests
                             ItemTitleBind = "item.title",
                             ItemSubtitleBind = "item.subtitle",
                             ItemBadgeBind = "item.badge",
-                            EmptyText = "暂无记录",
+                            EmptyText = "暂无记录"
                         },
                         new SduiBlockSpec
                         {
                             Type = SduiBlockTypes.MetricGrid,
                             Items =
                             [
-                                new SduiMetricOrKvItem { Label = "接口地址", ValueBind = "sources.prefs.value.apiBase" },
-                            ],
+                                new SduiMetricOrKvItem { Label = "接口地址", ValueBind = "sources.prefs.value.apiBase" }
+                            ]
                         },
                         new SduiBlockSpec
                         {
                             Type = SduiBlockTypes.SettingsBridge,
                             Title = "账号配置",
-                            Namespace = SettingsNamespace,
+                            Namespace = SettingsNamespace
                         },
                         new SduiBlockSpec
                         {
                             Type = SduiBlockTypes.ActionBar,
                             Actions =
                             [
-                                new SduiButtonItem { Label = "添加账号", Style = "primary", ActionId = "addAccount" },
-                            ],
-                        },
-                    ],
-                },
+                                new SduiButtonItem { Label = "添加账号", Style = "primary", ActionId = "addAccount" }
+                            ]
+                        }
+                    ]
+                }
             ],
             Actions =
             [
@@ -1149,7 +1210,7 @@ public sealed class PluginSduiViewModelTests
                 {
                     Id = "applyRange",
                     Kind = SduiActionKinds.RefreshSources,
-                    Targets = ["analytics"],
+                    Targets = ["analytics"]
                 },
                 new SduiActionSpec
                 {
@@ -1165,7 +1226,7 @@ public sealed class PluginSduiViewModelTests
                             Label = "账号名称",
                             Type = SduiFormFieldTypes.Text,
                             Required = true,
-                            MaxLength = 64,
+                            MaxLength = 64
                         },
                         new SduiFormField
                         {
@@ -1173,7 +1234,7 @@ public sealed class PluginSduiViewModelTests
                             Label = "密码",
                             Type = SduiFormFieldTypes.Password,
                             Required = true,
-                            MaxLength = 128,
+                            MaxLength = 128
                         },
                         new SduiFormField
                         {
@@ -1181,57 +1242,82 @@ public sealed class PluginSduiViewModelTests
                             Label = "访问令牌",
                             Type = SduiFormFieldTypes.SecretInput,
                             Required = true,
-                            MaxLength = 128,
-                        },
-                    ],
+                            MaxLength = 128
+                        }
+                    ]
                 },
                 new SduiActionSpec
                 {
                     Id = "submitAccount",
                     Kind = SduiActionKinds.Rpc,
                     Endpoint = AccountsEndpoint,
-                    PayloadTemplate = ParseElement("""
-                    {
-                      "command": {
-                        "kind": "add",
-                        "id": { "$gen": "hex32" },
-                        "label": { "$bind": "form.label" },
-                        "password": { "$bind": "form.password" },
-                        "token": { "$bind": "form.token" },
-                        "range": { "$bind": "ui.analyticsRange" }
-                      },
-                      "input": {}
-                    }
-                    """),
-                },
-            ],
+                    PayloadTemplate = ParseElement
+                        (
+                         """
+                         {
+                           "command": {
+                             "kind": "add",
+                             "id": { "$gen": "hex32" },
+                             "label": { "$bind": "form.label" },
+                             "password": { "$bind": "form.password" },
+                             "token": { "$bind": "form.token" },
+                             "range": { "$bind": "ui.analyticsRange" }
+                           },
+                           "input": {}
+                         }
+                         """
+                        )
+                }
+            ]
         };
     }
 
+    private sealed class MutableFailureGateway : DefaultDshGateway
+    {
+        public bool Fail { get; set; } = true;
+
+        public override Task<Outcome<JsonElement>> InvokePluginRpcAsync
+        (
+            string endpoint,
+            JsonElement args,
+            CancellationToken ct = default
+        )
+        {
+            return Task.FromResult
+                (
+                 Fail
+                     ? Outcome<JsonElement>.Fail(DshFailureCode.ProtocolMismatch, "gateway/input-invalid")
+                     : Outcome<JsonElement>.Ok(ParseElement("""{"plan":"pro"}"""))
+                );
+        }
+    }
+
     /// <summary>
-    /// 可控网关桩：按端点返回固定数据、记录全部 RPC / settings 调用，并可用栅栏证明数据源是并发加载的。
+    ///     可控网关桩：按端点返回固定数据、记录全部 RPC / settings 调用，并可用栅栏证明数据源是并发加载的。
     /// </summary>
     private sealed class FakeSduiGateway : DefaultDshGateway
     {
         private const int ConcurrentSourceCount = 4;
         private static readonly TimeSpan GateTimeout = TimeSpan.FromSeconds(5);
 
-        private readonly Lock _sync = new();
-        private readonly List<RpcCall> _rpcCalls = [];
-        private readonly List<MutateCall> _mutations = [];
-        private readonly HashSet<string> _failingEndpoints = new(StringComparer.Ordinal);
+        private readonly JsonElement _baseValue = ParseElement
+            (
+             """{"apiBase":"https://api.example.com/v1","maxAccounts":3}"""
+            );
+
         private readonly TaskCompletionSource _gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly List<MutateCall> _mutations = [];
+        private readonly List<RpcCall> _rpcCalls = [];
 
-        private JsonElement _baseValue = ParseElement(
-            """{"apiBase":"https://api.example.com/v1","maxAccounts":3}""");
-
-        private JsonElement _userValue = ParseElement("""{}""");
-
-        private long _revision = 1;
+        private readonly Lock _sync = new();
         private int _describeCalls;
-        private int _sourceLoadCount;
         private int _gateArrivals;
         private int _gateReleased;
+
+        private long _revision = 1;
+        private int _sourceLoadCount;
+
+        private JsonElement _userValue = ParseElement("""{}""");
 
         public bool ExpectConcurrentSources { get; init; }
 
@@ -1249,14 +1335,6 @@ public sealed class PluginSduiViewModelTests
 
         /// <summary>非空时后续 RPC 调用会阻塞直到测试释放，用于验证在途并发守卫。</summary>
         public TaskCompletionSource? RpcGate { get; set; }
-
-        public int InvokeCount(string endpoint)
-        {
-            lock (_sync)
-            {
-                return _rpcCalls.Count(call => string.Equals(call.Endpoint, endpoint, StringComparison.Ordinal));
-            }
-        }
 
         public IReadOnlyList<RpcCall> RpcCalls
         {
@@ -1280,7 +1358,7 @@ public sealed class PluginSduiViewModelTests
             }
         }
 
-        public HashSet<string> FailingEndpoints => _failingEndpoints;
+        public HashSet<string> FailingEndpoints { get; } = new(StringComparer.Ordinal);
 
         public int DescribeCalls => Volatile.Read(ref _describeCalls);
 
@@ -1298,16 +1376,26 @@ public sealed class PluginSduiViewModelTests
                            call.Args.ValueKind == JsonValueKind.Object &&
                            call.Args.TryGetProperty("range", out var range) &&
                            range.ValueKind == JsonValueKind.String
-                        ? range.GetString()
-                        : null;
+                               ? range.GetString()
+                               : null;
                 }
             }
         }
 
-        public override async Task<Outcome<JsonElement>> InvokePluginRpcAsync(
+        public int InvokeCount(string endpoint)
+        {
+            lock (_sync)
+            {
+                return _rpcCalls.Count(call => string.Equals(call.Endpoint, endpoint, StringComparison.Ordinal));
+            }
+        }
+
+        public override async Task<Outcome<JsonElement>> InvokePluginRpcAsync
+        (
             string endpoint,
             JsonElement args,
-            CancellationToken ct = default)
+            CancellationToken ct = default
+        )
         {
             lock (_sync)
             {
@@ -1315,54 +1403,48 @@ public sealed class PluginSduiViewModelTests
             }
 
             Interlocked.Increment(ref _sourceLoadCount);
-            if (ExpectConcurrentSources)
-            {
-                await EnterGateAsync();
-            }
+            if (ExpectConcurrentSources) await EnterGateAsync();
 
             if (RpcGate is { } rpcGate)
-            {
                 await rpcGate.Task.WaitAsync(TimeSpan.FromSeconds(10), ct).ConfigureAwait(false);
-            }
 
-            if (_failingEndpoints.Contains(endpoint))
-            {
-                return Outcome<JsonElement>.Fail(
-                    DshFailureCode.Unavailable,
-                    PluginSduiViewModel.SourceFailedDiagnostic);
-            }
+            if (FailingEndpoints.Contains(endpoint))
+                return Outcome<JsonElement>.Fail
+                    (
+                     DshFailureCode.Unavailable,
+                     PluginSduiViewModel.SourceFailedDiagnostic
+                    );
 
             if (FailuresByEndpoint is { } failures && failures.TryGetValue(endpoint, out var failure))
-            {
                 return Outcome<JsonElement>.Fail(failure.Code, failure.DiagnosticKey);
-            }
 
             if (RpcResultsByEndpoint is { } overrides && overrides.TryGetValue(endpoint, out var overridden))
-            {
                 return Outcome<JsonElement>.Ok(overridden.Clone());
-            }
 
             return endpoint switch
-            {
-                UsageEndpoint => Outcome<JsonElement>.Ok(ParseElement(UsageResultJson)),
-                ModelsEndpoint => Outcome<JsonElement>.Ok(ParseElement("""{"count":3,"default":"deepseek-v4"}""")),
-                AnalyticsEndpoint => Outcome<JsonElement>.Ok(ParseElement(
-                    $$"""{"range":"{{LastAnalyticsRange ?? "7d"}}","points":12}""")),
-                AccountsEndpoint => Outcome<JsonElement>.Ok(ParseElement("""{"ok":true,"message":"已添加"}""")),
-                _ => Outcome<JsonElement>.Fail(DshFailureCode.Unsupported, "sdui.unknown_endpoint"),
-            };
+                   {
+                       UsageEndpoint => Outcome<JsonElement>.Ok(ParseElement(UsageResultJson)),
+                       ModelsEndpoint => Outcome<JsonElement>.Ok
+                           (ParseElement("""{"count":3,"default":"deepseek-v4"}""")),
+                       AnalyticsEndpoint => Outcome<JsonElement>.Ok
+                           (
+                            ParseElement
+                                (
+                                 $$"""{"range":"{{LastAnalyticsRange ?? "7d"}}","points":12}"""
+                                )
+                           ),
+                       AccountsEndpoint => Outcome<JsonElement>.Ok(ParseElement("""{"ok":true,"message":"已添加"}""")),
+                       _ => Outcome<JsonElement>.Fail(DshFailureCode.Unsupported, "sdui.unknown_endpoint")
+                   };
         }
 
-        public override async Task<Outcome<SettingsDescribeSnapshotView>> DescribeSettingsAsync(
-            CancellationToken ct = default)
+        public override async Task<Outcome<SettingsDescribeSnapshotView>> DescribeSettingsAsync
+            (CancellationToken ct = default)
         {
             var callIndex = Interlocked.Increment(ref _describeCalls);
 
             // 第一次 describe 来自 settings_bridge 前置拉取（顺序执行），之后才是 settings 数据源并发加载。
-            if (ExpectConcurrentSources && callIndex >= 2)
-            {
-                await EnterGateAsync();
-            }
+            if (ExpectConcurrentSources && callIndex >= 2) await EnterGateAsync();
 
             SettingsNamespaceView view;
             lock (_sync)
@@ -1370,15 +1452,19 @@ public sealed class PluginSduiViewModelTests
                 view = CreateNamespaceViewUnlocked();
             }
 
-            return Outcome<SettingsDescribeSnapshotView>.Ok(
-                new SettingsDescribeSnapshotView(Writable: true, HasDocument: true, Namespaces: [view]));
+            return Outcome<SettingsDescribeSnapshotView>.Ok
+                (
+                 new SettingsDescribeSnapshotView(true, true, [view])
+                );
         }
 
-        public override Task<Outcome<SettingsNamespaceView>> MutateSettingsAsync(
+        public override Task<Outcome<SettingsNamespaceView>> MutateSettingsAsync
+        (
             string ns,
             IReadOnlyList<SettingsPathOp> ops,
             long? expectedRevision = null,
-            CancellationToken ct = default)
+            CancellationToken ct = default
+        )
         {
             SettingsNamespaceView view;
             lock (_sync)
@@ -1393,45 +1479,28 @@ public sealed class PluginSduiViewModelTests
 
         private async Task EnterGateAsync()
         {
-            if (Interlocked.Increment(ref _gateArrivals) >= ConcurrentSourceCount)
-            {
-                _gate.TrySetResult();
-            }
+            if (Interlocked.Increment(ref _gateArrivals) >= ConcurrentSourceCount) _gate.TrySetResult();
 
             var completed = await Task.WhenAny(_gate.Task, Task.Delay(GateTimeout));
-            if (ReferenceEquals(completed, _gate.Task))
-            {
-                Volatile.Write(ref _gateReleased, 1);
-            }
+            if (ReferenceEquals(completed, _gate.Task)) Volatile.Write(ref _gateReleased, 1);
         }
 
         private void ApplyOpsUnlocked(IReadOnlyList<SettingsPathOp> ops)
         {
             var user = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
             if (_userValue.ValueKind == JsonValueKind.Object)
-            {
                 foreach (var property in _userValue.EnumerateObject())
-                {
                     user[property.Name] = property.Value.Clone();
-                }
-            }
 
             foreach (var op in ops)
             {
-                if (op.Path.Count != 1)
-                {
-                    continue;
-                }
+                if (op.Path.Count != 1) continue;
 
                 if (op.Op == SettingsPathOpKind.Set && op.Value is { } value)
-                {
                     user[op.Path[0]] = value.Clone();
-                }
                 else if (op.Op == SettingsPathOpKind.Unset)
-                {
                     // unset 只清除用户覆盖；读回时回落到 Base 默认值。
                     user.Remove(op.Path[0]);
-                }
             }
 
             _userValue = JsonSerializer.SerializeToElement(user);
@@ -1442,38 +1511,34 @@ public sealed class PluginSduiViewModelTests
         {
             var value = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
             if (_baseValue.ValueKind == JsonValueKind.Object)
-            {
                 foreach (var property in _baseValue.EnumerateObject())
-                {
                     value[property.Name] = property.Value.Clone();
-                }
-            }
 
             if (_userValue.ValueKind == JsonValueKind.Object)
-            {
                 foreach (var property in _userValue.EnumerateObject())
-                {
                     value[property.Name] = property.Value.Clone();
-                }
-            }
 
-            return new(
-                Namespace: SettingsNamespaceName ?? SettingsNamespace,
-                AutoGenerate: false,
-                Schema: ParseElement(SettingsSchemaJson ?? SchemaJson),
-                Value: JsonSerializer.SerializeToElement(value),
-                Base: _baseValue.Clone(),
-                User: _userValue.Clone(),
-                Applies: "live",
-                Secrets: [],
-                Revision: _revision);
+            return new SettingsNamespaceView
+                (
+                 SettingsNamespaceName ?? SettingsNamespace,
+                 false,
+                 ParseElement(SettingsSchemaJson ?? SchemaJson),
+                 JsonSerializer.SerializeToElement(value),
+                 _baseValue.Clone(),
+                 _userValue.Clone(),
+                 "live",
+                 [],
+                 _revision
+                );
         }
 
         public sealed record RpcCall(string Endpoint, JsonElement Args);
 
-        public sealed record MutateCall(
+        public sealed record MutateCall
+        (
             string Namespace,
             IReadOnlyList<SettingsPathOp> Ops,
-            long? ExpectedRevision);
+            long? ExpectedRevision
+        );
     }
 }

@@ -1,6 +1,10 @@
-using System.Text.Json;
+#region
+
 using DshMobile.Agent.Protocol;
 using DshMobile.Agent.Rendering;
+using System.Text.Json;
+
+#endregion
 
 namespace DshMobile.Agent.Tests.Smoke;
 
@@ -10,21 +14,21 @@ public sealed class AgentSkeletonTests
     public void MarkdownParser_ParsesHeadingsFencedCodeTablesAndLists()
     {
         const string sample = """
-            # Title
+                              # Title
 
-            Intro paragraph with **bold** and `inline`.
+                              Intro paragraph with **bold** and `inline`.
 
-            ```csharp
-            Console.WriteLine("hello");
-            ```
+                              ```csharp
+                              Console.WriteLine("hello");
+                              ```
 
-            | ColA | ColB |
-            | --- | --- |
-            | 1 | 2 |
+                              | ColA | ColB |
+                              | --- | --- |
+                              | 1 | 2 |
 
-            - item 1
-            - [x] done
-            """;
+                              - item 1
+                              - [x] done
+                              """;
 
         var summary = MarkdownParser.InspectSummary(sample);
         Assert.Equal(1, summary.Headings);

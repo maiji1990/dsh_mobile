@@ -1,8 +1,15 @@
-using System.Globalization;
+#region
+
+using DshMobile.Core.Contracts;
+using DshMobile.Native;
 using DshMobile.Runtime.Guest;
 using DshMobile.Runtime.Hosting;
 using DshMobile.Runtime.Remote;
 using DshMobile.Runtime.Supervision;
+using Renci.SshNet;
+using System.Globalization;
+
+#endregion
 
 namespace DshMobile.Runtime.Tests;
 
@@ -11,14 +18,18 @@ public sealed class GovernanceRuntimeTests : IDisposable
 {
     private readonly string _dir = Directory.CreateTempSubdirectory("dshm-gov-rt-").FullName;
 
-    public void Dispose() => Directory.Delete(_dir, recursive: true);
+    public void Dispose()
+    {
+        Directory.Delete(_dir, true);
+    }
 
     private void WriteFakeProc(int pid, int ppid, int uid)
     {
         var dir = Path.Combine(_dir, pid.ToString(CultureInfo.InvariantCulture));
         Directory.CreateDirectory(dir);
         File.WriteAllText(Path.Combine(dir, "stat"), $"{pid} (proc{pid}) S {ppid} {pid} 0 0 -1 4194560 0 0");
-        File.WriteAllText(Path.Combine(dir, "status"), $"Name:\tproc{pid}\nUid:\t{uid}\t{uid}\t{uid}\t{uid}\nTracerPid:\t0\n");
+        File.WriteAllText
+            (Path.Combine(dir, "status"), $"Name:\tproc{pid}\nUid:\t{uid}\t{uid}\t{uid}\t{uid}\nTracerPid:\t0\n");
     }
 
     [Fact]
@@ -29,10 +40,7 @@ public sealed class GovernanceRuntimeTests : IDisposable
         File.WriteAllText(Path.Combine(selfDir, "status"), "Name:\tdshmobile\nUid:\t10245\t10245\t10245\t10245\n");
 
         WriteFakeProc(100, 1, 10245); // App 主进程，应排除
-        for (var i = 0; i < 27; i++)
-        {
-            WriteFakeProc(200 + i, 100, 10245);
-        }
+        for (var i = 0; i < 27; i++) WriteFakeProc(200 + i, 100, 10245);
         WriteFakeProc(900, 1, 2000); // 其他 UID，不能计入
 
         var below = PhantomProcessMonitor.Observe(100, _dir);
@@ -61,14 +69,16 @@ public sealed class GovernanceRuntimeTests : IDisposable
     public async Task ProotGuestProcess_Exit137_IsClassifiedAsPhantomProcessLimit()
     {
         IReadOnlyList<string> argv = OperatingSystem.IsWindows()
-            ? ["cmd.exe", "/c", "exit 137"]
-            : ["/bin/sh", "-c", "exit 137"];
+                                         ? ["cmd.exe", "/c", "exit 137"]
+                                         : ["/bin/sh", "-c", "exit 137"];
 
-        var result = await ProotGuestProcess.RunProcessAsync(
-            argv,
-            new Dictionary<string, string>(StringComparer.Ordinal),
-            new GuestExecutionOptions(Timeout: TimeSpan.FromSeconds(10)),
-            CancellationToken.None);
+        var result = await ProotGuestProcess.RunProcessAsync
+                         (
+                          argv,
+                          new Dictionary<string, string>(StringComparer.Ordinal),
+                          new GuestExecutionOptions(Timeout: TimeSpan.FromSeconds(10)),
+                          CancellationToken.None
+                         );
 
         Assert.False(result.Ok);
         Assert.Equal(137, result.ExitCode);
@@ -84,7 +94,7 @@ public sealed class GovernanceRuntimeTests : IDisposable
 
         var probe = await host.ProbeHealthAsync(CancellationToken.None);
         Assert.False(probe.Ok);
-        Assert.Equal(Native.NativeErrorCodes.ExecutableNotAllowed, probe.Code);
+        Assert.Equal(NativeErrorCodes.ExecutableNotAllowed, probe.Code);
         Assert.False(host.OwnsProcesses);
         Assert.Equal(DshHostState.Stopped, host.State);
     }
@@ -92,7 +102,7 @@ public sealed class GovernanceRuntimeTests : IDisposable
     [Fact]
     public void RemoteSshSession_ImplementsIDshTokenSource_AndDropsTokenOnDisconnectRefresh()
     {
-        using var client = new Renci.SshNet.SshClient("127.0.0.1", "user", "pw");
+        using var client = new SshClient("127.0.0.1", "user", "pw");
         var profile = new RemoteHostProfile("h1", "lab", "127.0.0.1", 22, "user", 3080, null);
         using var session = new RemoteSshSession(client, profile);
 
@@ -101,7 +111,7 @@ public sealed class GovernanceRuntimeTests : IDisposable
 
         var status = session.Refresh();
         Assert.Equal("DISCONNECTED", status.State);
-        Assert.Equal(DshMobile.Core.Contracts.RemoteCodes.Unreachable, status.Code);
+        Assert.Equal(RemoteCodes.Unreachable, status.Code);
         Assert.Null(session.Token);
         Assert.Null(session.LoopbackBaseUri);
     }

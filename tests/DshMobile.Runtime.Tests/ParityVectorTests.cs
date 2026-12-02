@@ -1,11 +1,15 @@
+#region
+
 using DshMobile.Runtime.Bundle;
 using DshMobile.Runtime.Guest;
+
+#endregion
 
 namespace DshMobile.Runtime.Tests;
 
 /// <summary>
-/// The C# half of the migration contract: the same tests/TestVectors files are run by the legacy Kotlin/DSHBox
-/// implementation (native-bridge PluginSpecTest + LegacyRuntimeParityTest). Both green = both agree on every vector.
+///     The C# half of the migration contract: the same tests/TestVectors files are run by the legacy Kotlin/DSHBox
+///     implementation (native-bridge PluginSpecTest + LegacyRuntimeParityTest). Both green = both agree on every vector.
 /// </summary>
 public class ParityVectorTests
 {
@@ -20,7 +24,8 @@ public class ParityVectorTests
             var b = v.GetProperty("b").GetString()!;
             Assert.True(v.GetProperty("sign").GetInt32() == Math.Sign(Versions.Compare(a, b)), $"compare({a}, {b})");
             // Antisymmetry is a property, not a vector: check it on every pair too.
-            Assert.True(Math.Sign(Versions.Compare(a, b)) == -Math.Sign(Versions.Compare(b, a)), $"antisymmetry {a} / {b}");
+            Assert.True
+                (Math.Sign(Versions.Compare(a, b)) == -Math.Sign(Versions.Compare(b, a)), $"antisymmetry {a} / {b}");
         }
     }
 
@@ -50,14 +55,14 @@ public class ParityVectorTests
                 Assert.Equal(v.GetProperty("unsafeEntry").GetString(), r.UnsafeEntry);
                 continue;
             }
+
             Assert.False(r.IsUnsafe, label);
             Assert.Equal(v.StringMap("archives"), r.Archives);
             Assert.Equal(v.StringMap("sidecars"), r.Sidecars);
             Assert.Equal(v.StringOrNull("profilePath"), r.ProfilePath);
-            foreach (var (raw, target) in v.StringMap("targets"))
-            {
+            foreach (var (raw, target) in v.StringMap
+                         ("targets"))
                 Assert.True(r.Targets.TryGetValue(raw, out var actual) && actual == target, $"{label}: {raw}");
-            }
         }
     }
 
@@ -67,8 +72,7 @@ public class ParityVectorTests
         var cases = Repo.Vectors("guest-command-line.json").GetProperty("quoting").EnumerateArray().ToList();
         Assert.NotEmpty(cases);
         foreach (var v in cases)
-        {
-            Assert.Equal(v.GetProperty("quoted").GetString(), GuestCommandLine.Quote(v.GetProperty("arg").GetString()!));
-        }
+            Assert.Equal
+                (v.GetProperty("quoted").GetString(), GuestCommandLine.Quote(v.GetProperty("arg").GetString()!));
     }
 }

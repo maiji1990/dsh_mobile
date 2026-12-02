@@ -1,8 +1,8 @@
 namespace DshMobile.App.Chat;
 
 /// <summary>
-/// 斜杠命令说明的轻量中文本地化映射：命中常见命令时用简洁中文覆盖英文描述，
-/// 未命中（例如插件提供的自定义命令）保留服务端原描述，不伪造能力。
+///     斜杠命令说明的轻量中文本地化映射：命中常见命令时用简洁中文覆盖英文描述，
+///     未命中（例如插件提供的自定义命令）保留服务端原描述，不伪造能力。
 /// </summary>
 internal static class SlashCommandLocalization
 {
@@ -30,7 +30,7 @@ internal static class SlashCommandLocalization
         ["/diff"] = "查看工作区变更",
         ["/files"] = "浏览工作区文件",
         ["/terminal"] = "打开终端",
-        ["/settings"] = "打开设置",
+        ["/settings"] = "打开设置"
     };
 
     /// <summary>按命令名返回中文说明；未命中时原样返回服务端描述。</summary>

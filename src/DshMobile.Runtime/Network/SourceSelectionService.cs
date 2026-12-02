@@ -1,47 +1,60 @@
-using System.Collections.Concurrent;
+#region
+
 using DshMobile.Core.Network;
+using DshMobile.Runtime.Updates;
+using System.Collections.Concurrent;
+
+#endregion
 
 namespace DshMobile.Runtime.Network;
 
 /// <summary>
-/// Picks sources (ADR-0040 decision 4): at most one probe run per kind, a 5 minute TTL, the first reachable source
-/// published immediately (so a start can wait 1.5 s at most), the rest completed in the background, and a degraded
-/// chain (last known + every other enabled source) when nothing answered in time. It never throws for a failed source.
+///     Picks sources (ADR-0040 decision 4): at most one probe run per kind, a 5 minute TTL, the first reachable source
+///     published immediately (so a start can wait 1.5 s at most), the rest completed in the background, and a degraded
+///     chain (last known + every other enabled source) when nothing answered in time. It never throws for a failed source.
 /// </summary>
-public sealed class SourceSelectionService : DshMobile.Runtime.Updates.ISourceChainProvider, IDisposable
+public sealed class SourceSelectionService : ISourceChainProvider, IDisposable
 {
     public static readonly TimeSpan DefaultTtl = TimeSpan.FromMinutes(5);
 
     public static readonly TimeSpan DefaultMaxWait = TimeSpan.FromMilliseconds(1500);
-
-    private readonly ISourceProber _prober;
-    private readonly SourceConfigStore _store;
-    private readonly TimeProvider _time;
-    private readonly Action<string>? _log;
+    private readonly HashSet<string> _bad = new(StringComparer.Ordinal);
     private readonly Func<TimeSpan, CancellationToken, Task> _delay;
     private readonly object _gate = new();
+    private readonly CancellationTokenSource _lifetime = new();
+    private readonly Action<string>? _log;
+    private readonly object _persistGate = new();
+
+    private readonly ISourceProber _prober;
+
     private readonly Dictionary<SourceKind, State> _states = new()
     {
         [SourceKind.Npm] = new State(),
-        [SourceKind.GitHub] = new State(),
+        [SourceKind.GitHub] = new State()
     };
-    private readonly HashSet<string> _bad = new(StringComparer.Ordinal);
-    private readonly CancellationTokenSource _lifetime = new();
-    private readonly object _persistGate = new();
+
+    private readonly SourceConfigStore _store;
+    private readonly TimeProvider _time;
     private int _disposed;
 
-    public SourceSelectionService(ISourceProber prober, SourceConfigStore store, TimeProvider? time = null, Action<string>? log = null)
+    public SourceSelectionService
+        (ISourceProber prober, SourceConfigStore store, TimeProvider? time = null, Action<string>? log = null)
         : this(prober, store, time ?? TimeProvider.System, log, null)
     {
     }
 
-    /// <param name="delay">Test seam for the 1.5 s budget; production uses <see cref="Task.Delay(TimeSpan, CancellationToken)"/>.</param>
-    internal SourceSelectionService(
+    /// <param name="delay">
+    ///     Test seam for the 1.5 s budget; production uses
+    ///     <see cref="Task.Delay(TimeSpan, CancellationToken)" />.
+    /// </param>
+    internal SourceSelectionService
+    (
         ISourceProber prober,
         SourceConfigStore store,
         TimeProvider time,
         Action<string>? log,
-        Func<TimeSpan, CancellationToken, Task>? delay)
+        Func<TimeSpan, CancellationToken, Task>? delay
+    )
     {
         _prober = prober ?? throw new ArgumentNullException(nameof(prober));
         _store = store ?? throw new ArgumentNullException(nameof(store));
@@ -50,13 +63,37 @@ public sealed class SourceSelectionService : DshMobile.Runtime.Updates.ISourceCh
         _delay = delay ?? DelayAsync;
     }
 
-    private static Task DelayAsync(TimeSpan span, CancellationToken token) => Task.Delay(span, token);
-
     /// <summary>How long a published result is considered fresh.</summary>
     public TimeSpan Ttl { get; init; } = DefaultTtl;
 
     /// <summary>Probes run with this many requests in flight at most.</summary>
     public int MaxConcurrency { get; init; } = 4;
+
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        try
+        {
+            _lifetime.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+
+        _lifetime.Dispose();
+    }
+
+    /// <summary>Downloads consume the ranked chain; unprobed placeholders are last, never omitted.</summary>
+    async Task<IReadOnlyList<SourceEndpoint>> ISourceChainProvider.GetChainAsync(SourceKind kind, CancellationToken ct)
+    {
+        var set = await GetRankedSourcesAsync(kind, ct: ct).ConfigureAwait(false);
+        return set.Ranked.Select(r => r.Endpoint).ToList();
+    }
+
+    private static Task DelayAsync(TimeSpan span, CancellationToken token)
+    {
+        return Task.Delay(span, token);
+    }
 
     /// <summary>Raised after every publish (first success, each later completion, final).</summary>
     public event EventHandler? Changed;
@@ -70,14 +107,7 @@ public sealed class SourceSelectionService : DshMobile.Runtime.Updates.ISourceCh
         }
     }
 
-    /// <summary>Downloads consume the ranked chain; unprobed placeholders are last, never omitted.</summary>
-    async Task<IReadOnlyList<SourceEndpoint>> DshMobile.Runtime.Updates.ISourceChainProvider.GetChainAsync(SourceKind kind, CancellationToken ct)
-    {
-        var set = await GetRankedSourcesAsync(kind, ct: ct).ConfigureAwait(false);
-        return set.Ranked.Select(r => r.Endpoint).ToList();
-    }
-
-    /// <summary>True while a probe run for <paramref name="kind"/> is in flight (UI shows a spinner).</summary>
+    /// <summary>True while a probe run for <paramref name="kind" /> is in flight (UI shows a spinner).</summary>
     public bool IsProbing(SourceKind kind)
     {
         lock (_gate)
@@ -87,7 +117,10 @@ public sealed class SourceSelectionService : DshMobile.Runtime.Updates.ISourceCh
     }
 
     /// <summary>Probes one source on demand (the custom-source dialog uses it before saving).</summary>
-    public Task<ProbeResult> ProbeAsync(SourceEndpoint endpoint, CancellationToken ct) => _prober.ProbeAsync(endpoint, ct);
+    public Task<ProbeResult> ProbeAsync(SourceEndpoint endpoint, CancellationToken ct)
+    {
+        return _prober.ProbeAsync(endpoint, ct);
+    }
 
     public bool IsBad(string endpointId)
     {
@@ -98,10 +131,10 @@ public sealed class SourceSelectionService : DshMobile.Runtime.Updates.ISourceCh
     }
 
     /// <summary>
-    /// Drops the published ranking of <paramref name="kind"/> after the configuration changed (a source was removed or
-    /// disabled): the next request must not be served a chain that still contains it. A probe already in flight still
-    /// publishes its own (pre-change) endpoints; callers that write files re-check the configuration, see
-    /// <c>NetworkSettingsCoordinator.SyncGuest</c>.
+    ///     Drops the published ranking of <paramref name="kind" /> after the configuration changed (a source was removed or
+    ///     disabled): the next request must not be served a chain that still contains it. A probe already in flight still
+    ///     publishes its own (pre-change) endpoints; callers that write files re-check the configuration, see
+    ///     <c>NetworkSettingsCoordinator.SyncGuest</c>.
     /// </summary>
     public void Invalidate(SourceKind kind)
     {
@@ -109,6 +142,7 @@ public sealed class SourceSelectionService : DshMobile.Runtime.Updates.ISourceCh
         {
             _states[kind].Current = null;
         }
+
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
@@ -120,31 +154,32 @@ public sealed class SourceSelectionService : DshMobile.Runtime.Updates.ISourceCh
         {
             _bad.Add(endpointId);
         }
+
         _log?.Invoke("source-bad source=" + endpointId + " reason=" + Sanitize(reason));
     }
 
     /// <summary>
-    /// Probes every enabled source of <paramref name="kind"/> unless a fresh result exists (or a run is in flight).
-    /// <paramref name="force"/> ignores the TTL. Never throws for source failures; caller cancellation propagates.
+    ///     Probes every enabled source of <paramref name="kind" /> unless a fresh result exists (or a run is in flight).
+    ///     <paramref name="force" /> ignores the TTL. Never throws for source failures; caller cancellation propagates.
     /// </summary>
-    public Task<RankedSourceSet> EnsureProbedAsync(SourceKind kind, bool force, CancellationToken ct = default) =>
-        EnsureProbedAsync(kind, force, "manual", ct);
+    public Task<RankedSourceSet> EnsureProbedAsync(SourceKind kind, bool force, CancellationToken ct = default)
+    {
+        return EnsureProbedAsync(kind, force, "manual", ct);
+    }
 
-    /// <summary>As <see cref="EnsureProbedAsync(SourceKind, bool, CancellationToken)"/>, with the trigger recorded in the log line.</summary>
-    public Task<RankedSourceSet> EnsureProbedAsync(SourceKind kind, bool force, string trigger, CancellationToken ct = default)
+    /// <summary>
+    ///     As <see cref="EnsureProbedAsync(SourceKind, bool, CancellationToken)" />, with the trigger recorded in the log
+    ///     line.
+    /// </summary>
+    public Task<RankedSourceSet> EnsureProbedAsync
+        (SourceKind kind, bool force, string trigger, CancellationToken ct = default)
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         lock (_gate)
         {
             var state = _states[kind];
-            if (state.InFlight is { } running)
-            {
-                return running;
-            }
-            if (!force && state.Current is { } current && IsFresh(current))
-            {
-                return Task.FromResult(current);
-            }
+            if (state.InFlight is { } running) return running;
+            if (!force && state.Current is { } current && IsFresh(current)) return Task.FromResult(current);
             var first = new TaskCompletionSource<RankedSourceSet>(TaskCreationOptions.RunContinuationsAsynchronously);
             state.FirstPublish = first;
             var run = RunProbeAsync(kind, trigger, first, force, ct);
@@ -154,10 +189,11 @@ public sealed class SourceSelectionService : DshMobile.Runtime.Updates.ISourceCh
     }
 
     /// <summary>
-    /// The chain a request should use. A published result returns immediately (0 ms); a running probe returns as soon
-    /// as the first source answers (or after <paramref name="maxWait"/>), otherwise the degraded chain is returned.
+    ///     The chain a request should use. A published result returns immediately (0 ms); a running probe returns as soon
+    ///     as the first source answers (or after <paramref name="maxWait" />), otherwise the degraded chain is returned.
     /// </summary>
-    public async Task<RankedSourceSet> GetRankedSourcesAsync(SourceKind kind, TimeSpan? maxWait = null, CancellationToken ct = default)
+    public async Task<RankedSourceSet> GetRankedSourcesAsync
+        (SourceKind kind, TimeSpan? maxWait = null, CancellationToken ct = default)
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         // Manual mode means "use this source": measurements never reorder the chain behind the user's back.
@@ -169,73 +205,43 @@ public sealed class SourceSelectionService : DshMobile.Runtime.Updates.ISourceCh
             {
                 _states[kind].Current = manual;
             }
+
             return manual;
         }
+
         RankedSourceSet? cached;
         lock (_gate)
         {
             cached = _states[kind].Current;
         }
 
-        var ensure = EnsureProbedAsync(kind, force: false, trigger: "consumer", ct: ct);
-        if (cached is not null)
-        {
-            return cached;
-        }
+        var ensure = EnsureProbedAsync(kind, false, "consumer", ct);
+        if (cached is not null) return cached;
 
         Task? publish;
         lock (_gate)
         {
-            if (_states[kind].Current is { } immediate)
-            {
-                return immediate; // manual mode publishes synchronously
-            }
+            if (_states[kind].Current is { } immediate) return immediate; // manual mode publishes synchronously
             publish = _states[kind].FirstPublish?.Task;
         }
 
         var wait = maxWait ?? DefaultMaxWait;
-        if (wait <= TimeSpan.Zero)
-        {
-            return BuildDegraded(kind);
-        }
+        if (wait <= TimeSpan.Zero) return BuildDegraded(kind);
 
         var timeout = _delay(wait, ct);
         var candidates = new List<Task>(3) { ensure, timeout };
-        if (publish is not null)
-        {
-            candidates.Add(publish);
-        }
+        if (publish is not null) candidates.Add(publish);
         var winner = await Task.WhenAny(candidates).ConfigureAwait(false);
 
         if (publish is not null && ReferenceEquals(winner, publish) && publish is Task<RankedSourceSet> published)
-        {
             return await published.ConfigureAwait(false);
-        }
-        if (ReferenceEquals(winner, ensure))
-        {
-            return await ensure.ConfigureAwait(false);
-        }
+        if (ReferenceEquals(winner, ensure)) return await ensure.ConfigureAwait(false);
         _log?.Invoke("source-probe trigger=consumer kind=" + KindName(kind) + " result=degraded code=PROBE_TIMEOUT");
         return BuildDegraded(kind);
     }
 
-    public void Dispose()
-    {
-        if (Interlocked.Exchange(ref _disposed, 1) != 0)
-        {
-            return;
-        }
-        try
-        {
-            _lifetime.Cancel();
-        }
-        catch (ObjectDisposedException)
-        {
-        }
-        _lifetime.Dispose();
-    }
-
-    private async Task<RankedSourceSet> RunProbeAsync(SourceKind kind, string trigger, TaskCompletionSource<RankedSourceSet> first, bool force, CancellationToken ct)
+    private async Task<RankedSourceSet> RunProbeAsync
+        (SourceKind kind, string trigger, TaskCompletionSource<RankedSourceSet> first, bool force, CancellationToken ct)
     {
         await Task.Yield(); // never finishes before EnsureProbedAsync records the in-flight task
         var state = _states[kind];
@@ -253,6 +259,7 @@ public sealed class SourceSelectionService : DshMobile.Runtime.Updates.ISourceCh
                 LogProbe(kind, trigger, manual);
                 return manual;
             }
+
             if (endpoints.Count == 0)
             {
                 var empty = RankedSourceSet.Empty(kind, _time.GetUtcNow());
@@ -264,33 +271,35 @@ public sealed class SourceSelectionService : DshMobile.Runtime.Updates.ISourceCh
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, _lifetime.Token);
             var results = new ConcurrentDictionary<string, ProbeResult>(StringComparer.Ordinal);
             var remaining = endpoints.Count;
-            await Parallel.ForEachAsync(
-                endpoints,
-                new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, MaxConcurrency), CancellationToken = linked.Token },
-                async (endpoint, token) =>
-                {
-                    var result = await _prober.ProbeAsync(endpoint, token).ConfigureAwait(false);
-                    results[endpoint.Id] = result;
-                    RankedSourceSet partial;
-                    lock (_gate)
-                    {
-                        remaining--;
-                        partial = Compose(kind, endpoints, results, _time.GetUtcNow(), remaining > 0);
-                        state.Current = partial;
-                    }
-                    if (result.IsReachable)
-                    {
-                        first.TrySetResult(partial);
-                    }
-                    Changed?.Invoke(this, EventArgs.Empty);
-                }).ConfigureAwait(false);
+            await Parallel.ForEachAsync
+                (
+                 endpoints,
+                 new ParallelOptions
+                     { MaxDegreeOfParallelism = Math.Max(1, MaxConcurrency), CancellationToken = linked.Token },
+                 async (endpoint, token) =>
+                 {
+                     var result = await _prober.ProbeAsync(endpoint, token).ConfigureAwait(false);
+                     results[endpoint.Id] = result;
+                     RankedSourceSet partial;
+                     lock (_gate)
+                     {
+                         remaining--;
+                         partial = Compose(kind, endpoints, results, _time.GetUtcNow(), remaining > 0);
+                         state.Current = partial;
+                     }
+
+                     if (result.IsReachable) first.TrySetResult(partial);
+                     Changed?.Invoke(this, EventArgs.Empty);
+                 }
+                ).ConfigureAwait(false);
 
             RankedSourceSet final;
             lock (_gate)
             {
-                final = Compose(kind, endpoints, results, _time.GetUtcNow(), partial: false);
+                final = Compose(kind, endpoints, results, _time.GetUtcNow(), false);
                 state.Current = final;
             }
+
             first.TrySetResult(final);
             Persist(kind, results);
             LogFailures(kind, final);
@@ -314,6 +323,7 @@ public sealed class SourceSelectionService : DshMobile.Runtime.Updates.ISourceCh
         {
             _states[kind].Current = set;
         }
+
         first.TrySetResult(set);
         Changed?.Invoke(this, EventArgs.Empty);
     }
@@ -325,57 +335,52 @@ public sealed class SourceSelectionService : DshMobile.Runtime.Updates.ISourceCh
         {
             bad = new HashSet<string>(_bad, StringComparer.Ordinal);
         }
+
         var list = new List<SourceEndpoint>();
         var pinned = config.Pinned(kind);
         foreach (var endpoint in config.Sources(kind))
         {
-            if (!endpoint.Enabled || bad.Contains(endpoint.Id))
-            {
-                continue;
-            }
-            if (endpoint.RequiresAuthentication && endpoint.Mode != SourceRouteMode.Direct)
-            {
-                continue;
-            }
+            if (!endpoint.Enabled || bad.Contains(endpoint.Id)) continue;
+            if (endpoint.RequiresAuthentication && endpoint.Mode != SourceRouteMode.Direct) continue;
             if (string.Equals(endpoint.Id, pinned, StringComparison.Ordinal))
-            {
                 list.Insert(0, endpoint);
-            }
             else
-            {
                 list.Add(endpoint);
-            }
         }
+
         return list;
     }
 
-    private static RankedSourceSet Compose(
+    private static RankedSourceSet Compose
+    (
         SourceKind kind,
         List<SourceEndpoint> endpoints,
         ConcurrentDictionary<string, ProbeResult> results,
         DateTimeOffset at,
-        bool partial)
+        bool partial
+    )
     {
         var all = new List<ProbeResult>(endpoints.Count);
         foreach (var endpoint in endpoints)
-        {
             // Always rank the *configured* endpoint: a prober may hand back an equivalent copy, and the official
             // flag / route must come from configuration, not from the probe result.
-            all.Add(results.TryGetValue(endpoint.Id, out var result)
-                ? result with { Endpoint = endpoint }
-                : new ProbeResult(endpoint, false, endpoint.LastKnownLatencyMs ?? 0, null, null, at));
-        }
+            all.Add
+                (
+                 results.TryGetValue(endpoint.Id, out var result)
+                     ? result with { Endpoint = endpoint }
+                     : new ProbeResult(endpoint, false, endpoint.LastKnownLatencyMs ?? 0, null, null, at)
+                );
         return new RankedSourceSet(kind, SourceRanking.Rank(all), at) { IsDegraded = partial };
     }
 
-    private static RankedSourceSet ManualSet(SourceKind kind, List<SourceEndpoint> endpoints, NetworkMirrorConfig config, DateTimeOffset at)
+    private static RankedSourceSet ManualSet
+        (SourceKind kind, List<SourceEndpoint> endpoints, NetworkMirrorConfig config, DateTimeOffset at)
     {
         var ordered = new List<ProbeResult>(endpoints.Count);
         var pinned = config.Pinned(kind);
-        foreach (var endpoint in endpoints.OrderBy(e => string.Equals(e.Id, pinned, StringComparison.Ordinal) ? 0 : 1))
-        {
+        foreach (var endpoint in endpoints.OrderBy
+                     (e => string.Equals(e.Id, pinned, StringComparison.Ordinal) ? 0 : 1))
             ordered.Add(new ProbeResult(endpoint, false, endpoint.LastKnownLatencyMs ?? 0, null, null, at));
-        }
         return new RankedSourceSet(kind, ordered, at);
     }
 
@@ -407,80 +412,79 @@ public sealed class SourceSelectionService : DshMobile.Runtime.Updates.ISourceCh
         }
     }
 
-    private static List<SourceEndpoint> WithLatency(
+    private static List<SourceEndpoint> WithLatency
+    (
         IReadOnlyList<SourceEndpoint> endpoints,
-        ConcurrentDictionary<string, ProbeResult> results)
+        ConcurrentDictionary<string, ProbeResult> results
+    )
     {
         var list = new List<SourceEndpoint>(endpoints.Count);
         foreach (var endpoint in endpoints)
-        {
-            list.Add(results.TryGetValue(endpoint.Id, out var result) && result.IsReachable
-                ? endpoint with { LastKnownLatencyMs = result.LatencyMs }
-                : endpoint);
-        }
+            list.Add
+                (
+                 results.TryGetValue(endpoint.Id, out var result) && result.IsReachable
+                     ? endpoint with { LastKnownLatencyMs = result.LatencyMs }
+                     : endpoint
+                );
         return list;
     }
 
     /// <summary>One stable line per failed source (no URL, no message); the winner line follows it.</summary>
     private void LogFailures(SourceKind kind, RankedSourceSet set)
     {
-        if (_log is null)
-        {
-            return;
-        }
+        if (_log is null) return;
         foreach (var result in set.Ranked)
         {
-            if (result.IsReachable)
-            {
-                continue;
-            }
-            _log("source-probe-failed kind=" + KindName(kind)
-                + " source=" + Sanitize(result.Endpoint.Id)
-                + " code=" + Sanitize(result.ErrorCode ?? "PROBE_ERROR"));
+            if (result.IsReachable) continue;
+            _log
+                (
+                 "source-probe-failed kind=" + KindName(kind)
+                                             + " source=" + Sanitize(result.Endpoint.Id)
+                                             + " code=" + Sanitize(result.ErrorCode ?? "PROBE_ERROR")
+                );
         }
     }
 
     private void LogProbe(SourceKind kind, string trigger, RankedSourceSet set)
     {
-        if (_log is null)
-        {
-            return;
-        }
+        if (_log is null) return;
         var winner = set.Best;
         var rtt = 0;
         if (winner is not null)
-        {
             foreach (var result in set.Ranked)
-            {
                 if (ReferenceEquals(result.Endpoint, winner))
                 {
                     rtt = result.LatencyMs;
                     break;
                 }
-            }
-        }
-        _log("source-probe trigger=" + Sanitize(trigger)
-            + " kind=" + KindName(kind)
-            + " winner=" + (winner?.Id ?? "none")
-            + " rtt_ms=" + rtt
-            + " reachable=" + set.ReachableCount + "/" + set.Ranked.Count);
+
+        _log
+            (
+             "source-probe trigger=" + Sanitize(trigger)
+                                     + " kind=" + KindName(kind)
+                                     + " winner=" + (winner?.Id ?? "none")
+                                     + " rtt_ms=" + rtt
+                                     + " reachable=" + set.ReachableCount + "/" + set.Ranked.Count
+            );
     }
 
-    private static string KindName(SourceKind kind) => kind == SourceKind.Npm ? "npm" : "github";
+    private static string KindName(SourceKind kind)
+    {
+        return kind == SourceKind.Npm ? "npm" : "github";
+    }
 
     /// <summary>Diagnostics only: keep the log field a single token (no URLs, no spaces).</summary>
     private static string Sanitize(string? value)
     {
-        if (string.IsNullOrEmpty(value))
-        {
-            return "-";
-        }
+        if (string.IsNullOrEmpty(value)) return "-";
         var chars = value.Where(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.').Take(48).ToArray();
         return chars.Length == 0 ? "-" : new string(chars);
     }
 
-    private bool IsFresh(RankedSourceSet current) =>
-        !current.IsDegraded && _time.GetUtcNow() - current.UpdatedAt < Ttl;
+    private bool IsFresh(RankedSourceSet current)
+    {
+        return !current.IsDegraded && _time.GetUtcNow() - current.UpdatedAt < Ttl;
+    }
 
     private sealed class State
     {

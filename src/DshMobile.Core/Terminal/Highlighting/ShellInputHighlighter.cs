@@ -4,12 +4,13 @@ namespace DshMobile.Core.Terminal.Highlighting;
 public readonly record struct HighlightSpan(int Start, int Length, int ColorIndex, int Effects);
 
 /// <summary>
-/// The command-line lexer behind the input overlay: a single O(n) pass with quote/escape state, a position-sensitive
-/// command slot and per-command Chroma dispatch (the fast-syntax-highlighting model), producing ANSI 0-15 indices only.
+///     The command-line lexer behind the input overlay: a single O(n) pass with quote/escape state, a position-sensitive
+///     command slot and per-command Chroma dispatch (the fast-syntax-highlighting model), producing ANSI 0-15 indices
+///     only.
 /// </summary>
 /// <remarks>
-/// The lexer never executes anything and never guesses at command existence: a command is painted red only when a
-/// <c>$PATH</c> index was supplied and the name is neither a builtin nor present in it.
+///     The lexer never executes anything and never guesses at command existence: a command is painted red only when a
+///     <c>$PATH</c> index was supplied and the name is neither a builtin nor present in it.
 /// </remarks>
 public static class ShellInputHighlighter
 {
@@ -38,34 +39,31 @@ public static class ShellInputHighlighter
         "fg", "getopts", "hash", "help", "history", "jobs", "kill", "let", "local", "logout", "mapfile", "popd",
         "printf", "pushd", "pwd", "read", "readarray", "readonly", "return", "set", "shift", "shopt", "source",
         "suspend", "test", "times", "trap", "true", "type", "typeset", "ulimit", "umask", "unalias", "unset", "wait",
-        ":", ".", "[", "{", "}",
+        ":", ".", "[", "{", "}"
     };
 
     private static readonly HashSet<string> ReservedWords = new(StringComparer.Ordinal)
     {
         "if", "then", "else", "elif", "fi", "for", "in", "do", "done", "while", "until", "case", "esac", "function",
-        "select", "coproc", "{", "}", "!", "[[", "]]",
+        "select", "coproc", "{", "}", "!", "[[", "]]"
     };
 
     /// <summary>Reserved words after which the next word is still a command (not a loop variable or a case subject).</summary>
     private static readonly HashSet<string> ReservedKeepsCommandSlot = new(StringComparer.Ordinal)
     {
-        "if", "then", "else", "elif", "do", "while", "until", "{", "!", "select", "function", "[[",
+        "if", "then", "else", "elif", "do", "while", "until", "{", "!", "select", "function", "[["
     };
 
     /// <summary>
-    /// Lexes one logical input line (soft-wrapped rows already joined). Spans are ordered and non-overlapping; the caller
-    /// maps them back to terminal cells.
+    ///     Lexes one logical input line (soft-wrapped rows already joined). Spans are ordered and non-overlapping; the caller
+    ///     maps them back to terminal cells.
     /// </summary>
     /// <param name="text">Input text without the prompt; trailing padding already trimmed.</param>
     /// <param name="knownCommands">Executables of the guest <c>$PATH</c>, or <c>null</c> when unknown (never red).</param>
     public static IReadOnlyList<HighlightSpan> Highlight(string text, IReadOnlySet<string>? knownCommands)
     {
         var spans = new List<HighlightSpan>();
-        if (string.IsNullOrEmpty(text))
-        {
-            return spans;
-        }
+        if (string.IsNullOrEmpty(text)) return spans;
 
         new Lexer(text, knownCommands, spans).Run();
         return spans;
@@ -73,18 +71,18 @@ public static class ShellInputHighlighter
 
     private sealed class Lexer
     {
-        private readonly string _text;
-        private readonly int _length;
         private readonly IReadOnlySet<string>? _knownCommands;
-        private readonly List<HighlightSpan> _spans;
+        private readonly int _length;
         private readonly Stack<bool> _parens = new();
-        private int _index;
-        private bool _expectCommand = true;
+        private readonly List<HighlightSpan> _spans;
+        private readonly string _text;
         private string? _activeCommand;
-        private bool _subcommandSeen;
+        private bool _expectCommand = true;
+        private int _index;
         private ModifierSpec? _modifier;
         private int _modifierPositionals;
         private bool _skipNextValue;
+        private bool _subcommandSeen;
 
         public Lexer(string text, IReadOnlySet<string>? knownCommands, List<HighlightSpan> spans)
         {
@@ -147,9 +145,7 @@ public static class ShellInputHighlighter
             {
                 var c = _text[_index];
                 if (c is ' ' or '\t' or '|' or '&' or ';' or '<' or '>' or '(' or ')' or '\'' or '"' or '`' or '$')
-                {
                     break;
-                }
 
                 if (c == '\\' && _index + 1 < _length)
                 {
@@ -173,10 +169,7 @@ public static class ShellInputHighlighter
         {
             var start = _index;
             _index++;
-            while (_index < _length && _text[_index] != '\'')
-            {
-                _index++;
-            }
+            while (_index < _length && _text[_index] != '\'') _index++;
 
             if (_index < _length)
             {
@@ -211,10 +204,7 @@ public static class ShellInputHighlighter
 
                 if (c == '$')
                 {
-                    if (_index > segmentStart)
-                    {
-                        Emit(segmentStart, _index - segmentStart, ColorString, 0);
-                    }
+                    if (_index > segmentStart) Emit(segmentStart, _index - segmentStart, ColorString, 0);
 
                     ScanDollar();
                     segmentStart = _index;
@@ -278,7 +268,10 @@ public static class ShellInputHighlighter
             Emit(start, _length - start, ColorUnclosedString, TextStyle.Bold);
         }
 
-        private void ScanEscape() => _index += _index + 1 < _length ? 2 : 1;
+        private void ScanEscape()
+        {
+            _index += _index + 1 < _length ? 2 : 1;
+        }
 
         private void ScanDollar()
         {
@@ -316,10 +309,7 @@ public static class ShellInputHighlighter
             if (char.IsAsciiLetterOrDigit(next) || next is '_' or '?' or '@' or '*' or '#' or '!' or '$' or '-')
             {
                 _index += 2;
-                while (_index < _length && (char.IsAsciiLetterOrDigit(_text[_index]) || _text[_index] == '_'))
-                {
-                    _index++;
-                }
+                while (_index < _length && (char.IsAsciiLetterOrDigit(_text[_index]) || _text[_index] == '_')) _index++;
 
                 Emit(start, _index - start, ColorVariable, 0);
                 return;
@@ -363,14 +353,13 @@ public static class ShellInputHighlighter
             var first = _text[_index];
             var twoChars = false;
             if (_index + 1 < _length)
-            {
                 twoChars = (first, _text[_index + 1]) switch
-                {
-                    ('&', '&') or ('|', '|') or ('|', '&') or (';', ';') or ('>', '>') or ('<', '<') or ('>', '&')
-                        or ('&', '>') or ('<', '&') => true,
-                    _ => false,
-                };
-            }
+                           {
+                               ('&', '&') or ('|', '|') or ('|', '&') or (';', ';') or ('>', '>') or ('<', '<')
+                                or ('>', '&')
+                                or ('&', '>') or ('<', '&') => true,
+                               _ => false
+                           };
 
             _index += twoChars ? 2 : 1;
             Emit(start, _index - start, ColorOperator, 0);
@@ -456,10 +445,7 @@ public static class ShellInputHighlighter
             {
                 Emit(start, length, ColorReserved, TextStyle.Bold);
                 _expectCommand = ReservedKeepsCommandSlot.Contains(text);
-                if (!_expectCommand)
-                {
-                    _activeCommand = null;
-                }
+                if (!_expectCommand) _activeCommand = null;
 
                 return;
             }
@@ -527,18 +513,12 @@ public static class ShellInputHighlighter
                 return;
             }
 
-            if (word.IndexOfAny('*', '?', '[') >= 0)
-            {
-                Emit(start, length, ColorWildcard, 0);
-            }
+            if (word.IndexOfAny('*', '?', '[') >= 0) Emit(start, length, ColorWildcard, 0);
         }
 
         private void Emit(int start, int length, int color, int effects)
         {
-            if (length <= 0)
-            {
-                return;
-            }
+            if (length <= 0) return;
 
             _spans.Add(new HighlightSpan(start, length, color, effects));
         }
@@ -547,32 +527,27 @@ public static class ShellInputHighlighter
         {
             keyLength = 0;
             var equals = word.IndexOf('=');
-            if (equals <= 0)
-            {
-                return false;
-            }
+            if (equals <= 0) return false;
 
-            if (!char.IsAsciiLetter(word[0]) && word[0] != '_')
-            {
-                return false;
-            }
+            if (!char.IsAsciiLetter(word[0]) && word[0] != '_') return false;
 
             for (var i = 1; i < equals; i++)
-            {
                 if (!char.IsAsciiLetterOrDigit(word[i]) && word[i] != '_')
-                {
                     return false;
-                }
-            }
 
             keyLength = equals;
             return true;
         }
 
-        private static bool LooksLikePath(ReadOnlySpan<char> word) =>
-            word.Length > 0 && (word[0] is '/' or '~' or '.' || word.IndexOf('/') >= 0);
+        private static bool LooksLikePath(ReadOnlySpan<char> word)
+        {
+            return word.Length > 0 && (word[0] is '/' or '~' or '.' || word.IndexOf('/') >= 0);
+        }
 
-        private static bool IsLongOption(ReadOnlySpan<char> word) => word.Length > 1 && word[0] == '-' && word[1] == '-';
+        private static bool IsLongOption(ReadOnlySpan<char> word)
+        {
+            return word.Length > 1 && word[0] == '-' && word[1] == '-';
+        }
 
         private static string BaseName(ReadOnlySpan<char> word)
         {

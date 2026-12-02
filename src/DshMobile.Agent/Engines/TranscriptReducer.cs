@@ -1,19 +1,25 @@
+#region
+
+using DshMobile.Agent.Domain;
+using DshMobile.Agent.Protocol;
 using System.Collections.Immutable;
 using System.Text;
 using System.Text.Json;
-using DshMobile.Agent.Domain;
-using DshMobile.Agent.Protocol;
+
+#endregion
 
 namespace DshMobile.Agent.Engines;
 
 /// <summary>由 `tool/call` 事件解析并脱敏后的工具调用元数据，供 `RequestsEngine` 使用（N-03-07）。</summary>
-public sealed record ToolInvocationSummary(
+public sealed record ToolInvocationSummary
+(
     string CallId,
     string ToolName,
-    string SanitizedArguments);
+    string SanitizedArguments
+);
 
 /// <summary>
-/// 单线程确定性 Transcript 状态机与 Turn 前缀缓存归约器（N-03-01 .. N-03-03）。
+///     单线程确定性 Transcript 状态机与 Turn 前缀缓存归约器（N-03-01 .. N-03-03）。
 /// </summary>
 public sealed class TranscriptReducer
 {
@@ -21,59 +27,58 @@ public sealed class TranscriptReducer
     public const int MaxRetainedNotices = 64;
     public const int MaxRetainedSubagents = 256;
     public const int MaxRetainedToolLedger = 512;
-
-    private readonly SessionKey _scope;
+    private readonly Dictionary<string, long> _callIdToTurnSeq = new(StringComparer.Ordinal);
+    private readonly List<DeferredStreamChunk> _deferredParts = [];
     private readonly int _maxDeferredParts;
     private readonly Action<ToolInvocationSummary>? _onToolInvocation;
-    private readonly List<IReadOnlyList<ChatRow>> _settledTurnRows = [];
-    private readonly Dictionary<long, int> _settledTurnIndexBySeq = [];
-    private readonly Dictionary<long, TurnAccumulator> _settledTurnsBySeq = [];
-    private readonly Dictionary<string, long> _callIdToTurnSeq = new(StringComparer.Ordinal);
-    private readonly HashSet<string> _settledAttemptIds = new(StringComparer.Ordinal);
-    private readonly List<DeferredStreamChunk> _deferredParts = [];
-    private readonly Dictionary<string, ToolInvocationSummary> _toolCallsById = new(StringComparer.Ordinal);
-    private readonly Queue<string> _toolCallFifo = [];
-    private readonly HashSet<string> _validatedSubagentIds = new(StringComparer.Ordinal);
-    private readonly Queue<string> _subagentFifo = [];
+
+    private readonly SessionKey _scope;
     private readonly List<NoticeRow> _sessionNotices = [];
+    private readonly HashSet<string> _settledAttemptIds = new(StringComparer.Ordinal);
+    private readonly Dictionary<long, int> _settledTurnIndexBySeq = [];
+    private readonly List<IReadOnlyList<ChatRow>> _settledTurnRows = [];
+    private readonly Dictionary<long, TurnAccumulator> _settledTurnsBySeq = [];
+    private readonly Queue<string> _subagentFifo = [];
+    private readonly Queue<string> _toolCallFifo = [];
+    private readonly Dictionary<string, ToolInvocationSummary> _toolCallsById = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _validatedSubagentIds = new(StringComparer.Ordinal);
+
+    private TurnAccumulator? _activeTurn;
+    private long _arrivalOrder;
+    private long _completedTurnTailChars;
+    private long _completedTurnTailReparses;
+    private long _deferredOverflowCount;
+
+    private long _derives;
+    private IReadOnlyDictionary<long, long>? _detachedTurnDurationsMs;
+    private bool _dirty;
+    private long _droppedOutOfScopeCount;
+    private long? _earliestSeq;
+    private string? _failureCode;
+    private bool _isDetachedCache;
+    private bool _isPartialHistory;
+    private IReadOnlyList<ChatRow> _lastDerivedRows = [];
+    private long _nextSyntheticTurnSeq = 1;
+    private RunPhase _phase = RunPhase.Idle;
+    private long _prefixTurnReuseHits;
+    private long _revision;
+    private long _rowWrites;
+    private string? _sessionTitle;
+    private long _subagentNoticeSeq;
 
     private ImmutableDictionary<string, ToolInvocationSummary> _toolCallsSnapshot =
         ImmutableDictionary<string, ToolInvocationSummary>.Empty.WithComparers(StringComparer.Ordinal);
 
-    private TurnAccumulator? _activeTurn;
-    private long _revision;
-    private long _cursorSeq = -1;
-    private long? _earliestSeq;
-    private long _nextSyntheticTurnSeq = 1;
-    private long _subagentNoticeSeq;
-    private RunPhase _phase = RunPhase.Idle;
-    private string? _failureCode;
-    private string? _sessionTitle;
-    private bool _isDetachedCache;
-    private bool _isPartialHistory;
-    private bool _needsCalibration;
-    private bool _dirty;
-
-    private long _derives;
-    private long _rowWrites;
-    private long _deferredOverflowCount;
-    private long _droppedOutOfScopeCount;
-    private long _prefixTurnReuseHits;
-    private long _completedTurnTailChars;
-    private long _completedTurnTailReparses;
-    private long _arrivalOrder;
-    private IReadOnlyDictionary<long, long>? _detachedTurnDurationsMs;
-    private IReadOnlyList<ChatRow> _lastDerivedRows = [];
-
-    public TranscriptReducer(
+    public TranscriptReducer
+    (
         SessionKey scope,
         int maxDeferredParts = DefaultMaxDeferredParts,
-        Action<ToolInvocationSummary>? onToolInvocation = null)
+        Action<ToolInvocationSummary>? onToolInvocation = null
+    )
     {
-        if (string.IsNullOrWhiteSpace(scope.SessionId))
-        {
+        if (string.IsNullOrWhiteSpace
+                (scope.SessionId))
             throw new ArgumentException("SessionKey.SessionId must not be empty.", nameof(scope));
-        }
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxDeferredParts);
         _scope = scope;
         _maxDeferredParts = maxDeferredParts;
@@ -81,10 +86,14 @@ public sealed class TranscriptReducer
     }
 
     public SessionKey Scope => _scope;
-    public long CursorSeq => _cursorSeq;
-    public bool NeedsCalibration => _needsCalibration;
+    public long CursorSeq { get; private set; } = -1;
+
+    public bool NeedsCalibration { get; private set; }
+
     public int DeferredCount => _deferredParts.Count;
-    public bool HasLiveEvents => !_isDetachedCache && (_cursorSeq >= 0 || _settledTurnRows.Count > 0 || _activeTurn is not null);
+
+    public bool HasLiveEvents
+        => !_isDetachedCache && (CursorSeq >= 0 || _settledTurnRows.Count > 0 || _activeTurn is not null);
 
     /// <summary>对最新不可变工具台账快照做线程安全的无锁读取。</summary>
     public bool TryGetToolInvocation(string callId, out ToolInvocationSummary summary)
@@ -94,6 +103,7 @@ public sealed class TranscriptReducer
             summary = default!;
             return false;
         }
+
         return Volatile.Read(ref _toolCallsSnapshot).TryGetValue(callId, out summary!);
     }
 
@@ -104,7 +114,10 @@ public sealed class TranscriptReducer
     }
 
     /// <summary>单调递增的到达序号，用于活动 Turn 内跨类型节点的稳定保序（不持久化）。</summary>
-    private long NextArrivalOrder() => ++_arrivalOrder;
+    private long NextArrivalOrder()
+    {
+        return ++_arrivalOrder;
+    }
 
     /// <summary>校验子代理归属；在改变状态前拒绝外部会话的更新。</summary>
     public bool RegisterValidatedSubagent(string childSessionId, string? parentSessionId)
@@ -120,29 +133,35 @@ public sealed class TranscriptReducer
         {
             _subagentFifo.Enqueue(childSessionId);
             while (_validatedSubagentIds.Count > MaxRetainedSubagents && _subagentFifo.TryDequeue(out var oldest))
-            {
                 _validatedSubagentIds.Remove(oldest);
-            }
         }
+
         return true;
     }
 
-    public bool ApplySubagentActivity(SessionKey eventScope, string childSessionId, string? parentSessionId, string statusLine)
+    public bool ApplySubagentActivity
+        (SessionKey eventScope, string childSessionId, string? parentSessionId, string statusLine)
     {
         if (eventScope != _scope ||
-            (!_validatedSubagentIds.Contains(childSessionId) && !RegisterValidatedSubagent(childSessionId, parentSessionId)))
+            (!_validatedSubagentIds.Contains(childSessionId) &&
+             !RegisterValidatedSubagent(childSessionId, parentSessionId)))
         {
             _droppedOutOfScopeCount++;
             return false;
         }
 
         var seq = Interlocked.Increment(ref _subagentNoticeSeq);
-        AppendSessionNotice(new NoticeRow(
-            $"sub:{childSessionId}:{seq}",
-            _activeTurn?.TurnSeq ?? Math.Max(1, _nextSyntheticTurnSeq - 1),
-            "subagent.activity",
-            SecretRedactor.RedactAndTruncate(statusLine, 240),
-            IsError: false));
+        AppendSessionNotice
+            (
+             new NoticeRow
+                 (
+                  $"sub:{childSessionId}:{seq}",
+                  _activeTurn?.TurnSeq ?? Math.Max(1, _nextSyntheticTurnSeq - 1),
+                  "subagent.activity",
+                  SecretRedactor.RedactAndTruncate(statusLine, 240),
+                  false
+                 )
+            );
         _dirty = true;
         return true;
     }
@@ -157,22 +176,13 @@ public sealed class TranscriptReducer
         }
 
         // 必须在 seq 比较或 EnsureActiveTurn 之前清空离线缓存，避免实时回放追加到缓存行。
-        if (_isDetachedCache)
-        {
-            ClearDetachedCacheInternal();
-        }
+        if (_isDetachedCache) ClearDetachedCacheInternal();
 
         // 持久化 seq 幂等
-        if (wireEvent.Seq <= _cursorSeq)
-        {
-            return false;
-        }
+        if (wireEvent.Seq <= CursorSeq) return false;
 
-        _cursorSeq = wireEvent.Seq;
-        if (_earliestSeq is null || wireEvent.Seq < _earliestSeq.Value)
-        {
-            _earliestSeq = wireEvent.Seq;
-        }
+        CursorSeq = wireEvent.Seq;
+        if (_earliestSeq is null || wireEvent.Seq < _earliestSeq.Value) _earliestSeq = wireEvent.Seq;
         _dirty = true;
 
         var arrivalOrder = NextArrivalOrder();
@@ -181,16 +191,13 @@ public sealed class TranscriptReducer
         switch (wireEvent.Type)
         {
             case "turn/start":
-                SealActiveTurnIfPresent(markCompleted: true);
+                SealActiveTurnIfPresent(true);
                 var rawTurnNum = TryGetInt64(wireEvent.Data, "turn");
                 long assignedTurnSeq;
                 if (rawTurnNum is { } explicitNum && !_settledTurnIndexBySeq.ContainsKey(explicitNum))
                 {
                     assignedTurnSeq = explicitNum;
-                    if (explicitNum >= _nextSyntheticTurnSeq)
-                    {
-                        _nextSyntheticTurnSeq = explicitNum + 1;
-                    }
+                    if (explicitNum >= _nextSyntheticTurnSeq) _nextSyntheticTurnSeq = explicitNum + 1;
                 }
                 else
                 {
@@ -213,48 +220,54 @@ public sealed class TranscriptReducer
                     _settledAttemptIds.Add(activeAtt.AttemptId);
                     endTurn.ActiveAttempt = null;
                 }
+
                 if (reason.IsFailure)
                 {
                     _phase = reason.Kind == TurnEndReasonKind.Aborted ? RunPhase.Cancelled : RunPhase.Failed;
                     _failureCode = reason.ErrorCode ?? reason.RawKind;
-                    endTurn.AddNotice(new NoticeRow(
-                        $"notice:turnend:{wireEvent.Seq}",
-                        endTurn.TurnSeq,
-                        _failureCode,
-                        $"turn.failed.{reason.RawKind}",
-                        IsError: true), arrivalOrder);
+                    endTurn.AddNotice
+                        (
+                         new NoticeRow
+                             (
+                              $"notice:turnend:{wireEvent.Seq}",
+                              endTurn.TurnSeq,
+                              _failureCode,
+                              $"turn.failed.{reason.RawKind}",
+                              true
+                             ), arrivalOrder
+                        );
                 }
                 else
                 {
                     _phase = RunPhase.Completed;
                     _failureCode = null;
                 }
-                SealActiveTurnIfPresent(markCompleted: true);
+
+                SealActiveTurnIfPresent(true);
                 break;
 
             case "user/message":
                 // 仅将真实用户输入渲染为右侧气泡；技能/记忆/审批注入的合成上下文消息跳过渲染（F12）。
                 var uSourceKind = ExtractUserMessageSourceKind(wireEvent.Data);
-                if (uSourceKind is not null && !string.Equals(uSourceKind, "user", StringComparison.Ordinal))
-                {
-                    break;
-                }
+                if (uSourceKind is not null && !string.Equals(uSourceKind, "user", StringComparison.Ordinal)) break;
                 var uMsgId = ExtractMessageId(wireEvent.Data) ?? $"user:{wireEvent.Seq}";
                 var uText = ExtractTextFromMessageData(wireEvent.Data);
                 var imgCount = CountImagesInMessageData(wireEvent.Data);
-                if (uSourceKind is null && imgCount == 0 && IsInjectedReminderText(uText))
-                {
-                    break;
-                }
+                if (uSourceKind is null && imgCount == 0 && IsInjectedReminderText(uText)) break;
                 var userTurn = EnsureActiveTurn(wireEvent.Seq, eventTimeUnixMs);
                 userTurn.NoteWireEvent(arrivalOrder, eventTimeUnixMs);
-                userTurn.AddUserMessage(new UserMessageRow(
-                    $"msg:{uMsgId}",
-                    userTurn.TurnSeq,
-                    uMsgId,
-                    uText,
-                    imgCount,
-                    IsPending: false), arrivalOrder);
+                userTurn.AddUserMessage
+                    (
+                     new UserMessageRow
+                         (
+                          $"msg:{uMsgId}",
+                          userTurn.TurnSeq,
+                          uMsgId,
+                          uText,
+                          imgCount,
+                          false
+                         ), arrivalOrder
+                    );
                 break;
 
             case "assistant/message":
@@ -269,6 +282,7 @@ public sealed class TranscriptReducer
                     _settledAttemptIds.Add(att.AttemptId);
                     aTurn.ActiveAttempt = null;
                 }
+
                 break;
 
             case "tool/call":
@@ -283,7 +297,8 @@ public sealed class TranscriptReducer
                     _settledTurnsBySeq.TryGetValue(settledSeqForCall, out var settledCallTurn))
                 {
                     settledCallTurn.NoteWireEvent(arrivalOrder, eventTimeUnixMs);
-                    settledCallTurn.UpsertToolCall(callId, toolName, sanitized, ToolPhase.Running, arrivalOrder, eventTimeUnixMs);
+                    settledCallTurn.UpsertToolCall
+                        (callId, toolName, sanitized, ToolPhase.Running, arrivalOrder, eventTimeUnixMs);
                     RefreshSettledTurnRows(settledSeqForCall, settledCallTurn);
                 }
                 else
@@ -291,8 +306,10 @@ public sealed class TranscriptReducer
                     var tcTurn = EnsureActiveTurn(wireEvent.Seq, eventTimeUnixMs);
                     tcTurn.NoteWireEvent(arrivalOrder, eventTimeUnixMs);
                     _callIdToTurnSeq[callId] = tcTurn.TurnSeq;
-                    tcTurn.UpsertToolCall(callId, toolName, sanitized, ToolPhase.Running, arrivalOrder, eventTimeUnixMs);
+                    tcTurn.UpsertToolCall
+                        (callId, toolName, sanitized, ToolPhase.Running, arrivalOrder, eventTimeUnixMs);
                 }
+
                 break;
 
             case "tool/result":
@@ -300,9 +317,7 @@ public sealed class TranscriptReducer
                 if (resultCallId is null &&
                     wireEvent.Data.TryGetProperty("message", out var nestedMsg) &&
                     nestedMsg.ValueKind == JsonValueKind.Object)
-                {
                     resultCallId = TryGetString(nestedMsg, "toolCallId");
-                }
                 if (_activeTurn is null &&
                     !string.IsNullOrEmpty(resultCallId) &&
                     _callIdToTurnSeq.TryGetValue(resultCallId, out var ownerTurnSeq) &&
@@ -321,13 +336,19 @@ public sealed class TranscriptReducer
                 else
                 {
                     // 未知调用的独立迟到 tool/result：安全记录为不冲突的通知，绝不覆盖 Turn 或阶段。
-                    AppendSessionNotice(new NoticeRow(
-                        $"tool-late:{wireEvent.Seq}",
-                        Math.Max(1, _nextSyntheticTurnSeq - 1),
-                        "tool.late_result",
-                        resultCallId ?? $"seq:{wireEvent.Seq}",
-                        IsError: false));
+                    AppendSessionNotice
+                        (
+                         new NoticeRow
+                             (
+                              $"tool-late:{wireEvent.Seq}",
+                              Math.Max(1, _nextSyntheticTurnSeq - 1),
+                              "tool.late_result",
+                              resultCallId ?? $"seq:{wireEvent.Seq}",
+                              false
+                             )
+                        );
                 }
+
                 break;
 
             case "command/run":
@@ -336,7 +357,11 @@ public sealed class TranscriptReducer
                 var cmdId = TryGetString(wireEvent.Data, "commandId") ?? $"cmd:{wireEvent.Seq}";
                 var cmdName = TryGetString(wireEvent.Data, "name") ?? "command";
                 var cmdArgs = TryGetString(wireEvent.Data, "args");
-                crTurn.UpsertCommand(cmdId, cmdName, cmdArgs is null ? null : SecretRedactor.RedactAndTruncate(cmdArgs, 200), null, null, arrivalOrder, eventTimeUnixMs);
+                crTurn.UpsertCommand
+                    (
+                     cmdId, cmdName, cmdArgs is null ? null : SecretRedactor.RedactAndTruncate(cmdArgs), null, null,
+                     arrivalOrder, eventTimeUnixMs
+                    );
                 break;
 
             case "command/done":
@@ -345,15 +370,16 @@ public sealed class TranscriptReducer
                 var doneId = TryGetString(wireEvent.Data, "commandId") ?? $"cmd:{wireEvent.Seq}";
                 var succeeded = TryGetString(wireEvent.Data, "kind") == "success";
                 var text = TryGetString(wireEvent.Data, "text");
-                cdTurn.CompleteCommand(doneId, succeeded, text is null ? null : SecretRedactor.RedactAndTruncate(text, 400), arrivalOrder, eventTimeUnixMs);
+                cdTurn.CompleteCommand
+                    (
+                     doneId, succeeded, text is null ? null : SecretRedactor.RedactAndTruncate(text, 400), arrivalOrder,
+                     eventTimeUnixMs
+                    );
                 break;
 
             case "session/title":
                 var nextTitle = TryGetString(wireEvent.Data, "title")?.Trim();
-                if (!string.IsNullOrEmpty(nextTitle))
-                {
-                    _sessionTitle = nextTitle;
-                }
+                if (!string.IsNullOrEmpty(nextTitle)) _sessionTitle = nextTitle;
                 break;
 
             case "agent-preset/selected":
@@ -418,21 +444,32 @@ public sealed class TranscriptReducer
                     if (_activeTurn is not null)
                     {
                         _activeTurn.NoteWireEvent(arrivalOrder, eventTimeUnixMs);
-                        _activeTurn.AddUnknownEvent(new UnknownEventRow(
-                            $"unk:{wireEvent.Seq}",
-                            _activeTurn.TurnSeq,
-                            wireEvent.Type), arrivalOrder);
+                        _activeTurn.AddUnknownEvent
+                            (
+                             new UnknownEventRow
+                                 (
+                                  $"unk:{wireEvent.Seq}",
+                                  _activeTurn.TurnSeq,
+                                  wireEvent.Type
+                                 ), arrivalOrder
+                            );
                     }
                     else
                     {
-                        AppendSessionNotice(new NoticeRow(
-                            $"unk:{wireEvent.Seq}",
-                            Math.Max(1, _nextSyntheticTurnSeq - 1),
-                            "event.unknown",
-                            wireEvent.Type,
-                            IsError: false));
+                        AppendSessionNotice
+                            (
+                             new NoticeRow
+                                 (
+                                  $"unk:{wireEvent.Seq}",
+                                  Math.Max(1, _nextSyntheticTurnSeq - 1),
+                                  "event.unknown",
+                                  wireEvent.Type,
+                                  false
+                                 )
+                            );
                     }
                 }
+
                 break;
         }
 
@@ -449,27 +486,20 @@ public sealed class TranscriptReducer
         }
 
         if (_settledAttemptIds.Contains(frame.AttemptId))
-        {
             // 已结算/已结束尝试的迟到流帧绝不能把 _phase 回退为 Streaming。
             return false;
-        }
 
-        if (_isDetachedCache && frame.FrameType == "start")
-        {
-            ClearDetachedCacheInternal();
-        }
+        if (_isDetachedCache && frame.FrameType == "start") ClearDetachedCacheInternal();
 
         var arrivalOrder = NextArrivalOrder();
         switch (frame.FrameType)
         {
             case "start":
-                var startTurn = EnsureActiveTurn(_cursorSeq + 1);
+                var startTurn = EnsureActiveTurn(CursorSeq + 1);
                 if (startTurn.ActiveAttempt is { } existing &&
                     existing.AttemptId == frame.AttemptId &&
                     existing.Revision >= frame.Revision)
-                {
                     return false;
-                }
                 startTurn.ActiveAttempt = new AttemptStreamState(frame.AttemptId, frame.Revision);
                 startTurn.AssistantMessageId ??= $"live:{frame.AttemptId}";
                 _phase = RunPhase.Streaming;
@@ -485,7 +515,11 @@ public sealed class TranscriptReducer
                     frame.Revision > _activeTurn.ActiveAttempt.Revision)
                 {
                     // 有界缓冲，不创建合成 Turn，也不在 turn/end 后把 _phase 拉回 Streaming。
-                    BufferDeferredChunk(new DeferredStreamChunk(frame.AttemptId, frame.Revision, index, arrivalOrder, frame.RawFrame.Clone()));
+                    BufferDeferredChunk
+                        (
+                         new DeferredStreamChunk
+                             (frame.AttemptId, frame.Revision, index, arrivalOrder, frame.RawFrame.Clone())
+                        );
                     return false;
                 }
 
@@ -501,6 +535,7 @@ public sealed class TranscriptReducer
                     _dirty = true;
                     return true;
                 }
+
                 _settledAttemptIds.Add(frame.AttemptId);
                 return false;
 
@@ -510,51 +545,46 @@ public sealed class TranscriptReducer
     }
 
     /// <summary>加载离线缓存且不标记实时连续性（`N-03-05`）。</summary>
-    public void LoadDetachedCache(
+    public void LoadDetachedCache
+    (
         long cursorSeq,
         RunPhase phase,
         IReadOnlyList<ChatRow> cachedRows,
-        IReadOnlyDictionary<long, long>? turnDurationsMs = null)
+        IReadOnlyDictionary<long, long>? turnDurationsMs = null
+    )
     {
         ArgumentNullException.ThrowIfNull(cachedRows);
         ResetInternal();
         _isDetachedCache = true;
-        _cursorSeq = cursorSeq;
+        CursorSeq = cursorSeq;
         _phase = phase;
         _detachedTurnDurationsMs = turnDurationsMs;
         _lastDerivedRows = cachedRows.ToArray();
         _settledTurnRows.Add(_lastDerivedRows);
 
         foreach (var row in cachedRows)
-        {
             if (row is ToolCallRow tc)
-            {
                 RecordToolInvocation(tc.CallId, tc.ToolName, SecretRedactor.RedactAndTruncate(tc.ArgumentsJson));
-            }
-        }
+
         _dirty = true;
     }
 
-    public void ApplyReconciledSnapshot(
+    public void ApplyReconciledSnapshot
+    (
         long cursorSeq,
         IReadOnlyList<SessionWireEventView> events,
         bool isPartialHistory = false,
-        string? failureCode = null)
+        string? failureCode = null
+    )
     {
         ArgumentNullException.ThrowIfNull(events);
         ResetInternal();
         _isPartialHistory = isPartialHistory;
         _failureCode = failureCode;
         _earliestSeq = null;
-        foreach (var ev in events.OrderBy(e => e.Seq))
-        {
-            ApplyWireEvent(_scope, ev);
-        }
-        if (cursorSeq > _cursorSeq)
-        {
-            _cursorSeq = cursorSeq;
-        }
-        _needsCalibration = false;
+        foreach (var ev in events.OrderBy(e => e.Seq)) ApplyWireEvent(_scope, ev);
+        if (cursorSeq > CursorSeq) CursorSeq = cursorSeq;
+        NeedsCalibration = false;
         _dirty = true;
     }
 
@@ -564,39 +594,27 @@ public sealed class TranscriptReducer
         ArgumentNullException.ThrowIfNull(olderEvents);
         var upperBound = _earliestSeq;
         var candidates = olderEvents
-            .Where(e => e.Seq >= 0 && (upperBound is null || e.Seq < upperBound.Value))
-            .GroupBy(e => e.Seq)
-            .Select(g => g.First())
-            .OrderBy(e => e.Seq)
-            .ToList();
+                        .Where(e => e.Seq >= 0 && (upperBound is null || e.Seq < upperBound.Value))
+                        .GroupBy(e => e.Seq)
+                        .Select(g => g.First())
+                        .OrderBy(e => e.Seq)
+                        .ToList();
 
         _isPartialHistory = stillHasMore;
         _dirty = true;
 
-        if (candidates.Count == 0)
-        {
-            return false;
-        }
+        if (candidates.Count == 0) return false;
 
         var prefix = new TranscriptReducer(_scope, _maxDeferredParts, _onToolInvocation);
-        foreach (var ev in candidates)
-        {
-            prefix.ApplyWireEvent(_scope, ev);
-        }
-        prefix.SealActiveTurnIfPresent(markCompleted: true);
+        foreach (var ev in candidates) prefix.ApplyWireEvent(_scope, ev);
+        prefix.SealActiveTurnIfPresent(true);
 
-        if (_sessionTitle is null && prefix._sessionTitle is not null)
-        {
-            _sessionTitle = prefix._sessionTitle;
-        }
+        if (_sessionTitle is null && prefix._sessionTitle is not null) _sessionTitle = prefix._sessionTitle;
 
         if (prefix._settledTurnRows.Count > 0)
         {
             var insertCount = prefix._settledTurnRows.Count;
-            foreach (var key in _settledTurnIndexBySeq.Keys.ToArray())
-            {
-                _settledTurnIndexBySeq[key] += insertCount;
-            }
+            foreach (var key in _settledTurnIndexBySeq.Keys.ToArray()) _settledTurnIndexBySeq[key] += insertCount;
             _settledTurnRows.InsertRange(0, prefix._settledTurnRows);
 
             var nextNegativeSeq = -1L;
@@ -605,31 +623,19 @@ public sealed class TranscriptReducer
                 var turn = prefix._settledTurnsBySeq.Values.ElementAtOrDefault(i);
                 var originalSeq = prefix._settledTurnIndexBySeq.FirstOrDefault(kv => kv.Value == i).Key;
                 var targetSeq = !_settledTurnsBySeq.ContainsKey(originalSeq) && _activeTurn?.TurnSeq != originalSeq
-                    ? originalSeq
-                    : nextNegativeSeq--;
+                                    ? originalSeq
+                                    : nextNegativeSeq--;
                 _settledTurnIndexBySeq[targetSeq] = i;
-                if (turn is not null)
-                {
-                    _settledTurnsBySeq[targetSeq] = turn;
-                }
+                if (turn is not null) _settledTurnsBySeq[targetSeq] = turn;
             }
         }
 
-        foreach (var (callId, turnSeq) in prefix._callIdToTurnSeq)
-        {
-            _callIdToTurnSeq.TryAdd(callId, turnSeq);
-        }
+        foreach (var (callId, turnSeq) in prefix._callIdToTurnSeq) _callIdToTurnSeq.TryAdd(callId, turnSeq);
         foreach (var (callId, summary) in prefix._toolCallsById)
-        {
             if (!_toolCallsById.ContainsKey(callId))
-            {
                 RecordToolInvocation(callId, summary.ToolName, summary.SanitizedArguments);
-            }
-        }
-        if (prefix._sessionNotices.Count > 0)
-        {
-            _sessionNotices.InsertRange(0, prefix._sessionNotices);
-        }
+
+        if (prefix._sessionNotices.Count > 0) _sessionNotices.InsertRange(0, prefix._sessionNotices);
 
         _earliestSeq = candidates[0].Seq;
         return true;
@@ -642,41 +648,45 @@ public sealed class TranscriptReducer
         _dirty = true;
     }
 
-    public TranscriptCounters SnapshotCounters(long publishes, long skippedWhileHidden, long historyVisits) =>
-        new(
-            Publishes: publishes,
-            Derives: _derives,
-            TailReparses: _completedTurnTailReparses + (_activeTurn?.AssistantMarkdown.TailReevalCount ?? 0),
-            TailChars: _completedTurnTailChars + (_activeTurn?.AssistantMarkdown.TotalTailCharsReparsed ?? 0),
-            RowWrites: _rowWrites,
-            HistoryVisits: historyVisits,
-            SkippedWhileHidden: skippedWhileHidden,
-            DeferredOverflowCount: _deferredOverflowCount,
-            DroppedOutOfScopeCount: _droppedOutOfScopeCount,
-            PrefixTurnReuseHits: _prefixTurnReuseHits);
+    public TranscriptCounters SnapshotCounters(long publishes, long skippedWhileHidden, long historyVisits)
+    {
+        return new TranscriptCounters
+            (
+             publishes,
+             _derives,
+             _completedTurnTailReparses + (_activeTurn?.AssistantMarkdown.TailReevalCount ?? 0),
+             _completedTurnTailChars + (_activeTurn?.AssistantMarkdown.TotalTailCharsReparsed ?? 0),
+             _rowWrites,
+             historyVisits,
+             skippedWhileHidden,
+             _deferredOverflowCount,
+             _droppedOutOfScopeCount,
+             _prefixTurnReuseHits
+            );
+    }
 
     /// <summary>
-    /// 使用 Turn 级缓存前缀派生不可变 <see cref="ChatSnapshot"/>，只重算活动尾 Turn
-    /// （<see cref="StreamingBlocks"/> 的 16 行上限保证尾块派发为 O(1)）。
+    ///     使用 Turn 级缓存前缀派生不可变 <see cref="ChatSnapshot" />，只重算活动尾 Turn
+    ///     （<see cref="StreamingBlocks" /> 的 16 行上限保证尾块派发为 O(1)）。
     /// </summary>
     public ChatSnapshot DeriveSnapshot(long publishes, long skippedWhileHidden, long historyVisits)
     {
         if (!_dirty && _revision > 0)
-        {
-            return new ChatSnapshot(
-                _revision,
-                _scope,
-                _cursorSeq,
-                _phase,
-                _isDetachedCache,
-                _isPartialHistory,
-                _failureCode,
-                _lastDerivedRows,
-                SnapshotCounters(publishes, skippedWhileHidden, historyVisits),
-                _sessionTitle,
-                _earliestSeq,
-                BuildTurnDurations());
-        }
+            return new ChatSnapshot
+                (
+                 _revision,
+                 _scope,
+                 CursorSeq,
+                 _phase,
+                 _isDetachedCache,
+                 _isPartialHistory,
+                 _failureCode,
+                 _lastDerivedRows,
+                 SnapshotCounters(publishes, skippedWhileHidden, historyVisits),
+                 _sessionTitle,
+                 _earliestSeq,
+                 BuildTurnDurations()
+                );
 
         _derives++;
         _revision++;
@@ -686,49 +696,41 @@ public sealed class TranscriptReducer
         if (_settledTurnRows.Count > 0)
         {
             _prefixTurnReuseHits += _settledTurnRows.Count;
-            foreach (var settledRows in _settledTurnRows)
-            {
-                rows.AddRange(settledRows);
-            }
+            foreach (var settledRows in _settledTurnRows) rows.AddRange(settledRows);
         }
 
         if (_activeTurn is not null)
         {
-            var tailRows = BuildTurnRows(_activeTurn, isSettled: false);
+            var tailRows = BuildTurnRows(_activeTurn, false);
             _rowWrites += tailRows.Length;
             rows.AddRange(tailRows);
         }
 
-        if (_sessionNotices.Count > 0)
-        {
-            rows.AddRange(_sessionNotices);
-        }
+        if (_sessionNotices.Count > 0) rows.AddRange(_sessionNotices);
 
         _lastDerivedRows = rows.ToArray();
-        return new ChatSnapshot(
-            _revision,
-            _scope,
-            _cursorSeq,
-            _phase,
-            _isDetachedCache,
-            _isPartialHistory,
-            _failureCode,
-            _lastDerivedRows,
-            SnapshotCounters(publishes, skippedWhileHidden, historyVisits),
-            _sessionTitle,
-            _earliestSeq,
-            BuildTurnDurations());
+        return new ChatSnapshot
+            (
+             _revision,
+             _scope,
+             CursorSeq,
+             _phase,
+             _isDetachedCache,
+             _isPartialHistory,
+             _failureCode,
+             _lastDerivedRows,
+             SnapshotCounters(publishes, skippedWhileHidden, historyVisits),
+             _sessionTitle,
+             _earliestSeq,
+             BuildTurnDurations()
+            );
     }
 
     private IReadOnlyDictionary<long, long>? BuildTurnDurations()
     {
-        if (_isDetachedCache)
-        {
-            return _detachedTurnDurationsMs;
-        }
+        if (_isDetachedCache) return _detachedTurnDurationsMs;
         Dictionary<long, long>? durations = null;
         foreach (var (turnSeq, turn) in _settledTurnsBySeq)
-        {
             if (turn.StartedAtUnixMs is { } started &&
                 turn.SettledAtUnixMs is { } completed &&
                 completed >= started)
@@ -736,51 +738,37 @@ public sealed class TranscriptReducer
                 durations ??= new Dictionary<long, long>();
                 durations[turnSeq] = completed - started;
             }
-        }
+
         return durations;
     }
 
     private void SealActiveTurnIfPresent(bool markCompleted)
     {
-        if (_activeTurn is null)
-        {
-            return;
-        }
-        if (markCompleted)
-        {
-            _activeTurn.AssistantMarkdown.FlushFinal();
-        }
+        if (_activeTurn is null) return;
+        if (markCompleted) _activeTurn.AssistantMarkdown.FlushFinal();
         _activeTurn.CloseActiveReasoning(_activeTurn.SettledAtUnixMs);
         _completedTurnTailChars += _activeTurn.AssistantMarkdown.TotalTailCharsReparsed;
         _completedTurnTailReparses += _activeTurn.AssistantMarkdown.TailReevalCount;
 
-        var finalizedRows = BuildTurnRows(_activeTurn, isSettled: true);
+        var finalizedRows = BuildTurnRows(_activeTurn, true);
         _rowWrites += finalizedRows.Length;
 
         var seq = _activeTurn.TurnSeq;
         if (_settledTurnIndexBySeq.ContainsKey(seq))
-        {
             // 绝不覆盖已结算 Turn；若发生冲突则分配唯一槽位。
             seq = AllocateUniqueTurnSeq();
-        }
 
         _settledTurnIndexBySeq[seq] = _settledTurnRows.Count;
         _settledTurnRows.Add(finalizedRows);
         _settledTurnsBySeq[seq] = _activeTurn;
-        foreach (var call in _activeTurn.Tools)
-        {
-            _callIdToTurnSeq[call.CallId] = seq;
-        }
+        foreach (var call in _activeTurn.Tools) _callIdToTurnSeq[call.CallId] = seq;
         _activeTurn = null;
     }
 
     private void RefreshSettledTurnRows(long settledTurnSeq, TurnAccumulator settledTurn)
     {
-        if (!_settledTurnIndexBySeq.TryGetValue(settledTurnSeq, out var idx))
-        {
-            return;
-        }
-        var rebuilt = BuildTurnRows(settledTurn, isSettled: true);
+        if (!_settledTurnIndexBySeq.TryGetValue(settledTurnSeq, out var idx)) return;
+        var rebuilt = BuildTurnRows(settledTurn, true);
         _rowWrites += rebuilt.Length;
         _settledTurnRows[idx] = rebuilt;
         _dirty = true;
@@ -790,22 +778,14 @@ public sealed class TranscriptReducer
     {
         while (_settledTurnIndexBySeq.ContainsKey(_nextSyntheticTurnSeq) ||
                (_activeTurn is not null && _activeTurn.TurnSeq == _nextSyntheticTurnSeq))
-        {
             _nextSyntheticTurnSeq++;
-        }
         return _nextSyntheticTurnSeq++;
     }
 
     private TurnAccumulator EnsureActiveTurn(long fallbackSeq, long? startedAtUnixMs = null)
     {
-        if (_activeTurn is not null)
-        {
-            return _activeTurn;
-        }
-        if (_isDetachedCache)
-        {
-            ClearDetachedCacheInternal();
-        }
+        if (_activeTurn is not null) return _activeTurn;
+        if (_isDetachedCache) ClearDetachedCacheInternal();
         // 无 turn/start 时也不伪造时间：只有调用方拿到的真实 wire 事件时间才作为起点。
         _activeTurn = new TurnAccumulator(AllocateUniqueTurnSeq(), fallbackSeq, startedAtUnixMs);
         return _activeTurn;
@@ -819,9 +799,13 @@ public sealed class TranscriptReducer
         _callIdToTurnSeq.Clear();
         _toolCallsById.Clear();
         _toolCallFifo.Clear();
-        Volatile.Write(ref _toolCallsSnapshot, ImmutableDictionary<string, ToolInvocationSummary>.Empty.WithComparers(StringComparer.Ordinal));
+        Volatile.Write
+            (
+             ref _toolCallsSnapshot,
+             ImmutableDictionary<string, ToolInvocationSummary>.Empty.WithComparers(StringComparer.Ordinal)
+            );
         _lastDerivedRows = [];
-        _cursorSeq = -1;
+        CursorSeq = -1;
         _earliestSeq = null;
         _nextSyntheticTurnSeq = 1;
         _arrivalOrder = 0;
@@ -841,13 +825,17 @@ public sealed class TranscriptReducer
         _sessionNotices.Clear();
         _toolCallsById.Clear();
         _toolCallFifo.Clear();
-        Volatile.Write(ref _toolCallsSnapshot, ImmutableDictionary<string, ToolInvocationSummary>.Empty.WithComparers(StringComparer.Ordinal));
+        Volatile.Write
+            (
+             ref _toolCallsSnapshot,
+             ImmutableDictionary<string, ToolInvocationSummary>.Empty.WithComparers(StringComparer.Ordinal)
+            );
         _validatedSubagentIds.Clear();
         _subagentFifo.Clear();
 
         _activeTurn = null;
         _nextSyntheticTurnSeq = 1;
-        _cursorSeq = -1;
+        CursorSeq = -1;
         _earliestSeq = null;
         _arrivalOrder = 0;
         _detachedTurnDurationsMs = null;
@@ -858,7 +846,7 @@ public sealed class TranscriptReducer
         _sessionTitle = null;
         _isDetachedCache = false;
         _isPartialHistory = false;
-        _needsCalibration = false;
+        NeedsCalibration = false;
         _lastDerivedRows = [];
         _dirty = true;
     }
@@ -866,10 +854,7 @@ public sealed class TranscriptReducer
     private void RecordToolInvocation(string callId, string toolName, string sanitizedArgs)
     {
         var summary = new ToolInvocationSummary(callId, toolName, sanitizedArgs);
-        if (!_toolCallsById.ContainsKey(callId))
-        {
-            _toolCallFifo.Enqueue(callId);
-        }
+        if (!_toolCallsById.ContainsKey(callId)) _toolCallFifo.Enqueue(callId);
         _toolCallsById[callId] = summary;
 
         var snapshot = _toolCallsSnapshot.SetItem(callId, summary);
@@ -878,6 +863,7 @@ public sealed class TranscriptReducer
             _toolCallsById.Remove(oldest);
             snapshot = snapshot.Remove(oldest);
         }
+
         Volatile.Write(ref _toolCallsSnapshot, snapshot);
         _onToolInvocation?.Invoke(summary);
     }
@@ -886,23 +872,16 @@ public sealed class TranscriptReducer
     {
         _sessionNotices.Add(notice);
         _rowWrites++;
-        if (_sessionNotices.Count > MaxRetainedNotices)
-        {
-            _sessionNotices.RemoveAt(0);
-        }
+        if (_sessionNotices.Count > MaxRetainedNotices) _sessionNotices.RemoveAt(0);
     }
 
-    private bool ApplyChunkToAttempt(TurnAccumulator turn, AttemptStreamState attempt, int index, long arrivalOrder, JsonElement chunkWrapper)
+    private bool ApplyChunkToAttempt
+        (TurnAccumulator turn, AttemptStreamState attempt, int index, long arrivalOrder, JsonElement chunkWrapper)
     {
-        if (index >= 0 && !attempt.SeenChunkIndices.Add(index))
-        {
-            return false;
-        }
+        if (index >= 0 && !attempt.SeenChunkIndices.Add(index)) return false;
 
         if (!chunkWrapper.TryGetProperty("chunk", out var chunk) || chunk.ValueKind != JsonValueKind.Object)
-        {
             return false;
-        }
 
         var chunkType = TryGetString(chunk, "type");
         switch (chunkType)
@@ -916,6 +895,7 @@ public sealed class TranscriptReducer
                     _dirty = true;
                     return true;
                 }
+
                 return false;
 
             case "reasoning-delta":
@@ -927,6 +907,7 @@ public sealed class TranscriptReducer
                     _dirty = true;
                     return true;
                 }
+
                 return false;
 
             case "tool-call-delta":
@@ -942,6 +923,7 @@ public sealed class TranscriptReducer
                     _dirty = true;
                     return true;
                 }
+
                 return false;
 
             default:
@@ -956,41 +938,32 @@ public sealed class TranscriptReducer
         {
             _deferredParts.Clear();
             _deferredOverflowCount++;
-            _needsCalibration = true;
+            NeedsCalibration = true;
         }
     }
 
     private void DrainDeferredChunksForAttempt(TurnAccumulator turn, string attemptId, long revision)
     {
-        if (_deferredParts.Count == 0 || turn.ActiveAttempt is null)
-        {
-            return;
-        }
+        if (_deferredParts.Count == 0 || turn.ActiveAttempt is null) return;
 
         var matching = _deferredParts
-            .Where(d => d.AttemptId == attemptId && d.Revision == revision)
-            .OrderBy(d => d.Index)
-            .ToList();
+                      .Where(d => d.AttemptId == attemptId && d.Revision == revision)
+                      .OrderBy(d => d.Index)
+                      .ToList();
 
         _deferredParts.RemoveAll(d => d.AttemptId == attemptId && d.Revision <= revision);
-        foreach (var d in matching)
-        {
-            ApplyChunkToAttempt(turn, turn.ActiveAttempt, d.Index, d.ArrivalOrder, d.RawFrame);
-        }
+        foreach (var d in matching) ApplyChunkToAttempt(turn, turn.ActiveAttempt, d.Index, d.ArrivalOrder, d.RawFrame);
     }
 
     private static ChatRow[] BuildTurnRows(TurnAccumulator turn, bool isSettled)
     {
         var markdownBlocks = new Dictionary<(int BlockIndex, int ChunkIndex), StreamingMarkdownBlock>();
         foreach (var block in turn.AssistantMarkdown.SnapshotAllBlocks())
-        {
             markdownBlocks[(block.BlockIndex, block.ChunkIndex)] = block;
-        }
 
         var messageId = turn.AssistantMessageId ?? $"turn:{turn.TurnSeq}";
         var rows = new List<ChatRow>(turn.Timeline.Count);
         foreach (var node in turn.Timeline)
-        {
             switch (node.Kind)
             {
                 case TurnNodeKind.User when node.User is { } user:
@@ -998,55 +971,75 @@ public sealed class TranscriptReducer
                     break;
 
                 case TurnNodeKind.Reasoning when node.Reasoning is { } reasoning:
-                    rows.Add(new ReasoningBlockRow(
-                        turn.ReasoningItemId(reasoning),
-                        turn.TurnSeq,
-                        messageId,
-                        reasoning.SegmentIndex,
-                        reasoning.Text.ToString(),
-                        isSettled,
-                        reasoning.StartedAtUnixMs,
-                        reasoning.CompletedAtUnixMs));
+                    rows.Add
+                        (
+                         new ReasoningBlockRow
+                             (
+                              turn.ReasoningItemId(reasoning),
+                              turn.TurnSeq,
+                              messageId,
+                              reasoning.SegmentIndex,
+                              reasoning.Text.ToString(),
+                              isSettled,
+                              reasoning.StartedAtUnixMs,
+                              reasoning.CompletedAtUnixMs
+                             )
+                        );
                     break;
 
                 case TurnNodeKind.Markdown when node.MarkdownKey is { } key &&
-                    markdownBlocks.TryGetValue(key, out var block):
-                    rows.Add(new MarkdownBlockRow(
-                        $"md:{turn.TurnSeq}:{messageId}:{block.BlockIndex}:{block.ChunkIndex}",
-                        turn.TurnSeq,
-                        messageId,
-                        block.BlockIndex,
-                        block.ChunkIndex,
-                        block.Markdown,
-                        block.IsSettled,
-                        block.ListDepth,
-                        block.ContinuedFromPrevious,
-                        block.ContinuesToNext));
+                                                markdownBlocks.TryGetValue(key, out var block):
+                    rows.Add
+                        (
+                         new MarkdownBlockRow
+                             (
+                              $"md:{turn.TurnSeq}:{messageId}:{block.BlockIndex}:{block.ChunkIndex}",
+                              turn.TurnSeq,
+                              messageId,
+                              block.BlockIndex,
+                              block.ChunkIndex,
+                              block.Markdown,
+                              block.IsSettled,
+                              block.ListDepth,
+                              block.ContinuedFromPrevious,
+                              block.ContinuesToNext
+                             )
+                        );
                     break;
 
                 case TurnNodeKind.Tool when node.Tool is { } tool:
-                    rows.Add(new ToolCallRow(
-                        $"tool:{tool.CallId}",
-                        turn.TurnSeq,
-                        tool.CallId,
-                        tool.ToolName,
-                        tool.SanitizedArguments,
-                        tool.Phase,
-                        tool.OutputSummary,
-                        tool.IsError,
-                        tool.StartedAtUnixMs,
-                        tool.CompletedAtUnixMs));
+                    rows.Add
+                        (
+                         new ToolCallRow
+                             (
+                              $"tool:{tool.CallId}",
+                              turn.TurnSeq,
+                              tool.CallId,
+                              tool.ToolName,
+                              tool.SanitizedArguments,
+                              tool.Phase,
+                              tool.OutputSummary,
+                              tool.IsError,
+                              tool.StartedAtUnixMs,
+                              tool.CompletedAtUnixMs
+                             )
+                        );
                     break;
 
                 case TurnNodeKind.Command when node.Command is { } command:
-                    rows.Add(new CommandRow(
-                        $"cmd:{command.CommandId}",
-                        turn.TurnSeq,
-                        command.CommandId,
-                        command.Name,
-                        command.Args,
-                        command.Succeeded,
-                        command.ResultText));
+                    rows.Add
+                        (
+                         new CommandRow
+                             (
+                              $"cmd:{command.CommandId}",
+                              turn.TurnSeq,
+                              command.CommandId,
+                              command.Name,
+                              command.Args,
+                              command.Succeeded,
+                              command.ResultText
+                             )
+                        );
                     break;
 
                 case TurnNodeKind.Notice when node.Notice is { } notice:
@@ -1057,52 +1050,54 @@ public sealed class TranscriptReducer
                     rows.Add(unknown);
                     break;
             }
-        }
+
         return rows.ToArray();
     }
 
-    private static void ApplyToolResult(
+    private static void ApplyToolResult
+    (
         TurnAccumulator turn,
         JsonElement data,
         long seq,
         long arrivalOrder,
-        long? completedAtUnixMs)
+        long? completedAtUnixMs
+    )
     {
-        string? callId = TryGetString(data, "callId");
+        var callId = TryGetString(data, "callId");
         var isError = false;
         string? summary = null;
         if (data.TryGetProperty("message", out var msgEl) && msgEl.ValueKind == JsonValueKind.Object)
         {
             callId ??= TryGetString(msgEl, "toolCallId");
             if (msgEl.TryGetProperty("isError", out var errProp) && errProp.ValueKind == JsonValueKind.True)
-            {
                 isError = true;
-            }
             summary = SecretRedactor.RedactAndTruncate(ExtractTextFromMessageData(msgEl));
         }
-        if (data.TryGetProperty("error", out var errObj) && errObj.ValueKind == JsonValueKind.Object)
-        {
-            isError = true;
-        }
+
+        if (data.TryGetProperty("error", out var errObj) && errObj.ValueKind == JsonValueKind.Object) isError = true;
         callId ??= $"call:{seq}";
-        turn.CompleteToolCall(
-            callId,
-            isError ? ToolPhase.Error : ToolPhase.Completed,
-            summary,
-            isError,
-            arrivalOrder,
-            completedAtUnixMs);
+        turn.CompleteToolCall
+            (
+             callId,
+             isError ? ToolPhase.Error : ToolPhase.Completed,
+             summary,
+             isError,
+             arrivalOrder,
+             completedAtUnixMs
+            );
     }
 
     /// <summary>
-    /// 应用服务端最终 assistant/message：已有流式内容时保留其真实到达序，只补全终帧新增片段；
-    /// 同一 Turn 的多条 assistant/message 按到达顺序逐段追加，只有时间线尚无推理/正文/工具节点时才整体重建。
+    ///     应用服务端最终 assistant/message：已有流式内容时保留其真实到达序，只补全终帧新增片段；
+    ///     同一 Turn 的多条 assistant/message 按到达顺序逐段追加，只有时间线尚无推理/正文/工具节点时才整体重建。
     /// </summary>
-    private void ApplyAssistantMessage(
+    private void ApplyAssistantMessage
+    (
         TurnAccumulator turn,
         JsonElement data,
         long arrivalOrder,
-        long? eventTimeUnixMs)
+        long? eventTimeUnixMs
+    )
     {
         // 先取出并复位“当前段”的 live 流式标记，避免上一条消息的状态影响本条消息。
         var (hasStreamedReasoning, hasStreamedMarkdown) = turn.ConsumeStreamedFlags();
@@ -1114,38 +1109,31 @@ public sealed class TranscriptReducer
             {
                 var finalReasoning = ExtractBlocksText(data, "reasoning");
                 if (!string.IsNullOrEmpty(finalReasoning))
-                {
-                    turn.AppendReasoning(finalReasoning, arrivalOrder, eventTimeUnixMs, isFinal: true);
-                }
+                    turn.AppendReasoning(finalReasoning, arrivalOrder, eventTimeUnixMs, true);
             }
+
             if (turn.AssistantMarkdown.SettledCount == 0 && turn.AssistantMarkdown.TailKey is null)
             {
                 var finalText = ExtractBlocksText(data, "text");
-                if (!string.IsNullOrEmpty(finalText))
-                {
-                    turn.ResetMarkdown(finalText, arrivalOrder);
-                }
+                if (!string.IsNullOrEmpty(finalText)) turn.ResetMarkdown(finalText, arrivalOrder);
             }
+
             turn.CompleteCurrentReasoning(eventTimeUnixMs);
             return;
         }
 
         var parts = content.Value.EnumerateArray()
-            .Where(part => TryGetString(part, "type") is "reasoning" or "text" or "tool-call")
-            .ToArray();
-        if (parts.Length == 0)
-        {
-            return;
-        }
+                           .Where(part => TryGetString(part, "type") is "reasoning" or "text" or "tool-call")
+                           .ToArray();
+        if (parts.Length == 0) return;
 
         // 只有该 Turn 完全没有推理/正文/工具节点（冷读或回放的开始）时才整体重建；
         // 否则保留前一条 assistant/message 的片段，按到达顺序追加本段内容。
-        var hasInterleavedNode = turn.Timeline.Any(node =>
-            node.Kind is TurnNodeKind.Reasoning or TurnNodeKind.Markdown or TurnNodeKind.Tool);
-        if (!hasInterleavedNode)
-        {
-            turn.BeginFinalAssistantRebuild();
-        }
+        var hasInterleavedNode = turn.Timeline.Any
+            (node =>
+                 node.Kind is TurnNodeKind.Reasoning or TurnNodeKind.Markdown or TurnNodeKind.Tool
+            );
+        if (!hasInterleavedNode) turn.BeginFinalAssistantRebuild();
 
         var seenToolCallIds = new HashSet<string>(StringComparer.Ordinal);
         var appendedTextPart = false;
@@ -1155,56 +1143,47 @@ public sealed class TranscriptReducer
             switch (partType)
             {
                 case "reasoning":
-                    if (hasStreamedReasoning)
-                    {
-                        break;
-                    }
+                    if (hasStreamedReasoning) break;
                     var reasoningText = TryGetString(part, "text");
                     if (!string.IsNullOrEmpty(reasoningText))
-                    {
-                        turn.AppendReasoning(
-                            reasoningText,
-                            NextArrivalOrder(),
-                            eventTimeUnixMs,
-                            isFinal: true);
-                    }
+                        turn.AppendReasoning
+                            (
+                             reasoningText,
+                             NextArrivalOrder(),
+                             eventTimeUnixMs,
+                             true
+                            );
                     break;
 
                 case "text":
-                    if (hasStreamedMarkdown)
-                    {
-                        break;
-                    }
+                    if (hasStreamedMarkdown) break;
                     var textPart = TryGetString(part, "text");
                     if (!string.IsNullOrEmpty(textPart))
                     {
-                        if (appendedTextPart)
-                        {
-                            turn.AppendMarkdown("\n", NextArrivalOrder());
-                        }
+                        if (appendedTextPart) turn.AppendMarkdown("\n", NextArrivalOrder());
                         turn.AppendMarkdown(textPart, NextArrivalOrder());
                         appendedTextPart = true;
                     }
+
                     break;
 
                 case "tool-call":
                     var callId = TryGetString(part, "id");
-                    if (string.IsNullOrEmpty(callId) || !seenToolCallIds.Add(callId))
-                    {
-                        break;
-                    }
+                    if (string.IsNullOrEmpty(callId) || !seenToolCallIds.Add(callId)) break;
                     var name = TryGetString(part, "name") ?? "unknown";
                     var rawArgs = TryGetString(part, "arguments") ?? "{}";
                     var sanitized = SecretRedactor.RedactAndTruncate(rawArgs);
                     RecordToolInvocation(callId, name, sanitized);
                     _callIdToTurnSeq[callId] = turn.TurnSeq;
-                    turn.UpsertToolCall(
-                        callId,
-                        name,
-                        sanitized,
-                        ToolPhase.Running,
-                        NextArrivalOrder(),
-                        eventTimeUnixMs);
+                    turn.UpsertToolCall
+                        (
+                         callId,
+                         name,
+                         sanitized,
+                         ToolPhase.Running,
+                         NextArrivalOrder(),
+                         eventTimeUnixMs
+                        );
                     break;
             }
         }
@@ -1212,10 +1191,7 @@ public sealed class TranscriptReducer
         // 终帧未重述、但此前已通过 tool/call 或流式增量创建的工具状态不能丢失。
         foreach (var toolState in turn.Tools)
         {
-            if (seenToolCallIds.Contains(toolState.CallId))
-            {
-                continue;
-            }
+            if (seenToolCallIds.Contains(toolState.CallId)) continue;
             turn.EnsureToolTimelineNode(toolState, NextArrivalOrder());
         }
 
@@ -1229,44 +1205,33 @@ public sealed class TranscriptReducer
         return container.ValueKind == JsonValueKind.Object &&
                container.TryGetProperty("content", out var content) &&
                content.ValueKind == JsonValueKind.Array
-            ? content
-            : null;
+                   ? content
+                   : null;
     }
 
     private static string? ExtractUserMessageSourceKind(JsonElement data)
     {
-        if (data.ValueKind != JsonValueKind.Object)
-        {
-            return null;
-        }
+        if (data.ValueKind != JsonValueKind.Object) return null;
         if (data.TryGetProperty("source", out var directSrc) && directSrc.ValueKind == JsonValueKind.Object)
-        {
             return TryGetString(directSrc, "kind");
-        }
         if (data.TryGetProperty("message", out var nestedMsg) &&
             nestedMsg.ValueKind == JsonValueKind.Object &&
             nestedMsg.TryGetProperty("source", out var nestedSrc) &&
             nestedSrc.ValueKind == JsonValueKind.Object)
-        {
             return TryGetString(nestedSrc, "kind");
-        }
         return null;
     }
 
-    private static bool IsInjectedReminderText(string text) =>
-        !string.IsNullOrEmpty(text) &&
-        text.TrimStart().StartsWith("<system-reminder>", StringComparison.OrdinalIgnoreCase);
+    private static bool IsInjectedReminderText(string text)
+    {
+        return !string.IsNullOrEmpty(text) &&
+               text.TrimStart().StartsWith("<system-reminder>", StringComparison.OrdinalIgnoreCase);
+    }
 
     private static string? ExtractMessageId(JsonElement data)
     {
-        if (TryGetString(data, "id") is { } direct)
-        {
-            return direct;
-        }
-        if (data.TryGetProperty("message", out var msg) && TryGetString(msg, "id") is { } nested)
-        {
-            return nested;
-        }
+        if (TryGetString(data, "id") is { } direct) return direct;
+        if (data.TryGetProperty("message", out var msg) && TryGetString(msg, "id") is { } nested) return nested;
         return null;
     }
 
@@ -1280,64 +1245,62 @@ public sealed class TranscriptReducer
     {
         var container = messageOrData.TryGetProperty("message", out var msg) ? msg : messageOrData;
         if (!container.TryGetProperty("content", out var content) || content.ValueKind != JsonValueKind.Array)
-        {
             return string.Empty;
-        }
         var sb = new StringBuilder();
         foreach (var part in content.EnumerateArray())
-        {
             if (part.ValueKind == JsonValueKind.Object &&
                 TryGetString(part, "type") == blockType &&
                 TryGetString(part, "text") is { } t)
             {
-                if (sb.Length > 0 && blockType == "text")
-                {
-                    sb.Append('\n');
-                }
+                if (sb.Length > 0 && blockType == "text") sb.Append('\n');
                 sb.Append(t);
             }
-        }
+
         return sb.ToString();
     }
 
     private static int CountImagesInMessageData(JsonElement data)
     {
         var container = data.TryGetProperty("message", out var msg) ? msg : data;
-        if (!container.TryGetProperty("content", out var content) || content.ValueKind != JsonValueKind.Array)
-        {
-            return 0;
-        }
+        if (!container.TryGetProperty("content", out var content) || content.ValueKind != JsonValueKind.Array) return 0;
         var count = 0;
         foreach (var part in content.EnumerateArray())
-        {
             if (part.ValueKind == JsonValueKind.Object && TryGetString(part, "type") == "image")
-            {
                 count++;
-            }
-        }
+
         return count;
     }
 
-    public static string SanitizeSummary(string raw, int maxChars = 200) =>
-        SecretRedactor.RedactAndTruncate(raw, maxChars);
+    public static string SanitizeSummary(string raw, int maxChars = 200)
+    {
+        return SecretRedactor.RedactAndTruncate(raw, maxChars);
+    }
 
-    private static string? TryGetString(JsonElement el, string prop) =>
-        el.ValueKind == JsonValueKind.Object && el.TryGetProperty(prop, out var v) && v.ValueKind == JsonValueKind.String
-            ? v.GetString()
-            : null;
+    private static string? TryGetString(JsonElement el, string prop)
+    {
+        return el.ValueKind == JsonValueKind.Object && el.TryGetProperty
+                   (prop, out var v) && v.ValueKind == JsonValueKind.String
+                   ? v.GetString()
+                   : null;
+    }
 
-    private static long? TryGetInt64(JsonElement el, string prop) =>
-        el.ValueKind == JsonValueKind.Object && el.TryGetProperty(prop, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt64(out var n)
-            ? n
-            : null;
+    private static long? TryGetInt64(JsonElement el, string prop)
+    {
+        return el.ValueKind == JsonValueKind.Object && el.TryGetProperty
+                   (prop, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt64(out var n)
+                   ? n
+                   : null;
+    }
 
     /// <summary>提前到达、等待 start 帧的流式分片；保留收到时的到达序号以维持真实顺序。</summary>
-    private sealed record DeferredStreamChunk(
+    private sealed record DeferredStreamChunk
+    (
         string AttemptId,
         long Revision,
         int Index,
         long ArrivalOrder,
-        JsonElement RawFrame);
+        JsonElement RawFrame
+    );
 
     private sealed class AttemptStreamState(string attemptId, long revision)
     {
@@ -1374,7 +1337,7 @@ public sealed class TranscriptReducer
     {
         public int SegmentIndex { get; } = segmentIndex;
         public StringBuilder Text { get; } = new();
-        public long? StartedAtUnixMs { get; set; } = startedAtUnixMs;
+        public long? StartedAtUnixMs { get; } = startedAtUnixMs;
         public long? CompletedAtUnixMs { get; set; }
     }
 
@@ -1386,7 +1349,7 @@ public sealed class TranscriptReducer
         Tool,
         Command,
         Notice,
-        Unknown,
+        Unknown
     }
 
     /// <summary>Turn 内部时间线节点，按到达序号稳定排序，承载跨类型的真实交错顺序。</summary>
@@ -1405,6 +1368,13 @@ public sealed class TranscriptReducer
 
     private sealed class TurnAccumulator(long turnSeq, long firstSeq, long? startedAtUnixMs)
     {
+        private readonly Dictionary<string, CommandState> _cmdMap = new(StringComparer.Ordinal);
+        private readonly HashSet<(int BlockIndex, int ChunkIndex)> _markdownKeys = [];
+        private readonly Dictionary<string, ToolState> _toolMap = new(StringComparer.Ordinal);
+        private ReasoningState? _activeReasoning;
+        private bool _hasStreamedMarkdown;
+        private bool _hasStreamedReasoning;
+        private int _nextReasoningSegmentIndex;
         public long TurnSeq { get; } = turnSeq;
         public long FirstSeq { get; } = firstSeq;
         public long? StartedAtUnixMs { get; } = startedAtUnixMs;
@@ -1420,19 +1390,18 @@ public sealed class TranscriptReducer
         public List<NoticeRow> Notices { get; } = [];
         public List<UnknownEventRow> UnknownEvents { get; } = [];
         public List<TurnTimelineNode> Timeline { get; } = [];
-        private readonly Dictionary<string, ToolState> _toolMap = new(StringComparer.Ordinal);
-        private readonly Dictionary<string, CommandState> _cmdMap = new(StringComparer.Ordinal);
-        private readonly HashSet<(int BlockIndex, int ChunkIndex)> _markdownKeys = [];
-        private ReasoningState? _activeReasoning;
-        private int _nextReasoningSegmentIndex;
-        private bool _hasStreamedReasoning;
-        private bool _hasStreamedMarkdown;
 
         /// <summary>标记当前 assistant/message 段已收到 live 推理增量，终帧到达时据此去重。</summary>
-        public void MarkStreamedReasoning() => _hasStreamedReasoning = true;
+        public void MarkStreamedReasoning()
+        {
+            _hasStreamedReasoning = true;
+        }
 
         /// <summary>标记当前 assistant/message 段已收到 live 正文增量，终帧到达时据此去重。</summary>
-        public void MarkStreamedMarkdown() => _hasStreamedMarkdown = true;
+        public void MarkStreamedMarkdown()
+        {
+            _hasStreamedMarkdown = true;
+        }
 
         /// <summary>读取并复位当前段落的 live 流式标记；上一条消息的状态不得泄漏到下一条消息。</summary>
         public (bool Reasoning, bool Markdown) ConsumeStreamedFlags()
@@ -1446,10 +1415,7 @@ public sealed class TranscriptReducer
         public void NoteWireEvent(long arrivalOrder, long? timeUnixMs)
         {
             _ = arrivalOrder;
-            if (timeUnixMs is { } time)
-            {
-                LastEventTimeUnixMs = time;
-            }
+            if (timeUnixMs is { } time) LastEventTimeUnixMs = time;
         }
 
         public void AddUserMessage(UserMessageRow row, long arrivalOrder)
@@ -1461,16 +1427,15 @@ public sealed class TranscriptReducer
             AddNode(new TurnTimelineNode(TurnNodeKind.User, arrivalOrder) { User = row });
         }
 
-        public void AppendReasoning(
+        public void AppendReasoning
+        (
             string delta,
             long arrivalOrder,
             long? completedAtUnixMs = null,
-            bool isFinal = false)
+            bool isFinal = false
+        )
         {
-            if (string.IsNullOrEmpty(delta))
-            {
-                return;
-            }
+            if (string.IsNullOrEmpty(delta)) return;
             // 推理片段与正文尾块交错时先封口旧尾块，避免工具前的正文被合并进后续块。
             SealMarkdownTail();
             if (_activeReasoning is null)
@@ -1480,23 +1445,15 @@ public sealed class TranscriptReducer
                 AddNode(new TurnTimelineNode(TurnNodeKind.Reasoning, arrivalOrder) { Reasoning = segment });
                 _activeReasoning = segment;
             }
+
             _activeReasoning.Text.Append(delta);
-            if (isFinal && completedAtUnixMs is { } completed)
-            {
-                _activeReasoning.CompletedAtUnixMs = completed;
-            }
+            if (isFinal && completedAtUnixMs is { } completed) _activeReasoning.CompletedAtUnixMs = completed;
         }
 
         public void CloseActiveReasoning(long? completedAtUnixMs)
         {
-            if (_activeReasoning is null)
-            {
-                return;
-            }
-            if (completedAtUnixMs is { } completed)
-            {
-                _activeReasoning.CompletedAtUnixMs = completed;
-            }
+            if (_activeReasoning is null) return;
+            if (completedAtUnixMs is { } completed) _activeReasoning.CompletedAtUnixMs = completed;
             _activeReasoning = null;
         }
 
@@ -1507,18 +1464,13 @@ public sealed class TranscriptReducer
             if (completedAtUnixMs is { } completed &&
                 Reasonings.Count > 0 &&
                 Reasonings[^1].CompletedAtUnixMs is null)
-            {
                 // 正文先开始会关闭推理段；终帧到达时仍需补记该段的完成时间。
                 Reasonings[^1].CompletedAtUnixMs = completed;
-            }
         }
 
         public void AppendMarkdown(string delta, long arrivalOrder)
         {
-            if (string.IsNullOrEmpty(delta))
-            {
-                return;
-            }
+            if (string.IsNullOrEmpty(delta)) return;
             // 正文开始意味着当前推理片段结束；流式分片没有独立的真实时间，完成时间保持缺省。
             CloseActiveReasoning(null);
             var settledBefore = AssistantMarkdown.SettledCount;
@@ -1537,18 +1489,22 @@ public sealed class TranscriptReducer
         public void BeginFinalAssistantRebuild()
         {
             CloseActiveReasoning(null);
-            Timeline.RemoveAll(node =>
-                node.Kind is TurnNodeKind.Reasoning or TurnNodeKind.Markdown or TurnNodeKind.Tool);
+            Timeline.RemoveAll
+                (node =>
+                     node.Kind is TurnNodeKind.Reasoning or TurnNodeKind.Markdown or TurnNodeKind.Tool
+                );
             _markdownKeys.Clear();
             Reasonings.Clear();
             _nextReasoningSegmentIndex = 0;
             AssistantMarkdown.Reset(string.Empty);
         }
 
-        public string ReasoningItemId(ReasoningState state) =>
-            state.SegmentIndex == 0
-                ? $"reason:{TurnSeq}"
-                : $"reason:{TurnSeq}:{state.SegmentIndex}";
+        public string ReasoningItemId(ReasoningState state)
+        {
+            return state.SegmentIndex == 0
+                       ? $"reason:{TurnSeq}"
+                       : $"reason:{TurnSeq}:{state.SegmentIndex}";
+        }
 
         public void AddNotice(NoticeRow notice, long arrivalOrder)
         {
@@ -1564,13 +1520,15 @@ public sealed class TranscriptReducer
             AddNode(new TurnTimelineNode(TurnNodeKind.Unknown, arrivalOrder) { Unknown = unknown });
         }
 
-        public void UpsertToolCall(
+        public void UpsertToolCall
+        (
             string callId,
             string toolName,
             string sanitizedArgs,
             ToolPhase targetPhase,
             long arrivalOrder,
-            long? startedAtUnixMs)
+            long? startedAtUnixMs
+        )
         {
             CloseActiveReasoning(null);
             SealMarkdownTail();
@@ -1587,18 +1545,22 @@ public sealed class TranscriptReducer
                     state.ToolName = toolName;
                     state.SanitizedArguments = sanitizedArgs;
                 }
+
                 state.StartedAtUnixMs ??= startedAtUnixMs;
             }
+
             state.Phase = ToolPhaseTransitions.Advance(state.Phase, targetPhase);
             EnsureToolTimelineNode(state, arrivalOrder);
         }
 
-        public void AppendToolCallDelta(
+        public void AppendToolCallDelta
+        (
             string callId,
             string? name,
             string delta,
             long arrivalOrder,
-            long? startedAtUnixMs)
+            long? startedAtUnixMs
+        )
         {
             CloseActiveReasoning(null);
             SealMarkdownTail();
@@ -1609,26 +1571,23 @@ public sealed class TranscriptReducer
                 Tools.Add(state);
                 AddNode(new TurnTimelineNode(TurnNodeKind.Tool, arrivalOrder) { Tool = state });
             }
-            if (state.Phase.IsTerminal())
-            {
-                return;
-            }
-            if (!string.IsNullOrEmpty(name))
-            {
-                state.ToolName = name;
-            }
+
+            if (state.Phase.IsTerminal()) return;
+            if (!string.IsNullOrEmpty(name)) state.ToolName = name;
             state.RawDeltaBuilder.Append(delta);
             state.SanitizedArguments = SecretRedactor.RedactAndTruncate(state.RawDeltaBuilder.ToString());
             state.Phase = ToolPhaseTransitions.Advance(state.Phase, ToolPhase.Running);
         }
 
-        public void CompleteToolCall(
+        public void CompleteToolCall
+        (
             string callId,
             ToolPhase terminalPhase,
             string? summary,
             bool isError,
             long arrivalOrder,
-            long? completedAtUnixMs)
+            long? completedAtUnixMs
+        )
         {
             CloseActiveReasoning(null);
             if (!_toolMap.TryGetValue(callId, out var state))
@@ -1638,11 +1597,13 @@ public sealed class TranscriptReducer
                 Tools.Add(state);
                 AddNode(new TurnTimelineNode(TurnNodeKind.Tool, arrivalOrder) { Tool = state });
             }
+
             if (state.Phase.IsTerminal())
             {
                 state.CompletedAtUnixMs ??= completedAtUnixMs;
                 return;
             }
+
             state.Phase = ToolPhaseTransitions.Advance(state.Phase, terminalPhase);
             state.OutputSummary = summary;
             state.IsError = isError;
@@ -1652,27 +1613,30 @@ public sealed class TranscriptReducer
         public void EnsureToolTimelineNode(ToolState state, long arrivalOrder)
         {
             CloseActiveReasoning(null);
-            if (Timeline.Any(node => node.Kind == TurnNodeKind.Tool && ReferenceEquals(node.Tool, state)))
-            {
-                return;
-            }
+            if (Timeline.Any(node => node.Kind == TurnNodeKind.Tool && ReferenceEquals(node.Tool, state))) return;
             AddNode(new TurnTimelineNode(TurnNodeKind.Tool, arrivalOrder) { Tool = state });
         }
 
-        public string GetToolCallArguments(string callId) =>
-            _toolMap.TryGetValue(callId, out var state) ? state.RawDeltaBuilder.ToString() : string.Empty;
+        public string GetToolCallArguments(string callId)
+        {
+            return _toolMap.TryGetValue(callId, out var state) ? state.RawDeltaBuilder.ToString() : string.Empty;
+        }
 
-        public string GetToolName(string callId) =>
-            _toolMap.TryGetValue(callId, out var state) ? state.ToolName : "unknown";
+        public string GetToolName(string callId)
+        {
+            return _toolMap.TryGetValue(callId, out var state) ? state.ToolName : "unknown";
+        }
 
-        public void UpsertCommand(
+        public void UpsertCommand
+        (
             string id,
             string name,
             string? args,
             bool? succeeded,
             string? text,
             long arrivalOrder,
-            long? startedAtUnixMs)
+            long? startedAtUnixMs
+        )
         {
             CloseActiveReasoning(null);
             if (!_cmdMap.TryGetValue(id, out var command))
@@ -1686,6 +1650,7 @@ public sealed class TranscriptReducer
             {
                 command.StartedAtUnixMs ??= startedAtUnixMs;
             }
+
             if (succeeded.HasValue)
             {
                 command.Succeeded = succeeded;
@@ -1693,12 +1658,14 @@ public sealed class TranscriptReducer
             }
         }
 
-        public void CompleteCommand(
+        public void CompleteCommand
+        (
             string id,
             bool succeeded,
             string? text,
             long arrivalOrder,
-            long? completedAtUnixMs)
+            long? completedAtUnixMs
+        )
         {
             CloseActiveReasoning(null);
             if (!_cmdMap.TryGetValue(id, out var command))
@@ -1708,6 +1675,7 @@ public sealed class TranscriptReducer
                 Commands.Add(command);
                 AddNode(new TurnTimelineNode(TurnNodeKind.Command, arrivalOrder) { Command = command });
             }
+
             command.Succeeded = succeeded;
             command.ResultText = text;
             command.CompletedAtUnixMs = completedAtUnixMs;
@@ -1716,47 +1684,36 @@ public sealed class TranscriptReducer
         /// <summary>若存在未封口正文尾块则先封口，保证工具/推理节点前后的正文各自成块。</summary>
         private void SealMarkdownTail()
         {
-            if (AssistantMarkdown.TailKey is not null)
-            {
-                AssistantMarkdown.FlushFinal();
-            }
+            if (AssistantMarkdown.TailKey is not null) AssistantMarkdown.FlushFinal();
         }
 
         private void RegisterNewMarkdownNodes(long arrivalOrder, int settledBefore)
         {
             var settled = AssistantMarkdown.SettledBlocks;
             for (var index = settledBefore; index < settled.Count; index++)
-            {
                 AddMarkdownNode(settled[index].BlockIndex, settled[index].ChunkIndex, arrivalOrder);
-            }
             if (AssistantMarkdown.TailKey is { } tailKey)
-            {
                 AddMarkdownNode(tailKey.BlockIndex, tailKey.ChunkIndex, arrivalOrder);
-            }
         }
 
         private void RegisterAllMarkdownNodes(long arrivalOrder)
         {
             foreach (var block in AssistantMarkdown.SettledBlocks)
-            {
                 AddMarkdownNode(block.BlockIndex, block.ChunkIndex, arrivalOrder);
-            }
             if (AssistantMarkdown.TailKey is { } tailKey)
-            {
                 AddMarkdownNode(tailKey.BlockIndex, tailKey.ChunkIndex, arrivalOrder);
-            }
         }
 
         private void AddMarkdownNode(int blockIndex, int chunkIndex, long arrivalOrder)
         {
-            if (!_markdownKeys.Add((blockIndex, chunkIndex)))
-            {
-                return;
-            }
-            AddNode(new TurnTimelineNode(TurnNodeKind.Markdown, arrivalOrder)
-            {
-                MarkdownKey = (blockIndex, chunkIndex),
-            });
+            if (!_markdownKeys.Add((blockIndex, chunkIndex))) return;
+            AddNode
+                (
+                 new TurnTimelineNode(TurnNodeKind.Markdown, arrivalOrder)
+                 {
+                     MarkdownKey = (blockIndex, chunkIndex)
+                 }
+                );
         }
 
         private void AddNode(TurnTimelineNode node)
@@ -1766,11 +1723,9 @@ public sealed class TranscriptReducer
                 Timeline.Add(node);
                 return;
             }
+
             var insertAt = Timeline.Count;
-            while (insertAt > 0 && Timeline[insertAt - 1].ArrivalOrder > node.ArrivalOrder)
-            {
-                insertAt--;
-            }
+            while (insertAt > 0 && Timeline[insertAt - 1].ArrivalOrder > node.ArrivalOrder) insertAt--;
             Timeline.Insert(insertAt, node);
         }
     }

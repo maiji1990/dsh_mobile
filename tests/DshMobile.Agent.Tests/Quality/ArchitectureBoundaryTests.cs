@@ -1,4 +1,8 @@
+#region
+
 using System.Xml.Linq;
+
+#endregion
 
 namespace DshMobile.Agent.Tests.Quality;
 
@@ -14,7 +18,7 @@ public sealed class ArchitectureBoundaryTests
         "DshMobile.App",
         "DshMobile.Runtime",
         "DshMobile.Application",
-        "DshMobile.Native",
+        "DshMobile.Native"
     ];
 
     private static readonly string[] PureManagedProjects =
@@ -23,7 +27,7 @@ public sealed class ArchitectureBoundaryTests
         "src/DshMobile.Native",
         "src/DshMobile.Runtime",
         "src/DshMobile.Application",
-        "src/DshMobile.Agent",
+        "src/DshMobile.Agent"
     ];
 
     private static readonly string[] ForbiddenUiLayerTokens =
@@ -32,7 +36,7 @@ public sealed class ArchitectureBoundaryTests
         "ProotSdkProcess",
         "Process.Start(",
         "ClientWebSocket",
-        "JsonRpcLineTransport",
+        "JsonRpcLineTransport"
     ];
 
     [Fact]
@@ -47,9 +51,13 @@ public sealed class ArchitectureBoundaryTests
             Assert.Equal("net11.0", tfm);
 
             var refs = doc.Descendants("PackageReference")
-                .Select(e => e.Attribute("Include")?.Value ?? string.Empty)
-                .Concat(doc.Descendants("ProjectReference").Select(e => e.Attribute("Include")?.Value ?? string.Empty))
-                .ToList();
+                          .Select(e => e.Attribute("Include")?.Value ?? string.Empty)
+                          .Concat
+                               (
+                                doc.Descendants("ProjectReference").Select
+                                    (e => e.Attribute("Include")?.Value ?? string.Empty)
+                               )
+                          .ToList();
 
             foreach (var r in refs)
             {
@@ -89,23 +97,17 @@ public sealed class ArchitectureBoundaryTests
             "src/DshMobile.Android/Chats",
             "src/DshMobile.Android/Credentials",
             "src/DshMobile.Android/Inbox",
-            "src/DshMobile.Android/Plugins",
+            "src/DshMobile.Android/Plugins"
         };
 
         var files = uiDirs.SelectMany(d => RepoLocator.EnumerateSourceFiles(d)).ToList();
         var mainActivity = Path.Combine(repoRoot, "src/DshMobile.Android/MainActivity.cs");
-        if (File.Exists(mainActivity))
-        {
-            files.Add(mainActivity);
-        }
+        if (File.Exists(mainActivity)) files.Add(mainActivity);
 
         foreach (var file in files)
         {
             var text = File.ReadAllText(file);
-            foreach (var token in ForbiddenUiLayerTokens)
-            {
-                Assert.DoesNotContain(token, text, StringComparison.Ordinal);
-            }
+            foreach (var token in ForbiddenUiLayerTokens) Assert.DoesNotContain(token, text, StringComparison.Ordinal);
         }
     }
 }

@@ -1,16 +1,31 @@
+#region
+
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
+
+#endregion
 
 namespace DshMobile.Core.Diagnostics;
 
 /// <summary>
-/// One experiment run (E1-E4) as a single JSON line. Observability/diagnostic only: no token, header, URL query, prompt,
-/// environment value or user path may ever land in these fields (docs/STARTUP_EXPERIMENTS.md). Metrics that Android
-/// cannot read reliably stay <c>null</c> - they are never filled with a guess (AGENTS.md rule 5).
+///     One experiment run (E1-E4) as a single JSON line. Observability/diagnostic only: no token, header, URL query,
+///     prompt,
+///     environment value or user path may ever land in these fields (docs/STARTUP_EXPERIMENTS.md). Metrics that Android
+///     cannot read reliably stay <c>null</c> - they are never filled with a guess (AGENTS.md rule 5).
 /// </summary>
 public sealed record ExperimentRecord
 {
     public const int Schema = 1;
+
+    public const string Ok = "ok";
+    public const string Failed = "failed";
+    public const string Timeout = "timeout";
+    public const string Refused = "refused";
+    public const string SetupError = "setup-error";
+
+    public const string KindExit = "exit";
+    public const string KindWeb = "web";
 
     public required string Experiment { get; init; }
 
@@ -58,17 +73,8 @@ public sealed record ExperimentRecord
 
     public required DateTimeOffset StartedAt { get; init; }
 
-    /// <summary>A short fixed code/word (see <see cref="StartupTrace"/>); never free text.</summary>
+    /// <summary>A short fixed code/word (see <see cref="StartupTrace" />); never free text.</summary>
     public string? Note { get; init; }
-
-    public const string Ok = "ok";
-    public const string Failed = "failed";
-    public const string Timeout = "timeout";
-    public const string Refused = "refused";
-    public const string SetupError = "setup-error";
-
-    public const string KindExit = "exit";
-    public const string KindWeb = "web";
 
     /// <summary>The one line written to the JSONL sink; same fields, stable order, no reflection.</summary>
     public string ToJsonLine()
@@ -97,73 +103,58 @@ public sealed record ExperimentRecord
             WriteText(w, "cacheMode", CacheMode);
             WriteInt(w, "cacheFileCount", CacheFileCount);
             WriteLong(w, "cacheBytes", CacheBytes);
-            w.WriteString("startedAt", StartedAt.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.fffZ", System.Globalization.CultureInfo.InvariantCulture));
+            w.WriteString
+                (
+                 "startedAt",
+                 StartedAt.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture)
+                );
             if (Note is null)
-            {
                 w.WriteNull("note");
-            }
             else
-            {
                 WriteText(w, "note", Note);
-            }
             w.WriteEndObject();
         }
+
         return Encoding.UTF8.GetString(buffer.ToArray());
     }
 
-    private static void WriteText(Utf8JsonWriter w, string name, string value) =>
+    private static void WriteText(Utf8JsonWriter w, string name, string value)
+    {
         w.WriteString(name, IsToken(value) ? value : StartupTrace.Redacted);
+    }
 
     private static void WriteNumber(Utf8JsonWriter w, string name, double? value)
     {
         if (value is { } v && double.IsFinite(v))
-        {
             w.WriteNumber(name, Math.Round(v, 3, MidpointRounding.AwayFromZero));
-        }
         else
-        {
             w.WriteNull(name);
-        }
     }
 
     private static void WriteInt(Utf8JsonWriter w, string name, int? value)
     {
         if (value is { } v)
-        {
             w.WriteNumber(name, v);
-        }
         else
-        {
             w.WriteNull(name);
-        }
     }
 
     private static void WriteLong(Utf8JsonWriter w, string name, long? value)
     {
         if (value is { } v)
-        {
             w.WriteNumber(name, v);
-        }
         else
-        {
             w.WriteNull(name);
-        }
     }
 
     /// <summary>Short ASCII token; free text (a path, a prompt, a token) can never match.</summary>
     private static bool IsToken(string text)
     {
-        if (text.Length is 0 or > 48)
-        {
-            return false;
-        }
+        if (text.Length is 0 or > 48) return false;
         foreach (var ch in text)
-        {
             if (!(char.IsAsciiLetterOrDigit(ch) || ch is '.' or '_' or '-'))
-            {
                 return false;
-            }
-        }
+
         return true;
     }
 }

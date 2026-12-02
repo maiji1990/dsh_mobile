@@ -1,9 +1,10 @@
 namespace DshMobile.Core.Terminal;
 
 /// <summary>
-/// Android key codes the terminal maps (subset of <c>android.view.KeyEvent</c>), pinned by <c>TerminalKeyTests</c> so a
-/// platform change cannot silently break the escape sequences. Values are AOSP's; the Android layer converts its
-/// <c>KeyEvent.KeyCode</c> to these numbers and passes them to <see cref="KeyHandler"/>.
+///     Android key codes the terminal maps (subset of <c>android.view.KeyEvent</c>), pinned by <c>TerminalKeyTests</c> so
+///     a
+///     platform change cannot silently break the escape sequences. Values are AOSP's; the Android layer converts its
+///     <c>KeyEvent.KeyCode</c> to these numbers and passes them to <see cref="KeyHandler" />.
 /// </summary>
 public static class TerminalKey
 {

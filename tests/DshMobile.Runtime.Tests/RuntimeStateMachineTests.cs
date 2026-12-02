@@ -1,5 +1,10 @@
+#region
+
 using DshMobile.Runtime.Journal;
 using Microsoft.Extensions.Time.Testing;
+using System.Globalization;
+
+#endregion
 
 namespace DshMobile.Runtime.Tests;
 
@@ -7,7 +12,10 @@ public sealed class RuntimeStateMachineTests : IDisposable
 {
     private readonly string _dir = Directory.CreateTempSubdirectory("dshm-journal-").FullName;
 
-    public void Dispose() => Directory.Delete(_dir, recursive: true);
+    public void Dispose()
+    {
+        Directory.Delete(_dir, true);
+    }
 
     [Fact]
     public void FreshInstall_StartsNotInstalledGenerationZero()
@@ -94,7 +102,7 @@ public sealed class RuntimeStateMachineTests : IDisposable
     public void FileJournal_SurvivesRestart_AndInterruptedOperationBecomesFailed()
     {
         var path = Path.Combine(_dir, "j.jsonl");
-        var time = new FakeTimeProvider(DateTimeOffset.Parse("2026-11-10T00:00:00Z", System.Globalization.CultureInfo.InvariantCulture));
+        var time = new FakeTimeProvider(DateTimeOffset.Parse("2026-11-10T00:00:00Z", CultureInfo.InvariantCulture));
         var sm = new RuntimeStateMachine(new FileRuntimeJournal(path), "test", time);
         sm.TryTransition(RuntimeState.Ready, "installed");
         sm.TryTransition(RuntimeState.Starting, "start");
@@ -133,9 +141,7 @@ public sealed class RuntimeStateMachineTests : IDisposable
         var journal = new FileRuntimeJournal(path);
         var sm = new RuntimeStateMachine(journal, new string('x', 600));
         for (var i = 0; i < 1200; i++)
-        {
             sm.TryTransition(i % 2 == 0 ? RuntimeState.Staging : RuntimeState.Ready, "n" + i);
-        }
         Assert.True(new FileInfo(path).Length <= FileRuntimeJournal.CompactAtBytes + 4096);
         Assert.Equal("n1199", journal.ReadLast()!.Reason);
         Assert.True(journal.ReadTail(int.MaxValue).Count <= FileRuntimeJournal.KeepLines + 600);

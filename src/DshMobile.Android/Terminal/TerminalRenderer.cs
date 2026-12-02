@@ -1,25 +1,38 @@
+#region
+
 using Android.Content;
 using Android.Graphics;
 using DshMobile.Application.Terminal;
 using DshMobile.Core.Terminal;
 using DshMobile.Core.Terminal.Highlighting;
 
+#endregion
+
 namespace DshMobile.App.Terminal;
 
 /// <summary>
-/// Draws a <see cref="TerminalViewport"/> on a Canvas (ADR-0041 PR-TERM-4 / N-TERM4-03): fixed-cell metrics, palette
-/// colours, style runs per row, inverse/dim/underline/strikethrough, selection and the cursor block. Text is drawn with
-/// <c>Canvas.DrawTextRun(char[])</c> over a reusable buffer — no per-character strings per frame.
+///     Draws a <see cref="TerminalViewport" /> on a Canvas (ADR-0041 PR-TERM-4 / N-TERM4-03): fixed-cell metrics, palette
+///     colours, style runs per row, inverse/dim/underline/strikethrough, selection and the cursor block. Text is drawn
+///     with
+///     <c>Canvas.DrawTextRun(char[])</c> over a reusable buffer — no per-character strings per frame.
 /// </summary>
 public sealed class TerminalRenderer : IDisposable
 {
-    private readonly Paint _text = new(PaintFlags.AntiAlias);
-    private readonly Paint _fill = new();
-    private readonly Paint _selection = new();
+    private static readonly int[] LightAnsi16 =
+    [
+        unchecked((int)0xff24292f), unchecked((int)0xffcf222e), unchecked((int)0xff116329), unchecked((int)0xff9a6700),
+        unchecked((int)0xff0969da), unchecked((int)0xff8250df), unchecked((int)0xff1b7c83), unchecked((int)0xff6e7781),
+        unchecked((int)0xff57606a), unchecked((int)0xffa40e26), unchecked((int)0xff1a7f37), unchecked((int)0xff633c01),
+        unchecked((int)0xff218bff), unchecked((int)0xffa475f9), unchecked((int)0xff3192aa), unchecked((int)0xff8c959f)
+    ];
+
     private readonly Paint _cursor = new();
+    private readonly Paint _cursorBar = new();
+    private readonly Paint _fill = new();
     private readonly Paint _handle = new();
     private readonly Paint _handleRing = new();
-    private readonly Paint _cursorBar = new();
+    private readonly Paint _selection = new();
+    private readonly Paint _text = new(PaintFlags.AntiAlias);
     private char[] _run = new char[256];
     private TerminalTheme _theme = TerminalTheme.Dark;
 
@@ -52,13 +65,23 @@ public sealed class TerminalRenderer : IDisposable
 
     public int CellHeight { get; }
 
-    private static readonly int[] LightAnsi16 =
-    [
-        unchecked((int)0xff24292f), unchecked((int)0xffcf222e), unchecked((int)0xff116329), unchecked((int)0xff9a6700),
-        unchecked((int)0xff0969da), unchecked((int)0xff8250df), unchecked((int)0xff1b7c83), unchecked((int)0xff6e7781),
-        unchecked((int)0xff57606a), unchecked((int)0xffa40e26), unchecked((int)0xff1a7f37), unchecked((int)0xff633c01),
-        unchecked((int)0xff218bff), unchecked((int)0xffa475f9), unchecked((int)0xff3192aa), unchecked((int)0xff8c959f),
-    ];
+    public int Columns { get; private set; } = 80;
+
+    public int Rows { get; private set; } = 24;
+
+    /// <summary>Radius in pixels of the selection handles drawn at both ends of the selection.</summary>
+    public float HandleRadius => Math.Max(10f, CellWidth * 0.55f);
+
+    public void Dispose()
+    {
+        _text.Dispose();
+        _fill.Dispose();
+        _selection.Dispose();
+        _cursor.Dispose();
+        _cursorBar.Dispose();
+        _handle.Dispose();
+        _handleRing.Dispose();
+    }
 
     public void ApplyTheme(TerminalTheme theme)
     {
@@ -69,24 +92,26 @@ public sealed class TerminalRenderer : IDisposable
         _cursorBar.Color = accent;
     }
 
-    private static Color AccentFor(TerminalTheme theme) => theme switch
+    private static Color AccentFor(TerminalTheme theme)
     {
-        TerminalTheme.Light => Color.ParseColor("#1A73E8")!,
-        TerminalTheme.Oled => Color.ParseColor("#9AA0A6")!,
-        _ => Color.ParseColor("#8AB4F8")!,
-    };
+        return theme switch
+               {
+                   TerminalTheme.Light => Color.ParseColor("#1A73E8")!,
+                   TerminalTheme.Oled  => Color.ParseColor("#9AA0A6")!,
+                   _                   => Color.ParseColor("#8AB4F8")!
+               };
+    }
 
     /// <summary>Default foreground/background for the active theme (ANSI colours stay as configured).</summary>
-    public static (int Foreground, int Background) PaletteFor(TerminalTheme theme, TerminalColors colors) => theme switch
+    public static (int Foreground, int Background) PaletteFor(TerminalTheme theme, TerminalColors colors)
     {
-        TerminalTheme.Light => (unchecked((int)0xff1f2328), unchecked((int)0xfff7f8fa)),
-        TerminalTheme.Oled => (unchecked((int)0xffd4d8df), unchecked((int)0xff000000)),
-        _ => (unchecked((int)0xffe2e6ec), unchecked((int)0xff121417)),
-    };
-
-    public int Columns { get; private set; } = 80;
-
-    public int Rows { get; private set; } = 24;
+        return theme switch
+               {
+                   TerminalTheme.Light => (unchecked((int)0xff1f2328), unchecked((int)0xfff7f8fa)),
+                   TerminalTheme.Oled  => (unchecked((int)0xffd4d8df), unchecked((int)0xff000000)),
+                   _                   => (unchecked((int)0xffe2e6ec), unchecked((int)0xff121417))
+               };
+    }
 
     /// <summary>Recomputes the grid for a view size; returns the new (columns, rows).</summary>
     public (int Columns, int Rows) Measure(int widthPx, int heightPx)
@@ -98,10 +123,11 @@ public sealed class TerminalRenderer : IDisposable
 
     /// <param name="selection">Selection in viewport coordinates, or null.</param>
     /// <param name="overlay">
-    /// Read-only style overlay from <see cref="TerminalHighlightEngine"/>; <c>null</c>, or a <c>null</c> row, draws the
-    /// emulator's own styles.
+    ///     Read-only style overlay from <see cref="TerminalHighlightEngine" />; <c>null</c>, or a <c>null</c> row, draws the
+    ///     emulator's own styles.
     /// </param>
-    public void Draw(
+    public void Draw
+    (
         Canvas canvas,
         TerminalViewport viewport,
         TerminalHighlightOverlay? overlay,
@@ -110,7 +136,8 @@ public sealed class TerminalRenderer : IDisposable
         (int Column, int Row)? selectionEnd,
         int cursorColumn,
         int cursorRow,
-        bool showCursor)
+        bool showCursor
+    )
     {
         ArgumentNullException.ThrowIfNull(canvas);
         ArgumentNullException.ThrowIfNull(viewport);
@@ -138,33 +165,37 @@ public sealed class TerminalRenderer : IDisposable
         {
             var cursorColor = new Color(colors[TextStyle.ColorIndexCursor]);
             _cursor.Color = Color.Argb(96, cursorColor.R, cursorColor.G, cursorColor.B);
-            canvas.DrawRect(cursorColumn * CellWidth, cursorRow * CellHeight, (cursorColumn + 1) * CellWidth, (cursorRow + 1) * CellHeight, _cursor);
-            canvas.DrawRect(cursorColumn * CellWidth, cursorRow * CellHeight, (cursorColumn * CellWidth) + (2f * CellWidth / 8f), (cursorRow + 1) * CellHeight, _cursorBar);
+            canvas.DrawRect
+                (
+                 cursorColumn * CellWidth, cursorRow * CellHeight, (cursorColumn + 1) * CellWidth,
+                 (cursorRow + 1) * CellHeight, _cursor
+                );
+            canvas.DrawRect
+                (
+                 cursorColumn * CellWidth, cursorRow * CellHeight, cursorColumn * CellWidth + 2f * CellWidth / 8f,
+                 (cursorRow + 1) * CellHeight, _cursorBar
+                );
         }
     }
 
-    public void Dispose()
-    {
-        _text.Dispose();
-        _fill.Dispose();
-        _selection.Dispose();
-        _cursor.Dispose();
-        _cursorBar.Dispose();
-        _handle.Dispose();
-        _handleRing.Dispose();
-    }
-
-    private void DrawBackgrounds(Canvas canvas, IReadOnlyList<long> styles, TerminalColors colors, int themeForeground, int themeBackground, int y)
+    private void DrawBackgrounds
+    (
+        Canvas canvas,
+        IReadOnlyList<long> styles,
+        TerminalColors colors,
+        int themeForeground,
+        int themeBackground,
+        int y
+    )
     {
         var column = 0;
         while (column < styles.Count)
         {
             var background = Resolve(styles[column], colors, themeForeground, themeBackground).Background;
             var runEnd = column + 1;
-            while (runEnd < styles.Count && Resolve(styles[runEnd], colors, themeForeground, themeBackground).Background == background)
-            {
+            while (runEnd < styles.Count &&
+                   Resolve(styles[runEnd], colors, themeForeground, themeBackground).Background == background)
                 runEnd++;
-            }
 
             if (background != themeBackground)
             {
@@ -176,7 +207,16 @@ public sealed class TerminalRenderer : IDisposable
         }
     }
 
-    private void DrawText(Canvas canvas, IReadOnlyList<string> cells, IReadOnlyList<long> styles, TerminalColors colors, int themeForeground, int themeBackground, float baseline)
+    private void DrawText
+    (
+        Canvas canvas,
+        IReadOnlyList<string> cells,
+        IReadOnlyList<long> styles,
+        TerminalColors colors,
+        int themeForeground,
+        int themeBackground,
+        float baseline
+    )
     {
         var runLength = 0;
         var runStartColumn = 0;
@@ -184,10 +224,7 @@ public sealed class TerminalRenderer : IDisposable
         for (var column = 0; column < cells.Count; column++)
         {
             var cell = cells[column];
-            if (cell.Length == 0)
-            {
-                continue; // continuation half of a wide character
-            }
+            if (cell.Length == 0) continue; // continuation half of a wide character
 
             // Continuation columns carry an empty cell; skip them without emitting a space.
             var style = styles[column];
@@ -196,7 +233,8 @@ public sealed class TerminalRenderer : IDisposable
             var isAscii = codePoint >= 0x20 && codePoint <= 0x7e;
             if (runLength > 0 && style != runStyle)
             {
-                FlushRun(canvas, baseline, runStartColumn, runStyle, colors, themeForeground, themeBackground, runLength);
+                FlushRun
+                    (canvas, baseline, runStartColumn, runStyle, colors, themeForeground, themeBackground, runLength);
                 runLength = 0;
             }
 
@@ -206,15 +244,15 @@ public sealed class TerminalRenderer : IDisposable
                 // 1x/2x CellWidth in the font, so anchor each one at its own grid column to keep the row aligned.
                 if (runLength > 0)
                 {
-                    FlushRun(canvas, baseline, runStartColumn, runStyle, colors, themeForeground, themeBackground, runLength);
+                    FlushRun
+                        (
+                         canvas, baseline, runStartColumn, runStyle, colors, themeForeground, themeBackground, runLength
+                        );
                     runLength = 0;
                 }
 
                 DrawCell(canvas, cell, column, style, colors, themeForeground, themeBackground, baseline);
-                if (isWide)
-                {
-                    column++;
-                }
+                if (isWide) column++;
 
                 continue;
             }
@@ -229,25 +267,40 @@ public sealed class TerminalRenderer : IDisposable
             cell.CopyTo(0, _run, runLength, cell.Length);
             runLength += cell.Length;
 
-            if (isWide)
-            {
-                column++; // the continuation column contributes nothing
-            }
+            if (isWide) column++; // the continuation column contributes nothing
         }
 
         if (runLength > 0)
-        {
             FlushRun(canvas, baseline, runStartColumn, runStyle, colors, themeForeground, themeBackground, runLength);
-        }
     }
 
-    private void FlushRun(Canvas canvas, float baseline, int startColumn, long style, TerminalColors colors, int themeForeground, int themeBackground, int runLength)
+    private void FlushRun
+    (
+        Canvas canvas,
+        float baseline,
+        int startColumn,
+        long style,
+        TerminalColors colors,
+        int themeForeground,
+        int themeBackground,
+        int runLength
+    )
     {
         ApplyTextPaint(style, colors, themeForeground, themeBackground);
         canvas.DrawTextRun(_run, 0, runLength, 0, runLength, startColumn * CellWidth, baseline, false, _text);
     }
 
-    private void DrawCell(Canvas canvas, string cell, int column, long style, TerminalColors colors, int themeForeground, int themeBackground, float baseline)
+    private void DrawCell
+    (
+        Canvas canvas,
+        string cell,
+        int column,
+        long style,
+        TerminalColors colors,
+        int themeForeground,
+        int themeBackground,
+        float baseline
+    )
     {
         ApplyTextPaint(style, colors, themeForeground, themeBackground);
         canvas.DrawText(cell, column * CellWidth, baseline, _text);
@@ -264,22 +317,18 @@ public sealed class TerminalRenderer : IDisposable
         _text.TextSkewX = (effect & TextStyle.Italic) != 0 ? -0.25f : 0f;
     }
 
-    /// <summary>Radius in pixels of the selection handles drawn at both ends of the selection.</summary>
-    public float HandleRadius => Math.Max(10f, CellWidth * 0.55f);
-
     /// <summary>Screen position of the start/end handle for hit testing (the pointer view uses the same math).</summary>
-    public (float X, float Y) HandleCenter(int column, int row, bool start) =>
-        ((start ? column : column + 1) * CellWidth, ((row + 1) * CellHeight) + (HandleRadius * 0.6f));
+    public (float X, float Y) HandleCenter(int column, int row, bool start)
+    {
+        return ((start ? column : column + 1) * CellWidth, ((row + 1) * CellHeight) + (HandleRadius * 0.6f));
+    }
 
     private void DrawSelectionHandles(Canvas canvas, (int Column, int Row)? start, (int Column, int Row)? end)
     {
-        if (start is not { } a || end is not { } b)
-        {
-            return;
-        }
+        if (start is not { } a || end is not { } b) return;
 
-        DrawHandle(canvas, a.Column, a.Row, start: true);
-        DrawHandle(canvas, b.Column, b.Row, start: false);
+        DrawHandle(canvas, a.Column, a.Row, true);
+        DrawHandle(canvas, b.Column, b.Row, false);
     }
 
     private void DrawHandle(Canvas canvas, int column, int row, bool start)
@@ -289,55 +338,51 @@ public sealed class TerminalRenderer : IDisposable
         canvas.DrawCircle(x, y, HandleRadius, _handleRing);
     }
 
-    private void DrawSelection(Canvas canvas, TerminalViewport viewport, (int Column, int Row)? start, (int Column, int Row)? end)
+    private void DrawSelection
+        (Canvas canvas, TerminalViewport viewport, (int Column, int Row)? start, (int Column, int Row)? end)
     {
-        if (start is not { } a || end is not { } b)
-        {
-            return;
-        }
+        if (start is not { } a || end is not { } b) return;
 
         var (first, last) = a.Row <= b.Row ? (a, b) : (b, a);
         for (var row = Math.Max(0, first.Row); row <= Math.Min(last.Row, viewport.Rows - 1); row++)
         {
             var from = row == first.Row ? Math.Clamp(first.Column, 0, viewport.Columns - 1) : 0;
             var to = row == last.Row ? Math.Clamp(last.Column, 0, viewport.Columns - 1) + 1 : viewport.Columns;
-            if (to <= from)
-            {
-                continue;
-            }
+            if (to <= from) continue;
 
             canvas.DrawRect(from * CellWidth, row * CellHeight, to * CellWidth, (row + 1) * CellHeight, _selection);
         }
     }
 
-    private (int Foreground, int Background) Resolve(long style, TerminalColors colors, int themeForeground, int themeBackground)
+    private (int Foreground, int Background) Resolve
+        (long style, TerminalColors colors, int themeForeground, int themeBackground)
     {
         var foregroundValue = TextStyle.DecodeForeColor(style);
         var backgroundValue = TextStyle.DecodeBackColor(style);
         var foreground = (foregroundValue & unchecked((int)0xff000000)) != 0
-            ? foregroundValue
-            : foregroundValue == TextStyle.ColorIndexForeground ? themeForeground : Ansi(foregroundValue, colors);
+                             ? foregroundValue
+                             : foregroundValue == TextStyle.ColorIndexForeground
+                                 ? themeForeground
+                                 : Ansi(foregroundValue, colors);
         var background = (backgroundValue & unchecked((int)0xff000000)) != 0
-            ? backgroundValue
-            : backgroundValue == TextStyle.ColorIndexBackground ? themeBackground : Ansi(backgroundValue, colors);
+                             ? backgroundValue
+                             : backgroundValue == TextStyle.ColorIndexBackground
+                                 ? themeBackground
+                                 : Ansi(backgroundValue, colors);
         var effect = TextStyle.DecodeEffect(style);
-        if ((effect & TextStyle.Inverse) != 0)
-        {
-            (foreground, background) = (background, foreground);
-        }
+        if ((effect & TextStyle.Inverse) != 0) (foreground, background) = (background, foreground);
 
         return (foreground, background);
     }
 
-    private int Ansi(int index, TerminalColors colors) =>
-        _theme == TerminalTheme.Light && index is >= 0 and < 16 ? LightAnsi16[index] : colors[index];
+    private int Ansi(int index, TerminalColors colors)
+    {
+        return _theme == TerminalTheme.Light && index is >= 0 and < 16 ? LightAnsi16[index] : colors[index];
+    }
 
     private void EnsureRunCapacity(int needed)
     {
-        if (needed <= _run.Length)
-        {
-            return;
-        }
+        if (needed <= _run.Length) return;
 
         var grown = new char[Math.Max(needed, _run.Length * 2)];
         Array.Copy(_run, grown, _run.Length);

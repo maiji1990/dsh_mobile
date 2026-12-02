@@ -1,22 +1,33 @@
-using System.Text;
+#region
+
 using DshMobile.Runtime.Layers;
 using DshMobile.Runtime.Updates;
+
+#endregion
 
 namespace DshMobile.Runtime.Tests;
 
 /// <summary>
-/// vNext PR-05: the DSH layer install held for the update health check (journal phase <c>probing</c>), the update state
-/// record and the planner.
+///     vNext PR-05: the DSH layer install held for the update health check (journal phase <c>probing</c>), the update
+///     state
+///     record and the planner.
 /// </summary>
 public sealed class DshLayerProbeHoldTests : IDisposable
 {
     private const string Bin = "node_modules/@deepseek-ai/dsh/lib/bin.js";
+
+    // ------------------------------------------------------------------ update state record + planner
+
+    private static readonly DateTimeOffset T = new(2026, 11, 16, 12, 0, 0, TimeSpan.Zero);
     private readonly string _dir = Directory.CreateTempSubdirectory("dshm-hold-").FullName;
     private int _n;
 
-    public void Dispose() => LayerInstaller.DeleteTree(_dir);
-
     private static string Bundle => Repo.PathOf("tests", "TestVectors", "bundles", "dsh-good.tar");
+
+    public void Dispose()
+    {
+        LayerInstaller.DeleteTree(_dir);
+    }
 
     private string Files()
     {
@@ -29,10 +40,16 @@ public sealed class DshLayerProbeHoldTests : IDisposable
         return files;
     }
 
-    private static DshLayerInstaller Installer(string files, LayerFileOps? ops = null) =>
-        new(new RuntimeLayout(files, null, "/lib"), LayerExtractor.AndroidLikeHost) { Ops = ops ?? LayerFileOps.Real };
+    private static DshLayerInstaller Installer(string files, LayerFileOps? ops = null)
+    {
+        return new DshLayerInstaller(new RuntimeLayout(files, null, "/lib"), LayerExtractor.AndroidLikeHost)
+            { Ops = ops ?? LayerFileOps.Real };
+    }
 
-    private static Task<DshLayerResult> Hold(DshLayerInstaller i) => i.InstallFromFileAsync(Bundle, null, "1.2.0", false, CancellationToken.None, holdForProbe: true);
+    private static Task<DshLayerResult> Hold(DshLayerInstaller i)
+    {
+        return i.InstallFromFileAsync(Bundle, null, "1.2.0", false, CancellationToken.None, true);
+    }
 
     [Fact]
     public async Task Held_KeepsTheOldLayerAside_ThenCommitRetiresIt()
@@ -43,7 +60,7 @@ public sealed class DshLayerProbeHoldTests : IDisposable
         Assert.True(i.IsHeldForProbe);
         Assert.Equal("1.2.0", i.InstalledVersion());
         Assert.Equal("old-bin\n", File.ReadAllText(Path.Combine(i.AsideDir, Bin)));
-        Assert.Equal(new DshLayerRecovery(true, "held", null), i.Recover(keepProbing: true)); // the holder's own recovery leaves it
+        Assert.Equal(new DshLayerRecovery(true, "held", null), i.Recover(true)); // the holder's own recovery leaves it
         Assert.True(i.IsHeldForProbe);
 
         Assert.True(i.CommitProbed().Ok);
@@ -84,20 +101,38 @@ public sealed class DshLayerProbeHoldTests : IDisposable
     {
         var count = 0;
         var real = LayerFileOps.Real;
-        LayerFileOps Counting(int dieAt) => new()
+
+        LayerFileOps Counting(int dieAt)
         {
-            Rename = (a, b) => Tick(dieAt) && real.Rename(a, b),
-            CopyTree = (a, b) => { Tick(dieAt); real.CopyTree(a, b); },
-            DeleteTree = p => { Tick(dieAt); real.DeleteTree(p); },
-            WriteFile = (p, c) => { Tick(dieAt); real.WriteFile(p, c); },
-            DeleteFile = p => { Tick(dieAt); real.DeleteFile(p); },
-        };
+            return new LayerFileOps
+            {
+                Rename = (a, b) => Tick(dieAt) && real.Rename(a, b),
+                CopyTree = (a, b) =>
+                {
+                    Tick(dieAt);
+                    real.CopyTree(a, b);
+                },
+                DeleteTree = p =>
+                {
+                    Tick(dieAt);
+                    real.DeleteTree(p);
+                },
+                WriteFile = (p, c) =>
+                {
+                    Tick(dieAt);
+                    real.WriteFile(p, c);
+                },
+                DeleteFile = p =>
+                {
+                    Tick(dieAt);
+                    real.DeleteFile(p);
+                }
+            };
+        }
+
         bool Tick(int dieAt)
         {
-            if (count++ >= dieAt)
-            {
-                throw new InvalidProgramException("process died");
-            }
+            if (count++ >= dieAt) throw new InvalidProgramException("process died");
             return true;
         }
 
@@ -117,10 +152,6 @@ public sealed class DshLayerProbeHoldTests : IDisposable
         }
     }
 
-    // ------------------------------------------------------------------ update state record + planner
-
-    private static readonly DateTimeOffset T = new(2026, 11, 16, 12, 0, 0, TimeSpan.Zero);
-
     [Fact]
     public void UpdateState_RoundTrips_AndAnUnfinishedOneIsSettledOnceAsInterrupted()
     {
@@ -138,12 +169,23 @@ public sealed class DshLayerProbeHoldTests : IDisposable
         Assert.Null(store.SettleInterrupted(T));
 
         File.WriteAllText(store.FilePath, "{");
-        Assert.Equal((UpdatePhases.Failed, UpdateTransactionCodes.Interrupted), (store.Read()!.Phase, store.Read()!.Code));
+        Assert.Equal
+            ((UpdatePhases.Failed, UpdateTransactionCodes.Interrupted), (store.Read()!.Phase, store.Read()!.Code));
     }
 
-    private static ReleaseArtifact A(string kind, string version) => new(kind, version, "arm64", $"{kind}-{version}.tar.zst",
-        new Uri($"https://github.com/maiji1990/dsh_mobile/releases/download/{kind}-{version}/{kind}-{version}.tar.zst"), new string('c', 64), 10,
-        null, null, kind == "dsh" ? "deepseek-ai/deepseek-harness" : null, kind == "dsh" ? "dsh-v" + version : null, kind == "dsh" ? new string('d', 40) : null);
+    private static ReleaseArtifact A(string kind, string version)
+    {
+        return new ReleaseArtifact
+            (
+             kind, version, "arm64", $"{kind}-{version}.tar.zst",
+             new Uri
+                 (
+                  $"https://github.com/maiji1990/dsh_mobile/releases/download/{kind}-{version}/{kind}-{version}.tar.zst"
+                 ), new string('c', 64), 10,
+             null, null, kind == "dsh" ? "deepseek-ai/deepseek-harness" : null,
+             kind == "dsh" ? "dsh-v" + version : null, kind == "dsh" ? new string('d', 40) : null
+            );
+    }
 
     [Fact]
     public void Planner_InstallsRuntimeAndDshUpdates_AndExplainsEveryOtherRow()
@@ -151,18 +193,27 @@ public sealed class DshLayerProbeHoldTests : IDisposable
         var rt = A("runtime", "0.3.0");
         var dsh = A("dsh", "0.2.2");
         var blocked = A("dsh", "0.3.0");
-        var plan = UpdatePlanner.Plan([
-            new ReleaseChoice("runtime", "0.2.0", [new ReleaseOffer(rt, null)], rt),
-            new ReleaseChoice("node", null, [], null),
-            new ReleaseChoice("dsh", "0.2.1", [new ReleaseOffer(blocked, "needs Node 26.x (installed 24.19.0)"), new ReleaseOffer(dsh, null)], dsh),
-            new ReleaseChoice("app", "0.1.0", [new ReleaseOffer(A("app", "0.2.0"), null)], A("app", "0.2.0")),
-        ]);
+        var plan = UpdatePlanner.Plan
+            (
+             [
+                 new ReleaseChoice("runtime", "0.2.0", [new ReleaseOffer(rt, null)], rt),
+                 new ReleaseChoice("node", null, [], null),
+                 new ReleaseChoice
+                     (
+                      "dsh", "0.2.1",
+                      [new ReleaseOffer(blocked, "needs Node 26.x (installed 24.19.0)"), new ReleaseOffer(dsh, null)],
+                      dsh
+                     ),
+                 new ReleaseChoice("app", "0.1.0", [new ReleaseOffer(A("app", "0.2.0"), null)], A("app", "0.2.0"))
+             ]
+            );
         Assert.Equal(rt, plan.Runtime);
         Assert.Equal(dsh, plan.Dsh);
         Assert.True(plan.HasWork);
         Assert.Equal(2, plan.Notes.Count);
         Assert.Contains("dsh 0.3.0: needs Node 26.x (installed 24.19.0)", plan.Notes);
-        Assert.Contains(plan.Notes, n => n.StartsWith("app 0.2.0: UPDATE_KIND_NOT_SUPPORTED", StringComparison.Ordinal));
+        Assert.Contains
+            (plan.Notes, n => n.StartsWith("app 0.2.0: UPDATE_KIND_NOT_SUPPORTED", StringComparison.Ordinal));
         var nothing = UpdatePlanner.Plan([new ReleaseChoice("dsh", "0.2.2", [new ReleaseOffer(dsh, null)], null)]);
         Assert.Null(nothing.Dsh);
         Assert.Null(nothing.Runtime);

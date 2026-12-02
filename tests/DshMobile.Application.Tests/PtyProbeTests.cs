@@ -1,20 +1,28 @@
-using System.Diagnostics;
-using System.Text;
+#region
+
 using DshMobile.Application.Runtime;
 using DshMobile.Native;
 using DshMobile.Runtime.Guest;
 using Microsoft.Extensions.Time.Testing;
+using System.Diagnostics;
+using System.Text;
+
+#endregion
 
 namespace DshMobile.Application.Tests;
 
 /// <summary>
-/// PR-06: the PTY device probe and the C# PTY session lifecycle, driven by a scripted shell on a fake
-/// <see cref="IPtyHandle"/>. The real PTY (libdshmobile_native) is only exercised on the device; these tests pin
-/// what the probe concludes from what it sees, and that teardown hangs up → kills → closes.
-/// <para>No wall-clock timeouts: the probe runs on a <see cref="FakeTimeProvider"/> that is advanced only while the
-/// fake shell is quiescent (all output read, reader waiting) and the session is not mid-reap. A step that should pass
-/// therefore cannot time out on a busy runner (CI run 43784510013 lost the 1.5 s prompt wait that way); a step that
-/// should fail times out as soon as nothing else can happen.</para>
+///     PR-06: the PTY device probe and the C# PTY session lifecycle, driven by a scripted shell on a fake
+///     <see cref="IPtyHandle" />. The real PTY (libdshmobile_native) is only exercised on the device; these tests pin
+///     what the probe concludes from what it sees, and that teardown hangs up → kills → closes.
+///     <para>
+///         No wall-clock timeouts: the probe runs on a <see cref="FakeTimeProvider" /> that is advanced only while the
+///         fake shell is quiescent (all output read, reader waiting) and the session is not mid-reap. A step that should
+///         pass
+///         therefore cannot time out on a busy runner (CI run 43784510013 lost the 1.5 s prompt wait that way); a step
+///         that
+///         should fail times out as soon as nothing else can happen.
+///     </para>
 /// </summary>
 public class PtyProbeTests
 {
@@ -24,24 +32,28 @@ public class PtyProbeTests
     {
         var clock = new FakeTimeProvider();
         ProotPtySession? session = null;
-        var run = PtyProbe.RunAsync(
-            _ => Task.FromResult(session = new ProotPtySession(shell, "test-pty", ["proot", "/usr/bin/bash"])),
-            _ => [4243],
-            _ => !shell.Exited,
-            CancellationToken.None,
-            clock);
+        var run = PtyProbe.RunAsync
+            (
+             _ => Task.FromResult(session = new ProotPtySession(shell, "test-pty", ["proot", "/usr/bin/bash"])),
+             _ => [4243],
+             _ => !shell.Exited,
+             CancellationToken.None,
+             clock
+            );
         var guard = Stopwatch.StartNew();
         while (!run.IsCompleted)
         {
             // The real session reaps on its own 100 ms poll: an exited shell is not quiescent until that was observed.
             var reaping = shell.Exited && session is { Completion.IsCompleted: false };
-            if (shell.Quiescent && !reaping)
-            {
-                clock.Advance(Tick);
-            }
+            if (shell.Quiescent && !reaping) clock.Advance(Tick);
             await Task.WhenAny(run, Task.Delay(5));
-            Assert.True(guard.Elapsed < TimeSpan.FromMinutes(5), "probe did not finish (hang guard, not a timeout of the probe)");
+            Assert.True
+                (
+                 guard.Elapsed < TimeSpan.FromMinutes(5),
+                 "probe did not finish (hang guard, not a timeout of the probe)"
+                );
         }
+
         return await run;
     }
 
@@ -80,7 +92,7 @@ public class PtyProbeTests
     [Fact]
     public async Task NoPrompt_StopsAtPrompt_WithTheTailAsEvidence()
     {
-        var shell = new FakeShell(prompt: false);
+        var shell = new FakeShell(false);
         var r = await Probe(shell);
         Assert.False(r.Ok);
         Assert.Equal(["open", "prompt"], r.Steps.Select(s => s.Name));
@@ -91,11 +103,13 @@ public class PtyProbeTests
     [Fact]
     public async Task OpenFailure_IsReportedWithItsStableCode()
     {
-        var r = await PtyProbe.RunAsync(
-            _ => throw new GuestPtyException("RUNTIME_NOT_INSTALLED", "no runtime rootfs"),
-            _ => [],
-            _ => false,
-            CancellationToken.None);
+        var r = await PtyProbe.RunAsync
+                    (
+                     _ => throw new GuestPtyException("RUNTIME_NOT_INSTALLED", "no runtime rootfs"),
+                     _ => [],
+                     _ => false,
+                     CancellationToken.None
+                    );
         Assert.False(r.Ok);
         var step = Assert.Single(r.Steps);
         Assert.Equal("open", step.Name);
@@ -134,7 +148,8 @@ public class PtyProbeTests
     public void Plain_RemovesBracketedPasteAndCsi_SoDeviceOutputMatches()
     {
         // Verbatim from the first device run (2026-11-12, PTP-AN10): "30 100" was there, behind ESC[?2004l.
-        const string Seen = "\u001b[K\rroot@localhost:~# stty size\r\n\u001b[?2004l\r30 100\r\n\u001b[?2004hroot@localhost:~# ";
+        const string Seen =
+            "\u001b[K\rroot@localhost:~# stty size\r\n\u001b[?2004l\r30 100\r\n\u001b[?2004hroot@localhost:~# ";
         Assert.DoesNotContain("\n30 100", Seen, StringComparison.Ordinal);
         Assert.Contains("\n30 100", PtyProbe.Plain(Seen), StringComparison.Ordinal);
         Assert.Equal("root@localhost:~# stty size ⏎ 30 100 ⏎ root@localhost:~#", PtyProbe.Printable(Seen));

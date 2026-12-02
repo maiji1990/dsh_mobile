@@ -1,49 +1,17 @@
-using System.Text.Json;
+#region
+
 using DshMobile.Agent.Domain;
 using DshMobile.Agent.Engines;
 using DshMobile.Agent.Presentation;
 using DshMobile.Agent.Tests.Quality;
+using System.Text.Json;
+
+#endregion
 
 namespace DshMobile.Agent.Tests.Presentation;
 
 public sealed class InboxAndNotificationTests
 {
-    private sealed class FakeGateway : DefaultDshGateway
-    {
-        public int ApprovalReplyCount;
-        public ApprovalDecision? LastDecision;
-        public Func<string, string, ApprovalDecision, CancellationToken, Task<Outcome<Unit>>>? OnReplyApproval { get; set; }
-
-        public override Task<Outcome<Unit>> ReplyApprovalAsync(
-            string clientId,
-            string eventId,
-            ApprovalDecision decision,
-            CancellationToken ct = default)
-        {
-            Interlocked.Increment(ref ApprovalReplyCount);
-            LastDecision = decision;
-            return OnReplyApproval is not null
-                ? OnReplyApproval(clientId, eventId, decision, ct)
-                : Task.FromResult(Outcome<Unit>.Ok(Unit.Value));
-        }
-    }
-
-    private sealed class FakeNotificationSurface : IBackgroundRequestNotificationSurface
-    {
-        public bool Enabled { get; set; } = true;
-        public List<AgentRequestNotificationPayload> Shown { get; } = [];
-        public List<(string EventId, int NotificationId)> CancelledEvents { get; } = [];
-        public int CancelAllCount { get; private set; }
-
-        public bool CanShow() => Enabled;
-
-        public void ShowOrUpdate(AgentRequestNotificationPayload payload) => Shown.Add(payload);
-
-        public void CancelForEvent(string eventId, int notificationId) => CancelledEvents.Add((eventId, notificationId));
-
-        public void CancelAll() => CancelAllCount++;
-    }
-
     [Fact]
     public async Task InboxViewModel_AggregatesCrossSessionApprovalsAndQuestions_AndResolvesTitles()
     {
@@ -53,7 +21,7 @@ public sealed class InboxAndNotificationTests
 
         var titles = new Dictionary<string, string>(StringComparer.Ordinal)
         {
-            ["sess-alpha"] = "重构架构",
+            ["sess-alpha"] = "重构架构"
         };
         await using var inbox = new InboxViewModel(requests, sid => titles.TryGetValue(sid, out var t) ? t : null);
 
@@ -61,12 +29,18 @@ public sealed class InboxAndNotificationTests
 
         var scopeA = new SessionKey("local", "web", "sess-alpha");
         var scopeB = new SessionKey("local", "web", "sess-beta");
-        requests.IngestApprovalRequest(scopeA, "c-1", new ApprovalRequestView("ev-a1", "sess-alpha", "bash", "call-a1"));
-        requests.IngestQuestionRequest(scopeB, "c-1", new UserQuestionRequestView(
-            "ev-b1",
-            "sess-beta",
-            "call-b1",
-            [new UserQuestionItemView("q1", "确认继续部署？", null, "部署确认", [new UserQuestionOptionView("是")], false)]));
+        requests.IngestApprovalRequest
+            (scopeA, "c-1", new ApprovalRequestView("ev-a1", "sess-alpha", "bash", "call-a1"));
+        requests.IngestQuestionRequest
+            (
+             scopeB, "c-1", new UserQuestionRequestView
+                 (
+                  "ev-b1",
+                  "sess-beta",
+                  "call-b1",
+                  [new UserQuestionItemView("q1", "确认继续部署？", null, "部署确认", [new UserQuestionOptionView("是")], false)]
+                 )
+            );
 
         Assert.Equal(2, inbox.State.TotalCount);
         Assert.Equal(1, inbox.State.ApprovalCount);
@@ -101,11 +75,22 @@ public sealed class InboxAndNotificationTests
 
         var scope = new SessionKey("local", "web", "s-bg");
         var handle = transcripts.GetOrCreateSession(scope);
-        handle.PostFollowUpdate(scope, new SessionFollowEventUpdate(new SessionWireEventView(
-            "tool/call",
-            1,
-            100,
-            JsonElement.Parse("""{"callId":"c-sec","name":"bash","arguments":"{\"cmd\":\"curl -H 'Authorization: Bearer sk-supersecret123456'\"}"}"""))));
+        handle.PostFollowUpdate
+            (
+             scope, new SessionFollowEventUpdate
+                 (
+                  new SessionWireEventView
+                      (
+                       "tool/call",
+                       1,
+                       100,
+                       JsonElement.Parse
+                           (
+                            """{"callId":"c-sec","name":"bash","arguments":"{\"cmd\":\"curl -H 'Authorization: Bearer sk-supersecret123456'\"}"}"""
+                           )
+                      )
+                 )
+            );
         await handle.WaitForIdleDrainAsync();
 
         // 1. 前台期间绝不发通知
@@ -130,12 +115,16 @@ public sealed class InboxAndNotificationTests
         var tcs = new TaskCompletionSource<Outcome<Unit>>(TaskCreationOptions.RunContinuationsAsynchronously);
         gw.OnReplyApproval = (_, _, _, _) => tcs.Task;
 
-        Assert.True(coord.TryClaimNotificationAction("ev-bg", ApprovalDecision.Rejected, notif.OneTimeNonce, out var notifTask));
+        Assert.True
+            (
+             coord.TryClaimNotificationAction("ev-bg", ApprovalDecision.Rejected, notif.OneTimeNonce, out var notifTask)
+            );
         var cardTask = requests.DecideApprovalImmediateAsync("ev-bg", ApprovalDecision.AllowedOnce);
         Assert.Same(notifTask, cardTask);
 
         // 同一 nonce 不可重放
-        Assert.False(coord.TryClaimNotificationAction("ev-bg", ApprovalDecision.AllowedOnce, notif.OneTimeNonce, out _));
+        Assert.False
+            (coord.TryClaimNotificationAction("ev-bg", ApprovalDecision.AllowedOnce, notif.OneTimeNonce, out _));
 
         tcs.SetResult(Outcome<Unit>.Ok(Unit.Value));
         Assert.True((await notifTask).IsOk);
@@ -160,11 +149,20 @@ public sealed class InboxAndNotificationTests
         Assert.False(first.IsUpdate);
 
         var handle = transcripts.GetOrCreateSession(scope);
-        handle.PostFollowUpdate(scope, new SessionFollowEventUpdate(new SessionWireEventView(
-            "tool/call",
-            1,
-            100,
-            JsonElement.Parse("""{"callId":"c-late","name":"fs_write","arguments":"{\"path\":\"src/app.cs\"}"}"""))));
+        handle.PostFollowUpdate
+            (
+             scope, new SessionFollowEventUpdate
+                 (
+                  new SessionWireEventView
+                      (
+                       "tool/call",
+                       1,
+                       100,
+                       JsonElement.Parse
+                           ("""{"callId":"c-late","name":"fs_write","arguments":"{\"path\":\"src/app.cs\"}"}""")
+                      )
+                 )
+            );
         await handle.WaitForIdleDrainAsync();
 
         Assert.Equal(2, surface.Shown.Count);
@@ -176,7 +174,8 @@ public sealed class InboxAndNotificationTests
         // 切回前台清理全部通知并吊销 nonce
         coord.SetAppInBackground(false);
         Assert.True(surface.CancelAllCount >= 1);
-        Assert.False(coord.TryClaimNotificationAction("ev-late", ApprovalDecision.AllowedOnce, first.OneTimeNonce, out _));
+        Assert.False
+            (coord.TryClaimNotificationAction("ev-late", ApprovalDecision.AllowedOnce, first.OneTimeNonce, out _));
     }
 
     [Theory]
@@ -199,12 +198,18 @@ public sealed class InboxAndNotificationTests
     public void AgentNotificationReceiver_IsNotExported_UsesImmutablePendingIntents_AndIsIsolatedFromRelay()
     {
         var root = RepoLocator.FindRepoRoot();
-        var notifySrc = File.ReadAllText(Path.Combine(root, "src/DshMobile.Android/Notifications/AgentRequestNotifications.cs"));
-        var codeOnly = string.Join('\n', notifySrc.Split('\n').Select(line =>
-        {
-            var idx = line.IndexOf("//", StringComparison.Ordinal);
-            return idx >= 0 ? line[..idx] : line;
-        }));
+        var notifySrc = File.ReadAllText
+            (Path.Combine(root, "src/DshMobile.Android/Notifications/AgentRequestNotifications.cs"));
+        var codeOnly = string.Join
+            (
+             '\n', notifySrc.Split('\n').Select
+                 (line =>
+                  {
+                      var idx = line.IndexOf("//", StringComparison.Ordinal);
+                      return idx >= 0 ? line[..idx] : line;
+                  }
+                 )
+            );
 
         Assert.Contains("Exported = false", codeOnly, StringComparison.Ordinal);
         Assert.Contains("PendingIntentFlags.Immutable", codeOnly, StringComparison.Ordinal);
@@ -213,5 +218,60 @@ public sealed class InboxAndNotificationTests
         Assert.DoesNotContain("dshmobile_relay_approval", codeOnly, StringComparison.Ordinal);
         Assert.DoesNotContain("RelayApprovalReceiver", codeOnly, StringComparison.Ordinal);
         Assert.DoesNotContain("InterlockQueue", codeOnly, StringComparison.Ordinal);
+    }
+
+    private sealed class FakeGateway : DefaultDshGateway
+    {
+        public int ApprovalReplyCount;
+        public ApprovalDecision? LastDecision;
+
+        public Func<string, string, ApprovalDecision, CancellationToken, Task<Outcome<Unit>>>? OnReplyApproval
+        {
+            get;
+            set;
+        }
+
+        public override Task<Outcome<Unit>> ReplyApprovalAsync
+        (
+            string clientId,
+            string eventId,
+            ApprovalDecision decision,
+            CancellationToken ct = default
+        )
+        {
+            Interlocked.Increment(ref ApprovalReplyCount);
+            LastDecision = decision;
+            return OnReplyApproval is not null
+                       ? OnReplyApproval(clientId, eventId, decision, ct)
+                       : Task.FromResult(Outcome<Unit>.Ok(Unit.Value));
+        }
+    }
+
+    private sealed class FakeNotificationSurface : IBackgroundRequestNotificationSurface
+    {
+        public bool Enabled { get; } = true;
+        public List<AgentRequestNotificationPayload> Shown { get; } = [];
+        public List<(string EventId, int NotificationId)> CancelledEvents { get; } = [];
+        public int CancelAllCount { get; private set; }
+
+        public bool CanShow()
+        {
+            return Enabled;
+        }
+
+        public void ShowOrUpdate(AgentRequestNotificationPayload payload)
+        {
+            Shown.Add(payload);
+        }
+
+        public void CancelForEvent(string eventId, int notificationId)
+        {
+            CancelledEvents.Add((eventId, notificationId));
+        }
+
+        public void CancelAll()
+        {
+            CancelAllCount++;
+        }
     }
 }

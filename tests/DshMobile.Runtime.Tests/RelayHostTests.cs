@@ -1,17 +1,16 @@
-// Ports of DSHBox pilot/interlock-relay-core (GPL-3.0, v1.5.1 @ 7c9d33c1f29dd2c42dde6c7e2fcdf38814f491c4):
-//   src/test/java/interlock/relay/core/runtime/RelayRuntimePhaseTest.kt
-// plus C#-only lifecycle tests of RelayHost (the container's assembly root) driven through a real mailbox.
+#region
 
-using System.Diagnostics;
-using System.Reflection;
-using System.Text;
-using System.Text.Json;
 using DshMobile.Runtime.Automation.Relay;
 using DshMobile.Runtime.Automation.Relay.A11y;
 using DshMobile.Runtime.Automation.Relay.Exec.Direct;
 using DshMobile.Runtime.Automation.Relay.Exec.Shizuku;
 using DshMobile.Runtime.Automation.Relay.Interlock;
-using DshMobile.Runtime.Automation.Relay.Transport;
+using System.Diagnostics;
+using System.Reflection;
+using System.Text;
+using System.Text.Json;
+
+#endregion
 
 namespace DshMobile.Runtime.Tests;
 
@@ -114,9 +113,14 @@ public sealed class RelayRuntimePhaseTests
         machine.BeginStop();
         machine.BeginStart();
         machine.Fail("assets boom");
-        Assert.Equal(
-            [RelayRuntimePhase.Starting, RelayRuntimePhase.Running, RelayRuntimePhase.Stopped, RelayRuntimePhase.Starting, RelayRuntimePhase.Degraded],
-            seen);
+        Assert.Equal
+            (
+             [
+                 RelayRuntimePhase.Starting, RelayRuntimePhase.Running, RelayRuntimePhase.Stopped,
+                 RelayRuntimePhase.Starting, RelayRuntimePhase.Degraded
+             ],
+             seen
+            );
     }
 
     [Fact]
@@ -126,14 +130,16 @@ public sealed class RelayRuntimePhaseTests
         const int threads = 8;
         using var barrier = new Barrier(threads);
         var successes = 0;
-        var tasks = Enumerable.Range(0, threads).Select(_ => Task.Factory.StartNew(() =>
-        {
-            barrier.SignalAndWait();
-            if (machine.BeginStart())
-            {
-                Interlocked.Increment(ref successes);
-            }
-        }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default));
+        var tasks = Enumerable.Range(0, threads).Select
+            (_ => Task.Factory.StartNew
+                 (
+                  () =>
+                  {
+                      barrier.SignalAndWait();
+                      if (machine.BeginStart()) Interlocked.Increment(ref successes);
+                  }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default
+                 )
+            );
         await Task.WhenAll(tasks);
         Assert.Equal(1, successes);
         Assert.Equal(RelayRuntimePhase.Starting, machine.Phase);
@@ -144,69 +150,57 @@ public sealed class RelayHostTests : IDisposable
 {
     private readonly string _root = Path.Combine(Path.GetTempPath(), "relay-host-" + Guid.NewGuid().ToString("N"));
 
-    public RelayHostTests() => Directory.CreateDirectory(_root);
+    public RelayHostTests()
+    {
+        Directory.CreateDirectory(_root);
+    }
 
     public void Dispose()
     {
         try
         {
-            Directory.Delete(_root, recursive: true);
+            Directory.Delete(_root, true);
         }
         catch (IOException)
         {
         }
     }
 
-    private sealed class MemoryPrefs : IRelayPrefs
+    private static RelaySystemFacts FactsOf(bool bound, bool listed)
     {
-        public Dictionary<string, string> Strings { get; } = new(StringComparer.Ordinal);
-
-        public string? GetString(string file, string key) => Strings.GetValueOrDefault(file + "/" + key);
-
-        public void PutString(string file, string key, string value) => Strings[file + "/" + key] = value;
-
-        public bool GetBoolean(string file, string key, bool defValue) => defValue;
+        return new RelaySystemFacts
+            (
+             35, bound, listed, false, false,
+             false, new HashSet<string>(), false
+            );
     }
 
-    /// <summary>An interface stub answering every member with its default (null / false / 0).</summary>
-    public class Stub : DispatchProxy
-    {
-        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
-        {
-            var type = targetMethod?.ReturnType;
-            return type is null || type == typeof(void) || !type.IsValueType ? null : Activator.CreateInstance(type);
-        }
-
-        public static T Of<T>() where T : class => Create<T, Stub>();
-    }
-
-    private static RelaySystemFacts FactsOf(bool bound, bool listed) =>
-        new(35, A11yBound: bound, A11yListed: listed, ShellAvailable: false, TrustedDisplayAvailable: false,
-            NotificationListener: false, new HashSet<string>(), MicrophoneBlocked: false);
-
-    private (RelayHost Host, MemoryPrefs Prefs, List<string> Service) NewHost(
-        Func<bool>? foreground = null, Func<RelaySystemFacts>? facts = null, IOverlayApprovalChannel? overlay = null)
+    private (RelayHost Host, MemoryPrefs Prefs, List<string> Service) NewHost
+        (Func<bool>? foreground = null, Func<RelaySystemFacts>? facts = null, IOverlayApprovalChannel? overlay = null)
     {
         var prefs = new MemoryPrefs();
         var service = new List<string>();
-        var host = new RelayHost(new RelayHostPlatform
-        {
-            FilesDir = _root,
-            SelfPackage = "org.example.dshmobile",
-            SdkInt = 35,
-            Prefs = prefs,
-            A11y = Stub.Of<IA11yPlatform>(),
-            Direct = Stub.Of<IDirectPlatform>(),
-            Audio = Stub.Of<IAudioRecorder>(),
-            Projection = Stub.Of<IProjectionPlatform>(),
-            Shizuku = Stub.Of<IShizukuPlatform>(),
-            DeviceFacts = facts ?? (() => FactsOf(bound: false, listed: false)),
-            UiInForeground = foreground ?? (() => false),
-            Overlay = overlay,
-            AppInForeground = () => false,
-            StartChannelService = () => service.Add("start"),
-            StopChannelService = () => service.Add("stop"),
-        });
+        var host = new RelayHost
+            (
+             new RelayHostPlatform
+             {
+                 FilesDir = _root,
+                 SelfPackage = "org.example.dshmobile",
+                 SdkInt = 35,
+                 Prefs = prefs,
+                 A11y = Stub.Of<IA11yPlatform>(),
+                 Direct = Stub.Of<IDirectPlatform>(),
+                 Audio = Stub.Of<IAudioRecorder>(),
+                 Projection = Stub.Of<IProjectionPlatform>(),
+                 Shizuku = Stub.Of<IShizukuPlatform>(),
+                 DeviceFacts = facts ?? (() => FactsOf(false, false)),
+                 UiInForeground = foreground ?? (() => false),
+                 Overlay = overlay,
+                 AppInForeground = () => false,
+                 StartChannelService = () => service.Add("start"),
+                 StopChannelService = () => service.Add("stop")
+             }
+            );
         return (host, prefs, service);
     }
 
@@ -248,17 +242,14 @@ public sealed class RelayHostTests : IDisposable
         using (host)
         {
             var blocker = host.Paths.RunDir;
-            if (Directory.Exists(blocker))
-            {
-                Directory.Delete(blocker, recursive: true);
-            }
+            if (Directory.Exists(blocker)) Directory.Delete(blocker, true);
             Directory.CreateDirectory(Path.GetDirectoryName(blocker)!);
             File.WriteAllText(blocker, "blocker");
             host.StartInline();
             Assert.Equal(RelayRuntimePhase.Degraded, host.Phase);
             Assert.StartsWith("mailbox ", host.DegradedReason, StringComparison.Ordinal);
             Assert.Empty(service); // the channel service step never ran
-            host.Stop(); // DEGRADED: nothing to stop
+            host.Stop();           // DEGRADED: nothing to stop
             Assert.Equal(RelayRuntimePhase.Degraded, host.Phase);
 
             File.Delete(blocker);
@@ -278,13 +269,18 @@ public sealed class RelayHostTests : IDisposable
             host.StartInline();
             var staging = Path.Combine(_root, "drop");
             Directory.CreateDirectory(staging);
+
             void Drop(string id, string capability, string args)
             {
                 var temp = Path.Combine(staging, id + ".json");
-                File.WriteAllText(temp, $$"""{"v":1,"id":"{{id}}","capability":"{{capability}}","args":{{args}},"ttlMs":20000}""",
-                    new UTF8Encoding(false));
+                File.WriteAllText
+                    (
+                     temp, $$"""{"v":1,"id":"{{id}}","capability":"{{capability}}","args":{{args}},"ttlMs":20000}""",
+                     new UTF8Encoding(false)
+                    );
                 File.Move(temp, Path.Combine(host.Paths.InboxDir, id + ".json"));
             }
+
             // Unknown capability: refused at admission. ui.snapshot: allowed by default policy, but the accessibility
             // service is revoked (not listed), so the gate refuses it as a missing system grant before any prompt.
             Drop("h1", "no.such", "{}");
@@ -297,6 +293,7 @@ public sealed class RelayHostTests : IDisposable
                 r1 ??= TryRead(Path.Combine(host.Paths.OutboxDir, "h1.json"));
                 r2 ??= TryRead(Path.Combine(host.Paths.OutboxDir, "h2.json"));
             }
+
             Assert.NotNull(r1);
             Assert.NotNull(r2);
             using var a = JsonDocument.Parse(r1);
@@ -312,27 +309,28 @@ public sealed class RelayHostTests : IDisposable
     [Fact]
     public async Task ApprovalIsPresentedOnThePageAndADenialAnswersTheCall()
     {
-        var (host, _, _) = NewHost(foreground: () => true);
+        var (host, _, _) = NewHost(() => true);
         using (host)
         {
             var routed = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
             host.ApprovalRoutingChanged += p =>
             {
-                if (p.Request is { } r && p.Via == Automation.Relay.Interlock.InterlockChannel.Page)
-                {
-                    routed.TrySetResult(r.Id);
-                }
+                if (p.Request is { } r && p.Via == InterlockChannel.Page) routed.TrySetResult(r.Id);
             };
             host.StartInline();
             var staging = Path.Combine(_root, "drop");
             Directory.CreateDirectory(staging);
             var temp = Path.Combine(staging, "h3.json");
-            File.WriteAllText(temp, """{"v":1,"id":"h3","capability":"pkg.query","args":{},"ttlMs":30000}""", new UTF8Encoding(false));
+            File.WriteAllText
+                (
+                 temp, """{"v":1,"id":"h3","capability":"pkg.query","args":{},"ttlMs":30000}""", new UTF8Encoding(false)
+                );
             File.Move(temp, Path.Combine(host.Paths.InboxDir, "h3.json"));
 
             var requestId = await routed.Task.WaitAsync(TimeSpan.FromSeconds(20));
             Assert.Equal("pkg.query", host.ApprovalRouting!.Request!.Prompt.Capability);
-            Assert.False(host.ResolveApproval(InterlockChoice.Deny, requestId + 1)); // another card's answer is not taken
+            Assert.False
+                (host.ResolveApproval(InterlockChoice.Deny, requestId + 1)); // another card's answer is not taken
             Assert.True(host.ResolveApproval(InterlockChoice.Deny, requestId));
 
             var sw = Stopwatch.StartNew();
@@ -342,6 +340,7 @@ public sealed class RelayHostTests : IDisposable
                 await Task.Delay(50);
                 r3 = TryRead(Path.Combine(host.Paths.OutboxDir, "h3.json"));
             }
+
             Assert.NotNull(r3);
             using var doc = JsonDocument.Parse(r3);
             Assert.False(doc.RootElement.GetProperty("ok").GetBoolean());
@@ -392,8 +391,11 @@ public sealed class RelayHostTests : IDisposable
         var staging = Path.Combine(_root, "drop");
         Directory.CreateDirectory(staging);
         var temp = Path.Combine(staging, id + ".json");
-        File.WriteAllText(temp, $$"""{"v":1,"id":"{{id}}","capability":"{{capability}}","args":{{args}},"ttlMs":30000}""",
-            new UTF8Encoding(false));
+        File.WriteAllText
+            (
+             temp, $$"""{"v":1,"id":"{{id}}","capability":"{{capability}}","args":{{args}},"ttlMs":30000}""",
+             new UTF8Encoding(false)
+            );
         File.Move(temp, Path.Combine(host.Paths.InboxDir, id + ".json"));
     }
 
@@ -406,11 +408,13 @@ public sealed class RelayHostTests : IDisposable
             {
                 using var doc = JsonDocument.Parse(reply);
                 return doc.RootElement.GetProperty("ok").GetBoolean()
-                    ? "ok"
-                    : doc.RootElement.GetProperty("error").GetProperty("code").GetString()!;
+                           ? "ok"
+                           : doc.RootElement.GetProperty("error").GetProperty("code").GetString()!;
             }
+
             await Task.Delay(50);
         }
+
         throw new TimeoutException("no reply for " + id);
     }
 
@@ -428,7 +432,7 @@ public sealed class RelayHostTests : IDisposable
     public void AnAccessibilityGapIsShownOnceUntilDismissedAndComesBackWhenTheBindingMoves()
     {
         var listed = false;
-        var (host, _, _) = NewHost(facts: () => FactsOf(bound: false, listed: listed));
+        var (host, _, _) = NewHost(facts: () => FactsOf(false, listed));
         using (host)
         {
             var seen = new List<RelayHost.AccessibilityNoticeInfo?>();
@@ -439,7 +443,11 @@ public sealed class RelayHostTests : IDisposable
             Assert.Empty(seen);
 
             host.Probe("ui.snapshot", SurfaceKind.Foreground);
-            Assert.Equal(new RelayHost.AccessibilityNoticeInfo(AccessibilityGap.Revoked, "ui.snapshot"), host.AccessibilityNotice);
+            Assert.Equal
+                (
+                 new RelayHost.AccessibilityNoticeInfo(AccessibilityGap.Revoked, "ui.snapshot"),
+                 host.AccessibilityNotice
+                );
             host.Probe("ui.tap", SurfaceKind.Foreground); // the same gap again: still the one hint
             Assert.Single(seen);
 
@@ -457,15 +465,18 @@ public sealed class RelayHostTests : IDisposable
             host.OnAccessibilityBoundChanged(); // the binding moved: the earlier "seen" no longer holds
             host.Probe("ui.snapshot", SurfaceKind.Foreground);
             Assert.Equal(AccessibilityGap.Revoked, host.AccessibilityNotice?.Gap);
-            Assert.Equal([AccessibilityGap.Revoked, null, AccessibilityGap.NotBound, null, AccessibilityGap.Revoked],
-                seen.Select(n => n?.Gap));
+            Assert.Equal
+                (
+                 [AccessibilityGap.Revoked, null, AccessibilityGap.NotBound, null, AccessibilityGap.Revoked],
+                 seen.Select(n => n?.Gap)
+                );
         }
     }
 
     [Fact]
     public async Task AnApprovalTakesTheGapHintDownAndHoldsItBackUntilAnswered()
     {
-        var (host, _, _) = NewHost(foreground: () => true);
+        var (host, _, _) = NewHost(() => true);
         using (host)
         {
             host.StartInline();
@@ -475,7 +486,7 @@ public sealed class RelayHostTests : IDisposable
             Drop(host, "g1", "pkg.query");
             await Until(() => host.ApprovalRouting?.Request is not null);
             Assert.Equal(InterlockChannel.Page, host.ApprovalRouting!.Via);
-            Assert.Null(host.AccessibilityNotice); // cleared, not silenced
+            Assert.Null(host.AccessibilityNotice);             // cleared, not silenced
             host.Probe("ui.snapshot", SurfaceKind.Foreground); // a second dialog would hide the question
             Assert.Null(host.AccessibilityNotice);
 
@@ -488,49 +499,21 @@ public sealed class RelayHostTests : IDisposable
         }
     }
 
-    private sealed class FakeOverlay(InterlockChoice answer) : IOverlayApprovalChannel
-    {
-        public List<string> Asked { get; } = [];
-
-        public bool CanShow() => true;
-
-        public Task<InterlockChoice> PresentAsync(ApprovalPrompt prompt, CancellationToken cancellationToken)
-        {
-            lock (Asked)
-            {
-                Asked.Add(prompt.Capability);
-            }
-            return Task.FromResult(answer);
-        }
-
-        public bool IsPresented() => false;
-
-        public void Withdraw()
-        {
-        }
-
-        public Action<ApprovalPrompt, InterlockChoice>? OnParkedChoice { get; set; }
-
-        public Action? OnHidden { get; set; }
-    }
-
     [Fact]
     public async Task OutsideThePageTheFloatingCardAsksAndItsAnswerSettlesTheCall()
     {
         var overlay = new FakeOverlay(InterlockChoice.Deny);
-        var (host, _, _) = NewHost(foreground: () => false, overlay: overlay);
+        var (host, _, _) = NewHost(() => false, overlay: overlay);
         using (host)
         {
             var vias = new List<InterlockChannel>();
             host.ApprovalRoutingChanged += p =>
             {
                 if (p.Request is not null)
-                {
                     lock (vias)
                     {
                         vias.Add(p.Via);
                     }
-                }
             };
             host.StartInline();
             Drop(host, "o1", "pkg.query");
@@ -540,6 +523,7 @@ public sealed class RelayHostTests : IDisposable
             {
                 Assert.Equal([InterlockChannel.Overlay], vias.Distinct());
             }
+
             host.Stop();
         }
     }
@@ -547,7 +531,7 @@ public sealed class RelayHostTests : IDisposable
     [Fact]
     public void StatusReportsTheTiersTheGapAndTheGuestEntry()
     {
-        var (host, prefs, _) = NewHost(facts: () => FactsOf(bound: false, listed: true));
+        var (host, prefs, _) = NewHost(facts: () => FactsOf(false, true));
         using (host)
         {
             prefs.PutString(RelaySurfaces.PrefsFile, RelayTierStore.Key("pkg.query"), "DENIED");
@@ -588,5 +572,73 @@ public sealed class RelayHostTests : IDisposable
         {
             return null;
         }
+    }
+
+    private sealed class MemoryPrefs : IRelayPrefs
+    {
+        public Dictionary<string, string> Strings { get; } = new(StringComparer.Ordinal);
+
+        public string? GetString(string file, string key)
+        {
+            return Strings.GetValueOrDefault(file + "/" + key);
+        }
+
+        public void PutString(string file, string key, string value)
+        {
+            Strings[file + "/" + key] = value;
+        }
+
+        public bool GetBoolean(string file, string key, bool defValue)
+        {
+            return defValue;
+        }
+    }
+
+    /// <summary>An interface stub answering every member with its default (null / false / 0).</summary>
+    public class Stub : DispatchProxy
+    {
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
+        {
+            var type = targetMethod?.ReturnType;
+            return type is null || type == typeof(void) || !type.IsValueType ? null : Activator.CreateInstance(type);
+        }
+
+        public static T Of<T>() where T : class
+        {
+            return Create<T, Stub>();
+        }
+    }
+
+    private sealed class FakeOverlay(InterlockChoice answer) : IOverlayApprovalChannel
+    {
+        public List<string> Asked { get; } = [];
+
+        public bool CanShow()
+        {
+            return true;
+        }
+
+        public Task<InterlockChoice> PresentAsync(ApprovalPrompt prompt, CancellationToken cancellationToken)
+        {
+            lock (Asked)
+            {
+                Asked.Add(prompt.Capability);
+            }
+
+            return Task.FromResult(answer);
+        }
+
+        public bool IsPresented()
+        {
+            return false;
+        }
+
+        public void Withdraw()
+        {
+        }
+
+        public Action<ApprovalPrompt, InterlockChoice>? OnParkedChoice { get; set; }
+
+        public Action? OnHidden { get; set; }
     }
 }

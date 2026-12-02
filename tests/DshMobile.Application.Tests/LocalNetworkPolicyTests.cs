@@ -1,4 +1,8 @@
+#region
+
 using DshMobile.Application.LocalNetwork;
+
+#endregion
 
 namespace DshMobile.Application.Tests;
 
@@ -10,23 +14,36 @@ public sealed class LocalNetworkPolicyTests
     [InlineData(37, 36, true, false)] // legacy target: implicit grant, and the docs say do not ask
     [InlineData(29, 29, false, false)]
     public void BelowTheCutoffNothingIsRequired(int sdk, int target, bool declared, bool granted)
-        => Assert.Equal(LocalNetworkDecision.NotRequired, LocalNetworkPolicy.Decide(sdk, target, declared, granted));
+    {
+        Assert.Equal(LocalNetworkDecision.NotRequired, LocalNetworkPolicy.Decide(sdk, target, declared, granted));
+    }
 
     [Fact]
     public void DeclaredAndGrantedIsGranted()
-        => Assert.Equal(LocalNetworkDecision.Granted, LocalNetworkPolicy.Decide(37, 37, declared: true, granted: true));
+    {
+        Assert.Equal(LocalNetworkDecision.Granted, LocalNetworkPolicy.Decide(37, 37, true, true));
+    }
 
     [Fact]
     public void DeclaredButNotGrantedNeedsThePermission()
-        => Assert.Equal(LocalNetworkDecision.NeedsPermission, LocalNetworkPolicy.Decide(37, 37, declared: true, granted: false));
+    {
+        Assert.Equal
+            (LocalNetworkDecision.NeedsPermission, LocalNetworkPolicy.Decide(37, 37, true, false));
+    }
 
     [Fact]
     public void Targeting37WithoutTheManifestEntryIsABuildDefect()
-        => Assert.Equal(LocalNetworkDecision.Undeclared, LocalNetworkPolicy.Decide(37, 37, declared: false, granted: false));
+    {
+        Assert.Equal
+            (LocalNetworkDecision.Undeclared, LocalNetworkPolicy.Decide(37, 37, false, false));
+    }
 
     [Fact]
     public void UndeclaredBeatsGrantedBecauseTheGrantCannotExist()
-        => Assert.Equal(LocalNetworkDecision.Undeclared, LocalNetworkPolicy.Decide(38, 38, declared: false, granted: true));
+    {
+        Assert.Equal
+            (LocalNetworkDecision.Undeclared, LocalNetworkPolicy.Decide(38, 38, false, true));
+    }
 
     [Theory]
     [InlineData(LocalNetworkDecision.Granted, false)]
@@ -34,7 +51,9 @@ public sealed class LocalNetworkPolicyTests
     [InlineData(LocalNetworkDecision.NeedsPermission, true)]
     [InlineData(LocalNetworkDecision.Undeclared, true)]
     public void OnlyDeniedAndUndeclaredRequireAction(LocalNetworkDecision decision, bool expected)
-        => Assert.Equal(expected, LocalNetworkPolicy.RequiresAction(decision));
+    {
+        Assert.Equal(expected, LocalNetworkPolicy.RequiresAction(decision));
+    }
 
     [Theory]
     [InlineData("192.168.0.181", true)]
@@ -58,7 +77,9 @@ public sealed class LocalNetworkPolicyTests
     [InlineData(null, false)]
     [InlineData("::ffff:192.168.1.1", true)] // IPv4-mapped private address
     public void PrivateAddressesAreRecognised(string? host, bool expected)
-        => Assert.Equal(expected, LocalNetworkPolicy.IsPrivateHost(host));
+    {
+        Assert.Equal(expected, LocalNetworkPolicy.IsPrivateHost(host));
+    }
 
     [Fact]
     public void CodesAreStable()

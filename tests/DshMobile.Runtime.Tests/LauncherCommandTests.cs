@@ -1,19 +1,25 @@
-using System.Text.RegularExpressions;
+#region
+
 using DshMobile.Runtime.Guest;
 using DshMobile.Runtime.Hosting;
 using DshMobile.Runtime.Supervision;
 
+#endregion
+
 namespace DshMobile.Runtime.Tests;
 
 /// <summary>
-/// The C# sandbox / DSH launch commands against the REAL argv the legacy runtime used on a device
-/// (tests/TestVectors/device-proot-cmdlines.json, read from /proc/&lt;pid&gt;/cmdline), plus the legacy source shape.
+///     The C# sandbox / DSH launch commands against the REAL argv the legacy runtime used on a device
+///     (tests/TestVectors/device-proot-cmdlines.json, read from /proc/&lt;pid&gt;/cmdline), plus the legacy source shape.
 /// </summary>
-public sealed partial class LauncherCommandTests : IDisposable
+public sealed class LauncherCommandTests : IDisposable
 {
     private readonly string _dir = Directory.CreateTempSubdirectory("dshm-launch-").FullName;
 
-    public void Dispose() => Directory.Delete(_dir, recursive: true);
+    public void Dispose()
+    {
+        Directory.Delete(_dir, true);
+    }
 
     /// <summary>A files/ tree shaped like the device's at capture time (node + dsh layers, shim, browser-tools).</summary>
     private (RuntimeLayout Layout, string Files, string Native) DeviceLikeLayout()
@@ -31,15 +37,24 @@ public sealed partial class LauncherCommandTests : IDisposable
         return (layout, files, native);
     }
 
-    private static List<string> Golden(string name, string files, string native) =>
-        Repo.Vectors("device-proot-cmdlines.json").GetProperty(name).EnumerateArray()
-            .Select(a => a.GetString()!.Replace("@FILES@", files, StringComparison.Ordinal).Replace("@NATIVE@", native, StringComparison.Ordinal))
-            .Select(a => OperatingSystem.IsWindows() ? a.Replace(files.Replace('\\', '/'), files, StringComparison.Ordinal) : a)
-            .ToList();
+    private static List<string> Golden(string name, string files, string native)
+    {
+        return Repo.Vectors("device-proot-cmdlines.json").GetProperty(name).EnumerateArray()
+                   .Select
+                        (a => a.GetString()!.Replace("@FILES@", files, StringComparison.Ordinal).Replace
+                             ("@NATIVE@", native, StringComparison.Ordinal)
+                        )
+                   .Select
+                        (a => OperatingSystem.IsWindows()
+                                  ? a.Replace(files.Replace('\\', '/'), files, StringComparison.Ordinal)
+                                  : a
+                        )
+                   .ToList();
+    }
 
     /// <summary>
-    /// 真机向量是 legacy 抓包基线；生产按 E6-1 结论固定多一个 --preserve-symlinks。
-    /// 这里只把这一处已登记差异叠加到历史的 dshWeb 向量上，向量文件本身保持真机原样。
+    ///     真机向量是 legacy 抓包基线；生产按 E6-1 结论固定多一个 --preserve-symlinks。
+    ///     这里只把这一处已登记差异叠加到历史的 dshWeb 向量上，向量文件本身保持真机原样。
     /// </summary>
     private static List<string> ExpectedDshWebArgv(string files, string native)
     {
@@ -51,13 +66,17 @@ public sealed partial class LauncherCommandTests : IDisposable
     }
 
     /// <summary>On Windows, Path.Combine joins with '\'; normalize both sides to '/' for comparison only.</summary>
-    private static List<string> Norm(IEnumerable<string> argv) => argv.Select(a => a.Replace('\\', '/')).ToList();
+    private static List<string> Norm(IEnumerable<string> argv)
+    {
+        return argv.Select(a => a.Replace('\\', '/')).ToList();
+    }
 
     [Fact]
     public void SandboxCommand_EqualsDeviceArgv()
     {
         var (layout, files, native) = DeviceLikeLayout();
-        Assert.Equal(Norm(Golden("sandboxKeepalive", files, native)), Norm(new ProotCommandBuilder(layout).SandboxCommand()));
+        Assert.Equal
+            (Norm(Golden("sandboxKeepalive", files, native)), Norm(new ProotCommandBuilder(layout).SandboxCommand()));
     }
 
     [Fact]
@@ -85,7 +104,7 @@ public sealed partial class LauncherCommandTests : IDisposable
         var (layout, _, _) = DeviceLikeLayout();
         var b = new ProotCommandBuilder(layout);
         var first = b.DshCommand();
-        var restart = b.DshCommand(inPlaceRestart: true);
+        var restart = b.DshCommand(true);
         Assert.Equal(first, restart);
         Assert.Contains(restart, a => a.EndsWith(":/opt/dshmobile-cache", StringComparison.Ordinal));
     }
@@ -120,7 +139,7 @@ public sealed partial class LauncherCommandTests : IDisposable
         Assert.True(cacheImportIdx < entryIdx);
 
         // PR-01 (N-01-01): inPlaceRestart preserves guest-cache and startup-fs-cache-shim.mjs.
-        var restart = builder.DshCommand(inPlaceRestart: true);
+        var restart = builder.DshCommand(true);
         Assert.Contains(GuestAssetProvisioner.GuestStartupFsCacheShim, restart);
         Assert.Contains(RuntimeConstants.LinkShimGuestPath, restart);
     }
@@ -135,15 +154,21 @@ public sealed partial class LauncherCommandTests : IDisposable
         Directory.CreateDirectory(Path.GetDirectoryName(trimHost)!);
         File.WriteAllText(trimHost, "- id: modules\n  disabled: true\n");
 
-        var uiOverlay = Path.Combine(layout.UserDataDir, ".dsh/dshmobile/dsh-official-plugin/dsh-official-plugin-overlay.yml");
+        var uiOverlay = Path.Combine
+            (layout.UserDataDir, ".dsh/dshmobile/dsh-official-plugin/dsh-official-plugin-overlay.yml");
         Directory.CreateDirectory(Path.GetDirectoryName(uiOverlay)!);
         File.WriteAllText(uiOverlay, "- insert: []\n");
 
-        var argv = new ProotCommandBuilder(layout).DshCommand(inPlaceRestart: inPlaceRestart, trimmedWeb: true).ToList();
+        var argv = new ProotCommandBuilder(layout).DshCommand(inPlaceRestart, true).ToList();
         var patches = argv.Select((a, i) => (a, i)).Where(t => t.a == "--patch").Select(t => argv[t.i + 1]).ToList();
-        Assert.Equal(
-            [GuestAssetProvisioner.GuestWebTrimPatch, "/root/projects/.dsh/dshmobile/dsh-official-plugin/dsh-official-plugin-overlay.yml"],
-            patches);
+        Assert.Equal
+            (
+             [
+                 GuestAssetProvisioner.GuestWebTrimPatch,
+                 "/root/projects/.dsh/dshmobile/dsh-official-plugin/dsh-official-plugin-overlay.yml"
+             ],
+             patches
+            );
         Assert.Equal("--no-open", argv[^1]);
         // 原地重启也必须保留 guest-cache 挂载，否则重启后裁剪层与 ui_* 脚本都会读不到。
         Assert.Contains(argv, a => a.EndsWith(":/opt/dshmobile-cache", StringComparison.Ordinal));
@@ -159,10 +184,12 @@ public sealed partial class LauncherCommandTests : IDisposable
         Directory.CreateDirectory(Path.GetDirectoryName(trimHost)!);
         File.WriteAllText(trimHost, "- id: modules\n  disabled: true\n");
 
-        var argv = DshHost.BuildDshArgv(
-            new ProotCommandBuilder(layout),
-            new DshHostOptions(TrimmedWeb: true),
-            inPlaceRestart).ToList();
+        var argv = DshHost.BuildDshArgv
+            (
+             new ProotCommandBuilder(layout),
+             new DshHostOptions(true),
+             inPlaceRestart
+            ).ToList();
 
         var patchIndex = argv.IndexOf("--patch");
         Assert.True(patchIndex > 0);
@@ -176,7 +203,7 @@ public sealed partial class LauncherCommandTests : IDisposable
     {
         var (layout, _, _) = DeviceLikeLayout();
 
-        var argv = DshHost.BuildDshArgv(new ProotCommandBuilder(layout), new DshHostOptions(), inPlaceRestart: false);
+        var argv = DshHost.BuildDshArgv(new ProotCommandBuilder(layout), new DshHostOptions(), false);
 
         Assert.DoesNotContain(GuestAssetProvisioner.GuestWebTrimPatch, argv);
         Assert.DoesNotContain("--no-open", argv);
@@ -186,18 +213,26 @@ public sealed partial class LauncherCommandTests : IDisposable
     public void DshCommand_PassesOnlyNonEmptyOverlays_InLegacyOrder()
     {
         var (layout, _, _) = DeviceLikeLayout();
+
         void Overlay(string rel, string content)
         {
             var p = Path.Combine(layout.UserDataDir, rel);
             Directory.CreateDirectory(Path.GetDirectoryName(p)!);
             File.WriteAllText(p, content);
         }
+
         Overlay(".dsh/dshmobile/safe-mode/absolute-safe-mode.yml", "x: 1");
         Overlay(".dsh/dshmobile/plugin-market/market-and-safe-mode-overlay.yml", ""); // empty: skipped
         Overlay(".dsh/dshmobile/dsh-official-plugin/dsh-official-plugin-overlay.yml", "y: 2");
         var argv = new ProotCommandBuilder(layout).DshCommand();
         var patches = argv.Select((a, i) => (a, i)).Where(t => t.a == "--patch").Select(t => argv[t.i + 1]).ToList();
-        Assert.Equal(["/root/projects/.dsh/dshmobile/dsh-official-plugin/dsh-official-plugin-overlay.yml", "/root/projects/.dsh/dshmobile/safe-mode/absolute-safe-mode.yml"], patches);
+        Assert.Equal
+            (
+             [
+                 "/root/projects/.dsh/dshmobile/dsh-official-plugin/dsh-official-plugin-overlay.yml",
+                 "/root/projects/.dsh/dshmobile/safe-mode/absolute-safe-mode.yml"
+             ], patches
+            );
     }
 
     [Fact]
@@ -207,7 +242,7 @@ public sealed partial class LauncherCommandTests : IDisposable
         Directory.CreateDirectory(pid);
         File.WriteAllText(Path.Combine(pid, "stat"), "42 (x) S 1 0");
         File.WriteAllText(Path.Combine(pid, "cmdline"), "/usr/bin/bash\0-c\0echo a b; true\0");
-        Assert.Equal(["/usr/bin/bash", "-c", "echo a b; true"], ProcessTable.Read(Path.Combine(_dir, "proc"))!.Argv(42));
+        Assert.Equal
+            (["/usr/bin/bash", "-c", "echo a b; true"], ProcessTable.Read(Path.Combine(_dir, "proc"))!.Argv(42));
     }
-
 }

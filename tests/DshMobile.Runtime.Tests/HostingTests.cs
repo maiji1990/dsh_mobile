@@ -1,14 +1,23 @@
-using System.Text.Json;
+#region
+
 using DshMobile.Native;
 using DshMobile.Runtime.Hosting;
+using System.Diagnostics;
+using System.Text.Json;
+
+#endregion
 
 namespace DshMobile.Runtime.Tests;
 
 public sealed class HostingTests : IDisposable
 {
+    private static readonly Action<string> NoLog = _ => { };
     private readonly string _dir = Directory.CreateTempSubdirectory("dshm-host-").FullName;
 
-    public void Dispose() => Directory.Delete(_dir, recursive: true);
+    public void Dispose()
+    {
+        Directory.Delete(_dir, true);
+    }
 
     [Fact]
     public void Redactor_MatchesLegacyVectors()
@@ -16,9 +25,7 @@ public sealed class HostingTests : IDisposable
         var cases = Repo.Vectors("log-redactor.json").GetProperty("redact").EnumerateArray().ToList();
         Assert.True(cases.Count >= 8);
         foreach (var c in cases)
-        {
             Assert.Equal(c.GetProperty("out").GetString(), LogRedactor.Redact(c.GetProperty("in").GetString()!));
-        }
     }
 
     [Fact]
@@ -26,7 +33,9 @@ public sealed class HostingTests : IDisposable
     {
         foreach (var c in Repo.Vectors("log-redactor.json").GetProperty("launchToken").EnumerateArray())
         {
-            var expected = c.GetProperty("token").ValueKind == JsonValueKind.Null ? null : c.GetProperty("token").GetString();
+            var expected = c.GetProperty("token").ValueKind == JsonValueKind.Null
+                               ? null
+                               : c.GetProperty("token").GetString();
             Assert.Equal(expected, DshLaunchToken.TryParse(c.GetProperty("line").GetString()!));
         }
     }
@@ -70,8 +79,6 @@ public sealed class HostingTests : IDisposable
         Assert.True(r.Skipped);
         Assert.True(File.Exists(dead));
     }
-
-    private static readonly Action<string> NoLog = _ => { };
 
     [Fact]
     public async Task Host_RefusesProotOutsideNativeLibraryDir()
@@ -138,15 +145,17 @@ public sealed class HostingTests : IDisposable
     {
         var order = new List<string>();
         var workspace = Path.Combine(_dir, "no-dsh-home");
-        var task = DshHost.CleanupStaleDshAsync(
-            () =>
-            {
-                lock (order)
-                {
-                    order.Add("kill-stale-dsh");
-                }
-            },
-            workspace);
+        var task = DshHost.CleanupStaleDshAsync
+            (
+             () =>
+             {
+                 lock (order)
+                 {
+                     order.Add("kill-stale-dsh");
+                 }
+             },
+             workspace
+            );
 
         var result = await task;
         lock (order)
@@ -163,9 +172,11 @@ public sealed class HostingTests : IDisposable
     [Fact]
     public async Task CleanupStaleDshAsync_PropagatesFailure_SoStartAsyncTakesFailurePath()
     {
-        var task = DshHost.CleanupStaleDshAsync(
-            () => throw new IOException("stale cleanup failed"),
-            Path.Combine(_dir, "no-dsh-home"));
+        var task = DshHost.CleanupStaleDshAsync
+            (
+             () => throw new IOException("stale cleanup failed"),
+             Path.Combine(_dir, "no-dsh-home")
+            );
 
         await Assert.ThrowsAsync<IOException>(() => task);
     }
@@ -174,23 +185,22 @@ public sealed class HostingTests : IDisposable
     public async Task WaitSandboxReady_ReturnsImmediatelyWhenMarkerAlreadySeen()
     {
         var psi = OperatingSystem.IsWindows()
-            ? new System.Diagnostics.ProcessStartInfo("cmd.exe", "/d /c ping -n 10 127.0.0.1 >nul") { UseShellExecute = false }
-            : new System.Diagnostics.ProcessStartInfo("/bin/sh", "-c \"sleep 10\"") { UseShellExecute = false };
-        using var process = System.Diagnostics.Process.Start(psi)!;
+                      ? new ProcessStartInfo("cmd.exe", "/d /c ping -n 10 127.0.0.1 >nul") { UseShellExecute = false }
+                      : new ProcessStartInfo("/bin/sh", "-c \"sleep 10\"") { UseShellExecute = false };
+        using var process = Process.Start(psi)!;
         try
         {
-            var stopwatch = System.Diagnostics.Stopwatch.StartNew();
-            await DshHost.WaitSandboxReadyAsync(process, Task.FromResult(true), TimeSpan.FromSeconds(5), CancellationToken.None);
-            Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(1), $"expected early return, took {stopwatch.Elapsed}");
+            var stopwatch = Stopwatch.StartNew();
+            await DshHost.WaitSandboxReadyAsync
+                (process, Task.FromResult(true), TimeSpan.FromSeconds(5), CancellationToken.None);
+            Assert.True
+                (stopwatch.Elapsed < TimeSpan.FromSeconds(1), $"expected early return, took {stopwatch.Elapsed}");
         }
         finally
         {
             try
             {
-                if (!process.HasExited)
-                {
-                    process.Kill(entireProcessTree: true);
-                }
+                if (!process.HasExited) process.Kill(true);
             }
             catch
             {

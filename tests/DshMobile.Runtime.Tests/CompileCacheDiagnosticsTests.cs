@@ -1,14 +1,17 @@
-using System.Text.Json;
+#region
+
 using DshMobile.Core.Diagnostics;
-using DshMobile.Runtime;
 using DshMobile.Runtime.Diagnostics;
 using DshMobile.Runtime.Guest;
+using System.Text.Json;
+
+#endregion
 
 namespace DshMobile.Runtime.Tests;
 
 /// <summary>
-/// E5 新口径的静态契约：生产同口径 argv/env、隔离缓存 staging、compile-cache 只读盘点的隐私边界、
-/// COMPILE_CACHE stderr 只聚合不保存原文，以及“诊断程序集只在诊断构建被引用”的普通 Release 隔离。
+///     E5 新口径的静态契约：生产同口径 argv/env、隔离缓存 staging、compile-cache 只读盘点的隐私边界、
+///     COMPILE_CACHE stderr 只聚合不保存原文，以及“诊断程序集只在诊断构建被引用”的普通 Release 隔离。
 /// </summary>
 public sealed class CompileCacheDiagnosticsTests : IDisposable
 {
@@ -16,10 +19,7 @@ public sealed class CompileCacheDiagnosticsTests : IDisposable
 
     public void Dispose()
     {
-        if (Directory.Exists(_root))
-        {
-            Directory.Delete(_root, recursive: true);
-        }
+        if (Directory.Exists(_root)) Directory.Delete(_root, true);
     }
 
     private RuntimeLayout Layout()
@@ -29,10 +29,13 @@ public sealed class CompileCacheDiagnosticsTests : IDisposable
         return new RuntimeLayout(files, Path.Combine(_root, "cache"), Path.Combine(_root, "libs"));
     }
 
-    private static WebProfileRecord WebRun(
+    private static WebProfileRecord WebRun
+    (
         string result = ExperimentRecord.Ok,
-        string? errorCode = null) =>
-        new()
+        string? errorCode = null
+    )
+    {
+        return new WebProfileRecord
         {
             Variant = WebProfileExperiments.Off,
             RunId = "0123456789ab",
@@ -40,11 +43,14 @@ public sealed class CompileCacheDiagnosticsTests : IDisposable
             HttpReadyMs = 1000,
             Result = result,
             ErrorCode = errorCode,
-            StartedAt = new DateTimeOffset(2026, 11, 25, 2, 3, 4, TimeSpan.Zero),
+            StartedAt = new DateTimeOffset(2026, 11, 25, 2, 3, 4, TimeSpan.Zero)
         };
+    }
 
-    private static CompileCacheInventory Inventory(int fileCount, long totalBytes) =>
-        new(true, fileCount, totalBytes, 1, ["v26.13.1"], ["arm64"], null);
+    private static CompileCacheInventory Inventory(int fileCount, long totalBytes)
+    {
+        return new CompileCacheInventory(true, fileCount, totalBytes, 1, ["v26.13.1"], ["arm64"], null);
+    }
 
     [Fact]
     public void Inventory_CountsFilesAndBytes_ButOnlyExposesVersionAndArchitecturePrefixes()
@@ -97,12 +103,22 @@ public sealed class CompileCacheDiagnosticsTests : IDisposable
     public void DebugAggregator_CountsOnlyFixedMarkers_AndNeverRetainsOrEmitsTheRawLine()
     {
         var aggregator = new CompileCacheDebugAggregator();
-        aggregator.Observe("[compile cache] reading cache from /data/user/0/com.example/secret for ESM /root/projects/token=mytoken success, size=123");
-        aggregator.Observe("[compile cache] reading cache from /data/user/0/com.example/other for ESM /root/projects/secret.mjs");
+        aggregator.Observe
+            (
+             "[compile cache] reading cache from /data/user/0/com.example/secret for ESM /root/projects/token=mytoken success, size=123"
+            );
+        aggregator.Observe
+            ("[compile cache] reading cache from /data/user/0/com.example/other for ESM /root/projects/secret.mjs");
         aggregator.Observe(" ENOENT");
-        aggregator.Observe("[compile cache] reading cache from /tmp/private for ESM /root/projects/third.mjs magic number mismatch: expected 1, actual 2");
+        aggregator.Observe
+            (
+             "[compile cache] reading cache from /tmp/private for ESM /root/projects/third.mjs magic number mismatch: expected 1, actual 2"
+            );
         aggregator.Observe("[compile cache] Renaming /tmp/private/tmp.cache to /tmp/private/final.cache...success");
-        aggregator.Observe("[compile cache] V8 code cache for ESM /root/projects/reject.mjs was rejected, initializing the in-memory entry");
+        aggregator.Observe
+            (
+             "[compile cache] V8 code cache for ESM /root/projects/reject.mjs was rejected, initializing the in-memory entry"
+            );
 
         var counts = aggregator.Counts();
         Assert.Equal(3, counts.Readings);
@@ -121,7 +137,7 @@ public sealed class CompileCacheDiagnosticsTests : IDisposable
             TotalBytes = 123,
             Debug = counts,
             Result = ExperimentRecord.Ok,
-            StartedAt = DateTimeOffset.UtcNow,
+            StartedAt = DateTimeOffset.UtcNow
         };
         var json = record.ToJsonLine();
         Assert.DoesNotContain("/data/", json, StringComparison.Ordinal);
@@ -136,18 +152,24 @@ public sealed class CompileCacheDiagnosticsTests : IDisposable
     [Fact]
     public void FlushSummary_ParsesOnlySchemaOneBooleansAndASafeErrorToken()
     {
-        var ok = CompileCacheFlushSummary.TryParse("""{"schema":1,"supported":true,"flushed":true,"error":null,"path":"/data/private"}""");
+        var ok = CompileCacheFlushSummary.TryParse
+            ("""{"schema":1,"supported":true,"flushed":true,"error":null,"path":"/data/private"}""");
         Assert.NotNull(ok);
         Assert.True(ok!.Supported);
         Assert.True(ok.Flushed);
         Assert.Null(ok.Error);
 
-        var failed = CompileCacheFlushSummary.TryParse("""{"schema":1,"supported":true,"flushed":false,"error":"ERR_ACCESS_DENIED"}""");
+        var failed = CompileCacheFlushSummary.TryParse
+            ("""{"schema":1,"supported":true,"flushed":false,"error":"ERR_ACCESS_DENIED"}""");
         Assert.NotNull(failed);
         Assert.Equal("ERR_ACCESS_DENIED", failed!.Error);
 
         Assert.Null(CompileCacheFlushSummary.TryParse("""{"schema":2,"supported":true,"flushed":true}"""));
-        Assert.Null(CompileCacheFlushSummary.TryParse("""{"schema":1,"supported":true,"flushed":true,"error":"/data/private"}"""));
+        Assert.Null
+            (
+             CompileCacheFlushSummary.TryParse
+                 ("""{"schema":1,"supported":true,"flushed":true,"error":"/data/private"}""")
+            );
         Assert.Null(CompileCacheFlushSummary.TryParse("not json"));
         Assert.Null(CompileCacheFlushSummary.TryParse(""));
     }
@@ -165,7 +187,8 @@ public sealed class CompileCacheDiagnosticsTests : IDisposable
         var expose = argv.IndexOf("--expose-internals");
         var preserve = argv.IndexOf("--preserve-symlinks");
 
-        Assert.True(File.Exists(Path.Combine(isolated.CacheDir, "dshmobile", GuestAssetProvisioner.StartupFsCacheShimName)));
+        Assert.True
+            (File.Exists(Path.Combine(isolated.CacheDir, "dshmobile", GuestAssetProvisioner.StartupFsCacheShimName)));
         Assert.True(File.Exists(Path.Combine(isolated.CacheDir, "dshmobile", GuestAssetProvisioner.WebTrimPatchName)));
         Assert.Equal("--preserve-symlinks", argv[expose + 1]);
         Assert.Equal(expose + 2, preserve + 1);
@@ -194,7 +217,7 @@ public sealed class CompileCacheDiagnosticsTests : IDisposable
         var off = WebProfileExperiments.All[0];
         var profile = WebProfileExperiments.All[1];
 
-        var cold = runner.BuildEnv(isolated, off, debugCompileCache: false, flushOnStop: true);
+        var cold = runner.BuildEnv(isolated, off, false, true);
         Assert.Equal("/opt/dshmobile-cache/node-compile-cache", cold["NODE_COMPILE_CACHE"]);
         Assert.Equal("/opt/dshapp/runtime:/usr/local", cold["PROOT_RO_CACHE_PREFIXES"]);
         Assert.Equal("0", cold["PROOT_RO_CACHE_NONEXIST"]);
@@ -203,11 +226,11 @@ public sealed class CompileCacheDiagnosticsTests : IDisposable
         Assert.Equal(off.Mode, cold["DSHM_PROFILE_MODE"]);
         Assert.False(cold.ContainsKey("NODE_DEBUG_NATIVE"));
 
-        var probe = runner.BuildEnv(isolated, off, debugCompileCache: true, flushOnStop: false);
+        var probe = runner.BuildEnv(isolated, off, true, false);
         Assert.Equal(CompileCacheDebugAggregator.DebugFlag, probe["NODE_DEBUG_NATIVE"]);
         Assert.False(probe.ContainsKey("DSHM_COMPILE_CACHE_FLUSH_ON_STOP"));
 
-        var timing = runner.BuildEnv(isolated, profile, debugCompileCache: false, flushOnStop: false);
+        var timing = runner.BuildEnv(isolated, profile, false, false);
         Assert.Equal(profile.Mode, timing["DSHM_PROFILE_MODE"]);
         Assert.False(timing.ContainsKey("NODE_DEBUG_NATIVE"));
     }
@@ -219,7 +242,8 @@ public sealed class CompileCacheDiagnosticsTests : IDisposable
         using var isolated = IsolatedGuestLayout.Create(layout, Path.Combine(_root, "iso-stage"));
 
         Assert.Equal(Path.Combine(isolated.CacheDir, "node-compile-cache"), isolated.NodeCompileCacheDir);
-        Assert.True(File.Exists(Path.Combine(isolated.CacheDir, "dshmobile", GuestAssetProvisioner.StartupFsCacheShimName)));
+        Assert.True
+            (File.Exists(Path.Combine(isolated.CacheDir, "dshmobile", GuestAssetProvisioner.StartupFsCacheShimName)));
         Assert.True(File.Exists(Path.Combine(isolated.CacheDir, "dshmobile", GuestAssetProvisioner.WebTrimPatchName)));
     }
 
@@ -236,7 +260,7 @@ public sealed class CompileCacheDiagnosticsTests : IDisposable
             StartedAt = new DateTimeOffset(2026, 11, 25, 2, 3, 4, TimeSpan.Zero),
             CacheMode = "warm",
             CompileCacheFileCount = 42,
-            CompileCacheBytes = 4096,
+            CompileCacheBytes = 4096
         };
         var json = record.ToJsonLine();
         var parsed = JsonElement.Parse(json);
@@ -257,14 +281,16 @@ public sealed class CompileCacheDiagnosticsTests : IDisposable
     [Fact]
     public void DiagnosticPreload_FlushesCompileCacheOnStop_AndWritesOnlyAFixedCodeSummary()
     {
-        var script = File.ReadAllText(Repo.PathOf("src", "DshMobile.Android", "Diagnostics", "web-profile-preload.mjs"));
+        var script = File.ReadAllText
+            (Repo.PathOf("src", "DshMobile.Android", "Diagnostics", "web-profile-preload.mjs"));
 
         Assert.Contains("nodeModule.flushCompileCache()", script, StringComparison.Ordinal);
         Assert.Contains("DSHM_COMPILE_CACHE_FLUSH_ON_STOP", script, StringComparison.Ordinal);
         Assert.Contains("compile-cache.flush.json", script, StringComparison.Ordinal);
         Assert.Contains("COMPILE_CACHE_FLUSH_UNSUPPORTED", script, StringComparison.Ordinal);
         Assert.DoesNotContain("console.log", script, StringComparison.Ordinal);
-        Assert.DoesNotContain("writeFileSync(join(dir, 'summary.json'), JSON.stringify(cpu", script, StringComparison.Ordinal);
+        Assert.DoesNotContain
+            ("writeFileSync(join(dir, 'summary.json'), JSON.stringify(cpu", script, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -275,41 +301,55 @@ public sealed class CompileCacheDiagnosticsTests : IDisposable
         var tests = File.ReadAllText(Repo.PathOf("tests", "DshMobile.Runtime.Tests", "DshMobile.Runtime.Tests.csproj"));
 
         Assert.Contains("Condition=\"'$(DshDiagnostics)' == 'true'\"", android, StringComparison.Ordinal);
-        Assert.Contains("..\\DshMobile.Runtime.Diagnostics\\DshMobile.Runtime.Diagnostics.csproj", android, StringComparison.Ordinal);
+        Assert.Contains
+            (
+             "..\\DshMobile.Runtime.Diagnostics\\DshMobile.Runtime.Diagnostics.csproj", android,
+             StringComparison.Ordinal
+            );
         Assert.DoesNotContain("Runtime.Diagnostics", runtime, StringComparison.Ordinal);
-        Assert.Contains("..\\..\\src\\DshMobile.Runtime.Diagnostics\\DshMobile.Runtime.Diagnostics.csproj", tests, StringComparison.Ordinal);
+        Assert.Contains
+            (
+             "..\\..\\src\\DshMobile.Runtime.Diagnostics\\DshMobile.Runtime.Diagnostics.csproj", tests,
+             StringComparison.Ordinal
+            );
     }
 
     [Fact]
     public void ForProbe_RequiresReadingsAndPreservesRunFailure()
     {
         var run = WebRun();
-        var ok = CompileCacheRecord.ForProbe(
-            run,
-            Inventory(2, 20),
-            new CompileCacheDebugCounts(4, 1, 3, 0, 0, 0, 0.25),
-            run.StartedAt,
-            iteration: 1);
+        var ok = CompileCacheRecord.ForProbe
+            (
+             run,
+             Inventory(2, 20),
+             new CompileCacheDebugCounts(4, 1, 3, 0, 0, 0, 0.25),
+             run.StartedAt,
+             1
+            );
         Assert.Equal(ExperimentRecord.Ok, ok.Result);
         Assert.Null(ok.ErrorCode);
         Assert.Equal(1, ok.Iteration);
         Assert.Equal(4, ok.Debug!.Readings);
 
-        var noReadings = CompileCacheRecord.ForProbe(
-            run,
-            Inventory(2, 20),
-            new CompileCacheDebugCounts(0, 0, 0, 0, 0, 0, null),
-            run.StartedAt,
-            iteration: 1);
+        var noReadings = CompileCacheRecord.ForProbe
+            (
+             run,
+             Inventory(2, 20),
+             new CompileCacheDebugCounts(0, 0, 0, 0, 0, 0, null),
+             run.StartedAt,
+             1
+            );
         Assert.Equal(ExperimentRecord.Failed, noReadings.Result);
         Assert.Equal(CompileCacheRecord.NoDebugOutput, noReadings.ErrorCode);
 
         var failedRun = WebRun(ExperimentRecord.Timeout, WebProfileExperiments.ProfileTimeout);
-        var failed = CompileCacheRecord.ForProbe(
-            failedRun,
-            Inventory(0, 0),
-            new CompileCacheDebugCounts(0, 0, 0, 0, 0, 0, null),
-            failedRun.StartedAt);
+        var failed = CompileCacheRecord.ForProbe
+            (
+             failedRun,
+             Inventory(0, 0),
+             new CompileCacheDebugCounts(0, 0, 0, 0, 0, 0, null),
+             failedRun.StartedAt
+            );
         Assert.Equal(ExperimentRecord.Timeout, failed.Result);
         Assert.Equal(WebProfileExperiments.ProfileTimeout, failed.ErrorCode);
         Assert.Null(failed.Iteration);
@@ -320,24 +360,32 @@ public sealed class CompileCacheDiagnosticsTests : IDisposable
     {
         var run = WebRun();
 
-        var unsupported = CompileCacheRecord.ForCold(
-            run, Inventory(1, 10), new CompileCacheFlushSummary(false, false, null), run.StartedAt, 2);
+        var unsupported = CompileCacheRecord.ForCold
+            (
+             run, Inventory(1, 10), new CompileCacheFlushSummary(false, false, null), run.StartedAt, 2
+            );
         Assert.Equal(ExperimentRecord.Failed, unsupported.Result);
         Assert.Equal(CompileCacheRecord.FlushUnsupported, unsupported.ErrorCode);
 
-        var failed = CompileCacheRecord.ForCold(
-            run, Inventory(1, 10), new CompileCacheFlushSummary(true, false, "ERR_ACCESS_DENIED"), run.StartedAt, 3);
+        var failed = CompileCacheRecord.ForCold
+            (
+             run, Inventory(1, 10), new CompileCacheFlushSummary(true, false, "ERR_ACCESS_DENIED"), run.StartedAt, 3
+            );
         Assert.Equal(ExperimentRecord.Failed, failed.Result);
         Assert.Equal(CompileCacheRecord.FlushFailed, failed.ErrorCode);
         Assert.Equal("ERR_ACCESS_DENIED", failed.FlushError);
 
-        var empty = CompileCacheRecord.ForCold(
-            run, Inventory(0, 0), new CompileCacheFlushSummary(true, true, null), run.StartedAt, 4);
+        var empty = CompileCacheRecord.ForCold
+            (
+             run, Inventory(0, 0), new CompileCacheFlushSummary(true, true, null), run.StartedAt, 4
+            );
         Assert.Equal(ExperimentRecord.Failed, empty.Result);
         Assert.Equal(CompileCacheRecord.CacheEmpty, empty.ErrorCode);
 
-        var ok = CompileCacheRecord.ForCold(
-            run, Inventory(3, 30), new CompileCacheFlushSummary(true, true, null), run.StartedAt, 5);
+        var ok = CompileCacheRecord.ForCold
+            (
+             run, Inventory(3, 30), new CompileCacheFlushSummary(true, true, null), run.StartedAt, 5
+            );
         Assert.Equal(ExperimentRecord.Ok, ok.Result);
         Assert.Null(ok.ErrorCode);
         Assert.Equal(5, ok.Iteration);
@@ -368,10 +416,14 @@ public sealed class CompileCacheDiagnosticsTests : IDisposable
         var preload = new byte[] { 1 };
         var profiles = Path.Combine(_root, "cold-rounds");
 
-        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
-            runner.RunAsync(1, preload, profiles, _ => { }, CancellationToken.None, coldRounds: 0));
-        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
-            runner.RunAsync(1, preload, profiles, _ => { }, CancellationToken.None, coldRounds: 51));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>
+            (() =>
+                 runner.RunAsync(1, preload, profiles, _ => { }, CancellationToken.None, coldRounds: 0)
+            );
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>
+            (() =>
+                 runner.RunAsync(1, preload, profiles, _ => { }, CancellationToken.None, coldRounds: 51)
+            );
     }
 
     [Fact]
@@ -395,20 +447,23 @@ public sealed class CompileCacheDiagnosticsTests : IDisposable
     {
         var layout = Layout();
         Directory.CreateDirectory(layout.RuntimeCurrentDir);
-        File.WriteAllText(
-            Path.Combine(layout.RuntimeCurrentDir, "runtime-profile.json"),
-            "{\"bundle\":{\"version\":\"0.1.0\",\"arch\":\"arm64\",\"compression\":\"zstd\"},\"layers\":[],\"assembly\":[]}");
+        File.WriteAllText
+            (
+             Path.Combine(layout.RuntimeCurrentDir, "runtime-profile.json"),
+             "{\"bundle\":{\"version\":\"0.1.0\",\"arch\":\"arm64\",\"compression\":\"zstd\"},\"layers\":[],\"assembly\":[]}"
+            );
         using var isolated = IsolatedGuestLayout.Create(layout, Path.Combine(_root, "iso-env-parity"));
         var runner = new WebProfileRunner(layout, _ => { }, () => false, _ => false);
         var production = new ProotCommandBuilder(layout).Environment("dsh");
         Assert.Contains("NODE_COMPILE_CACHE", production.Keys);
-        var env = runner.BuildEnv(isolated, WebProfileExperiments.All[0], debugCompileCache: false, flushOnStop: false);
+        var env = runner.BuildEnv(isolated, WebProfileExperiments.All[0], false, false);
 
         foreach (var pair in production)
         {
             Assert.True(env.TryGetValue(pair.Key, out var value), pair.Key);
             Assert.Equal(pair.Value, value);
         }
+
         Assert.Equal(WebProfileExperiments.GuestDir, env["DSHM_PROFILE_DIR"]);
     }
 }

@@ -1,16 +1,22 @@
+#region
+
+using DshMobile.Agent.Engines;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using DshMobile.Agent.Engines;
+
+#endregion
 
 namespace DshMobile.Agent.Protocol;
 
 /// <summary>
-/// Source-generated JSON serialization context for <see cref="DshMobile.Agent.Protocol"/>.
-/// Reflection-based serialization is forbidden under TrimMode=full.
+///     Source-generated JSON serialization context for <see cref="DshMobile.Agent.Protocol" />.
+///     Reflection-based serialization is forbidden under TrimMode=full.
 /// </summary>
-[JsonSourceGenerationOptions(
-    PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
-    DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
+[JsonSourceGenerationOptions
+    (
+        PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
+    )]
 [JsonSerializable(typeof(ProtocolHandshakeProbe))]
 [JsonSerializable(typeof(RemoteArgsPayload))]
 [JsonSerializable(typeof(RemoteClientRequest))]

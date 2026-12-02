@@ -1,4 +1,8 @@
+#region
+
 using DshMobile.Core.Terminal;
+
+#endregion
 
 namespace DshMobile.Core.Tests.Terminal;
 
@@ -90,6 +94,8 @@ public sealed class TerminalResizeAndReportsTests
         Assert.Equal(1, TextStyle.DecodeForeColor(line.GetStyle(1)));
     }
 
-    private static string Text(TerminalEmulator emulator) =>
-        string.Concat(emulator.GetScreenText().Split('\n').Select(line => line.TrimEnd()));
+    private static string Text(TerminalEmulator emulator)
+    {
+        return string.Concat(emulator.GetScreenText().Split('\n').Select(line => line.TrimEnd()));
+    }
 }

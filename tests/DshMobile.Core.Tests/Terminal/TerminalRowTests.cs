@@ -1,4 +1,8 @@
+#region
+
 using DshMobile.Core.Terminal;
+
+#endregion
 
 namespace DshMobile.Core.Tests.Terminal;
 

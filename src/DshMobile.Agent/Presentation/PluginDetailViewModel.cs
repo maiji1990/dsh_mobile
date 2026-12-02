@@ -1,12 +1,17 @@
-using System.Text.Json;
+#region
+
 using DshMobile.Agent.Diagnostics;
 using DshMobile.Agent.Domain;
 using DshMobile.Agent.Engines;
+using System.Text.Json;
+
+#endregion
 
 namespace DshMobile.Agent.Presentation;
 
 /// <summary>原生插件详情与官方 <c>settings/*</c> 实时配置不可变状态快照（ADR-0034）。</summary>
-public sealed record PluginDetailUiState(
+public sealed record PluginDetailUiState
+(
     bool IsLoading,
     bool IsSavingConfig,
     bool IsMutating,
@@ -50,64 +55,63 @@ public sealed record PluginDetailUiState(
     bool HasUpdate = false,
     bool CanUpgrade = false,
     string? Availability = null,
-    bool IsPartial = false)
+    bool IsPartial = false
+)
 {
+    public static readonly PluginDetailUiState Empty = new
+        (
+         false,
+         false,
+         false,
+         false,
+         false,
+         false,
+         false,
+         string.Empty,
+         string.Empty
+        );
+
     public IReadOnlyList<string> Keywords { get; init; } = [];
     public IReadOnlyList<string> AvailableVersions { get; init; } = [];
     public IReadOnlyList<PluginConfigFieldView> ConfigFields { get; init; } = [];
     public IReadOnlyList<SettingsSecretSlotView> SecretSlots { get; init; } = [];
-
-    public static readonly PluginDetailUiState Empty = new(
-        IsLoading: false,
-        IsSavingConfig: false,
-        IsMutating: false,
-        IsRestarting: false,
-        IsInstalled: false,
-        IsFullWebUiCompatEnabled: false,
-        RequiresDshRestart: false,
-        Title: string.Empty,
-        PackageName: string.Empty);
 }
 
 /// <summary>
-/// 纯托管插件详情与官方 <c>settings/*</c> 实时配置 ViewModel（ADR-0034，零 Android 依赖）：
-/// <list type="bullet">
-/// <item>统一驱动「已安装插件详情」与「远端发现插件详情」两种入口；</item>
-/// <item>文档回退链：<c>pluginManager/readBundleDetail</c> → 本地安全读取 → 远端 npm README；</item>
-/// <item>配置实时写入携带 <c>expectedRevision</c> 乐观锁，冲突自动刷新；全量重置遇密钥槽位绝不误删用户密钥。</item>
-/// </list>
+///     纯托管插件详情与官方 <c>settings/*</c> 实时配置 ViewModel（ADR-0034，零 Android 依赖）：
+///     <list type="bullet">
+///         <item>统一驱动「已安装插件详情」与「远端发现插件详情」两种入口；</item>
+///         <item>文档回退链：<c>pluginManager/readBundleDetail</c> → 本地安全读取 → 远端 npm README；</item>
+///         <item>配置实时写入携带 <c>expectedRevision</c> 乐观锁，冲突自动刷新；全量重置遇密钥槽位绝不误删用户密钥。</item>
+///     </list>
 /// </summary>
 public sealed class PluginDetailViewModel : IAsyncDisposable
 {
-    private enum DetailSourceMode
-    {
-        None,
-        Installed,
-        Catalog,
-    }
+    private readonly IPluginCatalogCache _catalogCache;
+    private readonly IPluginCatalogSearch _catalogSearch;
 
     private readonly IDshGateway _gateway;
     private readonly PluginInventoryService _inventoryService;
-    private readonly IPluginOperations _operations;
-    private readonly IPluginCatalogSearch _catalogSearch;
-    private readonly IPluginCatalogCache _catalogCache;
     private readonly Action<string>? _note;
-    private readonly Lock _stateLock = new();
     private readonly SemaphoreSlim _opGate = new(1, 1);
+    private readonly IPluginOperations _operations;
+    private readonly Lock _stateLock = new();
+    private int _disposed;
+    private string _loadedLanguage = "zh-CN";
+    private string _loadedTarget = string.Empty;
+    private DetailSourceMode _sourceMode = DetailSourceMode.None;
 
     private PluginDetailUiState _state;
-    private DetailSourceMode _sourceMode = DetailSourceMode.None;
-    private string _loadedTarget = string.Empty;
-    private string _loadedLanguage = "zh-CN";
-    private int _disposed;
 
-    public PluginDetailViewModel(
+    public PluginDetailViewModel
+    (
         IDshGateway gateway,
         PluginInventoryService inventoryService,
         IPluginOperations? operations = null,
         IPluginCatalogSearch? catalogSearch = null,
         Action<string>? note = null,
-        IPluginCatalogCache? catalogCache = null)
+        IPluginCatalogCache? catalogCache = null
+    )
     {
         _gateway = gateway ?? throw new ArgumentNullException(nameof(gateway));
         _inventoryService = inventoryService ?? throw new ArgumentNullException(nameof(inventoryService));
@@ -118,7 +122,7 @@ public sealed class PluginDetailViewModel : IAsyncDisposable
         _state = PluginDetailUiState.Empty with
         {
             IsFullWebUiCompatEnabled = _inventoryService.IsFullWebUiCompatEnabled,
-            RequiresDshRestart = _inventoryService.RequiresDshRestart,
+            RequiresDshRestart = _inventoryService.RequiresDshRestart
         };
     }
 
@@ -133,23 +137,34 @@ public sealed class PluginDetailViewModel : IAsyncDisposable
         }
     }
 
+    public ValueTask DisposeAsync()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return ValueTask.CompletedTask;
+        _opGate.Dispose();
+        return ValueTask.CompletedTask;
+    }
+
     public event Action<PluginDetailUiState>? StateChanged;
 
     public void ClearFeedback()
     {
-        PublishState(s => s with
-        {
-            FailureCode = null,
-            StatusKey = null,
-            FeedbackDiagnostic = null,
-        });
+        PublishState
+            (s => s with
+             {
+                 FailureCode = null,
+                 StatusKey = null,
+                 FeedbackDiagnostic = null
+             }
+            );
     }
 
     /// <summary>加载已安装插件的完整详情文档、运行态与官方实时配置区块。</summary>
-    public async Task LoadInstalledAsync(
+    public async Task LoadInstalledAsync
+    (
         string entryIdOrPackageName,
         string language = "zh-CN",
-        CancellationToken ct = default)
+        CancellationToken ct = default
+    )
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         ct.ThrowIfCancellationRequested();
@@ -157,12 +172,14 @@ public sealed class PluginDetailViewModel : IAsyncDisposable
         var target = entryIdOrPackageName?.Trim() ?? string.Empty;
         if (string.IsNullOrEmpty(target))
         {
-            PublishState(s => s with
-            {
-                IsLoading = false,
-                FailureCode = DshFailureCode.InvalidState.ToString(),
-                FeedbackDiagnostic = "plugin_detail.missing_target",
-            });
+            PublishState
+                (s => s with
+                 {
+                     IsLoading = false,
+                     FailureCode = DshFailureCode.InvalidState.ToString(),
+                     FeedbackDiagnostic = "plugin_detail.missing_target"
+                 }
+                );
             return;
         }
 
@@ -174,15 +191,17 @@ public sealed class PluginDetailViewModel : IAsyncDisposable
             _loadedTarget = target;
             _loadedLanguage = normalizedLanguage;
 
-            PublishState(s => s with
-            {
-                IsLoading = true,
-                FailureCode = null,
-                StatusKey = null,
-                FeedbackDiagnostic = null,
-            });
+            PublishState
+                (s => s with
+                 {
+                     IsLoading = true,
+                     FailureCode = null,
+                     StatusKey = null,
+                     FeedbackDiagnostic = null
+                 }
+                );
 
-            await LoadInstalledCoreAsync(target, normalizedLanguage, statusKeyOnSuccess: null, ct).ConfigureAwait(false);
+            await LoadInstalledCoreAsync(target, normalizedLanguage, null, ct).ConfigureAwait(false);
         }
         finally
         {
@@ -192,10 +211,12 @@ public sealed class PluginDetailViewModel : IAsyncDisposable
     }
 
     /// <summary>加载远端发现插件详情、README 与版本列表；若本机已装则自动融合启停与实时配置区块。</summary>
-    public async Task LoadCatalogAsync(
+    public async Task LoadCatalogAsync
+    (
         string packageName,
         string language = "zh-CN",
-        CancellationToken ct = default)
+        CancellationToken ct = default
+    )
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         ct.ThrowIfCancellationRequested();
@@ -203,12 +224,14 @@ public sealed class PluginDetailViewModel : IAsyncDisposable
         var trimmedPackage = packageName?.Trim() ?? string.Empty;
         if (!PluginPackageValidator.IsValidPackageName(trimmedPackage))
         {
-            PublishState(s => s with
-            {
-                IsLoading = false,
-                FailureCode = DshFailureCode.InvalidState.ToString(),
-                FeedbackDiagnostic = "plugins.invalid_package_name",
-            });
+            PublishState
+                (s => s with
+                 {
+                     IsLoading = false,
+                     FailureCode = DshFailureCode.InvalidState.ToString(),
+                     FeedbackDiagnostic = "plugins.invalid_package_name"
+                 }
+                );
             return;
         }
 
@@ -220,15 +243,17 @@ public sealed class PluginDetailViewModel : IAsyncDisposable
             _loadedTarget = trimmedPackage;
             _loadedLanguage = normalizedLanguage;
 
-            PublishState(s => s with
-            {
-                IsLoading = true,
-                FailureCode = null,
-                StatusKey = null,
-                FeedbackDiagnostic = null,
-            });
+            PublishState
+                (s => s with
+                 {
+                     IsLoading = true,
+                     FailureCode = null,
+                     StatusKey = null,
+                     FeedbackDiagnostic = null
+                 }
+                );
 
-            await LoadCatalogCoreAsync(trimmedPackage, normalizedLanguage, statusKeyOnSuccess: null, ct).ConfigureAwait(false);
+            await LoadCatalogCoreAsync(trimmedPackage, normalizedLanguage, null, ct).ConfigureAwait(false);
         }
         finally
         {
@@ -238,20 +263,24 @@ public sealed class PluginDetailViewModel : IAsyncDisposable
     }
 
     /// <summary>按原始表单输入保存单个配置字段（前置强类型校验，实时热生效）。</summary>
-    public async Task<Outcome<Unit>> SaveFieldInputAsync(
+    public async Task<Outcome<Unit>> SaveFieldInputAsync
+    (
         PluginConfigFieldView field,
         string? rawInput,
-        CancellationToken ct = default)
+        CancellationToken ct = default
+    )
     {
         ArgumentNullException.ThrowIfNull(field);
         if (!PluginSettingsSchemaParser.TryEncodeFieldValue(field, rawInput, out var encoded, out var errorKey))
         {
-            PublishState(s => s with
-            {
-                FailureCode = DshFailureCode.InvalidState.ToString(),
-                StatusKey = null,
-                FeedbackDiagnostic = errorKey ?? "settings.invalid_value",
-            });
+            PublishState
+                (s => s with
+                 {
+                     FailureCode = DshFailureCode.InvalidState.ToString(),
+                     StatusKey = null,
+                     FeedbackDiagnostic = errorKey ?? "settings.invalid_value"
+                 }
+                );
             return Outcome<Unit>.Fail(DshFailureCode.InvalidState, errorKey ?? "settings.invalid_value");
         }
 
@@ -259,54 +288,62 @@ public sealed class PluginDetailViewModel : IAsyncDisposable
     }
 
     /// <summary>保存单个配置字段并实时热生效（携带乐观锁 <c>expectedRevision</c>，冲突自动刷新）。</summary>
-    public async Task<Outcome<Unit>> SaveFieldAsync(
+    public async Task<Outcome<Unit>> SaveFieldAsync
+    (
         IReadOnlyList<string> path,
         JsonElement newValue,
-        CancellationToken ct = default)
+        CancellationToken ct = default
+    )
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         ArgumentNullException.ThrowIfNull(path);
         ct.ThrowIfCancellationRequested();
 
-        if (path.Count == 0)
-        {
-            return Outcome<Unit>.Fail(DshFailureCode.InvalidState, "settings.empty_path");
-        }
+        if (path.Count == 0) return Outcome<Unit>.Fail(DshFailureCode.InvalidState, "settings.empty_path");
 
         await _opGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
             var current = State;
-            if (!current.HasSettings || !current.SettingsWritable || string.IsNullOrWhiteSpace(current.SettingsNamespace))
+            if (!current.HasSettings || !current.SettingsWritable || string.IsNullOrWhiteSpace
+                    (current.SettingsNamespace))
             {
-                PublishState(s => s with
-                {
-                    FailureCode = DshFailureCode.Unsupported.ToString(),
-                    StatusKey = null,
-                    FeedbackDiagnostic = "settings.not_writable",
-                });
+                PublishState
+                    (s => s with
+                     {
+                         FailureCode = DshFailureCode.Unsupported.ToString(),
+                         StatusKey = null,
+                         FeedbackDiagnostic = "settings.not_writable"
+                     }
+                    );
                 return Outcome<Unit>.Fail(DshFailureCode.Unsupported, "settings.not_writable");
             }
 
-            PublishState(s => s with
-            {
-                IsSavingConfig = true,
-                FailureCode = null,
-                StatusKey = null,
-                FeedbackDiagnostic = null,
-            });
+            PublishState
+                (s => s with
+                 {
+                     IsSavingConfig = true,
+                     FailureCode = null,
+                     StatusKey = null,
+                     FeedbackDiagnostic = null
+                 }
+                );
 
-            var mutateOutcome = await _gateway.MutateSettingsAsync(
-                current.SettingsNamespace!,
-                [SettingsPathOp.Set(path, newValue)],
-                expectedRevision: current.SettingsRevision,
-                ct).ConfigureAwait(false);
+            var mutateOutcome = await _gateway.MutateSettingsAsync
+                                    (
+                                     current.SettingsNamespace!,
+                                     [SettingsPathOp.Set(path, newValue)],
+                                     current.SettingsRevision,
+                                     ct
+                                    ).ConfigureAwait(false);
 
-            return await HandleSettingsWriteOutcomeAsync(
-                mutateOutcome,
-                current.SettingsNamespace!,
-                statusKeyOnSuccess: "plugin_detail.status.config_saved_live",
-                ct).ConfigureAwait(false);
+            return await HandleSettingsWriteOutcomeAsync
+                       (
+                        mutateOutcome,
+                        current.SettingsNamespace!,
+                        "plugin_detail.status.config_saved_live",
+                        ct
+                       ).ConfigureAwait(false);
         }
         finally
         {
@@ -316,53 +353,61 @@ public sealed class PluginDetailViewModel : IAsyncDisposable
     }
 
     /// <summary>重置单个配置字段为默认值（发 <c>settings/mutate</c> <c>unset</c>）。</summary>
-    public async Task<Outcome<Unit>> ResetFieldAsync(
+    public async Task<Outcome<Unit>> ResetFieldAsync
+    (
         IReadOnlyList<string> path,
-        CancellationToken ct = default)
+        CancellationToken ct = default
+    )
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         ArgumentNullException.ThrowIfNull(path);
         ct.ThrowIfCancellationRequested();
 
-        if (path.Count == 0)
-        {
-            return Outcome<Unit>.Fail(DshFailureCode.InvalidState, "settings.empty_path");
-        }
+        if (path.Count == 0) return Outcome<Unit>.Fail(DshFailureCode.InvalidState, "settings.empty_path");
 
         await _opGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
             var current = State;
-            if (!current.HasSettings || !current.SettingsWritable || string.IsNullOrWhiteSpace(current.SettingsNamespace))
+            if (!current.HasSettings || !current.SettingsWritable || string.IsNullOrWhiteSpace
+                    (current.SettingsNamespace))
             {
-                PublishState(s => s with
-                {
-                    FailureCode = DshFailureCode.Unsupported.ToString(),
-                    StatusKey = null,
-                    FeedbackDiagnostic = "settings.not_writable",
-                });
+                PublishState
+                    (s => s with
+                     {
+                         FailureCode = DshFailureCode.Unsupported.ToString(),
+                         StatusKey = null,
+                         FeedbackDiagnostic = "settings.not_writable"
+                     }
+                    );
                 return Outcome<Unit>.Fail(DshFailureCode.Unsupported, "settings.not_writable");
             }
 
-            PublishState(s => s with
-            {
-                IsSavingConfig = true,
-                FailureCode = null,
-                StatusKey = null,
-                FeedbackDiagnostic = null,
-            });
+            PublishState
+                (s => s with
+                 {
+                     IsSavingConfig = true,
+                     FailureCode = null,
+                     StatusKey = null,
+                     FeedbackDiagnostic = null
+                 }
+                );
 
-            var mutateOutcome = await _gateway.MutateSettingsAsync(
-                current.SettingsNamespace!,
-                [SettingsPathOp.Unset(path)],
-                expectedRevision: current.SettingsRevision,
-                ct).ConfigureAwait(false);
+            var mutateOutcome = await _gateway.MutateSettingsAsync
+                                    (
+                                     current.SettingsNamespace!,
+                                     [SettingsPathOp.Unset(path)],
+                                     current.SettingsRevision,
+                                     ct
+                                    ).ConfigureAwait(false);
 
-            return await HandleSettingsWriteOutcomeAsync(
-                mutateOutcome,
-                current.SettingsNamespace!,
-                statusKeyOnSuccess: "plugin_detail.status.config_field_reset",
-                ct).ConfigureAwait(false);
+            return await HandleSettingsWriteOutcomeAsync
+                       (
+                        mutateOutcome,
+                        current.SettingsNamespace!,
+                        "plugin_detail.status.config_field_reset",
+                        ct
+                       ).ConfigureAwait(false);
         }
         finally
         {
@@ -372,8 +417,8 @@ public sealed class PluginDetailViewModel : IAsyncDisposable
     }
 
     /// <summary>
-    /// 全量重置当前插件配置为默认值：
-    /// 无密钥槽位时调用 <c>settings/replace(ns, {})</c>；存在任何密钥槽位时仅对非密钥覆盖项发批量 <c>unset</c>，绝不误删用户密钥。
+    ///     全量重置当前插件配置为默认值：
+    ///     无密钥槽位时调用 <c>settings/replace(ns, {})</c>；存在任何密钥槽位时仅对非密钥覆盖项发批量 <c>unset</c>，绝不误删用户密钥。
     /// </summary>
     public async Task<Outcome<Unit>> ResetAllFieldsAsync(CancellationToken ct = default)
     {
@@ -384,14 +429,17 @@ public sealed class PluginDetailViewModel : IAsyncDisposable
         try
         {
             var current = State;
-            if (!current.HasSettings || !current.SettingsWritable || string.IsNullOrWhiteSpace(current.SettingsNamespace))
+            if (!current.HasSettings || !current.SettingsWritable || string.IsNullOrWhiteSpace
+                    (current.SettingsNamespace))
             {
-                PublishState(s => s with
-                {
-                    FailureCode = DshFailureCode.Unsupported.ToString(),
-                    StatusKey = null,
-                    FeedbackDiagnostic = "settings.not_writable",
-                });
+                PublishState
+                    (s => s with
+                     {
+                         FailureCode = DshFailureCode.Unsupported.ToString(),
+                         StatusKey = null,
+                         FeedbackDiagnostic = "settings.not_writable"
+                     }
+                    );
                 return Outcome<Unit>.Fail(DshFailureCode.Unsupported, "settings.not_writable");
             }
 
@@ -403,56 +451,70 @@ public sealed class PluginDetailViewModel : IAsyncDisposable
                 var nonSecretOps = PluginSettingsSchemaParser.BuildResetNonSecretOps(current.ConfigFields);
                 if (nonSecretOps.Count == 0)
                 {
-                    PublishState(s => s with
-                    {
-                        IsSavingConfig = false,
-                        FailureCode = null,
-                        StatusKey = "plugin_detail.status.config_no_non_secret_overrides",
-                        FeedbackDiagnostic = null,
-                    });
+                    PublishState
+                        (s => s with
+                         {
+                             IsSavingConfig = false,
+                             FailureCode = null,
+                             StatusKey = "plugin_detail.status.config_no_non_secret_overrides",
+                             FeedbackDiagnostic = null
+                         }
+                        );
                     return Outcome<Unit>.Ok(Unit.Value);
                 }
 
-                PublishState(s => s with
-                {
-                    IsSavingConfig = true,
-                    FailureCode = null,
-                    StatusKey = null,
-                    FeedbackDiagnostic = null,
-                });
+                PublishState
+                    (s => s with
+                     {
+                         IsSavingConfig = true,
+                         FailureCode = null,
+                         StatusKey = null,
+                         FeedbackDiagnostic = null
+                     }
+                    );
 
-                var mutateOutcome = await _gateway.MutateSettingsAsync(
-                    current.SettingsNamespace!,
-                    nonSecretOps,
-                    expectedRevision: current.SettingsRevision,
-                    ct).ConfigureAwait(false);
+                var mutateOutcome = await _gateway.MutateSettingsAsync
+                                        (
+                                         current.SettingsNamespace!,
+                                         nonSecretOps,
+                                         current.SettingsRevision,
+                                         ct
+                                        ).ConfigureAwait(false);
 
-                return await HandleSettingsWriteOutcomeAsync(
-                    mutateOutcome,
-                    current.SettingsNamespace!,
-                    statusKeyOnSuccess: "plugin_detail.status.config_reset_preserving_secrets",
-                    ct).ConfigureAwait(false);
+                return await HandleSettingsWriteOutcomeAsync
+                           (
+                            mutateOutcome,
+                            current.SettingsNamespace!,
+                            "plugin_detail.status.config_reset_preserving_secrets",
+                            ct
+                           ).ConfigureAwait(false);
             }
 
-            PublishState(s => s with
-            {
-                IsSavingConfig = true,
-                FailureCode = null,
-                StatusKey = null,
-                FeedbackDiagnostic = null,
-            });
+            PublishState
+                (s => s with
+                 {
+                     IsSavingConfig = true,
+                     FailureCode = null,
+                     StatusKey = null,
+                     FeedbackDiagnostic = null
+                 }
+                );
 
-            var replaceOutcome = await _gateway.ReplaceSettingsAsync(
-                current.SettingsNamespace!,
-                PluginSettingsSchemaParser.CreateEmptyObjectElement(),
-                expectedRevision: current.SettingsRevision,
-                ct).ConfigureAwait(false);
+            var replaceOutcome = await _gateway.ReplaceSettingsAsync
+                                     (
+                                      current.SettingsNamespace!,
+                                      PluginSettingsSchemaParser.CreateEmptyObjectElement(),
+                                      current.SettingsRevision,
+                                      ct
+                                     ).ConfigureAwait(false);
 
-            return await HandleSettingsWriteOutcomeAsync(
-                replaceOutcome,
-                current.SettingsNamespace!,
-                statusKeyOnSuccess: "plugin_detail.status.config_reset_all",
-                ct).ConfigureAwait(false);
+            return await HandleSettingsWriteOutcomeAsync
+                       (
+                        replaceOutcome,
+                        current.SettingsNamespace!,
+                        "plugin_detail.status.config_reset_all",
+                        ct
+                       ).ConfigureAwait(false);
         }
         finally
         {
@@ -473,20 +535,24 @@ public sealed class PluginDetailViewModel : IAsyncDisposable
             var current = State;
             if (!current.CanToggle || string.IsNullOrWhiteSpace(current.EntryId))
             {
-                PublishState(s => s with
-                {
-                    FailureCode = DshFailureCode.InvalidState.ToString(),
-                    FeedbackDiagnostic = current.IsTrimmedByNativeMode
-                        ? "plugin.trimmed_by_native_mode"
-                        : "plugin.toggle_unavailable",
-                });
+                PublishState
+                    (s => s with
+                     {
+                         FailureCode = DshFailureCode.InvalidState.ToString(),
+                         FeedbackDiagnostic = current.IsTrimmedByNativeMode
+                                                  ? "plugin.trimmed_by_native_mode"
+                                                  : "plugin.toggle_unavailable"
+                     }
+                    );
                 return Outcome<PluginMutationResult>.Fail(DshFailureCode.InvalidState, "plugin.toggle_unavailable");
             }
 
-            PublishState(s => s with { IsMutating = true, FailureCode = null, StatusKey = null, FeedbackDiagnostic = null });
+            PublishState
+                (s => s with { IsMutating = true, FailureCode = null, StatusKey = null, FeedbackDiagnostic = null });
             var res = await _inventoryService
-                .SetPluginEnabledAsync(current.EntryId, current.ModuleName ?? current.PackageName, enabled, ct)
-                .ConfigureAwait(false);
+                           .SetPluginEnabledAsync
+                                (current.EntryId, current.ModuleName ?? current.PackageName, enabled, ct)
+                           .ConfigureAwait(false);
 
             if (!res.IsOk)
             {
@@ -494,13 +560,15 @@ public sealed class PluginDetailViewModel : IAsyncDisposable
                 return res;
             }
 
-            PublishState(s => s with
-            {
-                IsMutating = false,
-                Enabled = enabled,
-                RequiresDshRestart = _inventoryService.RequiresDshRestart,
-                StatusKey = enabled ? "plugins.status.enabled" : "plugins.status.disabled",
-            });
+            PublishState
+                (s => s with
+                 {
+                     IsMutating = false,
+                     Enabled = enabled,
+                     RequiresDshRestart = _inventoryService.RequiresDshRestart,
+                     StatusKey = enabled ? "plugins.status.enabled" : "plugins.status.disabled"
+                 }
+                );
             return res;
         }
         finally
@@ -521,10 +589,11 @@ public sealed class PluginDetailViewModel : IAsyncDisposable
         {
             var current = State;
             var effectiveSpec = !string.IsNullOrWhiteSpace(spec)
-                ? spec.Trim()
-                : current.RecommendedInstallSpec ?? current.PackageName;
+                                    ? spec.Trim()
+                                    : current.RecommendedInstallSpec ?? current.PackageName;
 
-            PublishState(s => s with { IsMutating = true, FailureCode = null, StatusKey = null, FeedbackDiagnostic = null });
+            PublishState
+                (s => s with { IsMutating = true, FailureCode = null, StatusKey = null, FeedbackDiagnostic = null });
             var res = await _inventoryService.InstallPluginAsync(effectiveSpec, ct).ConfigureAwait(false);
             if (!res.IsOk)
             {
@@ -554,15 +623,18 @@ public sealed class PluginDetailViewModel : IAsyncDisposable
             var current = State;
             if (!current.CanUninstall || string.IsNullOrWhiteSpace(current.PackageName))
             {
-                PublishState(s => s with
-                {
-                    FailureCode = DshFailureCode.InvalidState.ToString(),
-                    FeedbackDiagnostic = "plugin.uninstall_unavailable",
-                });
+                PublishState
+                    (s => s with
+                     {
+                         FailureCode = DshFailureCode.InvalidState.ToString(),
+                         FeedbackDiagnostic = "plugin.uninstall_unavailable"
+                     }
+                    );
                 return Outcome<PluginMutationResult>.Fail(DshFailureCode.InvalidState, "plugin.uninstall_unavailable");
             }
 
-            PublishState(s => s with { IsMutating = true, FailureCode = null, StatusKey = null, FeedbackDiagnostic = null });
+            PublishState
+                (s => s with { IsMutating = true, FailureCode = null, StatusKey = null, FeedbackDiagnostic = null });
             var res = await _inventoryService.UninstallPluginAsync(current.PackageName, ct).ConfigureAwait(false);
             if (!res.IsOk)
             {
@@ -581,8 +653,8 @@ public sealed class PluginDetailViewModel : IAsyncDisposable
     }
 
     /// <summary>
-    /// 将当前详情页插件升级到已确认的最新版本：前置校验 <see cref="PluginDetailUiState.CanUpgrade"/> 与精确安装规格，
-    /// 调用受控升级；成功后刷新详情并保留“需要重启 DSH 生效”提示。
+    ///     将当前详情页插件升级到已确认的最新版本：前置校验 <see cref="PluginDetailUiState.CanUpgrade" /> 与精确安装规格，
+    ///     调用受控升级；成功后刷新详情并保留“需要重启 DSH 生效”提示。
     /// </summary>
     public async Task<Outcome<PluginMutationResult>> UpgradeAsync(CancellationToken ct = default)
     {
@@ -598,18 +670,21 @@ public sealed class PluginDetailViewModel : IAsyncDisposable
                 string.IsNullOrWhiteSpace(current.LatestCatalogVersion) ||
                 !PluginPackageValidator.IsValidInstallSpec($"{current.PackageName}@{current.LatestCatalogVersion}"))
             {
-                PublishState(s => s with
-                {
-                    FailureCode = DshFailureCode.InvalidState.ToString(),
-                    FeedbackDiagnostic = "plugin.upgrade_unavailable",
-                });
+                PublishState
+                    (s => s with
+                     {
+                         FailureCode = DshFailureCode.InvalidState.ToString(),
+                         FeedbackDiagnostic = "plugin.upgrade_unavailable"
+                     }
+                    );
                 return Outcome<PluginMutationResult>.Fail(DshFailureCode.InvalidState, "plugin.upgrade_unavailable");
             }
 
-            PublishState(s => s with { IsMutating = true, FailureCode = null, StatusKey = null, FeedbackDiagnostic = null });
+            PublishState
+                (s => s with { IsMutating = true, FailureCode = null, StatusKey = null, FeedbackDiagnostic = null });
             var res = await _inventoryService
-                .UpgradePluginAsync(current.PackageName, current.LatestCatalogVersion, ct)
-                .ConfigureAwait(false);
+                           .UpgradePluginAsync(current.PackageName, current.LatestCatalogVersion, ct)
+                           .ConfigureAwait(false);
             if (!res.IsOk)
             {
                 PublishMutationFailure(res.Error!);
@@ -635,18 +710,21 @@ public sealed class PluginDetailViewModel : IAsyncDisposable
         await _opGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            PublishState(s => s with { IsRestarting = true, FailureCode = null, StatusKey = null, FeedbackDiagnostic = null });
+            PublishState
+                (s => s with { IsRestarting = true, FailureCode = null, StatusKey = null, FeedbackDiagnostic = null });
             var res = await _inventoryService.RestartDshHostAsync(ct).ConfigureAwait(false);
             if (!res.IsOk)
             {
                 var failure = res.Error!;
-                PublishState(s => s with
-                {
-                    IsRestarting = false,
-                    RequiresDshRestart = _inventoryService.RequiresDshRestart,
-                    FailureCode = failure.Code.ToString(),
-                    FeedbackDiagnostic = failure.DiagnosticKey,
-                });
+                PublishState
+                    (s => s with
+                     {
+                         IsRestarting = false,
+                         RequiresDshRestart = _inventoryService.RequiresDshRestart,
+                         FailureCode = failure.Code.ToString(),
+                         FeedbackDiagnostic = failure.DiagnosticKey
+                     }
+                    );
                 return res;
             }
 
@@ -663,40 +741,36 @@ public sealed class PluginDetailViewModel : IAsyncDisposable
     private async Task ReloadCurrentCoreAsync(string? statusKeyOnSuccess, CancellationToken ct)
     {
         if (_sourceMode == DetailSourceMode.Installed && !string.IsNullOrEmpty(_loadedTarget))
-        {
             await LoadInstalledCoreAsync(_loadedTarget, _loadedLanguage, statusKeyOnSuccess, ct).ConfigureAwait(false);
-        }
         else if (_sourceMode == DetailSourceMode.Catalog && !string.IsNullOrEmpty(_loadedTarget))
-        {
             await LoadCatalogCoreAsync(_loadedTarget, _loadedLanguage, statusKeyOnSuccess, ct).ConfigureAwait(false);
-        }
         else
-        {
-            PublishState(s => s with
-            {
-                IsMutating = false,
-                IsRestarting = false,
-                RequiresDshRestart = _inventoryService.RequiresDshRestart,
-                IsFullWebUiCompatEnabled = _inventoryService.IsFullWebUiCompatEnabled,
-                StatusKey = statusKeyOnSuccess,
-            });
-        }
+            PublishState
+                (s => s with
+                 {
+                     IsMutating = false,
+                     IsRestarting = false,
+                     RequiresDshRestart = _inventoryService.RequiresDshRestart,
+                     IsFullWebUiCompatEnabled = _inventoryService.IsFullWebUiCompatEnabled,
+                     StatusKey = statusKeyOnSuccess
+                 }
+                );
     }
 
-    private async Task LoadInstalledCoreAsync(
+    private async Task LoadInstalledCoreAsync
+    (
         string target,
         string language,
         string? statusKeyOnSuccess,
-        CancellationToken ct)
+        CancellationToken ct
+    )
     {
         PluginEntryView? matchedEntry = null;
         // A0：把“进页面到首屏”的每一段等待写成一行 perf 日志，供真机定位瓶颈。
         var timing = new StageTimer("plugin_detail", _note);
-        var invOutcome = await _inventoryService.LoadInventoryAsync(includeCliPackages: true, ct).ConfigureAwait(false);
+        var invOutcome = await _inventoryService.LoadInventoryAsync(true, ct).ConfigureAwait(false);
         if (invOutcome.IsOk && invOutcome.Value is not null)
-        {
             matchedEntry = FindMatchingEntry(invOutcome.Value.Entries, target);
-        }
         timing.Mark("inventory");
 
         if (matchedEntry is null)
@@ -709,33 +783,35 @@ public sealed class PluginDetailViewModel : IAsyncDisposable
                 return;
             }
 
-            PublishState(s => s with
-            {
-                IsLoading = false,
-                IsMutating = false,
-                IsRestarting = false,
-                IsInstalled = false,
-                RequiresDshRestart = _inventoryService.RequiresDshRestart,
-                IsFullWebUiCompatEnabled = _inventoryService.IsFullWebUiCompatEnabled,
-                FailureCode = invOutcome.IsOk
-                    ? DshFailureCode.InvalidState.ToString()
-                    : invOutcome.Error!.Code.ToString(),
-                FeedbackDiagnostic = invOutcome.IsOk
-                    ? "plugin_detail.not_found"
-                    : invOutcome.Error!.DiagnosticKey,
-                StatusKey = statusKeyOnSuccess,
-            });
+            PublishState
+                (s => s with
+                 {
+                     IsLoading = false,
+                     IsMutating = false,
+                     IsRestarting = false,
+                     IsInstalled = false,
+                     RequiresDshRestart = _inventoryService.RequiresDshRestart,
+                     IsFullWebUiCompatEnabled = _inventoryService.IsFullWebUiCompatEnabled,
+                     FailureCode = invOutcome.IsOk
+                                       ? DshFailureCode.InvalidState.ToString()
+                                       : invOutcome.Error!.Code.ToString(),
+                     FeedbackDiagnostic = invOutcome.IsOk
+                                              ? "plugin_detail.not_found"
+                                              : invOutcome.Error!.DiagnosticKey,
+                     StatusKey = statusKeyOnSuccess
+                 }
+                );
             return;
         }
 
         var packageName = !string.IsNullOrWhiteSpace(matchedEntry.PackageName)
-            ? matchedEntry.PackageName
-            : PluginPackageValidator.ExtractPackageName(matchedEntry.ModuleName);
+                              ? matchedEntry.PackageName
+                              : PluginPackageValidator.ExtractPackageName(matchedEntry.ModuleName);
         var formatted = PluginDisplayFormatter.Format(matchedEntry);
         var title = !string.IsNullOrWhiteSpace(matchedEntry.DisplayName) &&
                     !string.Equals(matchedEntry.DisplayName, matchedEntry.ModuleName, StringComparison.Ordinal)
-            ? matchedEntry.DisplayName
-            : formatted.ShortTitle;
+                        ? matchedEntry.DisplayName
+                        : formatted.ShortTitle;
         var description = matchedEntry.Description ?? formatted.Description;
         var author = matchedEntry.Author;
         var license = matchedEntry.License;
@@ -745,9 +821,9 @@ public sealed class PluginDetailViewModel : IAsyncDisposable
         var hasCustomWebUi = matchedEntry.HasCustomWebUi;
         var version = matchedEntry.Version;
         string? latestCatalogVersion = null;
-        string? npmUrl = PluginPackageValidator.IsValidPackageName(packageName)
-            ? $"https://www.npmjs.com/package/{packageName}"
-            : null;
+        var npmUrl = PluginPackageValidator.IsValidPackageName(packageName)
+                         ? $"https://www.npmjs.com/package/{packageName}"
+                         : null;
         IReadOnlyList<string> keywords = [];
         IReadOnlyList<string> availableVersions = [];
 
@@ -759,19 +835,22 @@ public sealed class PluginDetailViewModel : IAsyncDisposable
         // 再补 bundle 文档与 npm 元数据；用户不再盯着整页 spinner 等网络。
         if (PluginPackageValidator.IsValidPackageName(packageName))
         {
-            var localOutcome = await _operations.ReadLocalPackageDetailAsync(packageName, language, ct).ConfigureAwait(false);
+            var localOutcome = await _operations.ReadLocalPackageDetailAsync(packageName, language, ct).ConfigureAwait
+                                   (false);
             if (localOutcome.IsOk && localOutcome.Value is { } localDetail)
             {
                 if (!string.IsNullOrWhiteSpace(localDetail.Markdown))
                 {
                     markdown = localDetail.Markdown;
-                    docOrigin = string.IsNullOrWhiteSpace(localDetail.DocumentOrigin) ? "local-readme" : $"local-{localDetail.DocumentOrigin}";
+                    docOrigin = string.IsNullOrWhiteSpace
+                                    (localDetail.DocumentOrigin)
+                                    ? "local-readme"
+                                    : $"local-{localDetail.DocumentOrigin}";
                     docPath = localDetail.DocumentPath;
                 }
+
                 if (string.IsNullOrWhiteSpace(description) && !string.IsNullOrWhiteSpace(localDetail.Description))
-                {
                     description = SecretRedactor.RedactAndTruncate(localDetail.Description!, 240);
-                }
                 version ??= localDetail.Version;
                 author ??= localDetail.Author;
                 license ??= localDetail.License;
@@ -781,49 +860,53 @@ public sealed class PluginDetailViewModel : IAsyncDisposable
                 hasCustomWebUi = hasCustomWebUi || localDetail.HasCustomWebUi;
             }
         }
+
         timing.Mark("local");
 
         // 首屏：标题/版本/描述/文档已可用即发布，后续阶段只增量补齐。
-        PublishState(s => s with
-        {
-            IsLoading = false,
-            IsPartial = true,
-            IsInstalled = true,
-            Title = title,
-            PackageName = packageName,
-            EntryId = matchedEntry.EntryId,
-            ModuleName = matchedEntry.ModuleName,
-            Version = version,
-            Description = description,
-            MarkdownDocument = markdown,
-            DocumentOrigin = docOrigin,
-            DocumentPath = docPath,
-            Enabled = matchedEntry.Enabled,
-            FiberPhase = matchedEntry.FiberPhase,
-            DiagnosticSummary = matchedEntry.DiagnosticSummary,
-            HasCustomWebUi = hasCustomWebUi,
-            HasBundleManifest = hasBundleManifest,
-            IsTrimmedByNativeMode = matchedEntry.IsTrimmedByNativeMode,
-            IsProtected = matchedEntry.IsProtected,
-            CanToggle = matchedEntry.CanToggle,
-            CanUninstall = matchedEntry.CanUninstall,
-            Availability = matchedEntry.Availability,
-            Author = author,
-            License = license,
-            HomepageUrl = homepageUrl,
-            RepositoryUrl = repositoryUrl,
-            NpmUrl = npmUrl,
-            IsFullWebUiCompatEnabled = _inventoryService.IsFullWebUiCompatEnabled,
-            RequiresDshRestart = _inventoryService.RequiresDshRestart,
-            FailureCode = null,
-            FeedbackDiagnostic = null,
-        });
+        PublishState
+            (s => s with
+             {
+                 IsLoading = false,
+                 IsPartial = true,
+                 IsInstalled = true,
+                 Title = title,
+                 PackageName = packageName,
+                 EntryId = matchedEntry.EntryId,
+                 ModuleName = matchedEntry.ModuleName,
+                 Version = version,
+                 Description = description,
+                 MarkdownDocument = markdown,
+                 DocumentOrigin = docOrigin,
+                 DocumentPath = docPath,
+                 Enabled = matchedEntry.Enabled,
+                 FiberPhase = matchedEntry.FiberPhase,
+                 DiagnosticSummary = matchedEntry.DiagnosticSummary,
+                 HasCustomWebUi = hasCustomWebUi,
+                 HasBundleManifest = hasBundleManifest,
+                 IsTrimmedByNativeMode = matchedEntry.IsTrimmedByNativeMode,
+                 IsProtected = matchedEntry.IsProtected,
+                 CanToggle = matchedEntry.CanToggle,
+                 CanUninstall = matchedEntry.CanUninstall,
+                 Availability = matchedEntry.Availability,
+                 Author = author,
+                 License = license,
+                 HomepageUrl = homepageUrl,
+                 RepositoryUrl = repositoryUrl,
+                 NpmUrl = npmUrl,
+                 IsFullWebUiCompatEnabled = _inventoryService.IsFullWebUiCompatEnabled,
+                 RequiresDshRestart = _inventoryService.RequiresDshRestart,
+                 FailureCode = null,
+                 FeedbackDiagnostic = null
+             }
+            );
         timing.Mark("partial");
 
         // A3：bundle 名称优先复用清单结果，避免第二次 pluginManager/listBundles。
         var bundleName = !string.IsNullOrWhiteSpace(matchedEntry.BundleName)
-            ? matchedEntry.BundleName
-            : await ResolveMatchingBundleNameAsync(matchedEntry, packageName, ct).ConfigureAwait(false);
+                             ? matchedEntry.BundleName
+                             : await ResolveMatchingBundleNameAsync(matchedEntry, packageName, ct).ConfigureAwait
+                                   (false);
         if (!string.IsNullOrWhiteSpace(bundleName))
         {
             var detailOutcome = await _gateway.ReadBundleDetailAsync(bundleName!, language, ct).ConfigureAwait(false);
@@ -832,8 +915,8 @@ public sealed class PluginDetailViewModel : IAsyncDisposable
             {
                 markdown = bundleDetail.Markdown;
                 docOrigin = string.Equals(bundleDetail.Origin, "locale", StringComparison.OrdinalIgnoreCase)
-                    ? "bundle-locale"
-                    : "bundle-readme";
+                                ? "bundle-locale"
+                                : "bundle-readme";
                 docPath = bundleDetail.Path;
             }
         }
@@ -856,10 +939,9 @@ public sealed class PluginDetailViewModel : IAsyncDisposable
                     docOrigin = "npm-readme";
                     docPath = "README.md";
                 }
+
                 if (string.IsNullOrWhiteSpace(description) && !string.IsNullOrWhiteSpace(catalogDetail.Description))
-                {
                     description = catalogDetail.Description;
-                }
                 latestCatalogVersion = catalogDetail.LatestVersion;
                 author ??= catalogDetail.Author;
                 license ??= catalogDetail.License;
@@ -880,86 +962,86 @@ public sealed class PluginDetailViewModel : IAsyncDisposable
         var availability = matchedEntry.Availability;
         var hasUpdate = PluginVersionComparer.IsUpdateAvailable(version, latestCatalogVersion);
         var upgradeTargetSpec = string.IsNullOrWhiteSpace(latestCatalogVersion)
-            ? null
-            : $"{packageName}@{latestCatalogVersion}";
+                                    ? null
+                                    : $"{packageName}@{latestCatalogVersion}";
         var canUpgrade = hasUpdate
-            && matchedEntry.IsInstalledInProfile
-            && !matchedEntry.IsProtected
-            && !string.Equals(availability, "installation", StringComparison.OrdinalIgnoreCase)
-            && upgradeTargetSpec is not null
-            && PluginPackageValidator.IsValidInstallSpec(upgradeTargetSpec);
+                      && matchedEntry.IsInstalledInProfile
+                      && !matchedEntry.IsProtected
+                      && !string.Equals(availability, "installation", StringComparison.OrdinalIgnoreCase)
+                      && upgradeTargetSpec is not null
+                      && PluginPackageValidator.IsValidInstallSpec(upgradeTargetSpec);
 
-        PublishState(_ => new PluginDetailUiState(
-            IsLoading: false,
-            IsSavingConfig: false,
-            IsMutating: false,
-            IsRestarting: false,
-            IsInstalled: true,
-            IsFullWebUiCompatEnabled: _inventoryService.IsFullWebUiCompatEnabled,
-            RequiresDshRestart: _inventoryService.RequiresDshRestart,
-            Title: title,
-            PackageName: packageName,
-            EntryId: matchedEntry.EntryId,
-            ModuleName: matchedEntry.ModuleName,
-            Version: version,
-            LatestCatalogVersion: latestCatalogVersion,
-            Description: description,
-            MarkdownDocument: markdown,
-            DocumentOrigin: docOrigin,
-            DocumentPath: docPath,
-            Enabled: matchedEntry.Enabled,
-            FiberPhase: matchedEntry.FiberPhase,
-            DiagnosticSummary: matchedEntry.DiagnosticSummary,
-            HasCustomWebUi: hasCustomWebUi,
-            HasBundleManifest: hasBundleManifest,
-            IsTrimmedByNativeMode: matchedEntry.IsTrimmedByNativeMode,
-            IsProtected: matchedEntry.IsProtected,
-            CanToggle: matchedEntry.CanToggle,
-            CanUninstall: matchedEntry.CanUninstall,
-            CanInstall: false,
-            HasUpdate: hasUpdate,
-            CanUpgrade: canUpgrade,
-            Availability: availability,
-            RecommendedInstallSpec: PluginPackageValidator.BuildRecommendedInstallSpec(packageName, latestCatalogVersion ?? version),
-            Author: author,
-            License: license,
-            HomepageUrl: homepageUrl,
-            RepositoryUrl: repositoryUrl,
-            NpmUrl: npmUrl,
-            HasSettings: settingsInfo.HasSettings,
-            SettingsWritable: settingsInfo.Writable,
-            SettingsNamespace: settingsInfo.Namespace,
-            SettingsRevision: settingsInfo.Revision,
-            FailureCode: null,
-            StatusKey: statusKeyOnSuccess,
-            FeedbackDiagnostic: null)
-        {
-            Keywords = keywords,
-            AvailableVersions = availableVersions,
-            ConfigFields = settingsInfo.Fields,
-            SecretSlots = settingsInfo.Secrets,
-        });
+        PublishState
+            (_ => new PluginDetailUiState
+                 (
+                  false,
+                  false,
+                  false,
+                  false,
+                  true,
+                  _inventoryService.IsFullWebUiCompatEnabled,
+                  _inventoryService.RequiresDshRestart,
+                  title,
+                  packageName,
+                  matchedEntry.EntryId,
+                  matchedEntry.ModuleName,
+                  version,
+                  latestCatalogVersion,
+                  description,
+                  markdown,
+                  docOrigin,
+                  docPath,
+                  matchedEntry.Enabled,
+                  matchedEntry.FiberPhase,
+                  matchedEntry.DiagnosticSummary,
+                  hasCustomWebUi,
+                  hasBundleManifest,
+                  matchedEntry.IsTrimmedByNativeMode,
+                  matchedEntry.IsProtected,
+                  matchedEntry.CanToggle,
+                  matchedEntry.CanUninstall,
+                  HasUpdate: hasUpdate,
+                  CanUpgrade: canUpgrade,
+                  Availability: availability,
+                  RecommendedInstallSpec: PluginPackageValidator.BuildRecommendedInstallSpec
+                      (packageName, latestCatalogVersion ?? version),
+                  Author: author,
+                  License: license,
+                  HomepageUrl: homepageUrl,
+                  RepositoryUrl: repositoryUrl,
+                  NpmUrl: npmUrl,
+                  HasSettings: settingsInfo.HasSettings,
+                  SettingsWritable: settingsInfo.Writable,
+                  SettingsNamespace: settingsInfo.Namespace,
+                  SettingsRevision: settingsInfo.Revision,
+                  FailureCode: null,
+                  StatusKey: statusKeyOnSuccess,
+                  FeedbackDiagnostic: null
+                 )
+                 {
+                     Keywords = keywords,
+                     AvailableVersions = availableVersions,
+                     ConfigFields = settingsInfo.Fields,
+                     SecretSlots = settingsInfo.Secrets
+                 }
+            );
     }
 
     /// <summary>
-    /// npm 元数据的统一读取路径：成功详情与超时负缓存都先查本地；
-    /// 只有真正超时才写短 TTL 负缓存，用户/调用方取消不写，其它失败如实返回且不缓存。
+    ///     npm 元数据的统一读取路径：成功详情与超时负缓存都先查本地；
+    ///     只有真正超时才写短 TTL 负缓存，用户/调用方取消不写，其它失败如实返回且不缓存。
     /// </summary>
-    private async Task<Outcome<PluginCatalogDetailView>> GetCatalogDetailAsync(
+    private async Task<Outcome<PluginCatalogDetailView>> GetCatalogDetailAsync
+    (
         string packageName,
-        CancellationToken ct)
+        CancellationToken ct
+    )
     {
         var cached = _catalogCache.TryGet(packageName);
-        if (cached is not null)
-        {
-            return Outcome<PluginCatalogDetailView>.Ok(cached);
-        }
+        if (cached is not null) return Outcome<PluginCatalogDetailView>.Ok(cached);
 
         var cachedFailure = _catalogCache.TryGetFailure(packageName);
-        if (cachedFailure is not null)
-        {
-            return Outcome<PluginCatalogDetailView>.Fail(cachedFailure);
-        }
+        if (cachedFailure is not null) return Outcome<PluginCatalogDetailView>.Fail(cachedFailure);
 
         Outcome<PluginCatalogDetailView> outcome;
         try
@@ -974,28 +1056,28 @@ public sealed class PluginDetailViewModel : IAsyncDisposable
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             // 远端元数据只是增强信息：未预期异常收敛为稳定失败，不阻断本地详情；取消原样抛出。
-            return Outcome<PluginCatalogDetailView>.Fail(
-                DshFailureCode.Unavailable,
-                "plugins.catalog_detail_unavailable");
+            return Outcome<PluginCatalogDetailView>.Fail
+                (
+                 DshFailureCode.Unavailable,
+                 "plugins.catalog_detail_unavailable"
+                );
         }
 
         if (outcome is { IsOk: true, Value: { } freshCatalog })
-        {
             _catalogCache.Set(packageName, freshCatalog);
-        }
         else if (outcome.Error is { Code: DshFailureCode.Timeout } timeout && !ct.IsCancellationRequested)
-        {
             _catalogCache.SetFailure(packageName, timeout);
-        }
 
         return outcome;
     }
 
-    private async Task LoadCatalogCoreAsync(
+    private async Task LoadCatalogCoreAsync
+    (
         string packageName,
         string language,
         string? statusKeyOnSuccess,
-        CancellationToken ct)
+        CancellationToken ct
+    )
     {
         var timing = new StageTimer("plugin_detail.catalog", _note);
         var detailOutcome = await GetCatalogDetailAsync(packageName, ct).ConfigureAwait(false);
@@ -1004,19 +1086,21 @@ public sealed class PluginDetailViewModel : IAsyncDisposable
         {
             var failure = detailOutcome.Error!;
             var redactedDiag = string.IsNullOrWhiteSpace(failure.DiagnosticKey)
-                ? null
-                : SecretRedactor.RedactAndTruncate(failure.DiagnosticKey!, 240);
-            PublishState(s => s with
-            {
-                IsLoading = false,
-                IsMutating = false,
-                IsRestarting = false,
-                RequiresDshRestart = _inventoryService.RequiresDshRestart,
-                IsFullWebUiCompatEnabled = _inventoryService.IsFullWebUiCompatEnabled,
-                FailureCode = failure.Code.ToString(),
-                FeedbackDiagnostic = redactedDiag,
-                StatusKey = null,
-            });
+                                   ? null
+                                   : SecretRedactor.RedactAndTruncate(failure.DiagnosticKey!, 240);
+            PublishState
+                (s => s with
+                 {
+                     IsLoading = false,
+                     IsMutating = false,
+                     IsRestarting = false,
+                     RequiresDshRestart = _inventoryService.RequiresDshRestart,
+                     IsFullWebUiCompatEnabled = _inventoryService.IsFullWebUiCompatEnabled,
+                     FailureCode = failure.Code.ToString(),
+                     FeedbackDiagnostic = redactedDiag,
+                     StatusKey = null
+                 }
+                );
             return;
         }
 
@@ -1024,118 +1108,129 @@ public sealed class PluginDetailViewModel : IAsyncDisposable
 
         // 融合本机已安装状态与官方配置区块（清单不可用时安静跳过，不阻断远端详情展示）
         PluginEntryView? localEntry = null;
-        var invOutcome = await _inventoryService.LoadInventoryAsync(includeCliPackages: true, ct).ConfigureAwait(false);
+        var invOutcome = await _inventoryService.LoadInventoryAsync(true, ct).ConfigureAwait(false);
         if (invOutcome.IsOk && invOutcome.Value is not null)
-        {
             localEntry = FindMatchingEntry(invOutcome.Value.Entries, detail.PackageName);
-        }
         timing.Mark("inventory");
 
         var settingsInfo = localEntry is not null
-            ? await TryLoadSettingsForEntryAsync(localEntry, language, ct).ConfigureAwait(false)
-            : LoadedSettingsInfo.Empty;
+                               ? await TryLoadSettingsForEntryAsync(localEntry, language, ct).ConfigureAwait(false)
+                               : LoadedSettingsInfo.Empty;
         timing.Mark("settings");
 
-        var shortTitle = PluginDisplayFormatter.FormatCatalog(new PluginCatalogEntryView(
-            PackageName: detail.PackageName,
-            Version: detail.LatestVersion,
-            Description: detail.Description,
-            Keywords: detail.Keywords,
-            Publisher: detail.Author,
-            PublishedAtUnixMs: null,
-            NpmUrl: detail.NpmUrl,
-            IsOfficialScope: detail.IsOfficialScope,
-            IsInstalled: localEntry is not null,
-            InstalledVersion: localEntry?.Version,
-            RecommendedInstallSpec: detail.RecommendedInstallSpec)).ShortTitle;
+        var shortTitle = PluginDisplayFormatter.FormatCatalog
+            (
+             new PluginCatalogEntryView
+                 (
+                  detail.PackageName,
+                  detail.LatestVersion,
+                  detail.Description,
+                  detail.Keywords,
+                  detail.Author,
+                  null,
+                  detail.NpmUrl,
+                  detail.IsOfficialScope,
+                  localEntry is not null,
+                  localEntry?.Version,
+                  detail.RecommendedInstallSpec
+                 )
+            ).ShortTitle;
 
         var isInstalled = localEntry is not null;
         var canInstall = !isInstalled && PluginPackageValidator.IsValidInstallSpec(detail.RecommendedInstallSpec);
         var availability = localEntry?.Availability ?? (isInstalled ? "profile" : null);
         var hasUpdate = isInstalled &&
-            PluginVersionComparer.IsUpdateAvailable(localEntry?.Version, detail.LatestVersion);
+                        PluginVersionComparer.IsUpdateAvailable(localEntry?.Version, detail.LatestVersion);
         var canUpgrade = hasUpdate
-            && localEntry is not null
-            && localEntry.IsInstalledInProfile
-            && !localEntry.IsProtected
-            && !string.Equals(availability, "installation", StringComparison.OrdinalIgnoreCase)
-            && PluginPackageValidator.IsValidInstallSpec($"{detail.PackageName}@{detail.LatestVersion}");
+                      && localEntry is not null
+                      && localEntry.IsInstalledInProfile
+                      && !localEntry.IsProtected
+                      && !string.Equals(availability, "installation", StringComparison.OrdinalIgnoreCase)
+                      && PluginPackageValidator.IsValidInstallSpec($"{detail.PackageName}@{detail.LatestVersion}");
 
-        PublishState(_ => new PluginDetailUiState(
-            IsLoading: false,
-            IsSavingConfig: false,
-            IsMutating: false,
-            IsRestarting: false,
-            IsInstalled: isInstalled,
-            IsFullWebUiCompatEnabled: _inventoryService.IsFullWebUiCompatEnabled,
-            RequiresDshRestart: _inventoryService.RequiresDshRestart,
-            Title: shortTitle,
-            PackageName: detail.PackageName,
-            EntryId: localEntry?.EntryId,
-            ModuleName: localEntry?.ModuleName ?? detail.PackageName,
-            Version: localEntry?.Version ?? detail.LatestVersion,
-            LatestCatalogVersion: detail.LatestVersion,
-            Description: !string.IsNullOrWhiteSpace(detail.Description) ? detail.Description : localEntry?.Description,
-            MarkdownDocument: detail.ReadmeMarkdown,
-            DocumentOrigin: string.IsNullOrWhiteSpace(detail.ReadmeMarkdown) ? null : "npm-readme",
-            DocumentPath: string.IsNullOrWhiteSpace(detail.ReadmeMarkdown) ? null : "README.md",
-            Enabled: localEntry?.Enabled ?? false,
-            FiberPhase: localEntry?.FiberPhase,
-            DiagnosticSummary: localEntry?.DiagnosticSummary,
-            HasCustomWebUi: detail.HasCustomWebUi || (localEntry?.HasCustomWebUi ?? false),
-            HasBundleManifest: detail.HasBundleManifest || (localEntry?.HasBundleManifest ?? false),
-            IsTrimmedByNativeMode: localEntry?.IsTrimmedByNativeMode ?? false,
-            IsProtected: localEntry?.IsProtected ?? PluginPackageValidator.IsProtectedPackage(detail.PackageName),
-            CanToggle: localEntry?.CanToggle ?? false,
-            CanUninstall: localEntry?.CanUninstall ?? false,
-            CanInstall: canInstall,
-            HasUpdate: hasUpdate,
-            CanUpgrade: canUpgrade,
-            Availability: availability,
-            RecommendedInstallSpec: detail.RecommendedInstallSpec,
-            Author: detail.Author ?? localEntry?.Author,
-            License: detail.License ?? localEntry?.License,
-            HomepageUrl: detail.HomepageUrl ?? localEntry?.HomepageUrl,
-            RepositoryUrl: detail.RepositoryUrl ?? localEntry?.RepositoryUrl,
-            NpmUrl: detail.NpmUrl,
-            HasSettings: settingsInfo.HasSettings,
-            SettingsWritable: settingsInfo.Writable,
-            SettingsNamespace: settingsInfo.Namespace,
-            SettingsRevision: settingsInfo.Revision,
-            FailureCode: null,
-            StatusKey: statusKeyOnSuccess,
-            FeedbackDiagnostic: null)
-        {
-            Keywords = detail.Keywords,
-            AvailableVersions = detail.AvailableVersions,
-            ConfigFields = settingsInfo.Fields,
-            SecretSlots = settingsInfo.Secrets,
-        });
+        PublishState
+            (_ => new PluginDetailUiState
+                 (
+                  false,
+                  false,
+                  false,
+                  false,
+                  isInstalled,
+                  _inventoryService.IsFullWebUiCompatEnabled,
+                  _inventoryService.RequiresDshRestart,
+                  shortTitle,
+                  detail.PackageName,
+                  localEntry?.EntryId,
+                  localEntry?.ModuleName ?? detail.PackageName,
+                  localEntry?.Version ?? detail.LatestVersion,
+                  detail.LatestVersion,
+                  !string.IsNullOrWhiteSpace(detail.Description) ? detail.Description : localEntry?.Description,
+                  detail.ReadmeMarkdown,
+                  string.IsNullOrWhiteSpace(detail.ReadmeMarkdown) ? null : "npm-readme",
+                  string.IsNullOrWhiteSpace(detail.ReadmeMarkdown) ? null : "README.md",
+                  localEntry?.Enabled ?? false,
+                  localEntry?.FiberPhase,
+                  localEntry?.DiagnosticSummary,
+                  detail.HasCustomWebUi || (localEntry?.HasCustomWebUi ?? false),
+                  detail.HasBundleManifest || (localEntry?.HasBundleManifest ?? false),
+                  localEntry?.IsTrimmedByNativeMode ?? false,
+                  localEntry?.IsProtected ?? PluginPackageValidator.IsProtectedPackage(detail.PackageName),
+                  localEntry?.CanToggle ?? false,
+                  localEntry?.CanUninstall ?? false,
+                  canInstall,
+                  HasUpdate: hasUpdate,
+                  CanUpgrade: canUpgrade,
+                  Availability: availability,
+                  RecommendedInstallSpec: detail.RecommendedInstallSpec,
+                  Author: detail.Author ?? localEntry?.Author,
+                  License: detail.License ?? localEntry?.License,
+                  HomepageUrl: detail.HomepageUrl ?? localEntry?.HomepageUrl,
+                  RepositoryUrl: detail.RepositoryUrl ?? localEntry?.RepositoryUrl,
+                  NpmUrl: detail.NpmUrl,
+                  HasSettings: settingsInfo.HasSettings,
+                  SettingsWritable: settingsInfo.Writable,
+                  SettingsNamespace: settingsInfo.Namespace,
+                  SettingsRevision: settingsInfo.Revision,
+                  FailureCode: null,
+                  StatusKey: statusKeyOnSuccess,
+                  FeedbackDiagnostic: null
+                 )
+                 {
+                     Keywords = detail.Keywords,
+                     AvailableVersions = detail.AvailableVersions,
+                     ConfigFields = settingsInfo.Fields,
+                     SecretSlots = settingsInfo.Secrets
+                 }
+            );
     }
 
-    private async Task<Outcome<Unit>> HandleSettingsWriteOutcomeAsync(
+    private async Task<Outcome<Unit>> HandleSettingsWriteOutcomeAsync
+    (
         Outcome<SettingsNamespaceView> writeOutcome,
         string ns,
         string statusKeyOnSuccess,
-        CancellationToken ct)
+        CancellationToken ct
+    )
     {
         if (writeOutcome.IsOk && writeOutcome.Value is { } updatedView)
         {
             var currentWritable = State.SettingsWritable;
             var locale = ResolveLocalePrefix(_loadedLanguage);
             var parsedFields = PluginSettingsSchemaParser.ParseFields(updatedView, currentWritable, locale);
-            PublishState(s => s with
-            {
-                IsSavingConfig = false,
-                HasSettings = parsedFields.Count > 0 || updatedView.Secrets.Count > 0,
-                SettingsNamespace = updatedView.Namespace,
-                SettingsRevision = updatedView.Revision,
-                ConfigFields = parsedFields,
-                SecretSlots = updatedView.Secrets,
-                FailureCode = null,
-                StatusKey = statusKeyOnSuccess,
-                FeedbackDiagnostic = null,
-            });
+            PublishState
+                (s => s with
+                 {
+                     IsSavingConfig = false,
+                     HasSettings = parsedFields.Count > 0 || updatedView.Secrets.Count > 0,
+                     SettingsNamespace = updatedView.Namespace,
+                     SettingsRevision = updatedView.Revision,
+                     ConfigFields = parsedFields,
+                     SecretSlots = updatedView.Secrets,
+                     FailureCode = null,
+                     StatusKey = statusKeyOnSuccess,
+                     FeedbackDiagnostic = null
+                 }
+                );
             return Outcome<Unit>.Ok(Unit.Value);
         }
 
@@ -1144,203 +1239,180 @@ public sealed class PluginDetailViewModel : IAsyncDisposable
         {
             // 乐观锁冲突：自动重新拉取最新 describe，把最新 revision 与字段视图同步给用户后提示重试。
             var refreshed = await TryLoadSettingsByNamespaceAsync(ns, _loadedLanguage, ct).ConfigureAwait(false);
-            PublishState(s => s with
-            {
-                IsSavingConfig = false,
-                HasSettings = refreshed.HasSettings || s.HasSettings,
-                SettingsWritable = refreshed.HasSettings ? refreshed.Writable : s.SettingsWritable,
-                SettingsNamespace = refreshed.Namespace ?? s.SettingsNamespace,
-                SettingsRevision = refreshed.Revision ?? s.SettingsRevision,
-                ConfigFields = refreshed.HasSettings ? refreshed.Fields : s.ConfigFields,
-                SecretSlots = refreshed.HasSettings ? refreshed.Secrets : s.SecretSlots,
-                FailureCode = DshFailureCode.SettingsConflict.ToString(),
-                StatusKey = "plugin_detail.status.config_conflict_refreshed",
-                FeedbackDiagnostic = failure.DiagnosticKey,
-            });
+            PublishState
+                (s => s with
+                 {
+                     IsSavingConfig = false,
+                     HasSettings = refreshed.HasSettings || s.HasSettings,
+                     SettingsWritable = refreshed.HasSettings ? refreshed.Writable : s.SettingsWritable,
+                     SettingsNamespace = refreshed.Namespace ?? s.SettingsNamespace,
+                     SettingsRevision = refreshed.Revision ?? s.SettingsRevision,
+                     ConfigFields = refreshed.HasSettings ? refreshed.Fields : s.ConfigFields,
+                     SecretSlots = refreshed.HasSettings ? refreshed.Secrets : s.SecretSlots,
+                     FailureCode = DshFailureCode.SettingsConflict.ToString(),
+                     StatusKey = "plugin_detail.status.config_conflict_refreshed",
+                     FeedbackDiagnostic = failure.DiagnosticKey
+                 }
+                );
             return Outcome<Unit>.Fail(failure);
         }
 
         var redacted = string.IsNullOrWhiteSpace(failure.DiagnosticKey)
-            ? null
-            : SecretRedactor.RedactAndTruncate(failure.DiagnosticKey!, 240);
-        PublishState(s => s with
-        {
-            IsSavingConfig = false,
-            FailureCode = failure.Code.ToString(),
-            StatusKey = null,
-            FeedbackDiagnostic = redacted,
-        });
+                           ? null
+                           : SecretRedactor.RedactAndTruncate(failure.DiagnosticKey!, 240);
+        PublishState
+            (s => s with
+             {
+                 IsSavingConfig = false,
+                 FailureCode = failure.Code.ToString(),
+                 StatusKey = null,
+                 FeedbackDiagnostic = redacted
+             }
+            );
         return Outcome<Unit>.Fail(failure);
     }
 
-    private async Task<string?> ResolveMatchingBundleNameAsync(
+    private async Task<string?> ResolveMatchingBundleNameAsync
+    (
         PluginEntryView entry,
         string packageName,
-        CancellationToken ct)
+        CancellationToken ct
+    )
     {
         var bundlesOutcome = await _gateway.ListPluginBundlesAsync(ct).ConfigureAwait(false);
-        if (!bundlesOutcome.IsOk || bundlesOutcome.Value is null)
-        {
-            return null;
-        }
+        if (!bundlesOutcome.IsOk || bundlesOutcome.Value is null) return null;
 
         foreach (var bundle in bundlesOutcome.Value)
         {
-            if (string.Equals(bundle.Name, packageName, StringComparison.Ordinal))
-            {
-                return bundle.Name;
-            }
+            if (string.Equals(bundle.Name, packageName, StringComparison.Ordinal)) return bundle.Name;
             foreach (var row in bundle.Rows)
             {
                 if (!string.IsNullOrWhiteSpace(row.EntryId) &&
                     string.Equals(row.EntryId, entry.EntryId, StringComparison.Ordinal))
-                {
                     return bundle.Name;
-                }
-                if (string.Equals(row.ModuleName, entry.ModuleName, StringComparison.Ordinal))
-                {
-                    return bundle.Name;
-                }
+                if (string.Equals(row.ModuleName, entry.ModuleName, StringComparison.Ordinal)) return bundle.Name;
             }
         }
+
         return null;
     }
 
-    private async Task<LoadedSettingsInfo> TryLoadSettingsForEntryAsync(
+    private async Task<LoadedSettingsInfo> TryLoadSettingsForEntryAsync
+    (
         PluginEntryView entry,
         string language,
-        CancellationToken ct)
+        CancellationToken ct
+    )
     {
         var describeOutcome = await _inventoryService.GetSettingsSnapshotAsync(ct).ConfigureAwait(false);
-        if (!describeOutcome.IsOk || describeOutcome.Value is null)
-        {
-            return LoadedSettingsInfo.Empty;
-        }
+        if (!describeOutcome.IsOk || describeOutcome.Value is null) return LoadedSettingsInfo.Empty;
 
         var snapshot = describeOutcome.Value;
         var candidateIds = new List<string>(3);
-        if (!string.IsNullOrWhiteSpace(entry.SettingsNamespace))
-        {
-            candidateIds.Add(entry.SettingsNamespace!);
-        }
+        if (!string.IsNullOrWhiteSpace(entry.SettingsNamespace)) candidateIds.Add(entry.SettingsNamespace!);
         if (!string.IsNullOrWhiteSpace(entry.EntryId))
         {
             candidateIds.Add(entry.EntryId);
-            if (entry.EntryId.StartsWith("include:", StringComparison.Ordinal))
-            {
+            if (entry.EntryId.StartsWith
+                    ("include:", StringComparison.Ordinal))
                 candidateIds.Add(entry.EntryId["include:".Length..]);
-            }
             var lastColon = entry.EntryId.LastIndexOf(':');
             if (lastColon >= 0 && lastColon + 1 < entry.EntryId.Length)
-            {
                 candidateIds.Add(entry.EntryId[(lastColon + 1)..]);
-            }
         }
 
         SettingsNamespaceView? matched = null;
         foreach (var candidate in candidateIds)
         {
-            matched = snapshot.Namespaces.FirstOrDefault(n =>
-                string.Equals(n.Namespace, candidate, StringComparison.Ordinal));
-            if (matched is not null)
-            {
-                break;
-            }
+            matched = snapshot.Namespaces.FirstOrDefault
+                (n =>
+                     string.Equals(n.Namespace, candidate, StringComparison.Ordinal)
+                );
+            if (matched is not null) break;
         }
 
-        if (matched is null)
-        {
-            return LoadedSettingsInfo.Empty;
-        }
+        if (matched is null) return LoadedSettingsInfo.Empty;
 
         var locale = ResolveLocalePrefix(language);
         var fields = PluginSettingsSchemaParser.ParseFields(matched, snapshot.Writable, locale);
-        if (fields.Count == 0 && matched.Secrets.Count == 0)
-        {
-            return LoadedSettingsInfo.Empty;
-        }
+        if (fields.Count == 0 && matched.Secrets.Count == 0) return LoadedSettingsInfo.Empty;
 
-        return new LoadedSettingsInfo(
-            HasSettings: true,
-            Writable: snapshot.Writable,
-            Namespace: matched.Namespace,
-            Revision: matched.Revision,
-            Fields: fields,
-            Secrets: matched.Secrets);
+        return new LoadedSettingsInfo
+            (
+             true,
+             snapshot.Writable,
+             matched.Namespace,
+             matched.Revision,
+             fields,
+             matched.Secrets
+            );
     }
 
-    private async Task<LoadedSettingsInfo> TryLoadSettingsByNamespaceAsync(
+    private async Task<LoadedSettingsInfo> TryLoadSettingsByNamespaceAsync
+    (
         string ns,
         string language,
-        CancellationToken ct)
+        CancellationToken ct
+    )
     {
         var describeOutcome = await _inventoryService.GetSettingsSnapshotAsync(ct).ConfigureAwait(false);
-        if (!describeOutcome.IsOk || describeOutcome.Value is null)
-        {
-            return LoadedSettingsInfo.Empty;
-        }
+        if (!describeOutcome.IsOk || describeOutcome.Value is null) return LoadedSettingsInfo.Empty;
 
         var snapshot = describeOutcome.Value;
-        var matched = snapshot.Namespaces.FirstOrDefault(n =>
-            string.Equals(n.Namespace, ns, StringComparison.Ordinal));
-        if (matched is null)
-        {
-            return LoadedSettingsInfo.Empty;
-        }
+        var matched = snapshot.Namespaces.FirstOrDefault
+            (n =>
+                 string.Equals(n.Namespace, ns, StringComparison.Ordinal)
+            );
+        if (matched is null) return LoadedSettingsInfo.Empty;
 
         var locale = ResolveLocalePrefix(language);
         var fields = PluginSettingsSchemaParser.ParseFields(matched, snapshot.Writable, locale);
-        return new LoadedSettingsInfo(
-            HasSettings: fields.Count > 0 || matched.Secrets.Count > 0,
-            Writable: snapshot.Writable,
-            Namespace: matched.Namespace,
-            Revision: matched.Revision,
-            Fields: fields,
-            Secrets: matched.Secrets);
+        return new LoadedSettingsInfo
+            (
+             fields.Count > 0 || matched.Secrets.Count > 0,
+             snapshot.Writable,
+             matched.Namespace,
+             matched.Revision,
+             fields,
+             matched.Secrets
+            );
     }
 
     private static PluginEntryView? FindMatchingEntry(IReadOnlyList<PluginEntryView> entries, string target)
     {
         foreach (var entry in entries)
-        {
             if (string.Equals(entry.EntryId, target, StringComparison.Ordinal))
-            {
                 return entry;
-            }
-        }
+
         foreach (var entry in entries)
-        {
             if (string.Equals(entry.PackageName, target, StringComparison.Ordinal) ||
                 string.Equals(entry.ModuleName, target, StringComparison.Ordinal))
-            {
                 return entry;
-            }
-        }
+
         return null;
     }
 
     private static string ResolveLocalePrefix(string language)
     {
-        if (string.IsNullOrWhiteSpace(language))
-        {
-            return "zh";
-        }
+        if (string.IsNullOrWhiteSpace(language)) return "zh";
         var dash = language.IndexOf('-');
         return (dash > 0 ? language[..dash] : language).ToLowerInvariant();
     }
 
     private void PublishMutationFailure(DshFailure failure)
     {
-        PublishState(s => s with
-        {
-            IsMutating = false,
-            RequiresDshRestart = _inventoryService.RequiresDshRestart,
-            FailureCode = failure.Code.ToString(),
-            StatusKey = null,
-            FeedbackDiagnostic = string.IsNullOrWhiteSpace(failure.DiagnosticKey)
-                ? null
-                : SecretRedactor.RedactAndTruncate(failure.DiagnosticKey!, 240),
-        });
+        PublishState
+            (s => s with
+             {
+                 IsMutating = false,
+                 RequiresDshRestart = _inventoryService.RequiresDshRestart,
+                 FailureCode = failure.Code.ToString(),
+                 StatusKey = null,
+                 FeedbackDiagnostic = string.IsNullOrWhiteSpace(failure.DiagnosticKey)
+                                          ? null
+                                          : SecretRedactor.RedactAndTruncate(failure.DiagnosticKey!, 240)
+             }
+            );
     }
 
     private void PublishState(Func<PluginDetailUiState, PluginDetailUiState> transform)
@@ -1351,26 +1423,26 @@ public sealed class PluginDetailViewModel : IAsyncDisposable
             snapshot = transform(_state);
             _state = snapshot;
         }
+
         StateChanged?.Invoke(snapshot);
     }
 
-    public ValueTask DisposeAsync()
+    private enum DetailSourceMode
     {
-        if (Interlocked.Exchange(ref _disposed, 1) != 0)
-        {
-            return ValueTask.CompletedTask;
-        }
-        _opGate.Dispose();
-        return ValueTask.CompletedTask;
+        None,
+        Installed,
+        Catalog
     }
 
-    private sealed record LoadedSettingsInfo(
+    private sealed record LoadedSettingsInfo
+    (
         bool HasSettings,
         bool Writable,
         string? Namespace,
         long? Revision,
         IReadOnlyList<PluginConfigFieldView> Fields,
-        IReadOnlyList<SettingsSecretSlotView> Secrets)
+        IReadOnlyList<SettingsSecretSlotView> Secrets
+    )
     {
         public static readonly LoadedSettingsInfo Empty = new(false, false, null, null, [], []);
     }

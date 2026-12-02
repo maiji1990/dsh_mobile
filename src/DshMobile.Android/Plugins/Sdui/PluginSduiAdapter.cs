@@ -1,29 +1,34 @@
-using System.Globalization;
-using System.Text.Json;
+#region
+
+using _Microsoft.Android.Resource.Designer;
 using Android.Content;
+using Android.Content.Res;
 using Android.Graphics;
 using Android.Views;
-using Android.Widget;
 using AndroidX.RecyclerView.Widget;
 using DshMobile.Agent.Domain;
 using DshMobile.Agent.Sdui;
-using DshMobile.App.Plugins;
 using DshMobile.App.Ui;
 using Google.Android.Material.Button;
 using Google.Android.Material.Card;
 using Google.Android.Material.Dialog;
 using Google.Android.Material.MaterialSwitch;
 using Google.Android.Material.ProgressIndicator;
+using System.Globalization;
+using System.Text.Json;
+using PopupMenu = AndroidX.AppCompat.Widget.PopupMenu;
+
+#endregion
 
 namespace DshMobile.App.Plugins.Sdui;
 
 /// <summary>
-/// 插件 SDUI 宿主的回调契约。适配器只负责把强类型渲染项绑定到既有 XML 控件，
-/// 所有业务动作、配置写入与外部链接处理都交回宿主；回调均在主线程触发。
+///     插件 SDUI 宿主的回调契约。适配器只负责把强类型渲染项绑定到既有 XML 控件，
+///     所有业务动作、配置写入与外部链接处理都交回宿主；回调均在主线程触发。
 /// </summary>
 internal interface IPluginSduiAdapterCallbacks
 {
-    /// <summary>执行按钮或列表行动作；<paramref name="item"/> 为列表行上下文，非行内动作为 <see langword="null"/>。</summary>
+    /// <summary>执行按钮或列表行动作；<paramref name="item" /> 为列表行上下文，非行内动作为 <see langword="null" />。</summary>
     void OnAction(string actionId, JsonElement? item);
 
     /// <summary>分段开关被点击：提交 UI 状态键、选中值与可选变化动作。</summary>
@@ -49,9 +54,9 @@ internal interface IPluginSduiAdapterCallbacks
 }
 
 /// <summary>
-/// 插件声明式 SDUI 多 ViewType 适配器（受控 L2）：
-/// 所有控件均来自预先定义的 XML 布局，代码中零命令式控件构造；
-/// 渲染项只做只读投影，动作执行与配置写入通过 <see cref="IPluginSduiAdapterCallbacks"/> 交回宿主。
+///     插件声明式 SDUI 多 ViewType 适配器（受控 L2）：
+///     所有控件均来自预先定义的 XML 布局，代码中零命令式控件构造；
+///     渲染项只做只读投影，动作执行与配置写入通过 <see cref="IPluginSduiAdapterCallbacks" /> 交回宿主。
 /// </summary>
 internal sealed class PluginSduiAdapter : RecyclerView.Adapter
 {
@@ -78,11 +83,14 @@ internal sealed class PluginSduiAdapter : RecyclerView.Adapter
     private readonly IPluginSduiAdapterCallbacks _callbacks;
     private IReadOnlyList<SduiRenderItem> _items = [];
 
-    /// <summary>创建适配器；<paramref name="callbacks"/> 负责所有业务回调。</summary>
+    /// <summary>创建适配器；<paramref name="callbacks" /> 负责所有业务回调。</summary>
     public PluginSduiAdapter(IPluginSduiAdapterCallbacks callbacks)
     {
         _callbacks = callbacks ?? throw new ArgumentNullException(nameof(callbacks));
     }
+
+    /// <inheritdoc />
+    public override int ItemCount => _items.Count;
 
     /// <summary>用新的渲染项快照替换列表内容；空集合表示当前无内容。</summary>
     public void Submit(IReadOnlyList<SduiRenderItem> items)
@@ -92,84 +100,92 @@ internal sealed class PluginSduiAdapter : RecyclerView.Adapter
     }
 
     /// <inheritdoc />
-    public override int ItemCount => _items.Count;
-
-    /// <inheritdoc />
-    public override int GetItemViewType(int position) => _items[position] switch
+    public override int GetItemViewType(int position)
     {
-        SduiStatusBannerRenderItem => ViewTypeStatusBanner,
-        SduiMetricGridRenderItem => ViewTypeMetricGrid,
-        SduiQuotaBarRenderItem => ViewTypeQuotaBar,
-        SduiKeyValueListRenderItem => ViewTypeKeyValueList,
-        SduiSegmentedSwitchRenderItem => ViewTypeSegmentedSwitch,
-        SduiListHeaderRenderItem => ViewTypeListHeader,
-        SduiListEmptyRenderItem => ViewTypeListEmpty,
-        SduiListRowRenderItem => ViewTypeListRow,
-        SduiActionBarRenderItem => ViewTypeActionBar,
-        SduiExternalLinkRenderItem => ViewTypeExternalLink,
-        SduiSettingsBridgeHeaderRenderItem => ViewTypeSettingsHeader,
-        SduiSettingsBridgeFieldRenderItem fieldItem => fieldItem.Field.Kind switch
-        {
-            PluginConfigFieldKind.Boolean => ViewTypeConfigBoolean,
-            PluginConfigFieldKind.Number => ViewTypeConfigNumber,
-            PluginConfigFieldKind.SingleSelect => ViewTypeConfigSelect,
-            PluginConfigFieldKind.Secret => ViewTypeConfigSecret,
-            PluginConfigFieldKind.JsonFallback => ViewTypeConfigJson,
-            _ => ViewTypeConfigText,
-        },
-        SduiActionResultRenderItem => ViewTypeActionResult,
-        SduiSourceErrorRenderItem => ViewTypeSourceError,
-        _ => ViewTypeSourceError,
-    };
+        return _items[position] switch
+               {
+                   SduiStatusBannerRenderItem         => ViewTypeStatusBanner,
+                   SduiMetricGridRenderItem           => ViewTypeMetricGrid,
+                   SduiQuotaBarRenderItem             => ViewTypeQuotaBar,
+                   SduiKeyValueListRenderItem         => ViewTypeKeyValueList,
+                   SduiSegmentedSwitchRenderItem      => ViewTypeSegmentedSwitch,
+                   SduiListHeaderRenderItem           => ViewTypeListHeader,
+                   SduiListEmptyRenderItem            => ViewTypeListEmpty,
+                   SduiListRowRenderItem              => ViewTypeListRow,
+                   SduiActionBarRenderItem            => ViewTypeActionBar,
+                   SduiExternalLinkRenderItem         => ViewTypeExternalLink,
+                   SduiSettingsBridgeHeaderRenderItem => ViewTypeSettingsHeader,
+                   SduiSettingsBridgeFieldRenderItem fieldItem => fieldItem.Field.Kind switch
+                                                                  {
+                                                                      PluginConfigFieldKind.Boolean =>
+                                                                          ViewTypeConfigBoolean,
+                                                                      PluginConfigFieldKind.Number =>
+                                                                          ViewTypeConfigNumber,
+                                                                      PluginConfigFieldKind.SingleSelect =>
+                                                                          ViewTypeConfigSelect,
+                                                                      PluginConfigFieldKind.Secret =>
+                                                                          ViewTypeConfigSecret,
+                                                                      PluginConfigFieldKind.JsonFallback =>
+                                                                          ViewTypeConfigJson,
+                                                                      _ => ViewTypeConfigText
+                                                                  },
+                   SduiActionResultRenderItem => ViewTypeActionResult,
+                   SduiSourceErrorRenderItem  => ViewTypeSourceError,
+                   _                          => ViewTypeSourceError
+               };
+    }
 
     /// <inheritdoc />
     public override RecyclerView.ViewHolder OnCreateViewHolder(ViewGroup parent, int viewType)
     {
-        var itemView = Inflate(parent, viewType switch
-        {
-            ViewTypeStatusBanner => Resource.Layout.item_sdui_status_banner,
-            ViewTypeMetricGrid => Resource.Layout.item_sdui_metric_grid,
-            ViewTypeQuotaBar => Resource.Layout.item_sdui_quota_bar,
-            ViewTypeKeyValueList => Resource.Layout.item_sdui_key_value_list,
-            ViewTypeSegmentedSwitch => Resource.Layout.item_sdui_segmented_switch,
-            ViewTypeListHeader => Resource.Layout.item_sdui_list_header,
-            ViewTypeListEmpty => Resource.Layout.item_sdui_list_empty,
-            ViewTypeListRow => Resource.Layout.item_sdui_list_row,
-            ViewTypeActionBar => Resource.Layout.item_sdui_action_bar,
-            ViewTypeExternalLink => Resource.Layout.item_sdui_external_link,
-            ViewTypeSettingsHeader => Resource.Layout.item_sdui_settings_bridge_header,
-            ViewTypeConfigBoolean => Resource.Layout.item_plugin_config_bool,
-            ViewTypeConfigNumber => Resource.Layout.item_plugin_config_number,
-            ViewTypeConfigSelect => Resource.Layout.item_plugin_config_select,
-            ViewTypeConfigSecret => Resource.Layout.item_plugin_config_secret,
-            ViewTypeConfigJson => Resource.Layout.item_plugin_config_json,
-            ViewTypeConfigText => Resource.Layout.item_plugin_config_text,
-            ViewTypeActionResult => Resource.Layout.item_sdui_action_result,
-            _ => Resource.Layout.item_sdui_source_error,
-        });
+        var itemView = Inflate
+            (
+             parent, viewType switch
+                     {
+                         ViewTypeStatusBanner    => ResourceConstant.Layout.item_sdui_status_banner,
+                         ViewTypeMetricGrid      => ResourceConstant.Layout.item_sdui_metric_grid,
+                         ViewTypeQuotaBar        => ResourceConstant.Layout.item_sdui_quota_bar,
+                         ViewTypeKeyValueList    => ResourceConstant.Layout.item_sdui_key_value_list,
+                         ViewTypeSegmentedSwitch => ResourceConstant.Layout.item_sdui_segmented_switch,
+                         ViewTypeListHeader      => ResourceConstant.Layout.item_sdui_list_header,
+                         ViewTypeListEmpty       => ResourceConstant.Layout.item_sdui_list_empty,
+                         ViewTypeListRow         => ResourceConstant.Layout.item_sdui_list_row,
+                         ViewTypeActionBar       => ResourceConstant.Layout.item_sdui_action_bar,
+                         ViewTypeExternalLink    => ResourceConstant.Layout.item_sdui_external_link,
+                         ViewTypeSettingsHeader  => ResourceConstant.Layout.item_sdui_settings_bridge_header,
+                         ViewTypeConfigBoolean   => ResourceConstant.Layout.item_plugin_config_bool,
+                         ViewTypeConfigNumber    => ResourceConstant.Layout.item_plugin_config_number,
+                         ViewTypeConfigSelect    => ResourceConstant.Layout.item_plugin_config_select,
+                         ViewTypeConfigSecret    => ResourceConstant.Layout.item_plugin_config_secret,
+                         ViewTypeConfigJson      => ResourceConstant.Layout.item_plugin_config_json,
+                         ViewTypeConfigText      => ResourceConstant.Layout.item_plugin_config_text,
+                         ViewTypeActionResult    => ResourceConstant.Layout.item_sdui_action_result,
+                         _                       => ResourceConstant.Layout.item_sdui_source_error
+                     }
+            );
 
         return viewType switch
-        {
-            ViewTypeStatusBanner => new StatusBannerHolder(itemView),
-            ViewTypeMetricGrid => new MetricGridHolder(itemView),
-            ViewTypeQuotaBar => new QuotaBarHolder(itemView),
-            ViewTypeKeyValueList => new KeyValueListHolder(itemView),
-            ViewTypeSegmentedSwitch => new SegmentedSwitchHolder(itemView, _callbacks),
-            ViewTypeListHeader => new ListHeaderHolder(itemView),
-            ViewTypeListEmpty => new ListEmptyHolder(itemView),
-            ViewTypeListRow => new ListRowHolder(itemView, _callbacks),
-            ViewTypeActionBar => new ActionBarHolder(itemView, _callbacks),
-            ViewTypeExternalLink => new ExternalLinkHolder(itemView, _callbacks),
-            ViewTypeSettingsHeader => new SettingsHeaderHolder(itemView),
-            ViewTypeConfigBoolean => new BooleanFieldHolder(itemView, _callbacks),
-            ViewTypeConfigNumber => new NumberFieldHolder(itemView, _callbacks),
-            ViewTypeConfigSelect => new SingleSelectFieldHolder(itemView, _callbacks),
-            ViewTypeConfigSecret => new SecretFieldHolder(itemView, _callbacks),
-            ViewTypeConfigJson => new JsonFieldHolder(itemView, _callbacks),
-            ViewTypeConfigText => new TextFieldHolder(itemView, _callbacks),
-            ViewTypeActionResult => new ActionResultHolder(itemView),
-            _ => new SourceErrorHolder(itemView, _callbacks),
-        };
+               {
+                   ViewTypeStatusBanner    => new StatusBannerHolder(itemView),
+                   ViewTypeMetricGrid      => new MetricGridHolder(itemView),
+                   ViewTypeQuotaBar        => new QuotaBarHolder(itemView),
+                   ViewTypeKeyValueList    => new KeyValueListHolder(itemView),
+                   ViewTypeSegmentedSwitch => new SegmentedSwitchHolder(itemView, _callbacks),
+                   ViewTypeListHeader      => new ListHeaderHolder(itemView),
+                   ViewTypeListEmpty       => new ListEmptyHolder(itemView),
+                   ViewTypeListRow         => new ListRowHolder(itemView, _callbacks),
+                   ViewTypeActionBar       => new ActionBarHolder(itemView, _callbacks),
+                   ViewTypeExternalLink    => new ExternalLinkHolder(itemView, _callbacks),
+                   ViewTypeSettingsHeader  => new SettingsHeaderHolder(itemView),
+                   ViewTypeConfigBoolean   => new BooleanFieldHolder(itemView, _callbacks),
+                   ViewTypeConfigNumber    => new NumberFieldHolder(itemView, _callbacks),
+                   ViewTypeConfigSelect    => new SingleSelectFieldHolder(itemView, _callbacks),
+                   ViewTypeConfigSecret    => new SecretFieldHolder(itemView, _callbacks),
+                   ViewTypeConfigJson      => new JsonFieldHolder(itemView, _callbacks),
+                   ViewTypeConfigText      => new TextFieldHolder(itemView, _callbacks),
+                   ViewTypeActionResult    => new ActionResultHolder(itemView),
+                   _                       => new SourceErrorHolder(itemView, _callbacks)
+               };
     }
 
     /// <inheritdoc />
@@ -235,19 +251,25 @@ internal sealed class PluginSduiAdapter : RecyclerView.Adapter
         }
     }
 
-    private static View Inflate(ViewGroup parent, int layoutRes) =>
-        LayoutInflater.From(parent.Context)!.Inflate(layoutRes, parent, false)!;
+    private static View Inflate(ViewGroup parent, int layoutRes)
+    {
+        return LayoutInflater.From(parent.Context)!.Inflate(layoutRes, parent, false)!;
+    }
 
     /// <summary>把百分比限制为 0..100 的整数进度。</summary>
-    private static int ClampPercent(double value) =>
-        (int)Math.Clamp(Math.Round(value), 0d, 100d);
+    private static int ClampPercent(double value)
+    {
+        return (int)Math.Clamp(Math.Round(value), 0d, 100d);
+    }
 
     /// <summary>按动作声明决定直接回调，还是先弹出二次确认对话框。</summary>
-    private static void InvokeAction(
+    private static void InvokeAction
+    (
         Context context,
         IPluginSduiAdapterCallbacks callbacks,
         SduiButtonView button,
-        JsonElement? item)
+        JsonElement? item
+    )
     {
         if (!button.Confirm)
         {
@@ -257,38 +279,31 @@ internal sealed class PluginSduiAdapter : RecyclerView.Adapter
 
         var builder = new MaterialAlertDialogBuilder(context);
         var title = string.IsNullOrWhiteSpace(button.ConfirmTitle) ? button.Label : button.ConfirmTitle;
-        if (!string.IsNullOrWhiteSpace(title))
-        {
-            builder.SetTitle(title);
-        }
-        if (!string.IsNullOrWhiteSpace(button.ConfirmMessage))
-        {
-            builder.SetMessage(button.ConfirmMessage);
-        }
+        if (!string.IsNullOrWhiteSpace(title)) builder.SetTitle(title);
+        if (!string.IsNullOrWhiteSpace(button.ConfirmMessage)) builder.SetMessage(button.ConfirmMessage);
 
         var positiveText = string.IsNullOrWhiteSpace(button.Label)
-            ? context.GetString(Android.Resource.String.Ok)
-            : button.Label;
+                               ? context.GetString(Android.Resource.String.Ok)
+                               : button.Label;
         builder.SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { });
         builder.SetPositiveButton(positiveText, (_, _) => callbacks.OnAction(button.ActionId, item));
         builder.Show();
     }
 
     /// <summary>把第 4 个及之后的动作放进兼容主题的溢出菜单。</summary>
-    private static void ShowOverflowMenu(
+    private static void ShowOverflowMenu
+    (
         Context context,
         View anchor,
         IPluginSduiAdapterCallbacks callbacks,
         IReadOnlyList<SduiButtonView> actions,
         int startIndex,
-        JsonElement? item)
+        JsonElement? item
+    )
     {
-        var popup = new AndroidX.AppCompat.Widget.PopupMenu(context, anchor);
+        var popup = new PopupMenu(context, anchor);
         var menu = popup.Menu;
-        if (menu is null)
-        {
-            return;
-        }
+        if (menu is null) return;
 
         for (var index = startIndex; index < actions.Count; index++)
         {
@@ -300,10 +315,7 @@ internal sealed class PluginSduiAdapter : RecyclerView.Adapter
         popup.MenuItemClick += (_, args) =>
         {
             var index = args.Item?.ItemId ?? -1;
-            if (index >= startIndex && index < actions.Count)
-            {
-                InvokeAction(context, callbacks, actions[index], item);
-            }
+            if (index >= startIndex && index < actions.Count) InvokeAction(context, callbacks, actions[index], item);
         };
         popup.Show();
     }
@@ -315,69 +327,84 @@ internal sealed class PluginSduiAdapter : RecyclerView.Adapter
     /// <summary>状态横幅：按语义色调切换容器背景与文字对比色。</summary>
     private sealed class StatusBannerHolder(View itemView) : SduiHolderBase(itemView)
     {
-        private readonly MaterialCardView _card = itemView.FindViewById<MaterialCardView>(Resource.Id.sdui_banner_card)!;
-        private readonly TextView _title = itemView.FindViewById<TextView>(Resource.Id.sdui_banner_title)!;
-        private readonly TextView _subtitle = itemView.FindViewById<TextView>(Resource.Id.sdui_banner_subtitle)!;
+        private readonly MaterialCardView _card = itemView.FindViewById<MaterialCardView>
+            (ResourceConstant.Id.sdui_banner_card)!;
+
+        private readonly TextView _subtitle = itemView.FindViewById<TextView>
+            (ResourceConstant.Id.sdui_banner_subtitle)!;
+
+        private readonly TextView _title = itemView.FindViewById<TextView>(ResourceConstant.Id.sdui_banner_title)!;
 
         public void Bind(SduiStatusBannerRenderItem item)
         {
             _title.Text = item.Title;
             _subtitle.Text = item.Subtitle;
             _subtitle.Visibility = string.IsNullOrWhiteSpace(item.Subtitle)
-                ? ViewStates.Gone
-                : ViewStates.Visible;
+                                       ? ViewStates.Gone
+                                       : ViewStates.Visible;
 
             var (backgroundAttr, titleAttr, subtitleAttr) = item.Tone.Trim().ToLowerInvariant() switch
-            {
-                "warn" => (
-                    Resource.Attribute.colorTertiaryContainer,
-                    Resource.Attribute.colorOnTertiaryContainer,
-                    Resource.Attribute.colorOnTertiaryContainer),
-                "success" => (
-                    Resource.Attribute.colorSecondaryContainer,
-                    Resource.Attribute.colorOnSecondaryContainer,
-                    Resource.Attribute.colorOnSecondaryContainer),
-                "danger" => (
-                    Resource.Attribute.colorErrorContainer,
-                    Resource.Attribute.colorOnErrorContainer,
-                    Resource.Attribute.colorOnErrorContainer),
-                _ => (
-                    Resource.Attribute.colorSurfaceContainerHigh,
-                    Resource.Attribute.colorOnSurface,
-                    Resource.Attribute.colorOnSurfaceVariant),
-            };
+                                                            {
+                                                                "warn" => (
+                                                                              ResourceConstant.Attribute
+                                                                                 .colorTertiaryContainer,
+                                                                              ResourceConstant.Attribute
+                                                                                 .colorOnTertiaryContainer,
+                                                                              ResourceConstant.Attribute
+                                                                                 .colorOnTertiaryContainer),
+                                                                "success" => (
+                                                                                 ResourceConstant.Attribute
+                                                                                    .colorSecondaryContainer,
+                                                                                 ResourceConstant.Attribute
+                                                                                    .colorOnSecondaryContainer,
+                                                                                 ResourceConstant.Attribute
+                                                                                    .colorOnSecondaryContainer),
+                                                                "danger" => (
+                                                                                ResourceConstant.Attribute
+                                                                                   .colorErrorContainer,
+                                                                                ResourceConstant.Attribute
+                                                                                   .colorOnErrorContainer,
+                                                                                ResourceConstant.Attribute
+                                                                                   .colorOnErrorContainer),
+                                                                _ => (
+                                                                         ResourceConstant.Attribute
+                                                                            .colorSurfaceContainerHigh,
+                                                                         ResourceConstant.Attribute.colorOnSurface,
+                                                                         ResourceConstant.Attribute
+                                                                            .colorOnSurfaceVariant)
+                                                            };
 
-            _card.SetCardBackgroundColor(new Android.Graphics.Color(Rows.Color(_card, backgroundAttr)));
-            _title.SetTextColor(new Android.Graphics.Color(Rows.Color(_title, titleAttr)));
-            _subtitle.SetTextColor(new Android.Graphics.Color(Rows.Color(_subtitle, subtitleAttr)));
+            _card.SetCardBackgroundColor(new Color(Rows.Color(_card, backgroundAttr)));
+            _title.SetTextColor(new Color(Rows.Color(_title, titleAttr)));
+            _subtitle.SetTextColor(new Color(Rows.Color(_subtitle, subtitleAttr)));
         }
     }
 
     /// <summary>指标网格：最多绑定 4 个静态槽位，多余槽位隐藏。</summary>
     private sealed class MetricGridHolder(View itemView) : SduiHolderBase(itemView)
     {
-        private readonly LinearLayout[] _slots =
-        [
-            itemView.FindViewById<LinearLayout>(Resource.Id.sdui_metric_slot_0)!,
-            itemView.FindViewById<LinearLayout>(Resource.Id.sdui_metric_slot_1)!,
-            itemView.FindViewById<LinearLayout>(Resource.Id.sdui_metric_slot_2)!,
-            itemView.FindViewById<LinearLayout>(Resource.Id.sdui_metric_slot_3)!,
-        ];
-
         private readonly TextView[] _labels =
         [
-            itemView.FindViewById<TextView>(Resource.Id.sdui_metric_label_0)!,
-            itemView.FindViewById<TextView>(Resource.Id.sdui_metric_label_1)!,
-            itemView.FindViewById<TextView>(Resource.Id.sdui_metric_label_2)!,
-            itemView.FindViewById<TextView>(Resource.Id.sdui_metric_label_3)!,
+            itemView.FindViewById<TextView>(ResourceConstant.Id.sdui_metric_label_0)!,
+            itemView.FindViewById<TextView>(ResourceConstant.Id.sdui_metric_label_1)!,
+            itemView.FindViewById<TextView>(ResourceConstant.Id.sdui_metric_label_2)!,
+            itemView.FindViewById<TextView>(ResourceConstant.Id.sdui_metric_label_3)!
+        ];
+
+        private readonly LinearLayout[] _slots =
+        [
+            itemView.FindViewById<LinearLayout>(ResourceConstant.Id.sdui_metric_slot_0)!,
+            itemView.FindViewById<LinearLayout>(ResourceConstant.Id.sdui_metric_slot_1)!,
+            itemView.FindViewById<LinearLayout>(ResourceConstant.Id.sdui_metric_slot_2)!,
+            itemView.FindViewById<LinearLayout>(ResourceConstant.Id.sdui_metric_slot_3)!
         ];
 
         private readonly TextView[] _values =
         [
-            itemView.FindViewById<TextView>(Resource.Id.sdui_metric_value_0)!,
-            itemView.FindViewById<TextView>(Resource.Id.sdui_metric_value_1)!,
-            itemView.FindViewById<TextView>(Resource.Id.sdui_metric_value_2)!,
-            itemView.FindViewById<TextView>(Resource.Id.sdui_metric_value_3)!,
+            itemView.FindViewById<TextView>(ResourceConstant.Id.sdui_metric_value_0)!,
+            itemView.FindViewById<TextView>(ResourceConstant.Id.sdui_metric_value_1)!,
+            itemView.FindViewById<TextView>(ResourceConstant.Id.sdui_metric_value_2)!,
+            itemView.FindViewById<TextView>(ResourceConstant.Id.sdui_metric_value_3)!
         ];
 
         public void Bind(SduiMetricGridRenderItem item)
@@ -402,12 +429,14 @@ internal sealed class PluginSduiAdapter : RecyclerView.Adapter
     /// <summary>额度进度：百分比、状态与重置时间全部来自渲染项。</summary>
     private sealed class QuotaBarHolder(View itemView) : SduiHolderBase(itemView)
     {
-        private readonly TextView _label = itemView.FindViewById<TextView>(Resource.Id.sdui_quota_label)!;
-        private readonly TextView _percent = itemView.FindViewById<TextView>(Resource.Id.sdui_quota_percent)!;
+        private readonly TextView _label = itemView.FindViewById<TextView>(ResourceConstant.Id.sdui_quota_label)!;
+        private readonly TextView _percent = itemView.FindViewById<TextView>(ResourceConstant.Id.sdui_quota_percent)!;
+
         private readonly LinearProgressIndicator _progress =
-            itemView.FindViewById<LinearProgressIndicator>(Resource.Id.sdui_quota_progress)!;
-        private readonly TextView _status = itemView.FindViewById<TextView>(Resource.Id.sdui_quota_status)!;
-        private readonly TextView _reset = itemView.FindViewById<TextView>(Resource.Id.sdui_quota_reset)!;
+            itemView.FindViewById<LinearProgressIndicator>(ResourceConstant.Id.sdui_quota_progress)!;
+
+        private readonly TextView _reset = itemView.FindViewById<TextView>(ResourceConstant.Id.sdui_quota_reset)!;
+        private readonly TextView _status = itemView.FindViewById<TextView>(ResourceConstant.Id.sdui_quota_status)!;
 
         public void Bind(SduiQuotaBarRenderItem item)
         {
@@ -417,46 +446,46 @@ internal sealed class PluginSduiAdapter : RecyclerView.Adapter
 
             _status.Text = item.StatusText;
             _status.Visibility = string.IsNullOrWhiteSpace(item.StatusText)
-                ? ViewStates.Gone
-                : ViewStates.Visible;
+                                     ? ViewStates.Gone
+                                     : ViewStates.Visible;
             _reset.Text = item.ResetAtText;
             _reset.Visibility = string.IsNullOrWhiteSpace(item.ResetAtText)
-                ? ViewStates.Gone
-                : ViewStates.Visible;
+                                    ? ViewStates.Gone
+                                    : ViewStates.Visible;
         }
     }
 
     /// <summary>键值对列表：最多绑定 6 行，空行隐藏。</summary>
     private sealed class KeyValueListHolder(View itemView) : SduiHolderBase(itemView)
     {
-        private readonly LinearLayout[] _rows =
-        [
-            itemView.FindViewById<LinearLayout>(Resource.Id.sdui_kv_row_0)!,
-            itemView.FindViewById<LinearLayout>(Resource.Id.sdui_kv_row_1)!,
-            itemView.FindViewById<LinearLayout>(Resource.Id.sdui_kv_row_2)!,
-            itemView.FindViewById<LinearLayout>(Resource.Id.sdui_kv_row_3)!,
-            itemView.FindViewById<LinearLayout>(Resource.Id.sdui_kv_row_4)!,
-            itemView.FindViewById<LinearLayout>(Resource.Id.sdui_kv_row_5)!,
-        ];
-
         private readonly TextView[] _labels =
         [
-            itemView.FindViewById<TextView>(Resource.Id.sdui_kv_label_0)!,
-            itemView.FindViewById<TextView>(Resource.Id.sdui_kv_label_1)!,
-            itemView.FindViewById<TextView>(Resource.Id.sdui_kv_label_2)!,
-            itemView.FindViewById<TextView>(Resource.Id.sdui_kv_label_3)!,
-            itemView.FindViewById<TextView>(Resource.Id.sdui_kv_label_4)!,
-            itemView.FindViewById<TextView>(Resource.Id.sdui_kv_label_5)!,
+            itemView.FindViewById<TextView>(ResourceConstant.Id.sdui_kv_label_0)!,
+            itemView.FindViewById<TextView>(ResourceConstant.Id.sdui_kv_label_1)!,
+            itemView.FindViewById<TextView>(ResourceConstant.Id.sdui_kv_label_2)!,
+            itemView.FindViewById<TextView>(ResourceConstant.Id.sdui_kv_label_3)!,
+            itemView.FindViewById<TextView>(ResourceConstant.Id.sdui_kv_label_4)!,
+            itemView.FindViewById<TextView>(ResourceConstant.Id.sdui_kv_label_5)!
+        ];
+
+        private readonly LinearLayout[] _rows =
+        [
+            itemView.FindViewById<LinearLayout>(ResourceConstant.Id.sdui_kv_row_0)!,
+            itemView.FindViewById<LinearLayout>(ResourceConstant.Id.sdui_kv_row_1)!,
+            itemView.FindViewById<LinearLayout>(ResourceConstant.Id.sdui_kv_row_2)!,
+            itemView.FindViewById<LinearLayout>(ResourceConstant.Id.sdui_kv_row_3)!,
+            itemView.FindViewById<LinearLayout>(ResourceConstant.Id.sdui_kv_row_4)!,
+            itemView.FindViewById<LinearLayout>(ResourceConstant.Id.sdui_kv_row_5)!
         ];
 
         private readonly TextView[] _values =
         [
-            itemView.FindViewById<TextView>(Resource.Id.sdui_kv_value_0)!,
-            itemView.FindViewById<TextView>(Resource.Id.sdui_kv_value_1)!,
-            itemView.FindViewById<TextView>(Resource.Id.sdui_kv_value_2)!,
-            itemView.FindViewById<TextView>(Resource.Id.sdui_kv_value_3)!,
-            itemView.FindViewById<TextView>(Resource.Id.sdui_kv_value_4)!,
-            itemView.FindViewById<TextView>(Resource.Id.sdui_kv_value_5)!,
+            itemView.FindViewById<TextView>(ResourceConstant.Id.sdui_kv_value_0)!,
+            itemView.FindViewById<TextView>(ResourceConstant.Id.sdui_kv_value_1)!,
+            itemView.FindViewById<TextView>(ResourceConstant.Id.sdui_kv_value_2)!,
+            itemView.FindViewById<TextView>(ResourceConstant.Id.sdui_kv_value_3)!,
+            itemView.FindViewById<TextView>(ResourceConstant.Id.sdui_kv_value_4)!,
+            itemView.FindViewById<TextView>(ResourceConstant.Id.sdui_kv_value_5)!
         ];
 
         public void Bind(SduiKeyValueListRenderItem item)
@@ -478,15 +507,15 @@ internal sealed class PluginSduiAdapter : RecyclerView.Adapter
     }
 
     /// <summary>
-    /// 分段开关：最多绑定 5 个静态按钮。绑定阶段先静默设置选中项，
-    /// 用户点击时才回调，避免 RecyclerView 复用触发 <c>ButtonChecked</c> 抖动。
+    ///     分段开关：最多绑定 5 个静态按钮。绑定阶段先静默设置选中项，
+    ///     用户点击时才回调，避免 RecyclerView 复用触发 <c>ButtonChecked</c> 抖动。
     /// </summary>
     private sealed class SegmentedSwitchHolder : SduiHolderBase
     {
-        private readonly TextView _label;
-        private readonly MaterialButtonToggleGroup _group;
         private readonly MaterialButton[] _buttons;
         private readonly IPluginSduiAdapterCallbacks _callbacks;
+        private readonly MaterialButtonToggleGroup _group;
+        private readonly TextView _label;
 
         private SduiSegmentedSwitchRenderItem? _item;
         private bool _suppressSelectionCallback;
@@ -495,15 +524,15 @@ internal sealed class PluginSduiAdapter : RecyclerView.Adapter
             : base(itemView)
         {
             _callbacks = callbacks;
-            _label = itemView.FindViewById<TextView>(Resource.Id.sdui_seg_label)!;
-            _group = itemView.FindViewById<MaterialButtonToggleGroup>(Resource.Id.sdui_seg_group)!;
+            _label = itemView.FindViewById<TextView>(ResourceConstant.Id.sdui_seg_label)!;
+            _group = itemView.FindViewById<MaterialButtonToggleGroup>(ResourceConstant.Id.sdui_seg_group)!;
             _buttons =
             [
-                itemView.FindViewById<MaterialButton>(Resource.Id.sdui_seg_btn_0)!,
-                itemView.FindViewById<MaterialButton>(Resource.Id.sdui_seg_btn_1)!,
-                itemView.FindViewById<MaterialButton>(Resource.Id.sdui_seg_btn_2)!,
-                itemView.FindViewById<MaterialButton>(Resource.Id.sdui_seg_btn_3)!,
-                itemView.FindViewById<MaterialButton>(Resource.Id.sdui_seg_btn_4)!,
+                itemView.FindViewById<MaterialButton>(ResourceConstant.Id.sdui_seg_btn_0)!,
+                itemView.FindViewById<MaterialButton>(ResourceConstant.Id.sdui_seg_btn_1)!,
+                itemView.FindViewById<MaterialButton>(ResourceConstant.Id.sdui_seg_btn_2)!,
+                itemView.FindViewById<MaterialButton>(ResourceConstant.Id.sdui_seg_btn_3)!,
+                itemView.FindViewById<MaterialButton>(ResourceConstant.Id.sdui_seg_btn_4)!
             ];
 
             for (var index = 0; index < _buttons.Length; index++)
@@ -518,8 +547,8 @@ internal sealed class PluginSduiAdapter : RecyclerView.Adapter
             _item = item;
             _label.Text = item.Label;
             _label.Visibility = string.IsNullOrWhiteSpace(item.Label)
-                ? ViewStates.Gone
-                : ViewStates.Visible;
+                                    ? ViewStates.Gone
+                                    : ViewStates.Visible;
 
             var selectedIndex = -1;
             for (var index = 0; index < _buttons.Length; index++)
@@ -527,24 +556,16 @@ internal sealed class PluginSduiAdapter : RecyclerView.Adapter
                 var button = _buttons[index];
                 var visible = index < item.Options.Count;
                 button.Visibility = visible ? ViewStates.Visible : ViewStates.Gone;
-                if (!visible)
-                {
-                    continue;
-                }
+                if (!visible) continue;
 
                 var option = item.Options[index];
                 button.Text = string.IsNullOrWhiteSpace(option.Label) ? option.Value : option.Label;
                 if (selectedIndex < 0 &&
                     string.Equals(option.Value, item.SelectedValue, StringComparison.Ordinal))
-                {
                     selectedIndex = index;
-                }
             }
 
-            if (item.Options.Count == 0)
-            {
-                return;
-            }
+            if (item.Options.Count == 0) return;
 
             // 程序化 Check 只更新视觉选中态，不触发 Click；显式开关仅用于防御性屏蔽回调。
             _suppressSelectionCallback = true;
@@ -560,15 +581,9 @@ internal sealed class PluginSduiAdapter : RecyclerView.Adapter
 
         private void HandleClick(int index)
         {
-            if (_suppressSelectionCallback || _item is not { } item)
-            {
-                return;
-            }
+            if (_suppressSelectionCallback || _item is not { } item) return;
 
-            if (index < 0 || index >= item.Options.Count)
-            {
-                return;
-            }
+            if (index < 0 || index >= item.Options.Count) return;
 
             _callbacks.OnSegmentedChanged(item.StateKey, item.Options[index].Value, item.OnChangeActionId);
         }
@@ -577,7 +592,7 @@ internal sealed class PluginSduiAdapter : RecyclerView.Adapter
     /// <summary>列表小节标题。</summary>
     private sealed class ListHeaderHolder(View itemView) : SduiHolderBase(itemView)
     {
-        private readonly TextView _title = itemView.FindViewById<TextView>(Resource.Id.sdui_list_header_title)!;
+        private readonly TextView _title = itemView.FindViewById<TextView>(ResourceConstant.Id.sdui_list_header_title)!;
 
         public void Bind(SduiListHeaderRenderItem item)
         {
@@ -588,32 +603,32 @@ internal sealed class PluginSduiAdapter : RecyclerView.Adapter
     /// <summary>列表空状态。</summary>
     private sealed class ListEmptyHolder(View itemView) : SduiHolderBase(itemView)
     {
-        private readonly TextView _title = itemView.FindViewById<TextView>(Resource.Id.sdui_list_empty_title)!;
-        private readonly TextView _text = itemView.FindViewById<TextView>(Resource.Id.sdui_list_empty_text)!;
+        private readonly TextView _text = itemView.FindViewById<TextView>(ResourceConstant.Id.sdui_list_empty_text)!;
+        private readonly TextView _title = itemView.FindViewById<TextView>(ResourceConstant.Id.sdui_list_empty_title)!;
 
         public void Bind(SduiListEmptyRenderItem item)
         {
             _title.Text = item.Title;
             _text.Text = item.EmptyText;
             _text.Visibility = string.IsNullOrWhiteSpace(item.EmptyText)
-                ? ViewStates.Gone
-                : ViewStates.Visible;
+                                   ? ViewStates.Gone
+                                   : ViewStates.Visible;
         }
     }
 
     /// <summary>
-    /// 列表行：最多 3 个直显动作，其余进入溢出菜单；
-    /// 每个动作都保留该行原始 <see cref="JsonElement"/> 作为动作上下文。
+    ///     列表行：最多 3 个直显动作，其余进入溢出菜单；
+    ///     每个动作都保留该行原始 <see cref="JsonElement" /> 作为动作上下文。
     /// </summary>
     private sealed class ListRowHolder : SduiHolderBase
     {
-        private readonly TextView _title;
-        private readonly TextView _subtitle;
         private readonly TextView _badge;
-        private readonly LinearProgressIndicator _progress;
         private readonly MaterialButton[] _buttons;
-        private readonly MaterialButton _more;
         private readonly IPluginSduiAdapterCallbacks _callbacks;
+        private readonly MaterialButton _more;
+        private readonly LinearProgressIndicator _progress;
+        private readonly TextView _subtitle;
+        private readonly TextView _title;
 
         private IReadOnlyList<SduiButtonView> _actions = [];
         private JsonElement? _itemContext;
@@ -622,23 +637,24 @@ internal sealed class PluginSduiAdapter : RecyclerView.Adapter
             : base(itemView)
         {
             _callbacks = callbacks;
-            _title = itemView.FindViewById<TextView>(Resource.Id.sdui_row_title)!;
-            _subtitle = itemView.FindViewById<TextView>(Resource.Id.sdui_row_subtitle)!;
-            _badge = itemView.FindViewById<TextView>(Resource.Id.sdui_row_badge)!;
-            _progress = itemView.FindViewById<LinearProgressIndicator>(Resource.Id.sdui_row_progress)!;
+            _title = itemView.FindViewById<TextView>(ResourceConstant.Id.sdui_row_title)!;
+            _subtitle = itemView.FindViewById<TextView>(ResourceConstant.Id.sdui_row_subtitle)!;
+            _badge = itemView.FindViewById<TextView>(ResourceConstant.Id.sdui_row_badge)!;
+            _progress = itemView.FindViewById<LinearProgressIndicator>(ResourceConstant.Id.sdui_row_progress)!;
             _buttons =
             [
-                itemView.FindViewById<MaterialButton>(Resource.Id.sdui_row_action_0)!,
-                itemView.FindViewById<MaterialButton>(Resource.Id.sdui_row_action_1)!,
-                itemView.FindViewById<MaterialButton>(Resource.Id.sdui_row_action_2)!,
+                itemView.FindViewById<MaterialButton>(ResourceConstant.Id.sdui_row_action_0)!,
+                itemView.FindViewById<MaterialButton>(ResourceConstant.Id.sdui_row_action_1)!,
+                itemView.FindViewById<MaterialButton>(ResourceConstant.Id.sdui_row_action_2)!
             ];
-            _more = itemView.FindViewById<MaterialButton>(Resource.Id.sdui_row_action_more)!;
+            _more = itemView.FindViewById<MaterialButton>(ResourceConstant.Id.sdui_row_action_more)!;
 
             for (var index = 0; index < _buttons.Length; index++)
             {
                 var buttonIndex = index;
                 _buttons[buttonIndex].Click += (_, _) => InvokeDirect(buttonIndex);
             }
+
             _more.Click += (_, _) => ShowOverflow();
         }
 
@@ -647,9 +663,9 @@ internal sealed class PluginSduiAdapter : RecyclerView.Adapter
             _title.Text = item.Title;
             _subtitle.Text = item.Subtitle;
             _subtitle.Visibility = string.IsNullOrWhiteSpace(item.Subtitle)
-                ? ViewStates.Gone
-                : ViewStates.Visible;
-            Rows.SetBadge(_badge, item.Badge, Rows.BadgeTone.Neutral);
+                                       ? ViewStates.Gone
+                                       : ViewStates.Visible;
+            Rows.SetBadge(_badge, item.Badge);
 
             if (item.ProgressPercent is { } percent)
             {
@@ -666,7 +682,6 @@ internal sealed class PluginSduiAdapter : RecyclerView.Adapter
 
             var directCount = Math.Min(item.Actions.Count, _buttons.Length);
             for (var index = 0; index < _buttons.Length; index++)
-            {
                 if (index < directCount)
                 {
                     _buttons[index].Text = item.Actions[index].Label;
@@ -676,37 +691,32 @@ internal sealed class PluginSduiAdapter : RecyclerView.Adapter
                 {
                     _buttons[index].Visibility = ViewStates.Gone;
                 }
-            }
 
             _more.Visibility = item.Actions.Count > _buttons.Length
-                ? ViewStates.Visible
-                : ViewStates.Gone;
+                                   ? ViewStates.Visible
+                                   : ViewStates.Gone;
         }
 
         private void InvokeDirect(int index)
         {
-            if (index < 0 || index >= _actions.Count)
-            {
-                return;
-            }
+            if (index < 0 || index >= _actions.Count) return;
 
             InvokeAction(ItemView.Context!, _callbacks, _actions[index], _itemContext);
         }
 
         private void ShowOverflow()
         {
-            if (_actions.Count <= _buttons.Length)
-            {
-                return;
-            }
+            if (_actions.Count <= _buttons.Length) return;
 
-            ShowOverflowMenu(
-                ItemView.Context!,
-                _more,
-                _callbacks,
-                _actions,
-                _buttons.Length,
-                _itemContext);
+            ShowOverflowMenu
+                (
+                 ItemView.Context!,
+                 _more,
+                 _callbacks,
+                 _actions,
+                 _buttons.Length,
+                 _itemContext
+                );
         }
     }
 
@@ -714,8 +724,8 @@ internal sealed class PluginSduiAdapter : RecyclerView.Adapter
     private sealed class ActionBarHolder : SduiHolderBase
     {
         private readonly MaterialButton[] _buttons;
-        private readonly MaterialButton _more;
         private readonly IPluginSduiAdapterCallbacks _callbacks;
+        private readonly MaterialButton _more;
 
         private IReadOnlyList<SduiButtonView> _actions = [];
 
@@ -725,17 +735,18 @@ internal sealed class PluginSduiAdapter : RecyclerView.Adapter
             _callbacks = callbacks;
             _buttons =
             [
-                itemView.FindViewById<MaterialButton>(Resource.Id.sdui_action_btn_0)!,
-                itemView.FindViewById<MaterialButton>(Resource.Id.sdui_action_btn_1)!,
-                itemView.FindViewById<MaterialButton>(Resource.Id.sdui_action_btn_2)!,
+                itemView.FindViewById<MaterialButton>(ResourceConstant.Id.sdui_action_btn_0)!,
+                itemView.FindViewById<MaterialButton>(ResourceConstant.Id.sdui_action_btn_1)!,
+                itemView.FindViewById<MaterialButton>(ResourceConstant.Id.sdui_action_btn_2)!
             ];
-            _more = itemView.FindViewById<MaterialButton>(Resource.Id.sdui_action_btn_more)!;
+            _more = itemView.FindViewById<MaterialButton>(ResourceConstant.Id.sdui_action_btn_more)!;
 
             for (var index = 0; index < _buttons.Length; index++)
             {
                 var buttonIndex = index;
                 _buttons[buttonIndex].Click += (_, _) => InvokeDirect(buttonIndex);
             }
+
             _more.Click += (_, _) => ShowOverflow();
         }
 
@@ -746,7 +757,6 @@ internal sealed class PluginSduiAdapter : RecyclerView.Adapter
 
             var directCount = Math.Min(item.Actions.Count, _buttons.Length);
             for (var index = 0; index < _buttons.Length; index++)
-            {
                 if (index < directCount)
                 {
                     _buttons[index].Text = item.Actions[index].Label;
@@ -756,58 +766,50 @@ internal sealed class PluginSduiAdapter : RecyclerView.Adapter
                 {
                     _buttons[index].Visibility = ViewStates.Gone;
                 }
-            }
 
             _more.Visibility = item.Actions.Count > _buttons.Length
-                ? ViewStates.Visible
-                : ViewStates.Gone;
+                                   ? ViewStates.Visible
+                                   : ViewStates.Gone;
         }
 
         private void InvokeDirect(int index)
         {
-            if (index < 0 || index >= _actions.Count)
-            {
-                return;
-            }
+            if (index < 0 || index >= _actions.Count) return;
 
             InvokeAction(ItemView.Context!, _callbacks, _actions[index], null);
         }
 
         private void ShowOverflow()
         {
-            if (_actions.Count <= _buttons.Length)
-            {
-                return;
-            }
+            if (_actions.Count <= _buttons.Length) return;
 
-            ShowOverflowMenu(
-                ItemView.Context!,
-                _more,
-                _callbacks,
-                _actions,
-                _buttons.Length,
-                null);
+            ShowOverflowMenu
+                (
+                 ItemView.Context!,
+                 _more,
+                 _callbacks,
+                 _actions,
+                 _buttons.Length,
+                 null
+                );
         }
     }
 
     /// <summary>外部链接：只显示受控按钮，点击后把 URL 交回宿主做安全打开。</summary>
     private sealed class ExternalLinkHolder : SduiHolderBase
     {
-        private readonly IPluginSduiAdapterCallbacks _callbacks;
         private readonly MaterialButton _button;
+        private readonly IPluginSduiAdapterCallbacks _callbacks;
         private string _url = string.Empty;
 
         public ExternalLinkHolder(View itemView, IPluginSduiAdapterCallbacks callbacks)
             : base(itemView)
         {
             _callbacks = callbacks;
-            _button = itemView.FindViewById<MaterialButton>(Resource.Id.sdui_external_link_btn)!;
+            _button = itemView.FindViewById<MaterialButton>(ResourceConstant.Id.sdui_external_link_btn)!;
             _button.Click += (_, _) =>
             {
-                if (!string.IsNullOrWhiteSpace(_url))
-                {
-                    _callbacks.OnExternalLink(_url);
-                }
+                if (!string.IsNullOrWhiteSpace(_url)) _callbacks.OnExternalLink(_url);
             };
         }
 
@@ -815,18 +817,19 @@ internal sealed class PluginSduiAdapter : RecyclerView.Adapter
         {
             _url = item.Url;
             _button.Text = string.IsNullOrWhiteSpace(item.Label)
-                ? ItemView.Context!.GetString(Resource.String.plugin_sdui_external_link_btn)
-                : item.Label;
+                               ? ItemView.Context!.GetString(ResourceConstant.String.plugin_sdui_external_link_btn)
+                               : item.Label;
         }
     }
 
     /// <summary>官方配置桥标题：展示配置命名空间。</summary>
     private sealed class SettingsHeaderHolder(View itemView) : SduiHolderBase(itemView)
     {
-        private readonly TextView _title =
-            itemView.FindViewById<TextView>(Resource.Id.sdui_settings_header_title)!;
         private readonly TextView _namespace =
-            itemView.FindViewById<TextView>(Resource.Id.sdui_settings_header_ns)!;
+            itemView.FindViewById<TextView>(ResourceConstant.Id.sdui_settings_header_ns)!;
+
+        private readonly TextView _title =
+            itemView.FindViewById<TextView>(ResourceConstant.Id.sdui_settings_header_title)!;
 
         public void Bind(SduiSettingsBridgeHeaderRenderItem item)
         {
@@ -838,27 +841,24 @@ internal sealed class PluginSduiAdapter : RecyclerView.Adapter
     /// <summary>数据源失败诊断卡；单源失败只显示页内提示，不影响其余区块。</summary>
     private sealed class SourceErrorHolder : SduiHolderBase
     {
+        private readonly MaterialButton _action;
         private readonly IPluginSduiAdapterCallbacks _callbacks;
         private readonly MaterialCardView _card;
-        private readonly TextView _title;
         private readonly TextView _message;
-        private readonly MaterialButton _action;
+        private readonly TextView _title;
         private string? _settingsTabId;
 
         public SourceErrorHolder(View itemView, IPluginSduiAdapterCallbacks callbacks)
             : base(itemView)
         {
             _callbacks = callbacks;
-            _card = itemView.FindViewById<MaterialCardView>(Resource.Id.sdui_source_err_card)!;
-            _title = itemView.FindViewById<TextView>(Resource.Id.sdui_source_err_title)!;
-            _message = itemView.FindViewById<TextView>(Resource.Id.sdui_source_err_msg)!;
-            _action = itemView.FindViewById<MaterialButton>(Resource.Id.sdui_source_err_action)!;
+            _card = itemView.FindViewById<MaterialCardView>(ResourceConstant.Id.sdui_source_err_card)!;
+            _title = itemView.FindViewById<TextView>(ResourceConstant.Id.sdui_source_err_title)!;
+            _message = itemView.FindViewById<TextView>(ResourceConstant.Id.sdui_source_err_msg)!;
+            _action = itemView.FindViewById<MaterialButton>(ResourceConstant.Id.sdui_source_err_action)!;
             _action.Click += (_, _) =>
             {
-                if (_settingsTabId is { } tabId)
-                {
-                    _callbacks.OnOpenSettingsTab(tabId);
-                }
+                if (_settingsTabId is { } tabId) _callbacks.OnOpenSettingsTab(tabId);
             };
         }
 
@@ -869,23 +869,29 @@ internal sealed class PluginSduiAdapter : RecyclerView.Adapter
             _action.Visibility = item.SettingsTabId is null ? ViewStates.Gone : ViewStates.Visible;
             // 业务/空态（未配置、无权限、暂无数据）用中性容器色与「暂无可用数据」，
             // 不再把配置问题显示成红色的「数据加载失败」。
-            _title.Text = context.GetString(item.IsBusinessState
-                ? Resource.String.plugin_sdui_source_empty_title
-                : Resource.String.plugin_sdui_source_err_title);
+            _title.Text = context.GetString
+                (
+                 item.IsBusinessState
+                     ? ResourceConstant.String.plugin_sdui_source_empty_title
+                     : ResourceConstant.String.plugin_sdui_source_err_title
+                );
             _message.Text = item.Message;
 
             var (containerAttr, onContainerAttr, strokeAttr) = item.IsBusinessState
-                ? (
-                    Resource.Attribute.colorSurfaceContainerHighest,
-                    Resource.Attribute.colorOnSurfaceVariant,
-                    Resource.Attribute.colorOutlineVariant)
-                : (
-                    Resource.Attribute.colorErrorContainer,
-                    Resource.Attribute.colorOnErrorContainer,
-                    Resource.Attribute.colorError);
+                                                                   ? (
+                                                                         ResourceConstant.Attribute
+                                                                            .colorSurfaceContainerHighest,
+                                                                         ResourceConstant.Attribute
+                                                                            .colorOnSurfaceVariant,
+                                                                         ResourceConstant.Attribute.colorOutlineVariant)
+                                                                   : (
+                                                                         ResourceConstant.Attribute.colorErrorContainer,
+                                                                         ResourceConstant.Attribute
+                                                                            .colorOnErrorContainer,
+                                                                         ResourceConstant.Attribute.colorError);
 
-            var container = new Android.Graphics.Color(Rows.Color(_card, containerAttr));
-            var onContainer = new Android.Graphics.Color(Rows.Color(_card, onContainerAttr));
+            var container = new Color(Rows.Color(_card, containerAttr));
+            var onContainer = new Color(Rows.Color(_card, onContainerAttr));
             _card.SetCardBackgroundColor(container);
             _card.StrokeColor = Rows.Color(_card, strokeAttr);
             _title.SetTextColor(onContainer);
@@ -894,78 +900,94 @@ internal sealed class PluginSduiAdapter : RecyclerView.Adapter
     }
 
     /// <summary>
-    /// RPC 动作持久结果卡：成功用次要容器色、失败用错误容器色 + 错误色描边，
-    /// 只重设既有静态控件的文字与卡片颜色，不构造任何新控件。
+    ///     RPC 动作持久结果卡：成功用次要容器色、失败用错误容器色 + 错误色描边，
+    ///     只重设既有静态控件的文字与卡片颜色，不构造任何新控件。
     /// </summary>
     private sealed class ActionResultHolder(View itemView) : SduiHolderBase(itemView)
     {
         private readonly MaterialCardView _card =
-            itemView.FindViewById<MaterialCardView>(Resource.Id.sdui_action_result_card)!;
-        private readonly TextView _title =
-            itemView.FindViewById<TextView>(Resource.Id.sdui_action_result_title)!;
-        private readonly TextView _status =
-            itemView.FindViewById<TextView>(Resource.Id.sdui_action_result_status)!;
+            itemView.FindViewById<MaterialCardView>(ResourceConstant.Id.sdui_action_result_card)!;
+
         private readonly TextView _elapsed =
-            itemView.FindViewById<TextView>(Resource.Id.sdui_action_result_elapsed)!;
+            itemView.FindViewById<TextView>(ResourceConstant.Id.sdui_action_result_elapsed)!;
+
         private readonly TextView _meta =
-            itemView.FindViewById<TextView>(Resource.Id.sdui_action_result_meta)!;
+            itemView.FindViewById<TextView>(ResourceConstant.Id.sdui_action_result_meta)!;
+
+        private readonly TextView _status =
+            itemView.FindViewById<TextView>(ResourceConstant.Id.sdui_action_result_status)!;
+
         private readonly TextView _summary =
-            itemView.FindViewById<TextView>(Resource.Id.sdui_action_result_summary)!;
+            itemView.FindViewById<TextView>(ResourceConstant.Id.sdui_action_result_summary)!;
+
+        private readonly TextView _title =
+            itemView.FindViewById<TextView>(ResourceConstant.Id.sdui_action_result_title)!;
 
         public void Bind(SduiActionResultRenderItem item)
         {
             var context = ItemView.Context!;
 
-            _title.Text = context.GetString(Resource.String.plugin_sdui_action_result_title);
-            _status.Text = context.GetString(item.Success
-                ? Resource.String.plugin_sdui_action_result_ok
-                : Resource.String.plugin_sdui_action_result_fail);
+            _title.Text = context.GetString(ResourceConstant.String.plugin_sdui_action_result_title);
+            _status.Text = context.GetString
+                (
+                 item.Success
+                     ? ResourceConstant.String.plugin_sdui_action_result_ok
+                     : ResourceConstant.String.plugin_sdui_action_result_fail
+                );
 
             var elapsedText = item.ElapsedMs.ToString(CultureInfo.InvariantCulture);
-            _elapsed.Text = string.Concat(
-                context.GetString(Resource.String.plugin_sdui_action_result_elapsed),
-                " ",
-                elapsedText,
-                " ms");
+            _elapsed.Text = string.Concat
+                (
+                 context.GetString(ResourceConstant.String.plugin_sdui_action_result_elapsed),
+                 " ",
+                 elapsedText,
+                 " ms"
+                );
 
-            var meta = string.Concat(
-                context.GetString(Resource.String.plugin_sdui_action_result_endpoint),
-                " ",
-                item.Endpoint);
+            var meta = string.Concat
+                (
+                 context.GetString(ResourceConstant.String.plugin_sdui_action_result_endpoint),
+                 " ",
+                 item.Endpoint
+                );
             if (!string.IsNullOrWhiteSpace(item.ErrorCode))
-            {
-                meta = string.Concat(
-                    meta,
-                    " · ",
-                    context.GetString(Resource.String.plugin_sdui_action_result_error_code),
-                    " ",
-                    item.ErrorCode);
-            }
+                meta = string.Concat
+                    (
+                     meta,
+                     " · ",
+                     context.GetString(ResourceConstant.String.plugin_sdui_action_result_error_code),
+                     " ",
+                     item.ErrorCode
+                    );
 
             _meta.Text = meta;
             _summary.Text = item.SummaryText;
             _summary.Visibility = string.IsNullOrWhiteSpace(item.SummaryText)
-                ? ViewStates.Gone
-                : ViewStates.Visible;
+                                      ? ViewStates.Gone
+                                      : ViewStates.Visible;
 
             var (containerAttr, onContainerAttr, strokeAttr) = item.Success
-                ? (
-                    Resource.Attribute.colorSecondaryContainer,
-                    Resource.Attribute.colorOnSecondaryContainer,
-                    Resource.Attribute.colorSecondaryContainer)
-                : (
-                    Resource.Attribute.colorErrorContainer,
-                    Resource.Attribute.colorOnErrorContainer,
-                    Resource.Attribute.colorError);
+                                                                   ? (
+                                                                         ResourceConstant.Attribute
+                                                                            .colorSecondaryContainer,
+                                                                         ResourceConstant.Attribute
+                                                                            .colorOnSecondaryContainer,
+                                                                         ResourceConstant.Attribute
+                                                                            .colorSecondaryContainer)
+                                                                   : (
+                                                                         ResourceConstant.Attribute.colorErrorContainer,
+                                                                         ResourceConstant.Attribute
+                                                                            .colorOnErrorContainer,
+                                                                         ResourceConstant.Attribute.colorError);
 
-            var container = new Android.Graphics.Color(Rows.Color(_card, containerAttr));
-            var onContainer = new Android.Graphics.Color(Rows.Color(_card, onContainerAttr));
+            var container = new Color(Rows.Color(_card, containerAttr));
+            var onContainer = new Color(Rows.Color(_card, onContainerAttr));
 
             _card.SetCardBackgroundColor(container);
             _card.StrokeColor = Rows.Color(_card, strokeAttr);
             _title.SetTextColor(onContainer);
             _status.SetTextColor(onContainer);
-            _status.BackgroundTintList = Android.Content.Res.ColorStateList.ValueOf(onContainer);
+            _status.BackgroundTintList = ColorStateList.ValueOf(onContainer);
             _elapsed.SetTextColor(onContainer);
             _meta.SetTextColor(onContainer);
             _summary.SetTextColor(onContainer);
@@ -975,9 +997,9 @@ internal sealed class PluginSduiAdapter : RecyclerView.Adapter
     /// <summary>6 套官方配置字段布局的公共部分：标题、键名、描述与只读/已修改徽标。</summary>
     private abstract class ConfigFieldHolderBase : SduiHolderBase
     {
-        private readonly TextView _labelView;
-        private readonly TextView _keyView;
         private readonly TextView _descView;
+        private readonly TextView _keyView;
+        private readonly TextView _labelView;
         private readonly TextView? _overrideBadge;
         private readonly TextView? _readOnlyBadge;
 
@@ -985,11 +1007,11 @@ internal sealed class PluginSduiAdapter : RecyclerView.Adapter
             : base(itemView)
         {
             Callbacks = callbacks;
-            _labelView = itemView.FindViewById<TextView>(Resource.Id.plugin_cfg_label)!;
-            _keyView = itemView.FindViewById<TextView>(Resource.Id.plugin_cfg_key)!;
-            _descView = itemView.FindViewById<TextView>(Resource.Id.plugin_cfg_desc)!;
-            _overrideBadge = itemView.FindViewById<TextView>(Resource.Id.plugin_cfg_override_badge);
-            _readOnlyBadge = itemView.FindViewById<TextView>(Resource.Id.plugin_cfg_readonly_badge);
+            _labelView = itemView.FindViewById<TextView>(ResourceConstant.Id.plugin_cfg_label)!;
+            _keyView = itemView.FindViewById<TextView>(ResourceConstant.Id.plugin_cfg_key)!;
+            _descView = itemView.FindViewById<TextView>(ResourceConstant.Id.plugin_cfg_desc)!;
+            _overrideBadge = itemView.FindViewById<TextView>(ResourceConstant.Id.plugin_cfg_override_badge);
+            _readOnlyBadge = itemView.FindViewById<TextView>(ResourceConstant.Id.plugin_cfg_readonly_badge);
         }
 
         protected IPluginSduiAdapterCallbacks Callbacks { get; }
@@ -1015,13 +1037,9 @@ internal sealed class PluginSduiAdapter : RecyclerView.Adapter
             }
 
             if (_overrideBadge is not null)
-            {
                 _overrideBadge.Visibility = field.HasUserOverride ? ViewStates.Visible : ViewStates.Gone;
-            }
             if (_readOnlyBadge is not null)
-            {
                 _readOnlyBadge.Visibility = field.ReadOnly ? ViewStates.Visible : ViewStates.Gone;
-            }
 
             BindSpecific(field, !field.ReadOnly);
         }
@@ -1032,25 +1050,22 @@ internal sealed class PluginSduiAdapter : RecyclerView.Adapter
     /// <summary>布尔字段：点击开关直接触发配置写入，绑定阶段不注册选中变化回调。</summary>
     private sealed class BooleanFieldHolder : ConfigFieldHolderBase
     {
-        private readonly MaterialSwitch _switchView;
         private readonly View _actionsRow;
         private readonly MaterialButton _resetButton;
+        private readonly MaterialSwitch _switchView;
 
         public BooleanFieldHolder(View itemView, IPluginSduiAdapterCallbacks callbacks)
             : base(itemView, callbacks)
         {
-            _switchView = itemView.FindViewById<MaterialSwitch>(Resource.Id.plugin_cfg_switch)!;
-            _actionsRow = itemView.FindViewById(Resource.Id.plugin_cfg_actions_row)!;
-            _resetButton = itemView.FindViewById<MaterialButton>(Resource.Id.plugin_cfg_reset_btn)!;
+            _switchView = itemView.FindViewById<MaterialSwitch>(ResourceConstant.Id.plugin_cfg_switch)!;
+            _actionsRow = itemView.FindViewById(ResourceConstant.Id.plugin_cfg_actions_row)!;
+            _resetButton = itemView.FindViewById<MaterialButton>(ResourceConstant.Id.plugin_cfg_reset_btn)!;
 
             _switchView.Click += (_, _) =>
             {
                 if (BoundField is not { } field || !CanEdit)
                 {
-                    if (BoundField is { } bound)
-                    {
-                        _switchView.Checked = ParseBoolean(bound);
-                    }
+                    if (BoundField is { } bound) _switchView.Checked = ParseBoolean(bound);
                     return;
                 }
 
@@ -1060,9 +1075,7 @@ internal sealed class PluginSduiAdapter : RecyclerView.Adapter
             _resetButton.Click += (_, _) =>
             {
                 if (BoundField is { } field && CanEdit && field.HasUserOverride)
-                {
                     Callbacks.OnConfigReset(SettingsNamespace, field);
-                }
             };
         }
 
@@ -1093,23 +1106,18 @@ internal sealed class PluginSduiAdapter : RecyclerView.Adapter
         protected EditableFieldHolderBase(View itemView, IPluginSduiAdapterCallbacks callbacks)
             : base(itemView, callbacks)
         {
-            _editButton = itemView.FindViewById<MaterialButton>(Resource.Id.plugin_cfg_edit_btn)!;
-            _resetButton = itemView.FindViewById<MaterialButton>(Resource.Id.plugin_cfg_reset_btn)!;
+            _editButton = itemView.FindViewById<MaterialButton>(ResourceConstant.Id.plugin_cfg_edit_btn)!;
+            _resetButton = itemView.FindViewById<MaterialButton>(ResourceConstant.Id.plugin_cfg_reset_btn)!;
 
             _editButton.Click += (_, _) =>
             {
-                if (BoundField is { } field && CanEdit)
-                {
-                    Callbacks.OnConfigEdit(SettingsNamespace, field);
-                }
+                if (BoundField is { } field && CanEdit) Callbacks.OnConfigEdit(SettingsNamespace, field);
             };
 
             _resetButton.Click += (_, _) =>
             {
                 if (BoundField is { } field && CanEdit && field.HasUserOverride)
-                {
                     Callbacks.OnConfigReset(SettingsNamespace, field);
-                }
             };
         }
 
@@ -1133,15 +1141,18 @@ internal sealed class PluginSduiAdapter : RecyclerView.Adapter
         : EditableFieldHolderBase(itemView, callbacks)
     {
         private readonly TextView _valueView =
-            itemView.FindViewById<TextView>(Resource.Id.plugin_cfg_value)!;
+            itemView.FindViewById<TextView>(ResourceConstant.Id.plugin_cfg_value)!;
 
         protected override void BindValue(PluginConfigFieldView field)
         {
-            var display = PluginConfigAdapter.UnquoteJsonDisplay(
-                field.CurrentValueJson ?? field.BaseValueJson);
+            var display = PluginConfigAdapter.UnquoteJsonDisplay
+                (
+                 field.CurrentValueJson ?? field.BaseValueJson
+                );
             _valueView.Text = string.IsNullOrEmpty(display)
-                ? ItemView.Context!.GetString(Resource.String.plugin_detail_config_empty_value)
-                : display;
+                                  ? ItemView.Context!.GetString
+                                      (ResourceConstant.String.plugin_detail_config_empty_value)
+                                  : display;
         }
     }
 
@@ -1150,9 +1161,10 @@ internal sealed class PluginSduiAdapter : RecyclerView.Adapter
         : EditableFieldHolderBase(itemView, callbacks)
     {
         private readonly TextView _rangeView =
-            itemView.FindViewById<TextView>(Resource.Id.plugin_cfg_range)!;
+            itemView.FindViewById<TextView>(ResourceConstant.Id.plugin_cfg_range)!;
+
         private readonly TextView _valueView =
-            itemView.FindViewById<TextView>(Resource.Id.plugin_cfg_value)!;
+            itemView.FindViewById<TextView>(ResourceConstant.Id.plugin_cfg_value)!;
 
         protected override void BindValue(PluginConfigFieldView field)
         {
@@ -1170,63 +1182,52 @@ internal sealed class PluginSduiAdapter : RecyclerView.Adapter
 
             var rawValue = (field.CurrentValueJson ?? field.BaseValueJson)?.Trim();
             _valueView.Text = string.IsNullOrEmpty(rawValue)
-                ? context.GetString(Resource.String.plugin_detail_config_empty_value)
-                : rawValue;
+                                  ? context.GetString(ResourceConstant.String.plugin_detail_config_empty_value)
+                                  : rawValue;
         }
 
         private static string? FormatNumberRange(Context context, PluginConfigFieldView field)
         {
             var parts = new List<string>(3);
-            if (field.Min.HasValue)
-            {
-                parts.Add($">= {field.Min.Value.ToString(CultureInfo.InvariantCulture)}");
-            }
-            if (field.Max.HasValue)
-            {
-                parts.Add($"<= {field.Max.Value.ToString(CultureInfo.InvariantCulture)}");
-            }
-            if (field.Step.HasValue)
-            {
-                parts.Add($"step {field.Step.Value.ToString(CultureInfo.InvariantCulture)}");
-            }
+            if (field.Min.HasValue) parts.Add($">= {field.Min.Value.ToString(CultureInfo.InvariantCulture)}");
+            if (field.Max.HasValue) parts.Add($"<= {field.Max.Value.ToString(CultureInfo.InvariantCulture)}");
+            if (field.Step.HasValue) parts.Add($"step {field.Step.Value.ToString(CultureInfo.InvariantCulture)}");
 
             return parts.Count == 0
-                ? null
-                : Rows.Fmt(
-                    context,
-                    Resource.String.plugin_detail_config_number_range_fmt,
-                    string.Join(" · ", parts));
+                       ? null
+                       : Rows.Fmt
+                           (
+                            context,
+                            ResourceConstant.String.plugin_detail_config_number_range_fmt,
+                            string.Join(" · ", parts)
+                           );
         }
     }
 
     /// <summary>单选字段：展示当前候选项标签，点击按钮交给宿主弹出选择器。</summary>
     private sealed class SingleSelectFieldHolder : ConfigFieldHolderBase
     {
-        private readonly TextView _valueView;
-        private readonly MaterialButton _selectButton;
         private readonly MaterialButton _resetButton;
+        private readonly MaterialButton _selectButton;
+        private readonly TextView _valueView;
 
         public SingleSelectFieldHolder(View itemView, IPluginSduiAdapterCallbacks callbacks)
             : base(itemView, callbacks)
         {
-            _valueView = itemView.FindViewById<TextView>(Resource.Id.plugin_cfg_value)!;
-            _selectButton = itemView.FindViewById<MaterialButton>(Resource.Id.plugin_cfg_select_btn)!;
-            _resetButton = itemView.FindViewById<MaterialButton>(Resource.Id.plugin_cfg_reset_btn)!;
+            _valueView = itemView.FindViewById<TextView>(ResourceConstant.Id.plugin_cfg_value)!;
+            _selectButton = itemView.FindViewById<MaterialButton>(ResourceConstant.Id.plugin_cfg_select_btn)!;
+            _resetButton = itemView.FindViewById<MaterialButton>(ResourceConstant.Id.plugin_cfg_reset_btn)!;
 
             _selectButton.Click += (_, _) =>
             {
                 if (BoundField is { } field && CanEdit && field.Options.Count > 0)
-                {
                     Callbacks.OnConfigSelect(SettingsNamespace, field);
-                }
             };
 
             _resetButton.Click += (_, _) =>
             {
                 if (BoundField is { } field && CanEdit && field.HasUserOverride)
-                {
                     Callbacks.OnConfigReset(SettingsNamespace, field);
-                }
             };
         }
 
@@ -1236,22 +1237,18 @@ internal sealed class PluginSduiAdapter : RecyclerView.Adapter
             var effectiveJson = (field.CurrentValueJson ?? field.BaseValueJson)?.Trim();
             string? matchedLabel = null;
             if (!string.IsNullOrEmpty(effectiveJson))
-            {
                 foreach (var option in field.Options)
-                {
                     if (string.Equals(option.RawValueJson.Trim(), effectiveJson, StringComparison.Ordinal))
                     {
                         matchedLabel = option.DisplayLabel;
                         break;
                     }
-                }
-            }
 
             _valueView.Text = !string.IsNullOrWhiteSpace(matchedLabel)
-                ? matchedLabel
-                : !string.IsNullOrEmpty(effectiveJson)
-                    ? PluginConfigAdapter.UnquoteJsonDisplay(effectiveJson)
-                    : context.GetString(Resource.String.plugin_detail_config_empty_value);
+                                  ? matchedLabel
+                                  : !string.IsNullOrEmpty(effectiveJson)
+                                      ? PluginConfigAdapter.UnquoteJsonDisplay(effectiveJson)
+                                      : context.GetString(ResourceConstant.String.plugin_detail_config_empty_value);
 
             _selectButton.Visibility =
                 editable && field.Options.Count > 0 ? ViewStates.Visible : ViewStates.Gone;
@@ -1266,31 +1263,26 @@ internal sealed class PluginSduiAdapter : RecyclerView.Adapter
     /// <summary>密钥字段：只显示是否已配置，绝不回显明文。</summary>
     private sealed class SecretFieldHolder : ConfigFieldHolderBase
     {
-        private readonly TextView _statusBadge;
-        private readonly MaterialButton _setButton;
         private readonly MaterialButton _clearButton;
+        private readonly MaterialButton _setButton;
+        private readonly TextView _statusBadge;
 
         public SecretFieldHolder(View itemView, IPluginSduiAdapterCallbacks callbacks)
             : base(itemView, callbacks)
         {
-            _statusBadge = itemView.FindViewById<TextView>(Resource.Id.plugin_cfg_secret_status)!;
-            _setButton = itemView.FindViewById<MaterialButton>(Resource.Id.plugin_cfg_secret_set_btn)!;
-            _clearButton = itemView.FindViewById<MaterialButton>(Resource.Id.plugin_cfg_secret_clear_btn)!;
+            _statusBadge = itemView.FindViewById<TextView>(ResourceConstant.Id.plugin_cfg_secret_status)!;
+            _setButton = itemView.FindViewById<MaterialButton>(ResourceConstant.Id.plugin_cfg_secret_set_btn)!;
+            _clearButton = itemView.FindViewById<MaterialButton>(ResourceConstant.Id.plugin_cfg_secret_clear_btn)!;
 
             _setButton.Click += (_, _) =>
             {
-                if (BoundField is { } field && CanEdit)
-                {
-                    Callbacks.OnConfigEdit(SettingsNamespace, field);
-                }
+                if (BoundField is { } field && CanEdit) Callbacks.OnConfigEdit(SettingsNamespace, field);
             };
 
             _clearButton.Click += (_, _) =>
             {
                 if (BoundField is { } field && CanEdit && (field.IsSecretSet || field.HasUserOverride))
-                {
                     Callbacks.OnConfigReset(SettingsNamespace, field);
-                }
             };
         }
 
@@ -1298,19 +1290,18 @@ internal sealed class PluginSduiAdapter : RecyclerView.Adapter
         {
             var context = ItemView.Context!;
             if (field.IsSecretSet)
-            {
-                Rows.SetBadge(
-                    _statusBadge,
-                    context.GetString(Resource.String.plugin_detail_config_secret_set),
-                    Rows.BadgeTone.Success);
-            }
+                Rows.SetBadge
+                    (
+                     _statusBadge,
+                     context.GetString(ResourceConstant.String.plugin_detail_config_secret_set),
+                     Rows.BadgeTone.Success
+                    );
             else
-            {
-                Rows.SetBadge(
-                    _statusBadge,
-                    context.GetString(Resource.String.plugin_detail_config_secret_unset),
-                    Rows.BadgeTone.Neutral);
-            }
+                Rows.SetBadge
+                    (
+                     _statusBadge,
+                     context.GetString(ResourceConstant.String.plugin_detail_config_secret_unset)
+                    );
 
             _setButton.Visibility = editable ? ViewStates.Visible : ViewStates.Gone;
             _setButton.Enabled = editable;
@@ -1326,14 +1317,15 @@ internal sealed class PluginSduiAdapter : RecyclerView.Adapter
         : EditableFieldHolderBase(itemView, callbacks)
     {
         private readonly TextView _valueView =
-            itemView.FindViewById<TextView>(Resource.Id.plugin_cfg_value)!;
+            itemView.FindViewById<TextView>(ResourceConstant.Id.plugin_cfg_value)!;
 
         protected override void BindValue(PluginConfigFieldView field)
         {
             var rawJson = field.CurrentValueJson ?? field.BaseValueJson;
             _valueView.Text = string.IsNullOrWhiteSpace(rawJson)
-                ? ItemView.Context!.GetString(Resource.String.plugin_detail_config_empty_value)
-                : rawJson;
+                                  ? ItemView.Context!.GetString
+                                      (ResourceConstant.String.plugin_detail_config_empty_value)
+                                  : rawJson;
         }
     }
 }

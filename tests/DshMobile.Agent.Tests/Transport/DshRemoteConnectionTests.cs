@@ -1,12 +1,17 @@
-using System.Collections.Concurrent;
-using System.Net.WebSockets;
-using System.Text;
-using System.Text.Json;
-using System.Threading.Channels;
+#region
+
 using DshMobile.Agent.Protocol;
 using DshMobile.Agent.Transport;
 using DshMobile.Core.Diagnostics;
 using Microsoft.Extensions.Time.Testing;
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.Net.WebSockets;
+using System.Text;
+using System.Text.Json;
+using System.Threading.Channels;
+
+#endregion
 
 namespace DshMobile.Agent.Tests.Transport;
 
@@ -14,16 +19,18 @@ public sealed class DshRemoteConnectionTests
 {
     private const string SecretToken = "secret-launch-token-999";
 
-    private static RemoteConnectionOptions FastOptions(Uri baseUri, int maxInboundBytes = 1024 * 1024) =>
-        new(baseUri)
+    private static RemoteConnectionOptions FastOptions(Uri baseUri, int maxInboundBytes = 1024 * 1024)
+    {
+        return new RemoteConnectionOptions(baseUri)
         {
             BackoffBase = TimeSpan.FromMilliseconds(25),
             BackoffFactor = 2.0,
             BackoffMax = TimeSpan.FromMilliseconds(100),
             ReadyTimeout = TimeSpan.FromSeconds(5),
             UnaryTimeout = TimeSpan.FromSeconds(5),
-            MaxInboundMessageBytes = maxInboundBytes,
+            MaxInboundMessageBytes = maxInboundBytes
         };
+    }
 
     private static string ParseStreamId(string openFrameJson)
     {
@@ -39,16 +46,21 @@ public sealed class DshRemoteConnectionTests
 
     private static string ReadyFrameJson(string streamId, string clientId, string? home = null)
     {
-        var payload = new RemoteEventsReadyPayload(
-            "ready",
-            clientId,
-            home is null ? null : new RemoteHostInfo(home));
-        var valueEl = JsonSerializer.SerializeToElement(payload, AgentProtocolJsonContext.Default.RemoteEventsReadyPayload);
+        var payload = new RemoteEventsReadyPayload
+            (
+             "ready",
+             clientId,
+             home is null ? null : new RemoteHostInfo(home)
+            );
+        var valueEl = JsonSerializer.SerializeToElement
+            (payload, AgentProtocolJsonContext.Default.RemoteEventsReadyPayload);
         return RemoteWireCodec.EncodeMuxItem(streamId, valueEl);
     }
 
-    private static string ServerResponseJson(string rpcId, string valueJson) =>
-        $$$"""{"type":"server-response","rpcId":"{{{rpcId}}}","result":{"ok":true,"value":{{{valueJson}}}}}""";
+    private static string ServerResponseJson(string rpcId, string valueJson)
+    {
+        return $$$"""{"type":"server-response","rpcId":"{{{rpcId}}}","result":{"ok":true,"value":{{{valueJson}}}}}""";
+    }
 
     [Fact]
     public void Options_RejectsNonLoopbackAndMalformedBaseUris()
@@ -56,8 +68,10 @@ public sealed class DshRemoteConnectionTests
         Assert.Throws<ArgumentException>(() => new RemoteConnectionOptions(new Uri("http://192.168.1.50:3000/")));
         Assert.Throws<ArgumentException>(() => new RemoteConnectionOptions(new Uri("http://example.com:3000/")));
         Assert.Throws<ArgumentException>(() => new RemoteConnectionOptions(new Uri("ws://127.0.0.1:3000/")));
-        Assert.Throws<ArgumentException>(() => new RemoteConnectionOptions(new Uri("http://127.0.0.1:3000/?token=abc")));
-        Assert.Throws<ArgumentException>(() => new RemoteConnectionOptions(new Uri("http://user:pass@127.0.0.1:3000/")));
+        Assert.Throws<ArgumentException>
+            (() => new RemoteConnectionOptions(new Uri("http://127.0.0.1:3000/?token=abc")));
+        Assert.Throws<ArgumentException>
+            (() => new RemoteConnectionOptions(new Uri("http://user:pass@127.0.0.1:3000/")));
 
         var valid = new RemoteConnectionOptions(new Uri("http://127.0.0.1:4321/"));
         Assert.Equal("http://127.0.0.1:4321/", valid.BaseUri.ToString());
@@ -79,15 +93,21 @@ public sealed class DshRemoteConnectionTests
             {
                 seenQuery = req.Query;
                 seenConnectCookie = $"dsh-auth-{server.Port}=signed-cookie-gen1";
-                return Task.FromResult(new FakeRemoteServer.HttpResponseData(
-                    302,
-                    "Found",
-                    [
-                        ("Location", "/"),
-                        ("Set-Cookie", $"{seenConnectCookie}; Path=/; HttpOnly; SameSite=Strict"),
-                    ],
-                    []));
+                return Task.FromResult
+                    (
+                     new FakeRemoteServer.HttpResponseData
+                         (
+                          302,
+                          "Found",
+                          [
+                              ("Location", "/"),
+                              ("Set-Cookie", $"{seenConnectCookie}; Path=/; HttpOnly; SameSite=Strict")
+                          ],
+                          []
+                         )
+                    );
             }
+
             return Task.FromResult(FakeRemoteServer.HttpResponseData.Json(404, "{}"));
         };
 
@@ -103,12 +123,29 @@ public sealed class DshRemoteConnectionTests
 
         var logs = new List<string>();
         var traceLines = new List<string>();
-        var trace = StartupTrace.Start(line => { lock (traceLines) { traceLines.Add(line); } }, "run-b");
-        await using var conn = new DshRemoteConnection(
-            FastOptions(server.BaseUri),
-            () => SecretToken,
-            trace: trace,
-            log: msg => { lock (logs) { logs.Add(msg); } });
+        var trace = StartupTrace.Start
+            (
+             line =>
+             {
+                 lock (traceLines)
+                 {
+                     traceLines.Add(line);
+                 }
+             }, "run-b"
+            );
+        await using var conn = new DshRemoteConnection
+            (
+             FastOptions(server.BaseUri),
+             () => SecretToken,
+             trace: trace,
+             log: msg =>
+             {
+                 lock (logs)
+                 {
+                     logs.Add(msg);
+                 }
+             }
+            );
 
         var gen = await conn.ConnectAsync(CancellationToken.None);
 
@@ -135,12 +172,15 @@ public sealed class DshRemoteConnectionTests
         server.OnHttpRequest = req =>
         {
             if (req.Path == "/connect")
-            {
-                return Task.FromResult(new FakeRemoteServer.HttpResponseData(
-                    302, "Found",
-                    [("Location", "/"), ("Set-Cookie", $"dsh-auth-{server.Port}=c1; HttpOnly")],
-                    []));
-            }
+                return Task.FromResult
+                    (
+                     new FakeRemoteServer.HttpResponseData
+                         (
+                          302, "Found",
+                          [("Location", "/"), ("Set-Cookie", $"dsh-auth-{server.Port}=c1; HttpOnly")],
+                          []
+                         )
+                    );
             return Task.FromResult(FakeRemoteServer.HttpResponseData.Json(404, "{}"));
         };
 
@@ -152,9 +192,12 @@ public sealed class DshRemoteConnectionTests
 
             if (attempt == 1)
             {
-                await FakeRemoteServer.SendTextAsync(ws,
-                    $$"""{"type":"item","streamId":"{{streamId}}","value":{"type":"emit","event":"bad"} }""",
-                    ct);
+                await FakeRemoteServer.SendTextAsync
+                    (
+                     ws,
+                     $$"""{"type":"item","streamId":"{{streamId}}","value":{"type":"emit","event":"bad"} }""",
+                     ct
+                    );
                 rejectedFirstAttempt.TrySetResult();
                 return;
             }
@@ -187,10 +230,15 @@ public sealed class DshRemoteConnectionTests
             if (req.Path == "/connect")
             {
                 Interlocked.Increment(ref genCounter);
-                return Task.FromResult(new FakeRemoteServer.HttpResponseData(
-                    302, "Found",
-                    [("Location", "/"), ("Set-Cookie", $"dsh-auth-{server.Port}=cookie-{genCounter}; HttpOnly")],
-                    []));
+                return Task.FromResult
+                    (
+                     new FakeRemoteServer.HttpResponseData
+                         (
+                          302, "Found",
+                          [("Location", "/"), ("Set-Cookie", $"dsh-auth-{server.Port}=cookie-{genCounter}; HttpOnly")],
+                          []
+                         )
+                    );
             }
 
             if (req.Path == "/api/session.list")
@@ -205,8 +253,14 @@ public sealed class DshRemoteConnectionTests
                 }
 
                 Assert.Equal($"dsh-auth-{server.Port}=cookie-2", cookie);
-                return Task.FromResult(FakeRemoteServer.HttpResponseData.Json(200,
-                    ServerResponseJson(rpcId, """{"refreshed":true}""")));
+                return Task.FromResult
+                    (
+                     FakeRemoteServer.HttpResponseData.Json
+                         (
+                          200,
+                          ServerResponseJson(rpcId, """{"refreshed":true}""")
+                         )
+                    );
             }
 
             return Task.FromResult(FakeRemoteServer.HttpResponseData.Json(404, "{}"));
@@ -238,33 +292,55 @@ public sealed class DshRemoteConnectionTests
         server.OnHttpRequest = req =>
         {
             if (req.Path == "/connect")
-            {
-                return Task.FromResult(new FakeRemoteServer.HttpResponseData(
-                    302, "Found",
-                    [("Location", "/"), ("Set-Cookie", $"dsh-auth-{server.Port}=cookie-mp; HttpOnly")],
-                    []));
-            }
+                return Task.FromResult
+                    (
+                     new FakeRemoteServer.HttpResponseData
+                         (
+                          302, "Found",
+                          [("Location", "/"), ("Set-Cookie", $"dsh-auth-{server.Port}=cookie-mp; HttpOnly")],
+                          []
+                         )
+                    );
 
             if (req.Path == "/api/echo")
             {
                 var rpcId = ParseRpcId(req.Body);
-                return Task.FromResult(FakeRemoteServer.HttpResponseData.Json(200,
-                    ServerResponseJson(rpcId, $$"""{"pong":"{{rpcId}}"}""")));
+                return Task.FromResult
+                    (
+                     FakeRemoteServer.HttpResponseData.Json
+                         (
+                          200,
+                          ServerResponseJson(rpcId, $$"""{"pong":"{{rpcId}}"}""")
+                         )
+                    );
             }
 
             if (req.Path == "/api/blob")
             {
                 var rpcId = ParseRpcId(req.Body);
                 const string boundary = "mp-bound-42";
-                var meta = $$"""{"type":"server-response","rpcId":"{{rpcId}}","result":{"ok":true,"value":{"size":4} },"attachments":[{"path":["bytes"],"codec":"uint8array","part":"bytes-0"}]}""";
+                var meta =
+                    $$"""{"type":"server-response","rpcId":"{{rpcId}}","result":{"ok":true,"value":{"size":4} },"attachments":[{"path":["bytes"],"codec":"uint8array","part":"bytes-0"}]}""";
                 var payload = new byte[] { 1, 2, 3, 4 };
                 using var ms = new MemoryStream();
-                ms.Write(Encoding.UTF8.GetBytes($"--{boundary}\r\nContent-Disposition: form-data; name=\"metadata\"\r\n\r\n{meta}\r\n"));
-                ms.Write(Encoding.UTF8.GetBytes($"--{boundary}\r\nContent-Disposition: form-data; name=\"bytes-0\"\r\n\r\n"));
+                ms.Write
+                    (
+                     Encoding.UTF8.GetBytes
+                         ($"--{boundary}\r\nContent-Disposition: form-data; name=\"metadata\"\r\n\r\n{meta}\r\n")
+                    );
+                ms.Write
+                    (
+                     Encoding.UTF8.GetBytes($"--{boundary}\r\nContent-Disposition: form-data; name=\"bytes-0\"\r\n\r\n")
+                    );
                 ms.Write(payload);
                 ms.Write(Encoding.UTF8.GetBytes($"\r\n--{boundary}--\r\n"));
-                return Task.FromResult(FakeRemoteServer.HttpResponseData.Bytes(
-                    200, $"multipart/form-data; boundary={boundary}", ms.ToArray()));
+                return Task.FromResult
+                    (
+                     FakeRemoteServer.HttpResponseData.Bytes
+                         (
+                          200, $"multipart/form-data; boundary={boundary}", ms.ToArray()
+                         )
+                    );
             }
 
             return Task.FromResult(FakeRemoteServer.HttpResponseData.Json(404, "{}"));
@@ -282,8 +358,8 @@ public sealed class DshRemoteConnectionTests
         await conn.ConnectAsync(CancellationToken.None);
 
         var echoTasks = Enumerable.Range(0, 8)
-            .Select(_ => conn.CallAsync("echo", ct: CancellationToken.None))
-            .ToArray();
+                                  .Select(_ => conn.CallAsync("echo", ct: CancellationToken.None))
+                                  .ToArray();
         var blobTask = conn.CallAsync("blob", ct: CancellationToken.None);
 
         var echoes = await Task.WhenAll(echoTasks);
@@ -292,32 +368,6 @@ public sealed class DshRemoteConnectionTests
         Assert.All(echoes, e => Assert.True(e.Ok));
         Assert.True(blob.Ok);
         Assert.Equal([1, 2, 3, 4], blob.Attachments["bytes-0"].ToArray());
-    }
-
-    private sealed class RecordingBackoffTimeProvider : TimeProvider
-    {
-        private readonly FakeTimeProvider _inner = new();
-        private readonly Channel<TimeSpan> _delays = Channel.CreateUnbounded<TimeSpan>();
-
-        public override DateTimeOffset GetUtcNow() => _inner.GetUtcNow();
-        public override long GetTimestamp() => _inner.GetTimestamp();
-        public override long TimestampFrequency => _inner.TimestampFrequency;
-        public override TimeZoneInfo LocalTimeZone => _inner.LocalTimeZone;
-
-        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
-        {
-            var timer = _inner.CreateTimer(callback, state, dueTime, period);
-            if (dueTime > TimeSpan.Zero && dueTime != Timeout.InfiniteTimeSpan)
-            {
-                _delays.Writer.TryWrite(dueTime);
-            }
-            return timer;
-        }
-
-        public ValueTask<TimeSpan> ReadNextDelayAsync(CancellationToken ct = default) =>
-            _delays.Reader.ReadAsync(ct);
-
-        public void Advance(TimeSpan delta) => _inner.Advance(delta);
     }
 
     [Fact]
@@ -331,12 +381,15 @@ public sealed class DshRemoteConnectionTests
         server.OnHttpRequest = req =>
         {
             if (req.Path == "/connect")
-            {
-                return Task.FromResult(new FakeRemoteServer.HttpResponseData(
-                    302, "Found",
-                    [("Location", "/"), ("Set-Cookie", $"dsh-auth-{server.Port}=c-{wsAttempts}; HttpOnly")],
-                    []));
-            }
+                return Task.FromResult
+                    (
+                     new FakeRemoteServer.HttpResponseData
+                         (
+                          302, "Found",
+                          [("Location", "/"), ("Set-Cookie", $"dsh-auth-{server.Port}=c-{wsAttempts}; HttpOnly")],
+                          []
+                         )
+                    );
             return Task.FromResult(FakeRemoteServer.HttpResponseData.Json(404, "{}"));
         };
 
@@ -352,11 +405,13 @@ public sealed class DshRemoteConnectionTests
                 await ws.CloseOutputAsync(WebSocketCloseStatus.InternalServerError, "drop", ct);
                 return;
             }
+
             if (n is 2 or 3)
             {
                 await ws.CloseOutputAsync(WebSocketCloseStatus.PolicyViolation, "transient", ct);
                 return;
             }
+
             var open4 = await FakeRemoteServer.ReceiveTextAsync(ws, ct);
             var stream4 = ParseStreamId(open4!);
             await FakeRemoteServer.SendTextAsync(ws, ReadyFrameJson(stream4, "c-4"), ct);
@@ -368,16 +423,14 @@ public sealed class DshRemoteConnectionTests
             BackoffBase = TimeSpan.FromSeconds(5),
             BackoffFactor = 2.0,
             BackoffMax = TimeSpan.FromSeconds(20),
-            ReadyTimeout = TimeSpan.FromSeconds(5),
+            ReadyTimeout = TimeSpan.FromSeconds(5)
         };
-        await using var conn = new DshRemoteConnection(options, () => SecretToken, time: time);
-        var genNextReady = new TaskCompletionSource<ConnectionGeneration>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var conn = new DshRemoteConnection(options, () => SecretToken, time);
+        var genNextReady = new TaskCompletionSource<ConnectionGeneration>
+            (TaskCreationOptions.RunContinuationsAsynchronously);
         conn.GenerationChanged += g =>
         {
-            if (g is { GenerationId: >= 2 })
-            {
-                genNextReady.TrySetResult(g);
-            }
+            if (g is { GenerationId: >= 2 }) genNextReady.TrySetResult(g);
         };
 
         var gen1 = await conn.ConnectAsync(CancellationToken.None);
@@ -410,17 +463,21 @@ public sealed class DshRemoteConnectionTests
         var attemptCount = 0;
         var gen1ReadyGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var gen1WsEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var gen2Published = new TaskCompletionSource<ConnectionGeneration>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var gen2Published = new TaskCompletionSource<ConnectionGeneration>
+            (TaskCreationOptions.RunContinuationsAsynchronously);
 
         server.OnHttpRequest = req =>
         {
             if (req.Path == "/connect")
-            {
-                return Task.FromResult(new FakeRemoteServer.HttpResponseData(
-                    302, "Found",
-                    [("Location", "/"), ("Set-Cookie", $"dsh-auth-{server.Port}=c; HttpOnly")],
-                    []));
-            }
+                return Task.FromResult
+                    (
+                     new FakeRemoteServer.HttpResponseData
+                         (
+                          302, "Found",
+                          [("Location", "/"), ("Set-Cookie", $"dsh-auth-{server.Port}=c; HttpOnly")],
+                          []
+                         )
+                    );
             return Task.FromResult(FakeRemoteServer.HttpResponseData.Json(404, "{}"));
         };
 
@@ -435,9 +492,7 @@ public sealed class DshRemoteConnectionTests
                 gen1WsEntered.TrySetResult();
                 await gen1ReadyGate.Task.WaitAsync(ct);
                 if (ws.State == WebSocketState.Open)
-                {
                     await FakeRemoteServer.SendTextAsync(ws, ReadyFrameJson(streamId, "stale-1"), ct);
-                }
                 return;
             }
 
@@ -450,10 +505,7 @@ public sealed class DshRemoteConnectionTests
         conn.GenerationChanged += g =>
         {
             seen.Enqueue(g);
-            if (g is { ClientId: "fresh-2" })
-            {
-                gen2Published.TrySetResult(g);
-            }
+            if (g is { ClientId: "fresh-2" }) gen2Published.TrySetResult(g);
         };
 
         var connectTask = conn.ConnectAsync(CancellationToken.None);
@@ -476,12 +528,15 @@ public sealed class DshRemoteConnectionTests
         server.OnHttpRequest = req =>
         {
             if (req.Path == "/connect")
-            {
-                return Task.FromResult(new FakeRemoteServer.HttpResponseData(
-                    302, "Found",
-                    [("Location", "/"), ("Set-Cookie", $"dsh-auth-{server.Port}=c-token; HttpOnly")],
-                    []));
-            }
+                return Task.FromResult
+                    (
+                     new FakeRemoteServer.HttpResponseData
+                         (
+                          302, "Found",
+                          [("Location", "/"), ("Set-Cookie", $"dsh-auth-{server.Port}=c-token; HttpOnly")],
+                          []
+                         )
+                    );
             return Task.FromResult(FakeRemoteServer.HttpResponseData.Json(404, "{}"));
         };
         server.OnWebSocketConnected = async (_, ws, ct) =>
@@ -501,16 +556,18 @@ public sealed class DshRemoteConnectionTests
             BackoffBase = TimeSpan.FromSeconds(2),
             BackoffFactor = 2.0,
             BackoffMax = TimeSpan.FromSeconds(10),
-            ReadyTimeout = TimeSpan.FromSeconds(5),
+            ReadyTimeout = TimeSpan.FromSeconds(5)
         };
-        await using var conn = new DshRemoteConnection(
-            options,
-            () =>
-            {
-                tokenQueried.TrySetResult();
-                return Volatile.Read(ref token);
-            },
-            time: time);
+        await using var conn = new DshRemoteConnection
+            (
+             options,
+             () =>
+             {
+                 tokenQueried.TrySetResult();
+                 return Volatile.Read(ref token);
+             },
+             time
+            );
 
         var connectTask = conn.ConnectAsync(CancellationToken.None);
         await tokenQueried.Task.WaitAsync(TimeSpan.FromSeconds(5));
@@ -519,7 +576,7 @@ public sealed class DshRemoteConnectionTests
         Assert.Equal(TimeSpan.FromSeconds(2), backoff);
         Assert.False(connectTask.IsCompleted);
 
-        var tokenAvailableAt = System.Diagnostics.Stopwatch.StartNew();
+        var tokenAvailableAt = Stopwatch.StartNew();
         Volatile.Write(ref token, SecretToken);
         conn.RequestReconnect();
         // 不推进假时钟：只有 RequestReconnect 打断了退避，连接才可能在这种状态下完成。
@@ -528,9 +585,11 @@ public sealed class DshRemoteConnectionTests
 
         Assert.Equal("client-token", generation.ClientId);
         Assert.Equal(RemoteConnectionState.Connected, conn.State);
-        Assert.True(
-            tokenAvailableAt.Elapsed < TimeSpan.FromMilliseconds(500),
-            $"token 更新后 RequestReconnect 应立即打断 2s 退避，实际耗时 {tokenAvailableAt.ElapsedMilliseconds} ms");
+        Assert.True
+            (
+             tokenAvailableAt.Elapsed < TimeSpan.FromMilliseconds(500),
+             $"token 更新后 RequestReconnect 应立即打断 2s 退避，实际耗时 {tokenAvailableAt.ElapsedMilliseconds} ms"
+            );
     }
 
     [Fact]
@@ -538,17 +597,21 @@ public sealed class DshRemoteConnectionTests
     {
         await using var server = new FakeRemoteServer();
         var attempt = 0;
-        var reconnected = new TaskCompletionSource<ConnectionGeneration>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var reconnected = new TaskCompletionSource<ConnectionGeneration>
+            (TaskCreationOptions.RunContinuationsAsynchronously);
 
         server.OnHttpRequest = req =>
         {
             if (req.Path == "/connect")
-            {
-                return Task.FromResult(new FakeRemoteServer.HttpResponseData(
-                    302, "Found",
-                    [("Location", "/"), ("Set-Cookie", $"dsh-auth-{server.Port}=c; HttpOnly")],
-                    []));
-            }
+                return Task.FromResult
+                    (
+                     new FakeRemoteServer.HttpResponseData
+                         (
+                          302, "Found",
+                          [("Location", "/"), ("Set-Cookie", $"dsh-auth-{server.Port}=c; HttpOnly")],
+                          []
+                         )
+                    );
             return Task.FromResult(FakeRemoteServer.HttpResponseData.Json(404, "{}"));
         };
 
@@ -562,9 +625,12 @@ public sealed class DshRemoteConnectionTests
             {
                 await FakeRemoteServer.SendTextAsync(ws, ReadyFrameJson(streamId, "small-ok"), ct);
                 var bigText = new string('x', 512);
-                await FakeRemoteServer.SendTextAsync(ws,
-                    $$"""{"type":"item","streamId":"{{streamId}}","value":{"type":"emit","event":"big","args":{"blob":"{{bigText}}"} } }""",
-                    ct);
+                await FakeRemoteServer.SendTextAsync
+                    (
+                     ws,
+                     $$"""{"type":"item","streamId":"{{streamId}}","value":{"type":"emit","event":"big","args":{"blob":"{{bigText}}"} } }""",
+                     ct
+                    );
                 await FakeRemoteServer.ReceiveTextAsync(ws, ct);
                 return;
             }
@@ -573,13 +639,10 @@ public sealed class DshRemoteConnectionTests
             await FakeRemoteServer.ReceiveTextAsync(ws, ct);
         };
 
-        await using var conn = new DshRemoteConnection(FastOptions(server.BaseUri, maxInboundBytes: 256), () => SecretToken);
+        await using var conn = new DshRemoteConnection(FastOptions(server.BaseUri, 256), () => SecretToken);
         conn.GenerationChanged += g =>
         {
-            if (g is { ClientId: "recovered-2" })
-            {
-                reconnected.TrySetResult(g);
-            }
+            if (g is { ClientId: "recovered-2" }) reconnected.TrySetResult(g);
         };
 
         await conn.ConnectAsync(CancellationToken.None);
@@ -598,19 +661,29 @@ public sealed class DshRemoteConnectionTests
         server.OnHttpRequest = req =>
         {
             if (req.Path == "/connect")
-            {
-                return Task.FromResult(new FakeRemoteServer.HttpResponseData(
-                    302, "Found",
-                    [("Location", "/"), ("Set-Cookie", $"dsh-auth-{server.Port}=c-mux; HttpOnly")],
-                    []));
-            }
+                return Task.FromResult
+                    (
+                     new FakeRemoteServer.HttpResponseData
+                         (
+                          302, "Found",
+                          [("Location", "/"), ("Set-Cookie", $"dsh-auth-{server.Port}=c-mux; HttpOnly")],
+                          []
+                         )
+                    );
             if (req.Path == "/api/$events/result")
             {
                 serverRecordedEventResult = Encoding.UTF8.GetString(req.Body);
                 var rpcId = ParseRpcId(req.Body);
-                return Task.FromResult(FakeRemoteServer.HttpResponseData.Json(200,
-                    $$"""{"type":"server-response","rpcId":"{{rpcId}}","result":{"ok":true} }"""));
+                return Task.FromResult
+                    (
+                     FakeRemoteServer.HttpResponseData.Json
+                         (
+                          200,
+                          $$"""{"type":"server-response","rpcId":"{{rpcId}}","result":{"ok":true} }"""
+                         )
+                    );
             }
+
             return Task.FromResult(FakeRemoteServer.HttpResponseData.Json(404, "{}"));
         };
 
@@ -620,19 +693,19 @@ public sealed class DshRemoteConnectionTests
             var evStreamId = ParseStreamId(openEvents!);
             await FakeRemoteServer.SendTextAsync(ws, ReadyFrameJson(evStreamId, "client-mux"), ct);
 
-            await FakeRemoteServer.SendTextAsync(ws,
-                $$"""{"type":"item","streamId":"{{evStreamId}}","value":{"type":"waterfall","event":"approval/request","eventId":"ev-7","agentId":"agent-1","args":{"tool":"bash"} } }""",
-                ct);
+            await FakeRemoteServer.SendTextAsync
+                (
+                 ws,
+                 $$"""{"type":"item","streamId":"{{evStreamId}}","value":{"type":"waterfall","event":"approval/request","eventId":"ev-7","agentId":"agent-1","args":{"tool":"bash"} } }""",
+                 ct
+                );
 
             string? stream1 = null;
             string? stream2 = null;
             while (ws.State == WebSocketState.Open && !ct.IsCancellationRequested)
             {
                 var msg = await FakeRemoteServer.ReceiveTextAsync(ws, ct);
-                if (msg is null)
-                {
-                    break;
-                }
+                if (msg is null) break;
                 serverReceived.Enqueue(msg);
                 using var doc = JsonDocument.Parse(msg);
                 var type = doc.RootElement.GetProperty("type").GetString();
@@ -641,8 +714,11 @@ public sealed class DshRemoteConnectionTests
                 if (type == "open" && stream1 is null)
                 {
                     stream1 = sid;
-                    await FakeRemoteServer.SendTextAsync(ws,
-                        $$"""{"type":"item","streamId":"{{sid}}","value":{"delta":"hello"} }""", ct);
+                    await FakeRemoteServer.SendTextAsync
+                        (
+                         ws,
+                         $$"""{"type":"item","streamId":"{{sid}}","value":{"delta":"hello"} }""", ct
+                        );
                 }
                 else if (type == "end" && sid == stream1)
                 {
@@ -660,7 +736,8 @@ public sealed class DshRemoteConnectionTests
         };
 
         await using var conn = new DshRemoteConnection(FastOptions(server.BaseUri), () => SecretToken);
-        var forwarded = new TaskCompletionSource<RemoteForwardedEventPayload>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var forwarded = new TaskCompletionSource<RemoteForwardedEventPayload>
+            (TaskCreationOptions.RunContinuationsAsynchronously);
         conn.ForwardedEventReceived += evt =>
         {
             forwarded.TrySetResult(evt);
@@ -673,13 +750,21 @@ public sealed class DshRemoteConnectionTests
         Assert.Equal("ev-7", evt.EventId);
 
         using var outcomeDoc = JsonDocument.Parse("""{"approved":true}""");
-        var evOutcome = await conn.SendEventResultAsync(gen.ClientId, evt.EventId!, new RemoteEventOutcome("result", outcomeDoc.RootElement));
+        var evOutcome = await conn.SendEventResultAsync
+                            (gen.ClientId, evt.EventId!, new RemoteEventOutcome("result", outcomeDoc.RootElement));
         Assert.True(evOutcome.Ok);
         Assert.NotNull(serverRecordedEventResult);
         Assert.Contains("\"eventId\":\"ev-7\"", serverRecordedEventResult!, StringComparison.Ordinal);
 
         var receivedFrames = new List<MuxInboundFrame>();
-        await using (var s1 = await conn.OpenStreamAsync("session.stream", null, frame => { receivedFrames.Add(frame); return ValueTask.CompletedTask; }))
+        await using (var s1 = await conn.OpenStreamAsync
+                                  (
+                                   "session.stream", null, frame =>
+                                   {
+                                       receivedFrames.Add(frame);
+                                       return ValueTask.CompletedTask;
+                                   }
+                                  ))
         {
             using var itemDoc = JsonDocument.Parse("""{"text":"ping"}""");
             await s1.SendItemAsync(itemDoc.RootElement);
@@ -700,8 +785,13 @@ public sealed class DshRemoteConnectionTests
     public async Task BeginDrainAsync_RejectsNewRequestsAndCompletesCleanly()
     {
         await using var server = new FakeRemoteServer();
-        server.OnHttpRequest = req => Task.FromResult(new FakeRemoteServer.HttpResponseData(
-            302, "Found", [("Location", "/"), ("Set-Cookie", $"dsh-auth-{server.Port}=c-drain; HttpOnly")], []));
+        server.OnHttpRequest = req => Task.FromResult
+            (
+             new FakeRemoteServer.HttpResponseData
+                 (
+                  302, "Found", [("Location", "/"), ("Set-Cookie", $"dsh-auth-{server.Port}=c-drain; HttpOnly")], []
+                 )
+            );
         server.OnWebSocketConnected = async (_, ws, ct) =>
         {
             var openRaw = await FakeRemoteServer.ReceiveTextAsync(ws, ct);
@@ -718,7 +808,8 @@ public sealed class DshRemoteConnectionTests
         Assert.Equal(RemoteConnectionState.Draining, conn.State);
         Assert.Null(conn.CurrentGeneration);
         await Assert.ThrowsAsync<RemoteDrainingException>(() => conn.CallAsync("session.list"));
-        await Assert.ThrowsAsync<RemoteDrainingException>(() => conn.OpenStreamAsync("session.watch", null, _ => ValueTask.CompletedTask));
+        await Assert.ThrowsAsync<RemoteDrainingException>
+            (() => conn.OpenStreamAsync("session.watch", null, _ => ValueTask.CompletedTask));
     }
 
     [Fact]
@@ -728,16 +819,27 @@ public sealed class DshRemoteConnectionTests
         server.OnHttpRequest = req =>
         {
             if (req.Path == "/connect")
-            {
-                return Task.FromResult(new FakeRemoteServer.HttpResponseData(
-                    302, "Found", [("Location", "/"), ("Set-Cookie", $"dsh-auth-{server.Port}=c-auto; HttpOnly")], []));
-            }
+                return Task.FromResult
+                    (
+                     new FakeRemoteServer.HttpResponseData
+                         (
+                          302, "Found", [("Location", "/"), ("Set-Cookie", $"dsh-auth-{server.Port}=c-auto; HttpOnly")],
+                          []
+                         )
+                    );
             if (req.Path == "/api/echo")
             {
                 var rpcId = ParseRpcId(req.Body);
-                return Task.FromResult(FakeRemoteServer.HttpResponseData.Json(200,
-                    ServerResponseJson(rpcId, """{"ok":true}""")));
+                return Task.FromResult
+                    (
+                     FakeRemoteServer.HttpResponseData.Json
+                         (
+                          200,
+                          ServerResponseJson(rpcId, """{"ok":true}""")
+                         )
+                    );
             }
+
             return Task.FromResult(FakeRemoteServer.HttpResponseData.Json(404, "{}"));
         };
         server.OnWebSocketConnected = async (_, ws, ct) =>
@@ -748,10 +850,7 @@ public sealed class DshRemoteConnectionTests
             while (ws.State == WebSocketState.Open && !ct.IsCancellationRequested)
             {
                 var next = await FakeRemoteServer.ReceiveTextAsync(ws, ct);
-                if (next is null)
-                {
-                    break;
-                }
+                if (next is null) break;
                 using var doc = JsonDocument.Parse(next);
                 if (doc.RootElement.GetProperty("type").GetString() == "open")
                 {
@@ -772,7 +871,7 @@ public sealed class DshRemoteConnectionTests
         await using (var conn2 = new DshRemoteConnection(FastOptions(server.BaseUri), () => SecretToken))
         {
             await using var stream = await conn2.OpenStreamAsync("watch", null, _ => ValueTask.CompletedTask)
-                .WaitAsync(TimeSpan.FromSeconds(5));
+                                                .WaitAsync(TimeSpan.FromSeconds(5));
             await stream.Completion.WaitAsync(TimeSpan.FromSeconds(5));
         }
     }
@@ -787,7 +886,7 @@ public sealed class DshRemoteConnectionTests
         {
             BackoffBase = TimeSpan.FromMilliseconds(20),
             BackoffMax = TimeSpan.FromMilliseconds(40),
-            UnaryTimeout = TimeSpan.FromMilliseconds(150),
+            UnaryTimeout = TimeSpan.FromMilliseconds(150)
         };
         await using var conn = new DshRemoteConnection(options, () => SecretToken);
         await Assert.ThrowsAsync<TimeoutException>(() => conn.CallAsync("echo").WaitAsync(TimeSpan.FromSeconds(5)));
@@ -800,16 +899,27 @@ public sealed class DshRemoteConnectionTests
         server.OnHttpRequest = req =>
         {
             if (req.Path == "/connect")
-            {
-                return Task.FromResult(new FakeRemoteServer.HttpResponseData(
-                    302, "Found", [("Location", "/"), ("Set-Cookie", $"dsh-auth-{server.Port}=c-restart; HttpOnly")], []));
-            }
+                return Task.FromResult
+                    (
+                     new FakeRemoteServer.HttpResponseData
+                         (
+                          302, "Found",
+                          [("Location", "/"), ("Set-Cookie", $"dsh-auth-{server.Port}=c-restart; HttpOnly")], []
+                         )
+                    );
             if (req.Path == "/api/echo")
             {
                 var rpcId = ParseRpcId(req.Body);
-                return Task.FromResult(FakeRemoteServer.HttpResponseData.Json(200,
-                    ServerResponseJson(rpcId, """{"restarted":true}""")));
+                return Task.FromResult
+                    (
+                     FakeRemoteServer.HttpResponseData.Json
+                         (
+                          200,
+                          ServerResponseJson(rpcId, """{"restarted":true}""")
+                         )
+                    );
             }
+
             return Task.FromResult(FakeRemoteServer.HttpResponseData.Json(404, "{}"));
         };
         var clientSeq = 0;
@@ -823,7 +933,7 @@ public sealed class DshRemoteConnectionTests
         };
 
         var traceLines = new List<string>();
-        var trace = DshMobile.Core.Diagnostics.StartupTrace.Start(line => traceLines.Add(line));
+        var trace = StartupTrace.Start(line => traceLines.Add(line));
         await using var conn = new DshRemoteConnection(FastOptions(server.BaseUri), () => SecretToken, trace: trace);
 
         var gen1 = await conn.ConnectAsync(CancellationToken.None);
@@ -837,7 +947,7 @@ public sealed class DshRemoteConnectionTests
 
         // 模拟宿主重启周期重新激活连接（F4 / F14）
         var trace2Lines = new List<string>();
-        var trace2 = DshMobile.Core.Diagnostics.StartupTrace.Start(line => trace2Lines.Add(line));
+        var trace2 = StartupTrace.Start(line => trace2Lines.Add(line));
         conn.PrepareForHostStart(trace2);
         var gen2 = await conn.ConnectAsync(CancellationToken.None);
         Assert.Equal("client-r-2", gen2.ClientId);
@@ -847,5 +957,41 @@ public sealed class DshRemoteConnectionTests
         var rpc = await conn.CallAsync("echo");
         Assert.True(rpc.Ok);
         Assert.True(rpc.Value!.Value.GetProperty("restarted").GetBoolean());
+    }
+
+    private sealed class RecordingBackoffTimeProvider : TimeProvider
+    {
+        private readonly Channel<TimeSpan> _delays = Channel.CreateUnbounded<TimeSpan>();
+        private readonly FakeTimeProvider _inner = new();
+
+        public override long TimestampFrequency => _inner.TimestampFrequency;
+        public override TimeZoneInfo LocalTimeZone => _inner.LocalTimeZone;
+
+        public override DateTimeOffset GetUtcNow()
+        {
+            return _inner.GetUtcNow();
+        }
+
+        public override long GetTimestamp()
+        {
+            return _inner.GetTimestamp();
+        }
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            var timer = _inner.CreateTimer(callback, state, dueTime, period);
+            if (dueTime > TimeSpan.Zero && dueTime != Timeout.InfiniteTimeSpan) _delays.Writer.TryWrite(dueTime);
+            return timer;
+        }
+
+        public ValueTask<TimeSpan> ReadNextDelayAsync(CancellationToken ct = default)
+        {
+            return _delays.Reader.ReadAsync(ct);
+        }
+
+        public void Advance(TimeSpan delta)
+        {
+            _inner.Advance(delta);
+        }
     }
 }

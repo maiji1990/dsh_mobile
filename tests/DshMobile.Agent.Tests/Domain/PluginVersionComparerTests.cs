@@ -1,4 +1,8 @@
+#region
+
 using DshMobile.Agent.Domain;
+
+#endregion
 
 namespace DshMobile.Agent.Tests.Domain;
 

@@ -1,19 +1,10 @@
-// Android composition root of the C# Relay (PR-07 step 4). The container logic is DshMobile.Runtime RelayHost.cs
-// (ported from DSHBox RelayContainer.kt / RelayRuntime.kt); this file only builds the platform objects and wires the
-// Android-side callbacks. Upstream reference for the device facts: DSHBox pilot/interlock-relay-core (GPL-3.0,
-// v1.5.1 @ 7c9d33c1f29dd2c42dde6c7e2fcdf38814f491c4) src/main/java/interlock/relay/core/interlock/SystemStateProbe.kt
-// (settingsKeyNamesSelf, microphoneBlockedByPolicy). Registered in docs/UPSTREAMS.md.
-//
-// The host serves the guest's mailbox (files/pilot, guest /opt/pilot) and publishes the guest files there (ADR-0010).
-// The dual-relay shadow mode (own mailbox next to the legacy Relay) was removed with DSHBox in PR-10 (ADR-0018).
-// It reads the Relay preferences (tiers, surface preference, shell opt-ins) and asks for approval on the C# card
-// (ADR-0011: inside the 手机操控 page while it is in front, else the floating card when the user granted "display over
-// other apps", else the notification card), so every C# write still needs the user's own answer. Nothing here enables
-// a system permission.
+#region
 
-using Android.App;
+using _Microsoft.Android.Resource.Designer;
 using Android.Content;
 using Android.Content.PM;
+using Android.OS;
+using Android.Provider;
 using DshMobile.Runtime;
 using DshMobile.Runtime.Automation;
 using DshMobile.Runtime.Automation.Relay;
@@ -21,7 +12,11 @@ using DshMobile.Runtime.Automation.Relay.Exec.Direct;
 using DshMobile.Runtime.Automation.Relay.Logging;
 using DshMobile.Runtime.Automation.Relay.Shizuku;
 using DshMobile.Runtime.Automation.Relay.Storage;
-using DshMobile.Runtime.Automation.Relay.Transport;
+using Java.Lang;
+using Exception = System.Exception;
+using Process = Android.OS.Process;
+
+#endregion
 
 namespace DshMobile.App.Automation.Relay;
 
@@ -35,30 +30,36 @@ public static class CsRelay
     private static AndroidOverlayApproval? _overlay;
     private static volatile bool _pageCardShown;
 
+    private static readonly string[] Permissions =
+    [
+        "android.permission.READ_CONTACTS", "android.permission.WRITE_CONTACTS", "android.permission.READ_CALENDAR",
+        "android.permission.WRITE_CALENDAR", "android.permission.ACCESS_FINE_LOCATION",
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.READ_MEDIA_IMAGES", "android.permission.READ_MEDIA_VIDEO",
+        "android.permission.READ_MEDIA_AUDIO",
+        "android.permission.RECORD_AUDIO", "android.permission.REQUEST_INSTALL_PACKAGES",
+        "android.permission.POST_NOTIFICATIONS"
+    ];
+
     /// <summary>
-    /// Upstream <c>surfaces.uiInForeground()</c>: the 手机操控 page is resumed and renders the in-page approval card
-    /// (ADR-0011). Set by that page; every change re-decides where a pending question is shown.
+    ///     Upstream <c>surfaces.uiInForeground()</c>: the 手机操控 page is resumed and renders the in-page approval card
+    ///     (ADR-0011). Set by that page; every change re-decides where a pending question is shown.
     /// </summary>
     public static bool PageCardShown
     {
         get => _pageCardShown;
         set
         {
-            if (_pageCardShown == value)
-            {
-                return;
-            }
+            if (_pageCardShown == value) return;
             _pageCardShown = value;
             // Rerouting reads the trusted-display state (a Shizuku binder call): never on the page's main thread.
-            if (Host is { } host)
-            {
-                _ = Task.Run(host.OnForegroundChanged);
-            }
+            if (Host is { } host) _ = Task.Run(host.OnForegroundChanged);
         }
     }
 
     /// <summary>The process-wide window the C# notification listener feeds.</summary>
-    public static NotificationWindow NotificationFeed { get; } = new(() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+    public static NotificationWindow NotificationFeed { get; } =
+        new(() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
 
     public static RelayHost? Host { get; private set; }
 
@@ -90,10 +91,10 @@ public static class CsRelay
     }
 
     /// <summary>
-    /// ADR-0010: the C# host takes the guest's mailbox, the ui_* guest scripts are staged, then the <c>ui_*</c> layer is
-    /// written (as DSHBox <c>relay.start</c> does after <c>MobileAutomation.start</c>). If the scripts cannot be written
-    /// the layer is not registered (DSH would load a facade that is not there). False when the layer path holds someone
-    /// else's file (nothing overwritten; the host still serves the CLI).
+    ///     ADR-0010: the C# host takes the guest's mailbox, the ui_* guest scripts are staged, then the <c>ui_*</c> layer is
+    ///     written (as DSHBox <c>relay.start</c> does after <c>MobileAutomation.start</c>). If the scripts cannot be written
+    ///     the layer is not registered (DSH would load a facade that is not there). False when the layer path holds someone
+    ///     else's file (nothing overwritten; the host still serves the CLI).
     /// </summary>
     public static (bool Registered, string? StageError) StartGuest(Context context, RuntimeLayout layout)
     {
@@ -107,6 +108,7 @@ public static class CsRelay
         {
             return (false, $"{UiFacadeAssets.NotStaged}: {e.Message}");
         }
+
         return (UiToolsRegistration.Register(layout.UserDataDir), null);
     }
 
@@ -115,25 +117,20 @@ public static class CsRelay
     {
         lock (Gate)
         {
-            if (Host is null)
-            {
-                return true;
-            }
+            if (Host is null) return true;
             StopLocked();
         }
+
         return UiToolsRegistration.Unregister(userDataDir);
     }
 
     /// <summary>
-    /// Stands in for upstream's Shizuku listeners (no C# binding for them): a change of (running, granted) is reported
-    /// to the host, which binds the shell service once both hold.
+    ///     Stands in for upstream's Shizuku listeners (no C# binding for them): a change of (running, granted) is reported
+    ///     to the host, which binds the shell service once both hold.
     /// </summary>
     private static void Tick()
     {
-        if (Host is not { } host || _shizuku is not { } shizuku)
-        {
-            return;
-        }
+        if (Host is not { } host || _shizuku is not { } shizuku) return;
         try
         {
             var now = (shizuku.ServerAvailable, shizuku.Granted);
@@ -142,6 +139,7 @@ public static class CsRelay
                 _lastShizuku = now;
                 host.OnShizukuStateChanged(now.Item1, now.Item2);
             }
+
             host.OnHeartbeat();
         }
 #pragma warning disable CA1031 // a timer callback must not throw into the thread pool
@@ -157,89 +155,93 @@ public static class CsRelay
         var shizuku = new AndroidShizukuPlatform(app, paths);
         _shizuku = shizuku;
         var notifications = new RelayApprovalNotifications(app);
-        _overlay ??= new AndroidOverlayApproval(app, (cap, cause, at) =>
-            Host?.RunLog.Warn(LogSubsystem.Gate, LogEvent.OverlayUnavailable, ("cap", cap), ("cause", cause), ("at", at)));
-        var host = new RelayHost(new RelayHostPlatform
-        {
-            FilesDir = app.FilesDir!.AbsolutePath,
-            PathPolicy = policy,
-            SelfPackage = app.PackageName!,
-            SdkInt = (int)Android.OS.Build.VERSION.SdkInt,
-            Prefs = new AndroidRelayPrefs(app),
-            A11y = new AndroidA11yPlatform(app),
-            Direct = new AndroidDirectPlatform(app, paths),
-            Audio = new AndroidAudioRecorder(),
-            Projection = new AndroidProjectionPlatform(app, () => AppInForeground(app)),
-            Shizuku = shizuku,
-            DeviceFacts = () => DeviceFacts(app),
-            // ADR-0011: the in-page card while the 手机操控 page is in front (the queue routes PAGE first), then the
-            // floating card, then the notification card (whose allow goes through the in-app confirmation page).
-            UiInForeground = () => _pageCardShown,
-            Overlay = _overlay,
-            AppInForeground = () => AppInForeground(app),
-            DeviceInteractive = () => (app.GetSystemService(Context.PowerService) as Android.OS.PowerManager)?.IsInteractive != false,
-            Notifications = notifications,
-            NotificationFeed = NotificationFeed,
-            CharCount = n => app.GetString(Resource.String.relay_cs_char_count, n),
-            UidResolver = pkg =>
-            {
-                try
-                {
-                    return app.PackageManager!.GetPackageInfo(pkg, 0)?.ApplicationInfo?.Uid;
-                }
-                catch (Java.Lang.Throwable)
-                {
-                    return null;
-                }
-            },
-            StartChannelService = () => RelayCsChannelService.Start(app),
-            StopChannelService = () => RelayCsChannelService.Stop(app),
-            ShizukuState = () =>
-            {
-                var probe = ShizukuClient.Probe();
-                var alive = ShizukuConnection.Alive(probe);
-                return new ShizukuSnapshot(alive, alive && probe.PermissionGranted, alive ? probe.Uid : -1, alive ? probe.Version : -1);
-            },
-        });
+        _overlay ??= new AndroidOverlayApproval
+            (
+             app, (cap, cause, at) =>
+                 Host?.RunLog.Warn
+                     (LogSubsystem.Gate, LogEvent.OverlayUnavailable, ("cap", cap), ("cause", cause), ("at", at))
+            );
+        var host = new RelayHost
+            (
+             new RelayHostPlatform
+             {
+                 FilesDir = app.FilesDir!.AbsolutePath,
+                 PathPolicy = policy,
+                 SelfPackage = app.PackageName!,
+                 SdkInt = (int)Android.OS.Build.VERSION.SdkInt,
+                 Prefs = new AndroidRelayPrefs(app),
+                 A11y = new AndroidA11yPlatform(app),
+                 Direct = new AndroidDirectPlatform(app, paths),
+                 Audio = new AndroidAudioRecorder(),
+                 Projection = new AndroidProjectionPlatform(app, () => AppInForeground(app)),
+                 Shizuku = shizuku,
+                 DeviceFacts = () => DeviceFacts(app),
+                 // ADR-0011: the in-page card while the 手机操控 page is in front (the queue routes PAGE first), then the
+                 // floating card, then the notification card (whose allow goes through the in-app confirmation page).
+                 UiInForeground = () => _pageCardShown,
+                 Overlay = _overlay,
+                 AppInForeground = () => AppInForeground(app),
+                 DeviceInteractive = ()
+                     => (app.GetSystemService(Context.PowerService) as PowerManager)?.IsInteractive != false,
+                 Notifications = notifications,
+                 NotificationFeed = NotificationFeed,
+                 CharCount = n => app.GetString(ResourceConstant.String.relay_cs_char_count, n),
+                 UidResolver = pkg =>
+                 {
+                     try
+                     {
+                         return app.PackageManager!.GetPackageInfo(pkg, 0)?.ApplicationInfo?.Uid;
+                     }
+                     catch (Throwable)
+                     {
+                         return null;
+                     }
+                 },
+                 StartChannelService = () => RelayCsChannelService.Start(app),
+                 StopChannelService = () => RelayCsChannelService.Stop(app),
+                 ShizukuState = () =>
+                 {
+                     var probe = ShizukuClient.Probe();
+                     var alive = ShizukuConnection.Alive(probe);
+                     return new ShizukuSnapshot
+                         (alive, alive && probe.PermissionGranted, alive ? probe.Uid : -1, alive ? probe.Version : -1);
+                 }
+             }
+            );
         shizuku.Backend = host.Shizuku;
         RelayApprovalReceiver.Resolve = host.ResolveApproval;
-        Action bound = host.OnAccessibilityBoundChanged;
+        var bound = host.OnAccessibilityBoundChanged;
         DshAccessibilityService.BoundChanged += bound;
         _unhook = () => DshAccessibilityService.BoundChanged -= bound;
         return host;
     }
 
-    private static readonly string[] Permissions =
-    [
-        "android.permission.READ_CONTACTS", "android.permission.WRITE_CONTACTS", "android.permission.READ_CALENDAR",
-        "android.permission.WRITE_CALENDAR", "android.permission.ACCESS_FINE_LOCATION", "android.permission.ACCESS_COARSE_LOCATION",
-        "android.permission.READ_MEDIA_IMAGES", "android.permission.READ_MEDIA_VIDEO", "android.permission.READ_MEDIA_AUDIO",
-        "android.permission.RECORD_AUDIO", "android.permission.REQUEST_INSTALL_PACKAGES", "android.permission.POST_NOTIFICATIONS",
-    ];
-
     /// <summary>Upstream <c>SystemStateProbe</c>'s facts: bound service first, the Settings key only as a fallback.</summary>
     private static RelaySystemFacts DeviceFacts(Context app)
     {
-        var granted = Permissions.Where(p => app.CheckSelfPermission(p) == Permission.Granted).ToHashSet(StringComparer.Ordinal);
-        return new RelaySystemFacts(
-            (int)Android.OS.Build.VERSION.SdkInt,
-            A11yBound: RelayA11yTreeSource.Current() is not null,
-            A11yListed: SettingsKeyNamesSelf(app, "enabled_accessibility_services"),
-            ShellAvailable: false,
-            TrustedDisplayAvailable: false,
-            NotificationListener: NotificationFeed.IsConnected || SettingsKeyNamesSelf(app, "enabled_notification_listeners"),
-            granted,
-            MicrophoneBlocked: MicrophoneBlocked(app));
+        var granted = Permissions.Where(p => app.CheckSelfPermission(p) == Permission.Granted).ToHashSet
+            (StringComparer.Ordinal);
+        return new RelaySystemFacts
+            (
+             (int)Android.OS.Build.VERSION.SdkInt,
+             RelayA11yTreeSource.Current() is not null,
+             SettingsKeyNamesSelf(app, "enabled_accessibility_services"),
+             false,
+             false,
+             NotificationFeed.IsConnected || SettingsKeyNamesSelf(app, "enabled_notification_listeners"),
+             granted,
+             MicrophoneBlocked(app)
+            );
     }
 
     private static bool SettingsKeyNamesSelf(Context app, string key)
     {
         try
         {
-            var value = Android.Provider.Settings.Secure.GetString(app.ContentResolver, key);
+            var value = Settings.Secure.GetString(app.ContentResolver, key);
             return (value ?? "").Split(':').Any(c => c.Contains(app.PackageName!, StringComparison.OrdinalIgnoreCase));
         }
-        catch (Java.Lang.Throwable)
+        catch (Throwable)
         {
             return false;
         }
@@ -251,10 +253,11 @@ public static class CsRelay
         {
             var ops = (AppOpsManager?)app.GetSystemService(Context.AppOpsService);
 #pragma warning disable CA1422 // upstream uses the same deprecated form on every level
-            return ops?.UnsafeCheckOpNoThrow(AppOpsManager.OpstrRecordAudio, Android.OS.Process.MyUid(), app.PackageName!) == AppOpsManagerMode.Ignored;
+            return ops?.UnsafeCheckOpNoThrow
+                       (AppOpsManager.OpstrRecordAudio, Process.MyUid(), app.PackageName!) == AppOpsManagerMode.Ignored;
 #pragma warning restore CA1422
         }
-        catch (Java.Lang.Throwable)
+        catch (Throwable)
         {
             return false;
         }
@@ -265,10 +268,12 @@ public static class CsRelay
         try
         {
             var am = (ActivityManager?)app.GetSystemService(Context.ActivityService);
-            return am?.RunningAppProcesses?.Any(p => p.ProcessName == app.PackageName
-                && p.Importance <= Importance.Foreground) == true;
+            return am?.RunningAppProcesses?.Any
+                       (p => p.ProcessName == app.PackageName
+                          && p.Importance <= Importance.Foreground
+                       ) == true;
         }
-        catch (Java.Lang.Throwable)
+        catch (Throwable)
         {
             return false;
         }
@@ -278,8 +283,8 @@ public static class CsRelay
 /// <summary>A page's subscription to the host's phase changes, dropped when the page pauses.</summary>
 internal sealed class RelayHostWatch : IDisposable
 {
-    private readonly RelayHost _host;
     private readonly Action<RelayRuntimePhase> _handler;
+    private readonly RelayHost _host;
 
     public RelayHostWatch(RelayHost host, Action changed)
     {
@@ -288,7 +293,10 @@ internal sealed class RelayHostWatch : IDisposable
         host.PhaseChanged += _handler;
     }
 
-    public void Dispose() => _host.PhaseChanged -= _handler;
+    public void Dispose()
+    {
+        _host.PhaseChanged -= _handler;
+    }
 }
 
 /// <summary>Upstream <c>RelayPrefs.Default</c>: SharedPreferences by file name (the same files DSHBox's Relay used).</summary>
@@ -296,15 +304,13 @@ internal sealed class AndroidRelayPrefs(Context context) : IRelayPrefs
 {
     private readonly Context _app = context.ApplicationContext ?? context;
 
-    private ISharedPreferences Prefs(string file) => _app.GetSharedPreferences(file, FileCreationMode.Private)!;
-
     public string? GetString(string file, string key)
     {
         try
         {
             return Prefs(file).GetString(key, null);
         }
-        catch (Java.Lang.Throwable)
+        catch (Throwable)
         {
             return null;
         }
@@ -316,7 +322,7 @@ internal sealed class AndroidRelayPrefs(Context context) : IRelayPrefs
         {
             Prefs(file).Edit()!.PutString(key, value)!.Apply();
         }
-        catch (Java.Lang.Throwable)
+        catch (Throwable)
         {
         }
     }
@@ -327,9 +333,14 @@ internal sealed class AndroidRelayPrefs(Context context) : IRelayPrefs
         {
             return Prefs(file).GetBoolean(key, defValue);
         }
-        catch (Java.Lang.Throwable)
+        catch (Throwable)
         {
             return defValue;
         }
+    }
+
+    private ISharedPreferences Prefs(string file)
+    {
+        return _app.GetSharedPreferences(file, FileCreationMode.Private)!;
     }
 }

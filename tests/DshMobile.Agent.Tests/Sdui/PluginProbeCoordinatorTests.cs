@@ -1,6 +1,11 @@
-using System.Text.Json;
+#region
+
 using DshMobile.Agent.Domain;
 using DshMobile.Agent.Sdui;
+using System.Globalization;
+using System.Text.Json;
+
+#endregion
 
 namespace DshMobile.Agent.Tests.Sdui;
 
@@ -59,7 +64,7 @@ public sealed class PluginProbeCoordinatorTests
         gateway.Release();
         await completion.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
-        _ = coordinator.Start("pkg", "1.0.0", document, force: true);
+        _ = coordinator.Start("pkg", "1.0.0", document, true);
         Assert.Equal(4, gateway.Calls);
     }
 
@@ -68,10 +73,11 @@ public sealed class PluginProbeCoordinatorTests
     {
         var gateway = new GatedGateway();
         using var coordinator = new PluginProbeCoordinator(gateway);
-        var stale = Document(tabId: "old");
-        var fresh = Document(tabId: "new");
+        var stale = Document("old");
+        var fresh = Document("new");
         var events = new List<PluginProbeSnapshot>();
-        var completed = new TaskCompletionSource<PluginProbeSnapshot>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var completed = new TaskCompletionSource<PluginProbeSnapshot>
+            (TaskCreationOptions.RunContinuationsAsynchronously);
         coordinator.StateChanged += snapshot =>
         {
             lock (events)
@@ -79,10 +85,7 @@ public sealed class PluginProbeCoordinatorTests
                 events.Add(snapshot);
             }
 
-            if (snapshot.State != PluginProbeState.Running)
-            {
-                completed.TrySetResult(snapshot);
-            }
+            if (snapshot.State != PluginProbeState.Running) completed.TrySetResult(snapshot);
         };
 
         _ = coordinator.Start("pkg", "1.0.0", stale);
@@ -95,9 +98,12 @@ public sealed class PluginProbeCoordinatorTests
         Assert.Equal(freshSnapshot.DocumentKey, coordinator.TryGet("pkg", "1.0.0")!.DocumentKey);
         lock (events)
         {
-            Assert.DoesNotContain(events, snapshot =>
-                snapshot.State != PluginProbeState.Running &&
-                string.Equals(snapshot.DocumentKey, PluginSduiProbeCoordinatorKey(stale), StringComparison.Ordinal));
+            Assert.DoesNotContain
+                (
+                 events, snapshot =>
+                     snapshot.State != PluginProbeState.Running &&
+                     string.Equals(snapshot.DocumentKey, PluginSduiProbeCoordinatorKey(stale), StringComparison.Ordinal)
+                );
         }
     }
 
@@ -127,38 +133,46 @@ public sealed class PluginProbeCoordinatorTests
         Assert.Null(coordinator.TryGet("pkg", "1.0.0"));
     }
 
-    private static string PluginSduiProbeCoordinatorKey(PluginSduiDocument document) =>
-        PluginProbeCoordinator.DocumentKey(document);
+    private static string PluginSduiProbeCoordinatorKey(PluginSduiDocument document)
+    {
+        return PluginProbeCoordinator.DocumentKey(document);
+    }
 
     private static TaskCompletionSource<PluginProbeSnapshot> NextCompletion(PluginProbeCoordinator coordinator)
     {
         var source = new TaskCompletionSource<PluginProbeSnapshot>(TaskCreationOptions.RunContinuationsAsynchronously);
         coordinator.StateChanged += snapshot =>
         {
-            if (snapshot.State != PluginProbeState.Running)
-            {
-                source.TrySetResult(snapshot);
-            }
+            if (snapshot.State != PluginProbeState.Running) source.TrySetResult(snapshot);
         };
         return source;
     }
 
-    private static PluginSduiDocument Document(string tabId = "main", int sourceCount = 2) => new()
+    private static PluginSduiDocument Document(string tabId = "main", int sourceCount = 2)
     {
-        SchemaVersion = PluginSduiValidator.CurrentSchemaVersion,
-        PluginPackage = "pkg",
-        PluginVersion = "1.0.0",
-        Sources = Enumerable.Range(0, sourceCount)
-            .Select(index => new SduiDataSource
-            {
-                Id = string.Concat("s", index.ToString(System.Globalization.CultureInfo.InvariantCulture)),
-                Kind = SduiDataSourceKinds.Rpc,
-                Endpoint = string.Concat("ns/m", index.ToString(System.Globalization.CultureInfo.InvariantCulture)),
-                AutoLoad = true,
-            })
-            .ToArray(),
-        Tabs = [new SduiTabSpec { Id = tabId, Label = "T", Blocks = [] }],
-    };
+        return new PluginSduiDocument
+        {
+            SchemaVersion = PluginSduiValidator.CurrentSchemaVersion,
+            PluginPackage = "pkg",
+            PluginVersion = "1.0.0",
+            Sources = Enumerable.Range(0, sourceCount)
+                                .Select
+                                     (index => new SduiDataSource
+                                      {
+                                          Id = string.Concat
+                                              ("s", index.ToString(CultureInfo.InvariantCulture)),
+                                          Kind = SduiDataSourceKinds.Rpc,
+                                          Endpoint = string.Concat
+                                              (
+                                               "ns/m", index.ToString(CultureInfo.InvariantCulture)
+                                              ),
+                                          AutoLoad = true
+                                      }
+                                     )
+                                .ToArray(),
+            Tabs = [new SduiTabSpec { Id = tabId, Label = "T", Blocks = [] }]
+        };
+    }
 
     private sealed class GatedGateway : DefaultDshGateway
     {
@@ -169,18 +183,23 @@ public sealed class PluginProbeCoordinatorTests
 
         public int Calls => Volatile.Read(ref _calls);
 
-        public void Release() => _gate.TrySetResult();
+        public void Release()
+        {
+            _gate.TrySetResult();
+        }
 
-        public override async Task<Outcome<JsonElement>> InvokePluginRpcAsync(
+        public override async Task<Outcome<JsonElement>> InvokePluginRpcAsync
+        (
             string endpoint,
             JsonElement args,
-            CancellationToken ct = default)
+            CancellationToken ct = default
+        )
         {
             Interlocked.Increment(ref _calls);
             await _gate.Task.WaitAsync(ct).ConfigureAwait(false);
             return FailProtocol
-                ? Outcome<JsonElement>.Fail(DshFailureCode.ProtocolMismatch, "gateway/input-invalid")
-                : Outcome<JsonElement>.Ok(ParseElement("""{"ok":true}"""));
+                       ? Outcome<JsonElement>.Fail(DshFailureCode.ProtocolMismatch, "gateway/input-invalid")
+                       : Outcome<JsonElement>.Ok(ParseElement("""{"ok":true}"""));
         }
 
         private static JsonElement ParseElement(string json)

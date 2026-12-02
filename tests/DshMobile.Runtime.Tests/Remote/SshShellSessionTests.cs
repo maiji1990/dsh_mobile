@@ -1,25 +1,32 @@
-using DshMobile.Runtime;
+#region
+
 using DshMobile.Runtime.Remote;
+
+#endregion
 
 namespace DshMobile.Runtime.Tests.Remote;
 
 /// <summary>ADR-0045 shell session contract: resize forwarding, disconnect semantics, idempotent disposal.</summary>
 public sealed class SshShellSessionTests
 {
-    private static SshShellSession Create(
+    private static SshShellSession Create
+    (
         Stream? stream = null,
         Func<bool>? connected = null,
         Action<uint, uint>? resize = null,
-        Func<ValueTask>? dispose = null)
+        Func<ValueTask>? dispose = null
+    )
     {
         var resizeCalls = resize ?? ((_, _) => { });
-        return new SshShellSession(
-            "ssh-test-1",
-            stream ?? new MemoryStream(),
-            connected ?? (() => true),
-            resizeCalls,
-            dispose,
-            poll: TimeSpan.FromMilliseconds(10));
+        return new SshShellSession
+            (
+             "ssh-test-1",
+             stream ?? new MemoryStream(),
+             connected ?? (() => true),
+             resizeCalls,
+             dispose,
+             TimeSpan.FromMilliseconds(10)
+            );
     }
 
     [Fact]
@@ -39,7 +46,8 @@ public sealed class SshShellSessionTests
         await using var session = Create();
 
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => session.ResizeAsync(0, 30, CancellationToken.None));
-        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => session.ResizeAsync(80, -1, CancellationToken.None));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>
+            (() => session.ResizeAsync(80, -1, CancellationToken.None));
     }
 
     [Fact]
@@ -58,7 +66,8 @@ public sealed class SshShellSessionTests
     public void RemoteShell_HasNoLocalPid()
     {
         using var stream = new MemoryStream();
-        var session = new SshShellSession("ssh-1", stream, () => true, (_, _) => { }, poll: TimeSpan.FromMilliseconds(10));
+        var session = new SshShellSession
+            ("ssh-1", stream, () => true, (_, _) => { }, poll: TimeSpan.FromMilliseconds(10));
 
         Assert.Equal(-1, session.Pid);
         Assert.Same(stream, session.Stream);
@@ -71,11 +80,14 @@ public sealed class SshShellSessionTests
     public async Task Dispose_IsIdempotentAndReportsDisconnected()
     {
         var disposals = 0;
-        var session = Create(dispose: () =>
-        {
-            disposals++;
-            return ValueTask.CompletedTask;
-        });
+        var session = Create
+            (
+             dispose: () =>
+             {
+                 disposals++;
+                 return ValueTask.CompletedTask;
+             }
+            );
 
         await session.DisposeAsync();
         await session.DisposeAsync();

@@ -1,10 +1,13 @@
+#region
+
+using DshMobile.Agent.Domain;
+using DshMobile.Agent.Engines;
 using System.Buffers;
 using System.Diagnostics;
 using System.Globalization;
-using System.Text;
 using System.Text.Json;
-using DshMobile.Agent.Domain;
-using DshMobile.Agent.Engines;
+
+#endregion
 
 namespace DshMobile.Agent.Sdui;
 
@@ -12,8 +15,8 @@ namespace DshMobile.Agent.Sdui;
 public sealed record SduiTabOption(string Id, string Label);
 
 /// <summary>
-/// 扁平化、强类型的 SDUI 渲染项基类：Android <c>RecyclerView</c> 直接按 <see cref="ViewType"/>
-/// 选择既有 ViewHolder 绑定，绝不在宿主侧动态造控件。
+///     扁平化、强类型的 SDUI 渲染项基类：Android <c>RecyclerView</c> 直接按 <see cref="ViewType" />
+///     选择既有 ViewHolder 绑定，绝不在宿主侧动态造控件。
 /// </summary>
 public abstract record SduiRenderItem
 {
@@ -36,8 +39,9 @@ public sealed record SduiMetricGridRenderItem(IReadOnlyList<SduiMetricEntry> Ite
     public override string ViewType => SduiBlockTypes.MetricGrid;
 }
 
-/// <summary>额度进度条渲染项，<see cref="Percent"/> 已归一到 0..100。</summary>
-public sealed record SduiQuotaBarRenderItem(string Label, double Percent, string StatusText, string ResetAtText) : SduiRenderItem
+/// <summary>额度进度条渲染项，<see cref="Percent" /> 已归一到 0..100。</summary>
+public sealed record SduiQuotaBarRenderItem
+    (string Label, double Percent, string StatusText, string ResetAtText) : SduiRenderItem
 {
     public override string ViewType => SduiBlockTypes.QuotaBar;
 }
@@ -49,24 +53,28 @@ public sealed record SduiKeyValueListRenderItem(IReadOnlyList<SduiMetricEntry> I
 }
 
 /// <summary>分段开关渲染项。</summary>
-public sealed record SduiSegmentedSwitchRenderItem(
+public sealed record SduiSegmentedSwitchRenderItem
+(
     string Label,
     string StateKey,
     string SelectedValue,
     IReadOnlyList<SduiOptionItem> Options,
-    string? OnChangeActionId) : SduiRenderItem
+    string? OnChangeActionId
+) : SduiRenderItem
 {
     public override string ViewType => SduiBlockTypes.SegmentedSwitch;
 }
 
 /// <summary>按钮的纯展示数据（动作执行仍由 ViewModel 完成）。</summary>
-public sealed record SduiButtonView(
+public sealed record SduiButtonView
+(
     string Label,
     string? Style,
     string ActionId,
     bool Confirm,
     string? ConfirmTitle,
-    string? ConfirmMessage);
+    string? ConfirmMessage
+);
 
 /// <summary>列表区块标题渲染项。</summary>
 public sealed record SduiListHeaderRenderItem(string Title) : SduiRenderItem
@@ -81,17 +89,19 @@ public sealed record SduiListEmptyRenderItem(string Title, string EmptyText) : S
 }
 
 /// <summary>
-/// 列表行渲染项：保留原始条目 <see cref="Item"/> 供行内动作以 <c>item.*</c> 绑定，
-/// 宿主只做只读投影，不解析业务结构。
+///     列表行渲染项：保留原始条目 <see cref="Item" /> 供行内动作以 <c>item.*</c> 绑定，
+///     宿主只做只读投影，不解析业务结构。
 /// </summary>
-public sealed record SduiListRowRenderItem(
+public sealed record SduiListRowRenderItem
+(
     int ItemIndex,
     JsonElement Item,
     string Title,
     string Subtitle,
     string Badge,
     double? ProgressPercent,
-    IReadOnlyList<SduiButtonView> Actions) : SduiRenderItem
+    IReadOnlyList<SduiButtonView> Actions
+) : SduiRenderItem
 {
     public override string ViewType => SduiBlockTypes.ListSection;
 }
@@ -126,34 +136,37 @@ public sealed record SduiSourceErrorRenderItem(string SourceId, string Diagnosti
     public override string ViewType => "source_error";
 
     /// <summary>
-    /// 业务/空态而非协议错误（未配置凭据、无权限、暂无数据）：宿主用中性样式与可读文案展示，
-    /// 不再显示「数据加载失败」等技术诊断。
+    ///     业务/空态而非协议错误（未配置凭据、无权限、暂无数据）：宿主用中性样式与可读文案展示，
+    ///     不再显示「数据加载失败」等技术诊断。
     /// </summary>
     public bool IsBusinessState { get; init; }
 
     /// <summary>
-    /// 业务状态可直接前往的配置页签（含 <c>settings_bridge</c> 的 tab）；
-    /// 为空表示没有可跳转的配置页或已在该页，宿主隐藏「去配置」。
+    ///     业务状态可直接前往的配置页签（含 <c>settings_bridge</c> 的 tab）；
+    ///     为空表示没有可跳转的配置页或已在该页，宿主隐藏「去配置」。
     /// </summary>
     public string? SettingsTabId { get; init; }
 }
 
 /// <summary>
-/// RPC 动作的持久结果行（第 2 项精修）：无论成功或失败都置顶显示，携带端点、稳定错误码与耗时。
-/// 所有文本均已脱敏截断，绝不含明文凭据。
+///     RPC 动作的持久结果行（第 2 项精修）：无论成功或失败都置顶显示，携带端点、稳定错误码与耗时。
+///     所有文本均已脱敏截断，绝不含明文凭据。
 /// </summary>
-public sealed record SduiActionResultRenderItem(
+public sealed record SduiActionResultRenderItem
+(
     bool Success,
     string Endpoint,
     string? ErrorCode,
     long ElapsedMs,
-    string SummaryText) : SduiRenderItem
+    string SummaryText
+) : SduiRenderItem
 {
     public override string ViewType => "action_result";
 }
 
 /// <summary>待弹出表单字段（只含声明与默认值，绝不含用户已输入的明文）。</summary>
-public sealed record PendingSduiFormFieldView(
+public sealed record PendingSduiFormFieldView
+(
     string Key,
     string Label,
     string Type,
@@ -162,30 +175,47 @@ public sealed record PendingSduiFormFieldView(
     IReadOnlyList<SduiOptionItem> Options,
     string? DefaultValue,
     string? Placeholder,
-    bool IsSecret);
+    bool IsSecret
+);
 
 /// <summary>待弹出的表单请求；用户输入只存在于 <c>SubmitFormAsync</c> 的调用栈中。</summary>
-public sealed record PendingSduiFormRequest(
+public sealed record PendingSduiFormRequest
+(
     string ActionId,
     string? Title,
     IReadOnlyList<PendingSduiFormFieldView> Fields,
     string? SubmitActionId,
     JsonElement? ItemContext,
-    string? SubmitSourceId = null);
+    string? SubmitSourceId = null
+);
 
 /// <summary>待二次确认后打开的外部链接。</summary>
 public sealed record PendingSduiExternalUrl(string ActionId, string Url);
 
 /// <summary>插件 SDUI 页面的不可变状态快照。</summary>
-public sealed record PluginSduiUiState(
+public sealed record PluginSduiUiState
+(
     bool IsLoading,
     bool IsExecutingAction,
     string Title,
     string Subtitle,
     string PackageName,
     string PluginVersion,
-    string? DocumentSource)
+    string? DocumentSource
+)
 {
+    /// <summary>初始空状态。</summary>
+    public static readonly PluginSduiUiState Empty = new
+        (
+         false,
+         false,
+         string.Empty,
+         string.Empty,
+         string.Empty,
+         string.Empty,
+         null
+        );
+
     /// <summary>标签页候选。</summary>
     public IReadOnlyList<SduiTabOption> Tabs { get; init; } = [];
 
@@ -221,44 +251,21 @@ public sealed record PluginSduiUiState(
 
     /// <summary>后台试跑中协议失败的数据源数量（仅用于页级说明）。</summary>
     public int ProbeFailureCount { get; init; }
-
-    /// <summary>初始空状态。</summary>
-    public static readonly PluginSduiUiState Empty = new(
-        IsLoading: false,
-        IsExecutingAction: false,
-        Title: string.Empty,
-        Subtitle: string.Empty,
-        PackageName: string.Empty,
-        PluginVersion: string.Empty,
-        DocumentSource: null);
 }
 
 /// <summary>
-/// 纯托管、不可变、线程安全的插件 SDUI ViewModel（Slice 1B-3）：
-/// <list type="bullet">
-/// <item>把声明式文档与数据源结果扁平化为强类型 <see cref="SduiRenderItem"/>，宿主零动态造控件；</item>
-/// <item>受控动作执行（rpc / settings_mutate / open_form / open_url / refresh_sources / set_ui_state）；</item>
-/// <item>表单输入只存在于 <see cref="SubmitFormAsync"/> 调用栈，绝不进入状态或日志；</item>
-/// <item>仅对 <c>refreshIntervalSec &gt;= 15</c> 的数据源启动后台刷新，释放即停。</item>
-/// </list>
+///     纯托管、不可变、线程安全的插件 SDUI ViewModel（Slice 1B-3）：
+///     <list type="bullet">
+///         <item>把声明式文档与数据源结果扁平化为强类型 <see cref="SduiRenderItem" />，宿主零动态造控件；</item>
+///         <item>受控动作执行（rpc / settings_mutate / open_form / open_url / refresh_sources / set_ui_state）；</item>
+///         <item>表单输入只存在于 <see cref="SubmitFormAsync" /> 调用栈，绝不进入状态或日志；</item>
+///         <item>仅对 <c>refreshIntervalSec &gt;= 15</c> 的数据源启动后台刷新，释放即停。</item>
+///     </list>
 /// </summary>
 public sealed class PluginSduiViewModel : IAsyncDisposable
 {
     /// <summary>诊断键：数据源加载失败。</summary>
     public const string SourceFailedDiagnostic = "sdui.source_failed";
-
-    /// <summary>业务/空态诊断的稳定后缀：允许 business- 前缀，按后缀匹配。</summary>
-    private static readonly string[] BusinessStateSuffixes =
-    [
-        "unavailable",
-        "not-configured",
-        "not_configured",
-        "unauthorized",
-        "forbidden",
-        "empty",
-        "no-data",
-        "no_data",
-    ];
 
     /// <summary>诊断键：settings 数据源目标命名空间不存在。</summary>
     public const string SettingsNamespaceMissingDiagnostic = "sdui.settings_namespace_missing";
@@ -310,25 +317,6 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
     /// <summary>自动挂载的“设置”页签标签。</summary>
     private const string AutoSettingsTabLabel = "设置";
 
-    private readonly IDshGateway _gateway;
-    private readonly Lock _stateLock = new();
-    private readonly SemaphoreSlim _opGate = new(1, 1);
-
-    private readonly Dictionary<string, JsonElement> _sourceData = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, string> _sourceErrors = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, SettingsNamespaceView> _settingsViews = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, JsonElement> _uiState = new(StringComparer.Ordinal);
-    private readonly List<Task> _timerTasks = [];
-
-    private PluginSduiDocument? _document;
-    private PluginSduiUiState _state = PluginSduiUiState.Empty;
-    private JsonElement? _lastResult;
-    private SduiActionResultRenderItem? _lastActionResult;
-    private long _actionFeedbackSequence;
-    private CancellationTokenSource _timerCts = new();
-    private int _disposed;
-    private int _autoLoadRefreshInFlight;
-
     /// <summary>创建 ViewModel；网关用于扩展 RPC、官方 settings 与 describe 调用。</summary>
     /// <summary>后台试跑进行中的状态值。</summary>
     public const string ProbeStateRunning = "running";
@@ -336,19 +324,48 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
     /// <summary>后台试跑全部失败的状态值。</summary>
     public const string ProbeStateAllFailed = "all_failed";
 
+    /// <summary>业务/空态诊断的稳定后缀：允许 business- 前缀，按后缀匹配。</summary>
+    private static readonly string[] BusinessStateSuffixes =
+    [
+        "unavailable",
+        "not-configured",
+        "not_configured",
+        "unauthorized",
+        "forbidden",
+        "empty",
+        "no-data",
+        "no_data"
+    ];
+
+    private readonly IDshGateway _gateway;
+    private readonly SemaphoreSlim _opGate = new(1, 1);
+
     private readonly PluginProbeCoordinator? _probeCoordinator;
+    private readonly Dictionary<string, SettingsNamespaceView> _settingsViews = new(StringComparer.Ordinal);
+
+    private readonly Dictionary<string, JsonElement> _sourceData = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> _sourceErrors = new(StringComparer.Ordinal);
+    private readonly Lock _stateLock = new();
+    private readonly CancellationTokenSource _timerCts = new();
+    private readonly List<Task> _timerTasks = [];
+    private readonly Dictionary<string, JsonElement> _uiState = new(StringComparer.Ordinal);
+    private long _actionFeedbackSequence;
+    private int _autoLoadRefreshInFlight;
+    private int _disposed;
+
+    private PluginSduiDocument? _document;
+    private SduiActionResultRenderItem? _lastActionResult;
+    private JsonElement? _lastResult;
+    private string? _probeDocumentKey;
     private string? _probePackage;
     private string? _probeVersion;
-    private string? _probeDocumentKey;
+    private PluginSduiUiState _state = PluginSduiUiState.Empty;
 
     public PluginSduiViewModel(IDshGateway gateway, PluginProbeCoordinator? probeCoordinator = null)
     {
         _gateway = gateway ?? throw new ArgumentNullException(nameof(gateway));
         _probeCoordinator = probeCoordinator;
-        if (_probeCoordinator is not null)
-        {
-            _probeCoordinator.StateChanged += OnProbeStateChanged;
-        }
+        if (_probeCoordinator is not null) _probeCoordinator.StateChanged += OnProbeStateChanged;
     }
 
     /// <summary>当前不可变状态快照。</summary>
@@ -363,17 +380,47 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
         }
     }
 
+    /// <summary>停止后台刷新（取消即停）并释放同步原语。</summary>
+    public async ValueTask DisposeAsync()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+
+        await _timerCts.CancelAsync().ConfigureAwait(false);
+
+        if (_probeCoordinator is not null) _probeCoordinator.StateChanged -= OnProbeStateChanged;
+
+        Task[] tasks;
+        lock (_stateLock)
+        {
+            tasks = _timerTasks.ToArray();
+        }
+
+        try
+        {
+            await Task.WhenAll(tasks).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            // 后台刷新循环以取消结束，属于正常释放路径。
+        }
+
+        _timerCts.Dispose();
+        _opGate.Dispose();
+    }
+
     /// <summary>状态变化通知（在发布线程同步触发，订阅方不得阻塞）。</summary>
     public event Action<PluginSduiUiState>? StateChanged;
 
     /// <summary>
-    /// 初始化页面：写入文档元数据与 <c>initialUiState</c>，选中第一个标签页，并发加载全部
-    /// <c>autoLoad = true</c> 的数据源（含 settings 数据源），再按刷新间隔启动受控后台刷新。
+    ///     初始化页面：写入文档元数据与 <c>initialUiState</c>，选中第一个标签页，并发加载全部
+    ///     <c>autoLoad = true</c> 的数据源（含 settings 数据源），再按刷新间隔启动受控后台刷新。
     /// </summary>
-    public async Task InitializeAsync(
+    public async Task InitializeAsync
+    (
         PluginSduiDocument document,
         string documentSource,
-        CancellationToken ct = default)
+        CancellationToken ct = default
+    )
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         ArgumentNullException.ThrowIfNull(document);
@@ -384,12 +431,8 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
 
         var initialUiState = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
         if (document.InitialUiState is { ValueKind: JsonValueKind.Object } seed)
-        {
             foreach (var property in seed.EnumerateObject())
-            {
                 initialUiState[property.Name] = property.Value.Clone();
-            }
-        }
 
         PluginSduiUiState loadingState;
         lock (_stateLock)
@@ -399,28 +442,28 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
             _sourceErrors.Clear();
             _settingsViews.Clear();
             _uiState.Clear();
-            foreach (var pair in initialUiState)
-            {
-                _uiState[pair.Key] = pair.Value;
-            }
+            foreach (var pair in initialUiState) _uiState[pair.Key] = pair.Value;
             _lastResult = null;
             _lastActionResult = null;
             _actionFeedbackSequence = 0;
 
-            _state = new PluginSduiUiState(
-                IsLoading: true,
-                IsExecutingAction: false,
-                Title: document.Title ?? string.Empty,
-                Subtitle: document.Subtitle ?? string.Empty,
-                PackageName: document.PluginPackage ?? string.Empty,
-                PluginVersion: document.PluginVersion ?? string.Empty,
-                DocumentSource: string.IsNullOrWhiteSpace(documentSource) ? null : documentSource.Trim())
-            {
-                Tabs = tabs,
-                ActiveTabId = initialTabId,
-            };
+            _state = new PluginSduiUiState
+                (
+                 true,
+                 false,
+                 document.Title ?? string.Empty,
+                 document.Subtitle ?? string.Empty,
+                 document.PluginPackage ?? string.Empty,
+                 document.PluginVersion ?? string.Empty,
+                 string.IsNullOrWhiteSpace(documentSource) ? null : documentSource.Trim()
+                )
+                {
+                    Tabs = tabs,
+                    ActiveTabId = initialTabId
+                };
             loadingState = _state;
         }
+
         StateChanged?.Invoke(loadingState);
 
         try
@@ -431,9 +474,9 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
             await EnsureSettingsBridgeViewsAsync(effectiveDocument, ct).ConfigureAwait(false);
 
             var autoLoadIds = (effectiveDocument.Sources ?? [])
-                .Where(source => source.AutoLoad)
-                .Select(source => source.Id)
-                .ToArray();
+                             .Where(source => source.AutoLoad)
+                             .Select(source => source.Id)
+                             .ToArray();
             await RefreshSourcesCoreAsync(autoLoadIds, ct).ConfigureAwait(false);
             StartTimers(effectiveDocument);
             StartProbe(document);
@@ -447,10 +490,7 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
     /// <summary>ADR-0042：文档就绪后启动/复用后台探测，并用现有快照回填页级状态。</summary>
     private void StartProbe(PluginSduiDocument document)
     {
-        if (_probeCoordinator is null || string.IsNullOrWhiteSpace(document.PluginPackage))
-        {
-            return;
-        }
+        if (_probeCoordinator is null || string.IsNullOrWhiteSpace(document.PluginPackage)) return;
 
         _probePackage = document.PluginPackage;
         _probeVersion = document.PluginVersion;
@@ -461,17 +501,12 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
     /// <summary>协调器回调可能在后台线程：只做加锁状态更新与重建，事件由宿主切主线程。</summary>
     private void OnProbeStateChanged(PluginProbeSnapshot snapshot)
     {
-        if (Volatile.Read(ref _disposed) != 0)
-        {
-            return;
-        }
+        if (Volatile.Read(ref _disposed) != 0) return;
 
         if (!string.Equals(snapshot.PackageName, _probePackage, StringComparison.Ordinal) ||
             !string.Equals(snapshot.DocumentKey, _probeDocumentKey, StringComparison.Ordinal))
-        {
             // 迟到的探测结果（文档/版本已变化）绝不覆盖当前面板。
             return;
-        }
 
         ApplyProbeSnapshot(snapshot);
         RebuildRenderItems();
@@ -480,16 +515,18 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
     private void ApplyProbeSnapshot(PluginProbeSnapshot snapshot)
     {
         var state = snapshot.State switch
-        {
-            PluginProbeState.Running => ProbeStateRunning,
-            PluginProbeState.AllFailed => ProbeStateAllFailed,
-            _ => null,
-        };
-        UpdateState(current => current with
-        {
-            ProbeState = state,
-            ProbeFailureCount = snapshot.FailureCount,
-        });
+                    {
+                        PluginProbeState.Running   => ProbeStateRunning,
+                        PluginProbeState.AllFailed => ProbeStateAllFailed,
+                        _                          => null
+                    };
+        UpdateState
+            (current => current with
+             {
+                 ProbeState = state,
+                 ProbeFailureCount = snapshot.FailureCount
+             }
+            );
     }
 
     /// <summary>用户点击页级「重试」：强制重跑后台探测，不重新派生、不改缓存。</summary>
@@ -498,17 +535,25 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         var document = GetDocument();
         if (_probeCoordinator is null || document is null)
-        {
-            return Task.FromResult(Outcome<Unit>.Fail(
-                DshFailureCode.Unsupported,
-                "plugin_sdui.probe_unavailable"));
-        }
+            return Task.FromResult
+                (
+                 Outcome<Unit>.Fail
+                     (
+                      DshFailureCode.Unsupported,
+                      "plugin_sdui.probe_unavailable"
+                     )
+                );
 
-        ApplyProbeSnapshot(_probeCoordinator.Start(
-            document.PluginPackage ?? string.Empty,
-            document.PluginVersion,
-            document,
-            force: true));
+        ApplyProbeSnapshot
+            (
+             _probeCoordinator.Start
+                 (
+                  document.PluginPackage ?? string.Empty,
+                  document.PluginVersion,
+                  document,
+                  true
+                 )
+            );
         RebuildRenderItems();
         return Task.FromResult(Outcome<Unit>.Ok(Unit.Value));
     }
@@ -526,12 +571,14 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
             return;
         }
 
-        UpdateState(current => current with
-        {
-            ActiveTabId = tab.Id,
-            FailureCode = null,
-            DiagnosticKey = null,
-        });
+        UpdateState
+            (current => current with
+             {
+                 ActiveTabId = tab.Id,
+                 FailureCode = null,
+                 DiagnosticKey = null
+             }
+            );
         RebuildRenderItems();
     }
 
@@ -555,8 +602,8 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
     }
 
     /// <summary>
-    /// 仅刷新文档中 <c>autoLoad = true</c> 的数据源。页面已处于加载中或本方法已有调用在途时，
-    /// 立即安静跳过并返回成功，绝不并发重入；取消异常原样透传。
+    ///     仅刷新文档中 <c>autoLoad = true</c> 的数据源。页面已处于加载中或本方法已有调用在途时，
+    ///     立即安静跳过并返回成功，绝不并发重入；取消异常原样透传。
     /// </summary>
     public async Task<Outcome<Unit>> RefreshAutoLoadSourcesAsync(CancellationToken ct = default)
     {
@@ -565,23 +612,23 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
 
         // IsLoading 覆盖初始化/全量刷新；Interlocked 守卫覆盖同一时刻并发进入本方法的调用。
         if (State.IsLoading || Interlocked.CompareExchange(ref _autoLoadRefreshInFlight, 1, 0) != 0)
-        {
             return Outcome<Unit>.Ok(Unit.Value);
-        }
 
         try
         {
             var ids = GetDocument()?.Sources?
-                .Where(source => source.AutoLoad)
-                .Select(source => source.Id)
-                .ToArray() ?? [];
+                                    .Where(source => source.AutoLoad)
+                                    .Select(source => source.Id)
+                                    .ToArray() ?? [];
 
-            UpdateState(current => current with
-            {
-                IsLoading = true,
-                FailureCode = null,
-                DiagnosticKey = null,
-            });
+            UpdateState
+                (current => current with
+                 {
+                     IsLoading = true,
+                     FailureCode = null,
+                     DiagnosticKey = null
+                 }
+                );
             try
             {
                 await RefreshSourcesCoreAsync(ids, ct).ConfigureAwait(false);
@@ -599,9 +646,11 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
     }
 
     /// <summary>按 ID 刷新指定数据源；单个数据源失败只产生页内诊断项，不抛出、不阻塞其余数据源。</summary>
-    public async Task<Outcome<Unit>> RefreshSourcesAsync(
+    public async Task<Outcome<Unit>> RefreshSourcesAsync
+    (
         IReadOnlyList<string> sourceIds,
-        CancellationToken ct = default)
+        CancellationToken ct = default
+    )
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         ArgumentNullException.ThrowIfNull(sourceIds);
@@ -612,20 +661,19 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
     }
 
     /// <summary>切换分段开关取值：写入本地 UI 状态（用于 <c>ui.*</c> 绑定），再执行声明的变化动作。</summary>
-    public async Task<Outcome<Unit>> SelectSegmentedValueAsync(
+    public async Task<Outcome<Unit>> SelectSegmentedValueAsync
+    (
         string stateKey,
         string selectedValue,
         string? onChangeActionId = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default
+    )
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         ArgumentException.ThrowIfNullOrWhiteSpace(stateKey);
         ct.ThrowIfCancellationRequested();
 
-        if (string.IsNullOrWhiteSpace(selectedValue))
-        {
-            return FailInvalid(FormInvalidValueDiagnostic);
-        }
+        if (string.IsNullOrWhiteSpace(selectedValue)) return FailInvalid(FormInvalidValueDiagnostic);
 
         await _opGate.WaitAsync(ct).ConfigureAwait(false);
         try
@@ -633,11 +681,9 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
             SetUiStateValue(stateKey, CreateStringElement(selectedValue));
             if (!string.IsNullOrWhiteSpace(onChangeActionId))
             {
-                var outcome = await ExecuteActionCoreAsync(onChangeActionId.Trim(), null, null, ct).ConfigureAwait(false);
-                if (!outcome.IsOk)
-                {
-                    return outcome;
-                }
+                var outcome = await ExecuteActionCoreAsync(onChangeActionId.Trim(), null, null, ct).ConfigureAwait
+                                  (false);
+                if (!outcome.IsOk) return outcome;
             }
 
             RebuildRenderItems();
@@ -650,30 +696,31 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
     }
 
     /// <summary>
-    /// 执行按钮/行内动作：<c>rpc</c>、<c>settings_mutate</c>、<c>open_form</c>、<c>open_url</c>、
-    /// <c>refresh_sources</c>、<c>set_ui_state</c>；成功后按 <c>onSuccessRefresh</c> 自动刷新并重建渲染项。
+    ///     执行按钮/行内动作：<c>rpc</c>、<c>settings_mutate</c>、<c>open_form</c>、<c>open_url</c>、
+    ///     <c>refresh_sources</c>、<c>set_ui_state</c>；成功后按 <c>onSuccessRefresh</c> 自动刷新并重建渲染项。
     /// </summary>
-    public async Task<Outcome<Unit>> InvokeButtonActionAsync(
+    public async Task<Outcome<Unit>> InvokeButtonActionAsync
+    (
         string actionId,
         JsonElement? itemContext = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default
+    )
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         ct.ThrowIfCancellationRequested();
-        if (string.IsNullOrWhiteSpace(actionId))
-        {
-            return FailInvalid(UnknownActionDiagnostic);
-        }
+        if (string.IsNullOrWhiteSpace(actionId)) return FailInvalid(UnknownActionDiagnostic);
 
         await _opGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            UpdateState(current => current with
-            {
-                IsExecutingAction = true,
-                FailureCode = null,
-                DiagnosticKey = null,
-            });
+            UpdateState
+                (current => current with
+                 {
+                     IsExecutingAction = true,
+                     FailureCode = null,
+                     DiagnosticKey = null
+                 }
+                );
             return await ExecuteActionCoreAsync(actionId.Trim(), itemContext, null, ct).ConfigureAwait(false);
         }
         finally
@@ -684,13 +731,15 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
     }
 
     /// <summary>
-    /// 提交待弹出表单：仅按声明字段筛选并校验输入，构建只存在于本次调用栈的 <c>form</c> JSON，
-    /// 物化 <c>submitAction.payloadTemplate</c> 后执行；密码等敏感值绝不写入状态或诊断。
+    ///     提交待弹出表单：仅按声明字段筛选并校验输入，构建只存在于本次调用栈的 <c>form</c> JSON，
+    ///     物化 <c>submitAction.payloadTemplate</c> 后执行；密码等敏感值绝不写入状态或诊断。
     /// </summary>
-    public async Task<Outcome<Unit>> SubmitFormAsync(
+    public async Task<Outcome<Unit>> SubmitFormAsync
+    (
         PendingSduiFormRequest request,
         IReadOnlyDictionary<string, string> fieldValues,
-        CancellationToken ct = default)
+        CancellationToken ct = default
+    )
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         ArgumentNullException.ThrowIfNull(request);
@@ -701,42 +750,37 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
         try
         {
             var document = GetDocument();
-            if (document is null)
-            {
-                return FailInvalid(FormSubmitMissingDiagnostic);
-            }
+            if (document is null) return FailInvalid(FormSubmitMissingDiagnostic);
 
             var form = BuildFormElement(request.Fields, fieldValues, out var errorKey);
-            if (form is null)
-            {
-                return FailInvalid(errorKey ?? FormInvalidValueDiagnostic);
-            }
+            if (form is null) return FailInvalid(errorKey ?? FormInvalidValueDiagnostic);
 
-            UpdateState(current => current with
-            {
-                IsExecutingAction = true,
-                FailureCode = null,
-                DiagnosticKey = null,
-            });
+            UpdateState
+                (current => current with
+                 {
+                     IsExecutingAction = true,
+                     FailureCode = null,
+                     DiagnosticKey = null
+                 }
+                );
 
             // ADR-0043：Tier 2 的「查询表单」提交到手动数据源，而不是动作。
             if (!string.IsNullOrWhiteSpace(request.SubmitSourceId))
-            {
                 return await ExecuteSourceQueryAsync(document, request.SubmitSourceId!, form.Value, ct)
-                    .ConfigureAwait(false);
-            }
+                          .ConfigureAwait(false);
 
-            var submit = document.Actions?.FirstOrDefault(action =>
-                string.Equals(action.Id, request.SubmitActionId, StringComparison.Ordinal));
+            var submit = document.Actions?.FirstOrDefault
+                (action =>
+                     string.Equals(action.Id, request.SubmitActionId, StringComparison.Ordinal)
+                );
             if (submit is null ||
                 submit.Kind is not (SduiActionKinds.Rpc or SduiActionKinds.SettingsMutate))
-            {
                 return FailInvalid(FormSubmitMissingDiagnostic);
-            }
 
             var outcome = submit.Kind == SduiActionKinds.Rpc
-                ? await ExecuteRpcActionAsync(submit, request.ItemContext, form, ct).ConfigureAwait(false)
-                : await ExecuteSettingsMutateAsync(submit, request.ItemContext, form, ct).ConfigureAwait(false);
+                              ? await ExecuteRpcActionAsync(submit, request.ItemContext, form, ct).ConfigureAwait(false)
+                              : await ExecuteSettingsMutateAsync(submit, request.ItemContext, form, ct).ConfigureAwait
+                                    (false);
 
             if (outcome.IsOk)
             {
@@ -758,19 +802,25 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
     }
 
     /// <summary>关闭待弹出表单（用户取消），不执行任何提交动作。</summary>
-    public void DismissPendingForm() =>
+    public void DismissPendingForm()
+    {
         UpdateState(current => current with { PendingFormRequest = null });
+    }
 
     /// <summary>清除已确认/已取消的外部链接。</summary>
-    public void ClearPendingExternalUrl() =>
+    public void ClearPendingExternalUrl()
+    {
         UpdateState(current => current with { PendingExternalUrl = null });
+    }
 
     /// <summary>保存官方配置桥字段（前置强类型编码，实时热生效并携带乐观锁 revision）。</summary>
-    public async Task<Outcome<Unit>> SaveSettingsBridgeFieldAsync(
+    public async Task<Outcome<Unit>> SaveSettingsBridgeFieldAsync
+    (
         string settingsNamespace,
         PluginConfigFieldView field,
         string? rawInput,
-        CancellationToken ct = default)
+        CancellationToken ct = default
+    )
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         ArgumentException.ThrowIfNullOrWhiteSpace(settingsNamespace);
@@ -778,55 +828,63 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
         ct.ThrowIfCancellationRequested();
 
         if (!PluginSettingsSchemaParser.TryEncodeFieldValue(field, rawInput, out var encoded, out var errorKey))
-        {
             return FailInvalid(errorKey ?? "settings.invalid_value");
-        }
 
-        return await MutateSettingsFieldAsync(
-            settingsNamespace.Trim(),
-            [SettingsPathOp.Set(field.Path, encoded)],
-            ct).ConfigureAwait(false);
+        return await MutateSettingsFieldAsync
+                   (
+                    settingsNamespace.Trim(),
+                    [SettingsPathOp.Set(field.Path, encoded)],
+                    ct
+                   ).ConfigureAwait(false);
     }
 
     /// <summary>重置官方配置桥字段为默认值（发 <c>settings/mutate</c> 的 <c>unset</c>，携带乐观锁 revision）。</summary>
-    public async Task<Outcome<Unit>> ResetSettingsBridgeFieldAsync(
+    public async Task<Outcome<Unit>> ResetSettingsBridgeFieldAsync
+    (
         string settingsNamespace,
         PluginConfigFieldView field,
-        CancellationToken ct = default)
+        CancellationToken ct = default
+    )
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         ArgumentException.ThrowIfNullOrWhiteSpace(settingsNamespace);
         ArgumentNullException.ThrowIfNull(field);
         ct.ThrowIfCancellationRequested();
 
-        return await MutateSettingsFieldAsync(
-            settingsNamespace.Trim(),
-            [SettingsPathOp.Unset(field.Path)],
-            ct).ConfigureAwait(false);
+        return await MutateSettingsFieldAsync
+                   (
+                    settingsNamespace.Trim(),
+                    [SettingsPathOp.Unset(field.Path)],
+                    ct
+                   ).ConfigureAwait(false);
     }
 
-    private async Task<Outcome<Unit>> MutateSettingsFieldAsync(
+    private async Task<Outcome<Unit>> MutateSettingsFieldAsync
+    (
         string settingsNamespace,
         IReadOnlyList<SettingsPathOp> ops,
-        CancellationToken ct)
+        CancellationToken ct
+    )
     {
         await _opGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            UpdateState(current => current with
-            {
-                IsExecutingAction = true,
-                FailureCode = null,
-                DiagnosticKey = null,
-            });
+            UpdateState
+                (current => current with
+                 {
+                     IsExecutingAction = true,
+                     FailureCode = null,
+                     DiagnosticKey = null
+                 }
+                );
 
             var revision = GetSettingsRevision(settingsNamespace);
             Outcome<SettingsNamespaceView> outcome;
             try
             {
                 outcome = await _gateway
-                    .MutateSettingsAsync(settingsNamespace, ops, revision, ct)
-                    .ConfigureAwait(false);
+                               .MutateSettingsAsync(settingsNamespace, ops, revision, ct)
+                               .ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
@@ -843,21 +901,21 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
                 var failure = outcome.Error ?? new DshFailure(DshFailureCode.Unavailable, ActionFailedDiagnostic);
                 PublishFailure(failure);
                 if (failure.Code == DshFailureCode.SettingsConflict)
-                {
                     await RefreshSettingsNamespaceAsync(settingsNamespace, ct).ConfigureAwait(false);
-                }
                 return Outcome<Unit>.Fail(failure);
             }
 
             ApplySettingsView(outcome.Value);
             // 保存/重置返回的配置视图已就位，立即重建渲染项：无需切换页签即可看到新值。
             RebuildRenderItems();
-            UpdateState(current => current with
-            {
-                StatusMessage = SettingsSavedStatus,
-                FailureCode = null,
-                DiagnosticKey = null,
-            });
+            UpdateState
+                (current => current with
+                 {
+                     StatusMessage = SettingsSavedStatus,
+                     FailureCode = null,
+                     DiagnosticKey = null
+                 }
+                );
             return Outcome<Unit>.Ok(Unit.Value);
         }
         finally
@@ -870,35 +928,33 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
     private async Task RefreshSettingsNamespaceAsync(string settingsNamespace, CancellationToken ct)
     {
         var document = GetDocument();
-        if (document?.Sources is null)
-        {
-            return;
-        }
+        if (document?.Sources is null) return;
 
         var ids = document.Sources
-            .Where(source => string.Equals(source.Kind, SduiDataSourceKinds.Settings, StringComparison.Ordinal) &&
-                             string.Equals(source.Namespace, settingsNamespace, StringComparison.Ordinal))
-            .Select(source => source.Id)
-            .ToArray();
-        if (ids.Length > 0)
-        {
-            await RefreshSourcesCoreAsync(ids, ct).ConfigureAwait(false);
-        }
+                          .Where
+                               (source => string.Equals
+                                              (source.Kind, SduiDataSourceKinds.Settings, StringComparison.Ordinal) &&
+                                          string.Equals(source.Namespace, settingsNamespace, StringComparison.Ordinal)
+                               )
+                          .Select(source => source.Id)
+                          .ToArray();
+        if (ids.Length > 0) await RefreshSourcesCoreAsync(ids, ct).ConfigureAwait(false);
     }
 
-    private async Task<Outcome<Unit>> ExecuteActionCoreAsync(
+    private async Task<Outcome<Unit>> ExecuteActionCoreAsync
+    (
         string actionId,
         JsonElement? itemContext,
         JsonElement? form,
-        CancellationToken ct)
+        CancellationToken ct
+    )
     {
         var document = GetDocument();
-        var action = document?.Actions?.FirstOrDefault(candidate =>
-            string.Equals(candidate.Id, actionId, StringComparison.Ordinal));
-        if (action is null)
-        {
-            return FailInvalid(UnknownActionDiagnostic);
-        }
+        var action = document?.Actions?.FirstOrDefault
+            (candidate =>
+                 string.Equals(candidate.Id, actionId, StringComparison.Ordinal)
+            );
+        if (action is null) return FailInvalid(UnknownActionDiagnostic);
 
         Outcome<Unit> result;
         switch (action.Kind)
@@ -922,8 +978,8 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
             case SduiActionKinds.RefreshSources:
             {
                 var targets = action.Targets is { Count: > 0 }
-                    ? action.Targets
-                    : (IReadOnlyList<string>)(document?.Sources?.Select(source => source.Id).ToArray() ?? []);
+                                  ? action.Targets
+                                  : document?.Sources?.Select(source => source.Id).ToArray() ?? [];
                 await RefreshSourcesCoreAsync(targets, ct).ConfigureAwait(false);
                 result = Outcome<Unit>.Ok(Unit.Value);
                 break;
@@ -950,26 +1006,28 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
     }
 
     /// <summary>
-    /// ADR-0043：用表单值物化手动源的 <c>argsTemplate</c>，调用只读 RPC 并把结果写回该源。
-    /// 表单值只存在于本次调用栈；成功/失败都走既有的源状态与渲染重建。
+    ///     ADR-0043：用表单值物化手动源的 <c>argsTemplate</c>，调用只读 RPC 并把结果写回该源。
+    ///     表单值只存在于本次调用栈；成功/失败都走既有的源状态与渲染重建。
     /// </summary>
-    private async Task<Outcome<Unit>> ExecuteSourceQueryAsync(
+    private async Task<Outcome<Unit>> ExecuteSourceQueryAsync
+    (
         PluginSduiDocument document,
         string sourceId,
         JsonElement form,
-        CancellationToken ct)
+        CancellationToken ct
+    )
     {
-        var source = document.Sources?.FirstOrDefault(item =>
-            string.Equals(item.Id, sourceId, StringComparison.Ordinal));
+        var source = document.Sources?.FirstOrDefault
+            (item =>
+                 string.Equals(item.Id, sourceId, StringComparison.Ordinal)
+            );
         if (source is null ||
             !string.Equals(source.Kind, SduiDataSourceKinds.Rpc, StringComparison.Ordinal) ||
             source.AutoLoad ||
             string.IsNullOrWhiteSpace(source.Endpoint))
-        {
             return FailInvalid(FormSubmitMissingDiagnostic);
-        }
 
-        var context = CreateContext(item: null, form, result: null);
+        var context = CreateContext(null, form, null);
         var args = PluginSduiEvaluator.MaterializeTemplate(source.ArgsTemplate, context) ?? CreateEmptyObject();
 
         Outcome<JsonElement> outcome;
@@ -994,12 +1052,15 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
                 _sourceData[source.Id] = value.Clone();
                 _sourceErrors.Remove(source.Id);
             }
-            UpdateState(current => current with
-            {
-                PendingFormRequest = null,
-                FailureCode = null,
-                DiagnosticKey = null,
-            });
+
+            UpdateState
+                (current => current with
+                 {
+                     PendingFormRequest = null,
+                     FailureCode = null,
+                     DiagnosticKey = null
+                 }
+                );
             RebuildRenderItems();
             return Outcome<Unit>.Ok(Unit.Value);
         }
@@ -1010,33 +1071,40 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
             _sourceErrors[source.Id] = failure.DiagnosticKey ?? SourceFailedDiagnostic;
             _sourceData.Remove(source.Id);
         }
-        UpdateState(current => current with
-        {
-            PendingFormRequest = null,
-            FailureCode = failure.Code.ToString(),
-            DiagnosticKey = failure.DiagnosticKey,
-        });
+
+        UpdateState
+            (current => current with
+             {
+                 PendingFormRequest = null,
+                 FailureCode = failure.Code.ToString(),
+                 DiagnosticKey = failure.DiagnosticKey
+             }
+            );
         RebuildRenderItems();
         return Outcome<Unit>.Fail(failure);
     }
 
-    private async Task<Outcome<Unit>> ExecuteRpcActionAsync(
+    private async Task<Outcome<Unit>> ExecuteRpcActionAsync
+    (
         SduiActionSpec action,
         JsonElement? itemContext,
         JsonElement? form,
-        CancellationToken ct)
+        CancellationToken ct
+    )
     {
         var endpoint = action.Endpoint?.Trim() ?? string.Empty;
         if (!PluginRpcEndpointValidator.IsAllowedExtensionEndpoint(endpoint))
         {
             var invalidFailure = new DshFailure(DshFailureCode.InvalidState, InvalidEndpointDiagnostic);
             PublishFailure(invalidFailure);
-            PublishActionResult(
-                success: false,
-                endpoint,
-                invalidFailure,
-                elapsedMs: 0,
-                detail: null);
+            PublishActionResult
+                (
+                 false,
+                 endpoint,
+                 invalidFailure,
+                 0,
+                 null
+                );
             return Outcome<Unit>.Fail(invalidFailure);
         }
 
@@ -1048,8 +1116,8 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
         try
         {
             outcome = await _gateway
-                .InvokePluginRpcAsync(endpoint, args, ct)
-                .ConfigureAwait(false);
+                           .InvokePluginRpcAsync(endpoint, args, ct)
+                           .ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -1071,12 +1139,14 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
         {
             var failure = outcome.Error ?? new DshFailure(DshFailureCode.Unavailable, ActionFailedDiagnostic);
             PublishFailure(failure);
-            PublishActionResult(
-                success: false,
-                endpoint,
-                failure,
-                elapsedMs,
-                detail: null);
+            PublishActionResult
+                (
+                 false,
+                 endpoint,
+                 failure,
+                 elapsedMs,
+                 null
+                );
             return Outcome<Unit>.Fail(failure);
         }
 
@@ -1093,76 +1163,86 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
             var resolved = PluginSduiEvaluator.ResolvePath(action.ToastResultBind, resultContext);
             var text = PluginSduiEvaluator.FormatValue(resolved);
             if (!string.IsNullOrWhiteSpace(text))
-            {
                 detail = SecretRedactor.RedactAndTruncate(text.Trim(), MaxActionFeedbackLength);
-            }
         }
 
         // 未配置 toastResultBind 或绑定值为空时，自动生成返回值摘要（脱敏、最多 3 个顶层字段）。
         detail ??= BuildActionResultSummary(resultElement);
 
-        var actionResult = PublishActionResult(
-            success: true,
-            endpoint,
-            failure: null,
-            elapsedMs,
-            detail);
+        var actionResult = PublishActionResult
+            (
+             true,
+             endpoint,
+             null,
+             elapsedMs,
+             detail
+            );
 
-        UpdateState(current => current with
-        {
-            StatusMessage = detail ?? actionResult.SummaryText,
-            FailureCode = null,
-            DiagnosticKey = null,
-        });
+        UpdateState
+            (current => current with
+             {
+                 StatusMessage = detail ?? actionResult.SummaryText,
+                 FailureCode = null,
+                 DiagnosticKey = null
+             }
+            );
         return Outcome<Unit>.Ok(Unit.Value);
     }
 
     /// <summary>
-    /// 发布一次 RPC 动作的持久结果行：记录 <see cref="PluginSduiUiState.LastActionResult"/>、
-    /// 自增 <see cref="PluginSduiUiState.ActionFeedbackSequence"/> 并重建当前页签渲染项（置顶第 0 条）。
-    /// 端点与错误码在拼接摘要前统一脱敏截断。
+    ///     发布一次 RPC 动作的持久结果行：记录 <see cref="PluginSduiUiState.LastActionResult" />、
+    ///     自增 <see cref="PluginSduiUiState.ActionFeedbackSequence" /> 并重建当前页签渲染项（置顶第 0 条）。
+    ///     端点与错误码在拼接摘要前统一脱敏截断。
     /// </summary>
-    private SduiActionResultRenderItem PublishActionResult(
+    private SduiActionResultRenderItem PublishActionResult
+    (
         bool success,
         string endpoint,
         DshFailure? failure,
         long elapsedMs,
-        string? detail)
+        string? detail
+    )
     {
         var safeEndpoint = SecretRedactor.RedactAndTruncate(endpoint, MaxActionFeedbackLength);
         var errorCode = failure is null
-            ? null
-            : TrimDiagnostic(failure.DiagnosticKey) ?? failure.Code.ToString();
+                            ? null
+                            : TrimDiagnostic(failure.DiagnosticKey) ?? failure.Code.ToString();
         var safeErrorCode = string.IsNullOrWhiteSpace(errorCode)
-            ? null
-            : SecretRedactor.RedactAndTruncate(errorCode, MaxActionFeedbackLength);
+                                ? null
+                                : SecretRedactor.RedactAndTruncate(errorCode, MaxActionFeedbackLength);
 
         SduiActionResultRenderItem item;
         if (success)
         {
             item = string.IsNullOrWhiteSpace(detail)
-                ? new SduiActionResultRenderItem(
-                    true,
-                    safeEndpoint,
-                    ErrorCode: null,
-                    elapsedMs,
-                    $"成功 · {safeEndpoint} · {elapsedMs} ms")
-                : new SduiActionResultRenderItem(
-                    true,
-                    safeEndpoint,
-                    ErrorCode: null,
-                    elapsedMs,
-                    $"成功 · {safeEndpoint} · {elapsedMs} ms · {detail}");
+                       ? new SduiActionResultRenderItem
+                           (
+                            true,
+                            safeEndpoint,
+                            null,
+                            elapsedMs,
+                            $"成功 · {safeEndpoint} · {elapsedMs} ms"
+                           )
+                       : new SduiActionResultRenderItem
+                           (
+                            true,
+                            safeEndpoint,
+                            null,
+                            elapsedMs,
+                            $"成功 · {safeEndpoint} · {elapsedMs} ms · {detail}"
+                           );
         }
         else
         {
             var code = safeErrorCode ?? "unknown";
-            item = new SduiActionResultRenderItem(
-                false,
-                safeEndpoint,
-                safeErrorCode,
-                elapsedMs,
-                $"失败 · {safeEndpoint} · {code} · {elapsedMs} ms");
+            item = new SduiActionResultRenderItem
+                (
+                 false,
+                 safeEndpoint,
+                 safeErrorCode,
+                 elapsedMs,
+                 $"失败 · {safeEndpoint} · {code} · {elapsedMs} ms"
+                );
         }
 
         long sequence;
@@ -1172,11 +1252,13 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
             sequence = ++_actionFeedbackSequence;
         }
 
-        UpdateState(current => current with
-        {
-            LastActionResult = item,
-            ActionFeedbackSequence = sequence,
-        });
+        UpdateState
+            (current => current with
+             {
+                 LastActionResult = item,
+                 ActionFeedbackSequence = sequence
+             }
+            );
         RebuildRenderItems();
         return item;
     }
@@ -1191,10 +1273,7 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
                 var parts = new List<string>(3);
                 foreach (var property in result.EnumerateObject())
                 {
-                    if (parts.Count >= 3)
-                    {
-                        break;
-                    }
+                    if (parts.Count >= 3) break;
 
                     parts.Add(SummarizeResultProperty(property));
                 }
@@ -1207,16 +1286,19 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
 
             case JsonValueKind.String:
             {
-                var text = SecretRedactor.RedactAndTruncate(result.GetString() ?? string.Empty, MaxActionFeedbackLength);
+                var text = SecretRedactor.RedactAndTruncate
+                    (result.GetString() ?? string.Empty, MaxActionFeedbackLength);
                 return string.IsNullOrWhiteSpace(text) ? null : text;
             }
 
             case JsonValueKind.Number:
             case JsonValueKind.True:
             case JsonValueKind.False:
-                return SecretRedactor.RedactAndTruncate(
-                    SummarizeScalar(result),
-                    MaxActionFeedbackLength);
+                return SecretRedactor.RedactAndTruncate
+                    (
+                     SummarizeScalar(result),
+                     MaxActionFeedbackLength
+                    );
 
             default:
                 return null;
@@ -1225,45 +1307,39 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
 
     private static string SummarizeResultProperty(JsonProperty property)
     {
-        if (IsSensitivePropertyName(property.Name))
-        {
-            return $"{property.Name}=***";
-        }
+        if (IsSensitivePropertyName(property.Name)) return $"{property.Name}=***";
 
         return property.Value.ValueKind switch
-        {
-            JsonValueKind.Object or JsonValueKind.Array => property.Name,
-            JsonValueKind.String or JsonValueKind.Number or JsonValueKind.True or JsonValueKind.False =>
-                $"{property.Name}={SecretRedactor.RedactAndTruncate(SummarizeScalar(property.Value), MaxActionSummaryValueLength)}",
-            _ => property.Name,
-        };
+               {
+                   JsonValueKind.Object or JsonValueKind.Array => property.Name,
+                   JsonValueKind.String or JsonValueKind.Number or JsonValueKind.True or JsonValueKind.False =>
+                       $"{property.Name}={SecretRedactor.RedactAndTruncate(SummarizeScalar(property.Value), MaxActionSummaryValueLength)}",
+                   _ => property.Name
+               };
     }
 
-    private static string SummarizeScalar(JsonElement value) => value.ValueKind switch
+    private static string SummarizeScalar(JsonElement value)
     {
-        JsonValueKind.String => value.GetString() ?? string.Empty,
-        JsonValueKind.Number => value.GetRawText(),
-        JsonValueKind.True => "true",
-        JsonValueKind.False => "false",
-        _ => string.Empty,
-    };
+        return value.ValueKind switch
+               {
+                   JsonValueKind.String => value.GetString() ?? string.Empty,
+                   JsonValueKind.Number => value.GetRawText(),
+                   JsonValueKind.True   => "true",
+                   JsonValueKind.False  => "false",
+                   _                    => string.Empty
+               };
+    }
 
     /// <summary>
-    /// 明确敏感词判定：避免把 <c>keyCount</c> / <c>keys</c> 等无害字段误判为凭据；
-    /// 同时覆盖 <c>password</c> / <c>apiKey</c> / <c>token</c> / <c>authorization</c> 等常见命名。
+    ///     明确敏感词判定：避免把 <c>keyCount</c> / <c>keys</c> 等无害字段误判为凭据；
+    ///     同时覆盖 <c>password</c> / <c>apiKey</c> / <c>token</c> / <c>authorization</c> 等常见命名。
     /// </summary>
     private static bool IsSensitivePropertyName(string name)
     {
-        if (string.IsNullOrWhiteSpace(name))
-        {
-            return false;
-        }
+        if (string.IsNullOrWhiteSpace(name)) return false;
 
         var normalized = name.Replace("_", string.Empty).Replace("-", string.Empty).ToLowerInvariant();
-        if (normalized == "key")
-        {
-            return true;
-        }
+        if (normalized == "key") return true;
 
         return normalized.Contains("password", StringComparison.Ordinal) ||
                normalized.Contains("passwd", StringComparison.Ordinal) ||
@@ -1278,44 +1354,36 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
                normalized.Contains("accesskey", StringComparison.Ordinal);
     }
 
-    private async Task<Outcome<Unit>> ExecuteSettingsMutateAsync(
+    private async Task<Outcome<Unit>> ExecuteSettingsMutateAsync
+    (
         SduiActionSpec action,
         JsonElement? itemContext,
         JsonElement? form,
-        CancellationToken ct)
+        CancellationToken ct
+    )
     {
         var document = GetDocument();
         var settingsNamespace = !string.IsNullOrWhiteSpace(action.Endpoint)
-            ? action.Endpoint!.Trim()
-            : document?.SettingsNamespace?.Trim();
-        if (string.IsNullOrWhiteSpace(settingsNamespace))
-        {
-            return FailInvalid(SettingsNamespaceMissingDiagnostic);
-        }
+                                    ? action.Endpoint!.Trim()
+                                    : document?.SettingsNamespace?.Trim();
+        if (string.IsNullOrWhiteSpace(settingsNamespace)) return FailInvalid(SettingsNamespaceMissingDiagnostic);
 
         var context = CreateContext(itemContext, form, null);
         var payload = PluginSduiEvaluator.MaterializeTemplate(action.PayloadTemplate, context);
         if (payload is not { ValueKind: JsonValueKind.Object } payloadObject)
-        {
             return FailInvalid(InvalidPayloadDiagnostic);
-        }
 
         var ops = new List<SettingsPathOp>();
         foreach (var property in payloadObject.EnumerateObject())
-        {
             ops.Add(SettingsPathOp.Set([property.Name], property.Value.Clone()));
-        }
-        if (ops.Count == 0)
-        {
-            return FailInvalid(InvalidPayloadDiagnostic);
-        }
+        if (ops.Count == 0) return FailInvalid(InvalidPayloadDiagnostic);
 
         Outcome<SettingsNamespaceView> outcome;
         try
         {
             outcome = await _gateway
-                .MutateSettingsAsync(settingsNamespace, ops, GetSettingsRevision(settingsNamespace), ct)
-                .ConfigureAwait(false);
+                           .MutateSettingsAsync(settingsNamespace, ops, GetSettingsRevision(settingsNamespace), ct)
+                           .ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -1335,12 +1403,14 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
         }
 
         ApplySettingsView(outcome.Value);
-        UpdateState(current => current with
-        {
-            StatusMessage = SettingsSavedStatus,
-            FailureCode = null,
-            DiagnosticKey = null,
-        });
+        UpdateState
+            (current => current with
+             {
+                 StatusMessage = SettingsSavedStatus,
+                 FailureCode = null,
+                 DiagnosticKey = null
+             }
+            );
         return Outcome<Unit>.Ok(Unit.Value);
     }
 
@@ -1348,68 +1418,72 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
     {
         if (string.IsNullOrWhiteSpace(action.SubmitAction) &&
             string.IsNullOrWhiteSpace(action.SubmitSource))
-        {
             return FailInvalid(FormSubmitMissingDiagnostic);
-        }
 
         var fields = (action.Fields ?? [])
-            .Select(field => new PendingSduiFormFieldView(
-                field.Key,
-                field.Label,
-                field.Type,
-                field.Required,
-                field.MaxLength,
-                field.Options ?? [],
-                field.DefaultValue,
-                field.Placeholder,
-                field.IsSecret))
-            .ToArray();
+                    .Select
+                         (field => new PendingSduiFormFieldView
+                              (
+                               field.Key,
+                               field.Label,
+                               field.Type,
+                               field.Required,
+                               field.MaxLength,
+                               field.Options ?? [],
+                               field.DefaultValue,
+                               field.Placeholder,
+                               field.IsSecret
+                              )
+                         )
+                    .ToArray();
 
-        var request = new PendingSduiFormRequest(
-            action.Id,
-            action.Title,
-            fields,
-            action.SubmitAction?.Trim(),
-            itemContext?.Clone(),
-            action.SubmitSource?.Trim());
+        var request = new PendingSduiFormRequest
+            (
+             action.Id,
+             action.Title,
+             fields,
+             action.SubmitAction?.Trim(),
+             itemContext?.Clone(),
+             action.SubmitSource?.Trim()
+            );
 
-        UpdateState(current => current with
-        {
-            PendingFormRequest = request,
-            PendingExternalUrl = null,
-            FailureCode = null,
-            DiagnosticKey = null,
-        });
+        UpdateState
+            (current => current with
+             {
+                 PendingFormRequest = request,
+                 PendingExternalUrl = null,
+                 FailureCode = null,
+                 DiagnosticKey = null
+             }
+            );
         return Outcome<Unit>.Ok(Unit.Value);
     }
 
     private Outcome<Unit> PublishExternalUrl(SduiActionSpec action)
     {
-        if (!PluginSduiValidator.IsAllowedHttpsUrl(action.Url))
-        {
-            return FailInvalid(InvalidUrlDiagnostic);
-        }
+        if (!PluginSduiValidator.IsAllowedHttpsUrl(action.Url)) return FailInvalid(InvalidUrlDiagnostic);
 
-        UpdateState(current => current with
-        {
-            PendingExternalUrl = new PendingSduiExternalUrl(action.Id, action.Url!.Trim()),
-            PendingFormRequest = null,
-            FailureCode = null,
-            DiagnosticKey = null,
-        });
+        UpdateState
+            (current => current with
+             {
+                 PendingExternalUrl = new PendingSduiExternalUrl(action.Id, action.Url!.Trim()),
+                 PendingFormRequest = null,
+                 FailureCode = null,
+                 DiagnosticKey = null
+             }
+            );
         return Outcome<Unit>.Ok(Unit.Value);
     }
 
     private Outcome<Unit> ApplyUiStateAction(SduiActionSpec action)
     {
-        if (string.IsNullOrWhiteSpace(action.StateKey))
-        {
-            return FailInvalid(InvalidPayloadDiagnostic);
-        }
+        if (string.IsNullOrWhiteSpace(action.StateKey)) return FailInvalid(InvalidPayloadDiagnostic);
 
-        SetUiStateValue(
-            action.StateKey.Trim(),
-            action.StateValue is { ValueKind: not JsonValueKind.Undefined } value ? value.Clone() : null);
+        SetUiStateValue
+            (
+             action.StateKey.Trim(),
+             action.StateValue is { ValueKind: not JsonValueKind.Undefined } value ? value.Clone() : null
+            );
         RebuildRenderItems();
         return Outcome<Unit>.Ok(Unit.Value);
     }
@@ -1419,43 +1493,32 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
         lock (_stateLock)
         {
             if (value is { } element)
-            {
                 _uiState[stateKey] = element;
-            }
             else
-            {
                 _uiState.Remove(stateKey);
-            }
         }
     }
 
     /// <summary>
-    /// 第 3 项精修：文档声明了 <see cref="PluginSduiDocument.SettingsNamespace"/> 但全文没有
-    /// <c>settings_bridge</c> 时，按 describe 快照自动补一个“设置”页签（或追加到最后一个页签）。
-    /// describe 失败、命名空间不存在或没有可配置字段时安静跳过，绝不阻断主面板。
+    ///     第 3 项精修：文档声明了 <see cref="PluginSduiDocument.SettingsNamespace" /> 但全文没有
+    ///     <c>settings_bridge</c> 时，按 describe 快照自动补一个“设置”页签（或追加到最后一个页签）。
+    ///     describe 失败、命名空间不存在或没有可配置字段时安静跳过，绝不阻断主面板。
     /// </summary>
-    /// <returns>规范化后的文档副本；无需自动挂载时返回 <see langword="null"/>。</returns>
-    private async Task<PluginSduiDocument?> ApplyAutoSettingsBridgeAsync(
+    /// <returns>规范化后的文档副本；无需自动挂载时返回 <see langword="null" />。</returns>
+    private async Task<PluginSduiDocument?> ApplyAutoSettingsBridgeAsync
+    (
         PluginSduiDocument document,
-        CancellationToken ct)
+        CancellationToken ct
+    )
     {
         var settingsNamespace = document.SettingsNamespace?.Trim();
-        if (string.IsNullOrWhiteSpace(settingsNamespace))
-        {
-            return null;
-        }
+        if (string.IsNullOrWhiteSpace(settingsNamespace)) return null;
 
         foreach (var tab in document.Tabs ?? [])
-        {
-            foreach (var block in tab.Blocks ?? [])
-            {
-                if (string.Equals(block.Type, SduiBlockTypes.SettingsBridge, StringComparison.Ordinal))
-                {
-                    // 文档已自行声明配置桥，尊重原作者布局，不自动挂载。
-                    return null;
-                }
-            }
-        }
+        foreach (var block in tab.Blocks ?? [])
+            if (string.Equals(block.Type, SduiBlockTypes.SettingsBridge, StringComparison.Ordinal))
+                // 文档已自行声明配置桥，尊重原作者布局，不自动挂载。
+                return null;
 
         Outcome<SettingsDescribeSnapshotView> describe;
         try
@@ -1472,23 +1535,16 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
             return null;
         }
 
-        if (!describe.IsOk || describe.Value is null)
-        {
-            return null;
-        }
+        if (!describe.IsOk || describe.Value is null) return null;
 
-        var view = describe.Value.Namespaces?.FirstOrDefault(candidate =>
-            string.Equals(candidate.Namespace, settingsNamespace, StringComparison.Ordinal));
-        if (view is null)
-        {
-            return null;
-        }
+        var view = describe.Value.Namespaces?.FirstOrDefault
+            (candidate =>
+                 string.Equals(candidate.Namespace, settingsNamespace, StringComparison.Ordinal)
+            );
+        if (view is null) return null;
 
-        var fields = PluginSettingsSchemaParser.ParseFields(view, profileWritable: true, preferredLocale: "zh");
-        if (fields.Count == 0)
-        {
-            return null;
-        }
+        var fields = PluginSettingsSchemaParser.ParseFields(view);
+        if (fields.Count == 0) return null;
 
         lock (_stateLock)
         {
@@ -1500,24 +1556,26 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
         {
             Type = SduiBlockTypes.SettingsBridge,
             Title = AutoSettingsTabLabel,
-            Namespace = settingsNamespace,
+            Namespace = settingsNamespace
         };
 
         if (tabs.Count < PluginSduiValidator.MaxTabs)
         {
             var tabId = AutoSettingsTabId;
             var suffix = 1;
-            while (tabs.Any(candidate => string.Equals(candidate.Id, tabId, StringComparison.Ordinal)))
-            {
+            while (tabs.Any
+                       (candidate => string.Equals(candidate.Id, tabId, StringComparison.Ordinal)))
                 tabId = $"{AutoSettingsTabId}_{suffix++}";
-            }
 
-            tabs.Add(new SduiTabSpec
-            {
-                Id = tabId,
-                Label = AutoSettingsTabLabel,
-                Blocks = [bridgeBlock],
-            });
+            tabs.Add
+                (
+                 new SduiTabSpec
+                 {
+                     Id = tabId,
+                     Label = AutoSettingsTabLabel,
+                     Blocks = [bridgeBlock]
+                 }
+                );
         }
         else
         {
@@ -1527,7 +1585,7 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
             {
                 Id = last.Id,
                 Label = last.Label,
-                Blocks = [.. (last.Blocks ?? []), bridgeBlock],
+                Blocks = [.. last.Blocks ?? [], bridgeBlock]
             };
         }
 
@@ -1542,7 +1600,7 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
             Sources = document.Sources,
             InitialUiState = document.InitialUiState,
             Tabs = tabs,
-            Actions = document.Actions,
+            Actions = document.Actions
         };
 
         var tabOptions = tabs.Select(tab => new SduiTabOption(tab.Id, tab.Label)).ToArray();
@@ -1559,31 +1617,20 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
     {
         var namespaces = new HashSet<string>(StringComparer.Ordinal);
         foreach (var tab in document.Tabs ?? [])
+        foreach (var block in tab.Blocks ?? [])
         {
-            foreach (var block in tab.Blocks ?? [])
-            {
-                if (!string.Equals(block.Type, SduiBlockTypes.SettingsBridge, StringComparison.Ordinal))
-                {
-                    continue;
-                }
+            if (!string.Equals(block.Type, SduiBlockTypes.SettingsBridge, StringComparison.Ordinal)) continue;
 
-                var bridgeNamespace = !string.IsNullOrWhiteSpace(block.Namespace)
-                    ? block.Namespace!.Trim()
-                    : document.SettingsNamespace?.Trim();
-                if (!string.IsNullOrWhiteSpace(bridgeNamespace))
-                {
-                    namespaces.Add(bridgeNamespace!);
-                }
-            }
+            var bridgeNamespace = !string.IsNullOrWhiteSpace(block.Namespace)
+                                      ? block.Namespace!.Trim()
+                                      : document.SettingsNamespace?.Trim();
+            if (!string.IsNullOrWhiteSpace(bridgeNamespace)) namespaces.Add(bridgeNamespace!);
         }
 
         var pending = namespaces
-            .Where(candidate => !IsSettingsViewLoaded(candidate))
-            .ToArray();
-        if (pending.Length == 0)
-        {
-            return;
-        }
+                     .Where(candidate => !IsSettingsViewLoaded(candidate))
+                     .ToArray();
+        if (pending.Length == 0) return;
 
         Outcome<SettingsDescribeSnapshotView> describe;
         try
@@ -1600,21 +1647,17 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
             return;
         }
 
-        if (!describe.IsOk || describe.Value is null)
-        {
-            return;
-        }
+        if (!describe.IsOk || describe.Value is null) return;
 
         lock (_stateLock)
         {
             foreach (var candidate in pending)
             {
-                var view = describe.Value.Namespaces?.FirstOrDefault(item =>
-                    string.Equals(item.Namespace, candidate, StringComparison.Ordinal));
-                if (view is not null)
-                {
-                    _settingsViews[candidate] = view;
-                }
+                var view = describe.Value.Namespaces?.FirstOrDefault
+                    (item =>
+                         string.Equals(item.Namespace, candidate, StringComparison.Ordinal)
+                    );
+                if (view is not null) _settingsViews[candidate] = view;
             }
         }
     }
@@ -1635,26 +1678,19 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
             document = _document;
         }
 
-        if (document is null || sourceIds.Count == 0)
-        {
-            return;
-        }
+        if (document is null || sourceIds.Count == 0) return;
 
         var selected = new List<SduiDataSource>();
         foreach (var id in sourceIds.Distinct(StringComparer.Ordinal))
         {
-            var source = document.Sources?.FirstOrDefault(candidate =>
-                string.Equals(candidate.Id, id, StringComparison.Ordinal));
-            if (source is not null)
-            {
-                selected.Add(source);
-            }
+            var source = document.Sources?.FirstOrDefault
+                (candidate =>
+                     string.Equals(candidate.Id, id, StringComparison.Ordinal)
+                );
+            if (source is not null) selected.Add(source);
         }
 
-        if (selected.Count == 0)
-        {
-            return;
-        }
+        if (selected.Count == 0) return;
 
         await Task.WhenAll(selected.Select(source => LoadSourceAsync(source, ct))).ConfigureAwait(false);
         RebuildRenderItems();
@@ -1682,8 +1718,8 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
         try
         {
             outcome = await _gateway
-                .InvokePluginRpcAsync(source.Endpoint!, args, ct)
-                .ConfigureAwait(false);
+                           .InvokePluginRpcAsync(source.Endpoint!, args, ct)
+                           .ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -1740,8 +1776,10 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
             return;
         }
 
-        var view = describe.Value.Namespaces?.FirstOrDefault(candidate =>
-            string.Equals(candidate.Namespace, settingsNamespace, StringComparison.Ordinal));
+        var view = describe.Value.Namespaces?.FirstOrDefault
+            (candidate =>
+                 string.Equals(candidate.Namespace, settingsNamespace, StringComparison.Ordinal)
+            );
         if (view is null)
         {
             RecordSourceError(source.Id, SettingsNamespaceMissingDiagnostic);
@@ -1766,15 +1804,12 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
     }
 
     /// <summary>
-    /// 业务/空态诊断：&lt;namespace&gt;/&lt;reason&gt; 且 reason 表示未配置/无权限/暂无数据。
-    /// 协议层（gateway/、typert/、transport）与面板自身诊断（plugin_sdui. / sdui.）不计入。
+    ///     业务/空态诊断：&lt;namespace&gt;/&lt;reason&gt; 且 reason 表示未配置/无权限/暂无数据。
+    ///     协议层（gateway/、typert/、transport）与面板自身诊断（plugin_sdui. / sdui.）不计入。
     /// </summary>
     private static bool IsBusinessStateDiagnostic(string diagnosticKey)
     {
-        if (string.IsNullOrWhiteSpace(diagnosticKey))
-        {
-            return false;
-        }
+        if (string.IsNullOrWhiteSpace(diagnosticKey)) return false;
 
         var key = diagnosticKey.Trim();
         if (key.StartsWith("gateway/", StringComparison.OrdinalIgnoreCase) ||
@@ -1782,34 +1817,30 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
             key.StartsWith("transport", StringComparison.OrdinalIgnoreCase) ||
             key.StartsWith("plugin_sdui.", StringComparison.OrdinalIgnoreCase) ||
             key.StartsWith("sdui.", StringComparison.OrdinalIgnoreCase))
-        {
             return false;
-        }
 
         return MatchBusinessReason(BusinessReason(key)) is not null;
     }
 
     /// <summary>业务状态的中性文案：不展示技术错误码，也不建议“稍后重试”掩盖配置问题。</summary>
-    private static string BusinessStateMessage(string diagnosticKey) =>
-        MatchBusinessReason(BusinessReason(diagnosticKey)) switch
-        {
-            "unauthorized" or "forbidden" => "当前账号没有访问该数据的权限。请检查插件账号权限后重试。",
-            "not-configured" or "not_configured" => "该数据源需要的凭据尚未配置。请先在插件配置中完成设置。",
-            "empty" or "no-data" or "no_data" => "当前没有可显示的数据。",
-            _ => "暂时没有可用数据。可能尚未配置账号，或服务当前不可用。",
-        };
+    private static string BusinessStateMessage(string diagnosticKey)
+    {
+        return MatchBusinessReason(BusinessReason(diagnosticKey)) switch
+               {
+                   "unauthorized" or "forbidden"        => "当前账号没有访问该数据的权限。请检查插件账号权限后重试。",
+                   "not-configured" or "not_configured" => "该数据源需要的凭据尚未配置。请先在插件配置中完成设置。",
+                   "empty" or "no-data" or "no_data"    => "当前没有可显示的数据。",
+                   _                                    => "暂时没有可用数据。可能尚未配置账号，或服务当前不可用。"
+               };
+    }
 
     /// <summary>把 <c>usage-unavailable</c> 这类带业务前缀的 reason 归一为稳定后缀。</summary>
     private static string? MatchBusinessReason(string reason)
     {
         foreach (var suffix in BusinessStateSuffixes)
-        {
             if (string.Equals(reason, suffix, StringComparison.Ordinal) ||
                 reason.EndsWith(string.Concat("-", suffix), StringComparison.Ordinal))
-            {
                 return suffix;
-            }
-        }
 
         return null;
     }
@@ -1827,20 +1858,15 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
         {
             _settingsViews[view.Namespace] = view;
             var document = _document;
-            if (document?.Sources is null)
-            {
-                return;
-            }
+            if (document?.Sources is null) return;
 
             foreach (var source in document.Sources)
-            {
                 if (string.Equals(source.Kind, SduiDataSourceKinds.Settings, StringComparison.Ordinal) &&
                     string.Equals(source.Namespace?.Trim(), view.Namespace, StringComparison.Ordinal))
                 {
                     _sourceData[source.Id] = BuildSettingsSourceData(view);
                     _sourceErrors.Remove(source.Id);
                 }
-            }
         }
     }
 
@@ -1864,88 +1890,101 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
             lastActionResult = _lastActionResult;
         }
 
-        if (document is null)
-        {
-            return;
-        }
+        if (document is null) return;
 
         var items = new List<SduiRenderItem>();
         if (lastActionResult is not null)
-        {
             // 持久结果行置顶第 0 条：切页签/刷新后仍保留，直到下一次 RPC 动作覆盖。
             items.Add(lastActionResult);
-        }
 
         // ADR-0042：后台探测全部失败时给出页级降级，而不是让用户对着一片空面板猜。
         if (string.Equals(state.ProbeState, ProbeStateAllFailed, StringComparison.Ordinal))
         {
-            items.Add(new SduiStatusBannerRenderItem(
-                "danger",
-                "插件接口当前不可用",
-                "只读试跑全部失败，面板数据可能不可用；可重试，或改用浏览器打开插件页面。"));
-            items.Add(new SduiActionBarRenderItem(
-            [
-                new SduiButtonView(
-                    "重试",
-                    "text",
-                    PluginProbeCoordinator.RetryActionId,
-                    Confirm: false,
-                    ConfirmTitle: null,
-                    ConfirmMessage: null),
-            ]));
+            items.Add
+                (
+                 new SduiStatusBannerRenderItem
+                     (
+                      "danger",
+                      "插件接口当前不可用",
+                      "只读试跑全部失败，面板数据可能不可用；可重试，或改用浏览器打开插件页面。"
+                     )
+                );
+            items.Add
+                (
+                 new SduiActionBarRenderItem
+                     (
+                      [
+                          new SduiButtonView
+                              (
+                               "重试",
+                               "text",
+                               PluginProbeCoordinator.RetryActionId,
+                               false,
+                               null,
+                               null
+                              )
+                      ]
+                     )
+                );
         }
 
         // 业务状态卡可直接跳到同面板的配置页签；没有配置桥或已在该页时不显示入口。
         var settingsTabId = document.Tabs?
-            .FirstOrDefault(tab => tab.Blocks?.Any(block =>
-                string.Equals(block.Type, SduiBlockTypes.SettingsBridge, StringComparison.Ordinal)) == true)?.Id;
+           .FirstOrDefault
+                (tab => tab.Blocks?.Any
+                            (block =>
+                                 string.Equals(block.Type, SduiBlockTypes.SettingsBridge, StringComparison.Ordinal)
+                            ) == true
+                )?.Id;
         foreach (var pair in errors.OrderBy(entry => entry.Key, StringComparer.Ordinal))
         {
             var businessState = IsBusinessStateDiagnostic(pair.Value);
-            items.Add(new SduiSourceErrorRenderItem(
-                pair.Key,
-                pair.Value,
-                businessState
-                    ? BusinessStateMessage(pair.Value)
-                    : $"数据源 {pair.Key} 加载失败，请稍后重试（{pair.Value}）。")
-            {
-                IsBusinessState = businessState,
-                SettingsTabId = businessState &&
-                                !string.Equals(settingsTabId, state.ActiveTabId, StringComparison.Ordinal)
-                    ? settingsTabId
-                    : null,
-            });
+            items.Add
+                (
+                 new SduiSourceErrorRenderItem
+                     (
+                      pair.Key,
+                      pair.Value,
+                      businessState
+                          ? BusinessStateMessage(pair.Value)
+                          : $"数据源 {pair.Key} 加载失败，请稍后重试（{pair.Value}）。"
+                     )
+                     {
+                         IsBusinessState = businessState,
+                         SettingsTabId = businessState &&
+                                         !string.Equals(settingsTabId, state.ActiveTabId, StringComparison.Ordinal)
+                                             ? settingsTabId
+                                             : null
+                     }
+                );
         }
 
         var context = new SduiEvalContext
         {
             Sources = BuildObjectRoot(sources),
-            UiState = BuildObjectRoot(uiState),
+            UiState = BuildObjectRoot(uiState)
         };
 
-        var activeTab = document.Tabs?.FirstOrDefault(tab =>
-            string.Equals(tab.Id, state.ActiveTabId, StringComparison.Ordinal));
+        var activeTab = document.Tabs?.FirstOrDefault
+            (tab =>
+                 string.Equals(tab.Id, state.ActiveTabId, StringComparison.Ordinal)
+            );
         if (activeTab?.Blocks is { } blocks)
-        {
             foreach (var block in blocks)
-            {
                 items.AddRange(BuildBlockItems(block, context, settingsViews, document));
-            }
-        }
 
         UpdateState(current => current with { RenderItems = items });
     }
 
-    private static IReadOnlyList<SduiRenderItem> BuildBlockItems(
+    private static IReadOnlyList<SduiRenderItem> BuildBlockItems
+    (
         SduiBlockSpec block,
         SduiEvalContext context,
         IReadOnlyDictionary<string, SettingsNamespaceView> settingsViews,
-        PluginSduiDocument document)
+        PluginSduiDocument document
+    )
     {
-        if (!PluginSduiEvaluator.EvaluateCondition(block.VisibleWhen, context))
-        {
-            return [];
-        }
+        if (!PluginSduiEvaluator.EvaluateCondition(block.VisibleWhen, context)) return [];
 
         switch (block.Type)
         {
@@ -1971,9 +2010,14 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
                 return [new SduiActionBarRenderItem(MapButtons(block.Actions))];
 
             case SduiBlockTypes.ExternalLink:
-                return [new SduiExternalLinkRenderItem(
-                    ResolveText(block.Label ?? block.Title, block.TitleBind, context),
-                    block.Url ?? string.Empty)];
+                return
+                [
+                    new SduiExternalLinkRenderItem
+                        (
+                         ResolveText(block.Label ?? block.Title, block.TitleBind, context),
+                         block.Url ?? string.Empty
+                        )
+                ];
 
             case SduiBlockTypes.SettingsBridge:
                 return BuildSettingsBridge(block, document, settingsViews);
@@ -1987,10 +2031,7 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
     {
         var title = ResolveText(block.Title, block.TitleBind, context);
         var subtitle = ResolveText(block.Subtitle, block.SubtitleBind, context);
-        if (title.Length == 0 && subtitle.Length == 0)
-        {
-            return [];
-        }
+        if (title.Length == 0 && subtitle.Length == 0) return [];
 
         var tone = string.IsNullOrWhiteSpace(block.Tone) ? "info" : block.Tone!.Trim();
         return [new SduiStatusBannerRenderItem(tone, title, subtitle)];
@@ -2001,9 +2042,11 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
         var percent = ResolveNumber(block.PercentBind, context) ?? 0d;
         percent = Math.Clamp(percent, 0d, 100d);
         var statusText = ResolveText(null, block.StatusBind, context);
-        var resetAtText = PluginSduiEvaluator.FormatValue(
-            PluginSduiEvaluator.ResolvePath(block.ResetAtBind, context),
-            SduiValueFormats.RelativeTime);
+        var resetAtText = PluginSduiEvaluator.FormatValue
+            (
+             PluginSduiEvaluator.ResolvePath(block.ResetAtBind, context),
+             SduiValueFormats.RelativeTime
+            );
         return new SduiQuotaBarRenderItem(block.Label ?? string.Empty, percent, statusText, resetAtText);
     }
 
@@ -2013,12 +2056,18 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
         foreach (var item in block.Items ?? [])
         {
             var value = PluginSduiEvaluator.ResolvePath(item.ValueBind, context);
-            items.Add(new SduiMetricEntry(
-                item.Label,
-                PluginSduiEvaluator.FormatValue(value, item.Format, item.Unit),
-                item.Unit,
-                item.Monospace));
+            items.Add
+                (
+                 new SduiMetricEntry
+                     (
+                      item.Label,
+                      PluginSduiEvaluator.FormatValue(value, item.Format, item.Unit),
+                      item.Unit,
+                      item.Monospace
+                     )
+                );
         }
+
         return items;
     }
 
@@ -2029,31 +2078,26 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
         {
             var resolved = PluginSduiEvaluator.ResolvePath("ui." + block.StateKey, context);
             if (resolved is { ValueKind: JsonValueKind.String } element)
-            {
                 selectedValue = element.GetString() ?? string.Empty;
-            }
             else if (resolved is { } other && other.ValueKind is not (JsonValueKind.Undefined or JsonValueKind.Null))
-            {
                 selectedValue = PluginSduiEvaluator.FormatValue(other);
-            }
         }
 
-        return new SduiSegmentedSwitchRenderItem(
-            block.Label ?? string.Empty,
-            block.StateKey ?? string.Empty,
-            selectedValue,
-            block.Options ?? [],
-            block.OnChangeActionId);
+        return new SduiSegmentedSwitchRenderItem
+            (
+             block.Label ?? string.Empty,
+             block.StateKey ?? string.Empty,
+             selectedValue,
+             block.Options ?? [],
+             block.OnChangeActionId
+            );
     }
 
     private static List<SduiRenderItem> BuildListSection(SduiBlockSpec block, SduiEvalContext context)
     {
         var title = ResolveText(block.Title, block.TitleBind, context);
         var items = new List<SduiRenderItem>();
-        if (title.Length > 0)
-        {
-            items.Add(new SduiListHeaderRenderItem(title));
-        }
+        if (title.Length > 0) items.Add(new SduiListHeaderRenderItem(title));
 
         var resolved = PluginSduiEvaluator.ResolvePath(block.ItemsBind, context);
         if (resolved is not { ValueKind: JsonValueKind.Array } array || array.GetArrayLength() == 0)
@@ -2070,55 +2114,54 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
             {
                 Sources = context.Sources,
                 UiState = context.UiState,
-                Item = element,
+                Item = element
             };
 
             double? progress = null;
             if (ResolveNumber(block.ItemProgressBind, rowContext) is { } progressValue)
-            {
                 progress = Math.Clamp(progressValue, 0d, 100d);
-            }
 
-            items.Add(new SduiListRowRenderItem(
-                index,
-                element.Clone(),
-                ResolveText(null, block.ItemTitleBind, rowContext),
-                ResolveText(null, block.ItemSubtitleBind, rowContext),
-                ResolveText(null, block.ItemBadgeBind, rowContext),
-                progress,
-                actions));
+            items.Add
+                (
+                 new SduiListRowRenderItem
+                     (
+                      index,
+                      element.Clone(),
+                      ResolveText(null, block.ItemTitleBind, rowContext),
+                      ResolveText(null, block.ItemSubtitleBind, rowContext),
+                      ResolveText(null, block.ItemBadgeBind, rowContext),
+                      progress,
+                      actions
+                     )
+                );
             index++;
         }
 
         return items;
     }
 
-    private static List<SduiRenderItem> BuildSettingsBridge(
+    private static List<SduiRenderItem> BuildSettingsBridge
+    (
         SduiBlockSpec block,
         PluginSduiDocument document,
-        IReadOnlyDictionary<string, SettingsNamespaceView> settingsViews)
+        IReadOnlyDictionary<string, SettingsNamespaceView> settingsViews
+    )
     {
         var settingsNamespace = !string.IsNullOrWhiteSpace(block.Namespace)
-            ? block.Namespace!.Trim()
-            : document.SettingsNamespace?.Trim();
-        if (string.IsNullOrWhiteSpace(settingsNamespace))
-        {
-            return [];
-        }
+                                    ? block.Namespace!.Trim()
+                                    : document.SettingsNamespace?.Trim();
+        if (string.IsNullOrWhiteSpace(settingsNamespace)) return [];
 
         var title = string.IsNullOrWhiteSpace(block.Title) ? settingsNamespace! : block.Title!.Trim();
         var items = new List<SduiRenderItem>
         {
-            new SduiSettingsBridgeHeaderRenderItem(settingsNamespace!, title),
+            new SduiSettingsBridgeHeaderRenderItem(settingsNamespace!, title)
         };
 
         if (settingsViews.TryGetValue(settingsNamespace!, out var view))
         {
-            var fields = PluginSettingsSchemaParser.ParseFields(view, profileWritable: true, preferredLocale: "zh");
-            foreach (var field in fields)
-            {
-                items.Add(new SduiSettingsBridgeFieldRenderItem(settingsNamespace!, field));
-            }
+            var fields = PluginSettingsSchemaParser.ParseFields(view);
+            foreach (var field in fields) items.Add(new SduiSettingsBridgeFieldRenderItem(settingsNamespace!, field));
         }
 
         return items;
@@ -2126,20 +2169,21 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
 
     private static SduiButtonView[] MapButtons(IReadOnlyList<SduiButtonItem>? buttons)
     {
-        if (buttons is not { Count: > 0 })
-        {
-            return [];
-        }
+        if (buttons is not { Count: > 0 }) return [];
 
         return buttons
-            .Select(button => new SduiButtonView(
-                button.Label,
-                button.Style,
-                button.ActionId,
-                button.Confirm,
-                button.ConfirmTitle,
-                button.ConfirmMessage))
-            .ToArray();
+              .Select
+                   (button => new SduiButtonView
+                        (
+                         button.Label,
+                         button.Style,
+                         button.ActionId,
+                         button.Confirm,
+                         button.ConfirmTitle,
+                         button.ConfirmMessage
+                        )
+                   )
+              .ToArray();
     }
 
     private static string ResolveText(string? staticValue, string? bindPath, SduiEvalContext context)
@@ -2148,10 +2192,7 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
         {
             var value = PluginSduiEvaluator.ResolvePath(bindPath, context);
             var text = PluginSduiEvaluator.FormatValue(value);
-            if (text.Length > 0)
-            {
-                return text;
-            }
+            if (text.Length > 0) return text;
         }
 
         return staticValue?.Trim() ?? string.Empty;
@@ -2160,21 +2201,13 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
     private static double? ResolveNumber(string? bindPath, SduiEvalContext context)
     {
         var value = PluginSduiEvaluator.ResolvePath(bindPath, context);
-        if (value is not { } element)
-        {
-            return null;
-        }
+        if (value is not { } element) return null;
 
-        if (element.ValueKind == JsonValueKind.Number && element.TryGetDouble(out var number))
-        {
-            return number;
-        }
+        if (element.ValueKind == JsonValueKind.Number && element.TryGetDouble(out var number)) return number;
 
         if (element.ValueKind == JsonValueKind.String &&
             double.TryParse(element.GetString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed))
-        {
             return parsed;
-        }
 
         return null;
     }
@@ -2197,7 +2230,7 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
             UiState = BuildObjectRoot(uiState),
             Item = item,
             Form = form,
-            Result = result ?? lastResult,
+            Result = result ?? lastResult
         };
     }
 
@@ -2211,15 +2244,12 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
             {
                 writer.WritePropertyName(pair.Key);
                 if (pair.Value.ValueKind == JsonValueKind.Undefined)
-                {
                     // JsonElement.WriteTo 对 Undefined 会抛异常；根对象里写 null 保持键存在。
                     writer.WriteNullValue();
-                }
                 else
-                {
                     pair.Value.WriteTo(writer);
-                }
             }
+
             writer.WriteEndObject();
         }
 
@@ -2237,13 +2267,9 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
             writer.WriteNumber("revision", view.Revision);
             writer.WritePropertyName("value");
             if (view.Value.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null)
-            {
                 writer.WriteNullValue();
-            }
             else
-            {
                 view.Value.WriteTo(writer);
-            }
             writer.WriteEndObject();
         }
 
@@ -2251,10 +2277,12 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
         return document.RootElement.Clone();
     }
 
-    private static JsonElement? BuildFormElement(
+    private static JsonElement? BuildFormElement
+    (
         IReadOnlyList<PendingSduiFormFieldView> fields,
         IReadOnlyDictionary<string, string> fieldValues,
-        out string? errorKey)
+        out string? errorKey
+    )
     {
         errorKey = null;
         var buffer = new ArrayBufferWriter<byte>(256);
@@ -2273,6 +2301,7 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
                         errorKey = FormFieldRequiredDiagnostic;
                         return null;
                     }
+
                     continue;
                 }
 
@@ -2290,19 +2319,23 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
                             errorKey = FormInvalidValueDiagnostic;
                             return null;
                         }
+
                         writer.WriteBoolean(field.Key, boolean);
                         break;
 
                     case SduiFormFieldTypes.Number:
-                        if (!decimal.TryParse(
-                                value.Trim(),
-                                NumberStyles.Float,
-                                CultureInfo.InvariantCulture,
-                                out var number))
+                        if (!decimal.TryParse
+                                (
+                                 value.Trim(),
+                                 NumberStyles.Float,
+                                 CultureInfo.InvariantCulture,
+                                 out var number
+                                ))
                         {
                             errorKey = FormInvalidValueDiagnostic;
                             return null;
                         }
+
                         writer.WriteNumber(field.Key, number);
                         break;
 
@@ -2312,6 +2345,7 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
                             errorKey = FormInvalidValueDiagnostic;
                             return null;
                         }
+
                         writer.WriteString(field.Key, value);
                         break;
 
@@ -2320,6 +2354,7 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
                         break;
                 }
             }
+
             writer.WriteEndObject();
         }
 
@@ -2353,9 +2388,7 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
             if (source.RefreshIntervalSec is not { } seconds ||
                 seconds < PluginSduiValidator.MinRefreshIntervalSec ||
                 string.IsNullOrWhiteSpace(source.Id))
-            {
                 continue;
-            }
 
             var sourceId = source.Id;
             var interval = TimeSpan.FromSeconds(seconds);
@@ -2408,20 +2441,19 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
 
     private void PublishFailure(DshFailure failure)
     {
-        UpdateState(current => current with
-        {
-            FailureCode = failure.Code.ToString(),
-            DiagnosticKey = TrimDiagnostic(failure.DiagnosticKey),
-            StatusMessage = null,
-        });
+        UpdateState
+            (current => current with
+             {
+                 FailureCode = failure.Code.ToString(),
+                 DiagnosticKey = TrimDiagnostic(failure.DiagnosticKey),
+                 StatusMessage = null
+             }
+            );
     }
 
     private static string? TrimDiagnostic(string? diagnosticKey)
     {
-        if (string.IsNullOrWhiteSpace(diagnosticKey))
-        {
-            return null;
-        }
+        if (string.IsNullOrWhiteSpace(diagnosticKey)) return null;
 
         return SecretRedactor.RedactAndTruncate(diagnosticKey.Trim(), MaxDiagnosticLength);
     }
@@ -2434,40 +2466,7 @@ public sealed class PluginSduiViewModel : IAsyncDisposable
             snapshot = transform(_state);
             _state = snapshot;
         }
+
         StateChanged?.Invoke(snapshot);
-    }
-
-    /// <summary>停止后台刷新（取消即停）并释放同步原语。</summary>
-    public async ValueTask DisposeAsync()
-    {
-        if (Interlocked.Exchange(ref _disposed, 1) != 0)
-        {
-            return;
-        }
-
-        await _timerCts.CancelAsync().ConfigureAwait(false);
-
-        if (_probeCoordinator is not null)
-        {
-            _probeCoordinator.StateChanged -= OnProbeStateChanged;
-        }
-
-        Task[] tasks;
-        lock (_stateLock)
-        {
-            tasks = _timerTasks.ToArray();
-        }
-
-        try
-        {
-            await Task.WhenAll(tasks).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException)
-        {
-            // 后台刷新循环以取消结束，属于正常释放路径。
-        }
-
-        _timerCts.Dispose();
-        _opGate.Dispose();
     }
 }

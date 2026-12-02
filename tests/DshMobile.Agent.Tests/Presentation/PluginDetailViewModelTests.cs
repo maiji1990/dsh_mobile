@@ -1,8 +1,12 @@
-using System.Text.Json;
+#region
+
 using DshMobile.Agent.Domain;
 using DshMobile.Agent.Engines;
 using DshMobile.Agent.Presentation;
 using Microsoft.Extensions.Time.Testing;
+using System.Text.Json;
+
+#endregion
 
 namespace DshMobile.Agent.Tests.Presentation;
 
@@ -13,7 +17,7 @@ public sealed class PluginDetailViewModelTests
     {
         var gw = new FakeDetailGateway
         {
-            BundleDetailResult = new PluginBundleDetailView(Found: true, Origin: "locale", Path: "locale/zh.md", Markdown: "# 官方本地化文档"),
+            BundleDetailResult = new PluginBundleDetailView(true, "locale", "locale/zh.md", "# 官方本地化文档")
         };
         var ops = new FakeDetailOperations();
         var catalog = new FakeDetailCatalogSearch();
@@ -21,7 +25,7 @@ public sealed class PluginDetailViewModelTests
         await using var vm = new PluginDetailViewModel(gw, invService, ops, catalog);
 
         // 1. 优先命中 pluginManager/readBundleDetail
-        await vm.LoadInstalledAsync("include:demo-plugin", "zh-CN");
+        await vm.LoadInstalledAsync("include:demo-plugin");
         Assert.True(vm.State.IsInstalled);
         Assert.Equal("# 官方本地化文档", vm.State.MarkdownDocument);
         Assert.Equal("bundle-locale", vm.State.DocumentOrigin);
@@ -32,15 +36,15 @@ public sealed class PluginDetailViewModelTests
         Assert.Equal(3, vm.State.ConfigFields.Count);
 
         // 2. Bundle 无文档时回退本地安全读取
-        gw.BundleDetailResult = new PluginBundleDetailView(Found: false);
+        gw.BundleDetailResult = new PluginBundleDetailView(false);
         ops.LocalDetailMarkdown = "# 本地 README 文档";
-        await vm.LoadInstalledAsync("include:demo-plugin", "zh-CN");
+        await vm.LoadInstalledAsync("include:demo-plugin");
         Assert.Equal("# 本地 README 文档", vm.State.MarkdownDocument);
         Assert.Equal("local-readme", vm.State.DocumentOrigin);
 
         // 3. 本地也无文档时回退远端 npm README
         ops.LocalDetailMarkdown = null;
-        await vm.LoadInstalledAsync("include:demo-plugin", "zh-CN");
+        await vm.LoadInstalledAsync("include:demo-plugin");
         Assert.Equal("# 远端 NPM README", vm.State.MarkdownDocument);
         Assert.Equal("npm-readme", vm.State.DocumentOrigin);
     }
@@ -102,9 +106,11 @@ public sealed class PluginDetailViewModelTests
     public async Task LoadCatalogAsync_NpmTimeout_UsesShortNegativeCache_AndRetriesAfterExpiry()
     {
         var time = new FakeTimeProvider();
-        var cache = new PluginCatalogCache(
-            failureTtl: TimeSpan.FromSeconds(30),
-            timeProvider: time);
+        var cache = new PluginCatalogCache
+            (
+             failureTtl: TimeSpan.FromSeconds(30),
+             timeProvider: time
+            );
         var gw = new FakeDetailGateway();
         var ops = new FakeDetailOperations();
         var catalog = new FakeDetailCatalogSearch { FailAsTimeout = true };
@@ -138,8 +144,7 @@ public sealed class PluginDetailViewModelTests
         var invService = new PluginInventoryService(gw, ops);
         await using var vm = new PluginDetailViewModel(gw, invService, ops, catalog, catalogCache: cache);
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            () => vm.LoadCatalogAsync("@thirdparty/demo-plugin"));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => vm.LoadCatalogAsync("@thirdparty/demo-plugin"));
 
         Assert.Null(cache.TryGetFailure("@thirdparty/demo-plugin"));
 
@@ -153,20 +158,18 @@ public sealed class PluginDetailViewModelTests
     {
         var gw = new FakeDetailGateway
         {
-            BundleDetailResult = new(Found: true, Origin: "bundle", Path: "README.md", Markdown: "# Bundle README"),
+            BundleDetailResult = new PluginBundleDetailView(true, "bundle", "README.md", "# Bundle README")
         };
         var ops = new FakeDetailOperations { LocalDetailMarkdown = "# Local README" };
         var catalog = new FakeDetailCatalogSearch();
         var invService = new PluginInventoryService(gw, ops);
-        await using var vm = new PluginDetailViewModel(gw, invService, ops, catalog, catalogCache: new PluginCatalogCache());
+        await using var vm = new PluginDetailViewModel
+            (gw, invService, ops, catalog, catalogCache: new PluginCatalogCache());
 
         var partial = new TaskCompletionSource<PluginDetailUiState>(TaskCreationOptions.RunContinuationsAsynchronously);
         vm.StateChanged += state =>
         {
-            if (state.IsPartial)
-            {
-                partial.TrySetResult(state);
-            }
+            if (state.IsPartial) partial.TrySetResult(state);
         };
         gw.BundleGate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -237,11 +240,14 @@ public sealed class PluginDetailViewModelTests
         Assert.True(resetAllWithSecret.IsOk);
         Assert.Equal(0, gw.ReplaceCallCount);
         Assert.NotNull(gw.LastMutateOps);
-        Assert.All(gw.LastMutateOps!, op =>
-        {
-            Assert.Equal(SettingsPathOpKind.Unset, op.Op);
-            Assert.False(op.Path.SequenceEqual(["apiToken"]));
-        });
+        Assert.All
+            (
+             gw.LastMutateOps!, op =>
+             {
+                 Assert.Equal(SettingsPathOpKind.Unset, op.Op);
+                 Assert.False(op.Path.SequenceEqual(["apiToken"]));
+             }
+            );
         Assert.Equal("plugin_detail.status.config_reset_preserving_secrets", vm.State.StatusKey);
 
         // 4. 遇 settings/conflict 自动重新拉取 describe 同步最新 revision（99）并提示重试
@@ -297,17 +303,17 @@ public sealed class PluginDetailViewModelTests
         var gateway = new FakeDetailGateway
         {
             // 本地详情命中 README（markdown 非空），复现曾被“已有文档”短路的 L740 场景。
-            BundleDetailResult = new PluginBundleDetailView(Found: false),
+            BundleDetailResult = new PluginBundleDetailView(false)
         };
         var operations = new FakeDetailOperations
         {
-            LocalDetailMarkdown = "# 本地 README 文档",
+            LocalDetailMarkdown = "# 本地 README 文档"
         };
         var catalogSearch = new FakeDetailCatalogSearch();
         var inventoryService = new PluginInventoryService(gateway, operations, catalogSearch);
         await using var viewModel = new PluginDetailViewModel(gateway, inventoryService, operations, catalogSearch);
 
-        await viewModel.LoadInstalledAsync("include:demo-plugin", "zh-CN");
+        await viewModel.LoadInstalledAsync("include:demo-plugin");
 
         // 本地 README 必须原样保留，同时仍要检出远端最新版本与可升级状态。
         Assert.Equal("# 本地 README 文档", viewModel.State.MarkdownDocument);
@@ -324,19 +330,23 @@ public sealed class PluginDetailViewModelTests
     {
         var gateway = new FakeDetailGateway
         {
-            BundleDetailResult = new PluginBundleDetailView(
-                Found: true, Origin: "locale", Path: "locale/zh.md", Markdown: "# 离线可用文档"),
+            BundleDetailResult = new PluginBundleDetailView
+                (
+                 true, "locale", "locale/zh.md", "# 离线可用文档"
+                )
         };
         var operations = new FakeDetailOperations();
         var catalogSearch = new FakeDetailCatalogSearch
         {
-            DetailOutcome = Outcome<PluginCatalogDetailView>.Fail(
-                DshFailureCode.TransportLost, "plugins.catalog_detail_timeout"),
+            DetailOutcome = Outcome<PluginCatalogDetailView>.Fail
+                (
+                 DshFailureCode.TransportLost, "plugins.catalog_detail_timeout"
+                )
         };
         var inventoryService = new PluginInventoryService(gateway, operations, catalogSearch);
         await using var viewModel = new PluginDetailViewModel(gateway, inventoryService, operations, catalogSearch);
 
-        await viewModel.LoadInstalledAsync("include:demo-plugin", "zh-CN");
+        await viewModel.LoadInstalledAsync("include:demo-plugin");
 
         Assert.Equal("# 离线可用文档", viewModel.State.MarkdownDocument);
         Assert.Null(viewModel.State.LatestCatalogVersion);
@@ -349,14 +359,14 @@ public sealed class PluginDetailViewModelTests
     {
         var gateway = new FakeDetailGateway
         {
-            Bundles = [CreateBundle("@thirdparty/demo-plugin", "installation", removable: false)],
+            Bundles = [CreateBundle("@thirdparty/demo-plugin", "installation", false)]
         };
         var operations = new FakeDetailOperations();
         var catalogSearch = new FakeDetailCatalogSearch();
         var inventoryService = new PluginInventoryService(gateway, operations, catalogSearch);
         await using var viewModel = new PluginDetailViewModel(gateway, inventoryService, operations, catalogSearch);
 
-        await viewModel.LoadInstalledAsync("include:demo-plugin", "zh-CN");
+        await viewModel.LoadInstalledAsync("include:demo-plugin");
 
         Assert.Equal("installation", viewModel.State.Availability);
         Assert.True(viewModel.State.HasUpdate);
@@ -368,14 +378,16 @@ public sealed class PluginDetailViewModelTests
     {
         var gateway = new FakeDetailGateway
         {
-            BundleDetailResult = new PluginBundleDetailView(
-                Found: true, Origin: "locale", Path: "locale/zh.md", Markdown: "# 文档"),
+            BundleDetailResult = new PluginBundleDetailView
+                (
+                 true, "locale", "locale/zh.md", "# 文档"
+                )
         };
         var operations = new FakeDetailOperations();
         var catalogSearch = new FakeDetailCatalogSearch();
         var inventoryService = new PluginInventoryService(gateway, operations, catalogSearch);
         await using var viewModel = new PluginDetailViewModel(gateway, inventoryService, operations, catalogSearch);
-        await viewModel.LoadInstalledAsync("include:demo-plugin", "zh-CN");
+        await viewModel.LoadInstalledAsync("include:demo-plugin");
         Assert.True(viewModel.State.CanUpgrade);
 
         var result = await viewModel.UpgradeAsync();
@@ -389,23 +401,28 @@ public sealed class PluginDetailViewModelTests
         Assert.False(viewModel.State.IsMutating);
     }
 
-    private static PluginBundleInfoView CreateBundle(string name, string availability, bool removable) => new(
-        Name: name,
-        Official: false,
-        Availability: availability,
-        Version: "1.0.0",
-        DisplayName: null,
-        Description: null,
-        Enabled: true,
-        Installed: true,
-        Optional: false,
-        Removable: removable,
-        Rows: [],
-        Overrides: []);
+    private static PluginBundleInfoView CreateBundle(string name, string availability, bool removable)
+    {
+        return new PluginBundleInfoView
+            (
+             name,
+             false,
+             availability,
+             "1.0.0",
+             null,
+             null,
+             true,
+             true,
+             false,
+             removable,
+             [],
+             []
+            );
+    }
 
     private sealed class FakeDetailGateway : DefaultDshGateway
     {
-        public PluginBundleDetailView BundleDetailResult { get; set; } = new(Found: false);
+        public PluginBundleDetailView BundleDetailResult { get; set; } = new(false);
         public IReadOnlyList<PluginBundleInfoView> Bundles { get; init; } = [];
         public bool IncludeSecretSlot { get; set; } = true;
         public bool NextMutateConflict { get; set; }
@@ -420,94 +437,105 @@ public sealed class PluginDetailViewModelTests
         public int SettingsDescribeCalls { get; private set; }
         public TaskCompletionSource<bool>? BundleGate { get; set; }
 
-        public override DshCapabilities Capabilities => new(
-            Prompt: true,
-            PromptImages: true,
-            SlashCommands: true,
-            StreamingEvents: true,
-            Approvals: true,
-            UserQuestions: true,
-            ResumeKnownSession: true,
-            ListSessions: true,
-            HistoryReplay: true,
-            CancelSession: true,
-            SwitchModelInSession: true,
-            ManageCredentials: true,
-            ServerPromptIdempotency: true,
-            PluginInventory: true,
-            PluginMutation: false,
-            GitOperations: false,
-            PluginBundles: true,
-            PluginSettings: true);
+        public override DshCapabilities Capabilities => new
+            (
+             true,
+             true,
+             true,
+             true,
+             true,
+             true,
+             true,
+             true,
+             true,
+             true,
+             true,
+             true,
+             true,
+             true,
+             false,
+             false,
+             PluginBundles: true,
+             PluginSettings: true
+            );
 
         public override Task<Outcome<PluginInventoryView>> GetPluginInventoryAsync(CancellationToken ct = default)
         {
             var entries = new PluginInventoryEntryView[]
             {
-                new("include:demo-plugin", "@thirdparty/demo-plugin", true, "active", "Demo Plugin", null, "演示插件简介"),
+                new("include:demo-plugin", "@thirdparty/demo-plugin", true, "active", "Demo Plugin", null, "演示插件简介")
             };
             return Task.FromResult(Outcome<PluginInventoryView>.Ok(new PluginInventoryView(false, entries)));
         }
 
-        public override Task<Outcome<IReadOnlyList<PluginBundleInfoView>>> ListPluginBundlesAsync(CancellationToken ct = default)
+        public override Task<Outcome<IReadOnlyList<PluginBundleInfoView>>> ListPluginBundlesAsync
+            (CancellationToken ct = default)
         {
-            if (Bundles.Count > 0)
-            {
-                return Task.FromResult(Outcome<IReadOnlyList<PluginBundleInfoView>>.Ok(Bundles));
-            }
+            if (Bundles.Count > 0) return Task.FromResult(Outcome<IReadOnlyList<PluginBundleInfoView>>.Ok(Bundles));
 
             var bundles = new PluginBundleInfoView[]
             {
-                new(
-                    Name: "@thirdparty/demo-plugin",
-                    Official: false,
-                    Availability: "profile",
-                    Version: "1.0.0",
-                    DisplayName: "Demo Plugin",
-                    Description: "演示插件简介",
-                    Enabled: true,
-                    Installed: true,
-                    Optional: false,
-                    Removable: true,
-                    Rows: [new PluginBundleRowView("demo-plugin", "@thirdparty/demo-plugin", "Demo Plugin", "演示插件简介", "include:demo-plugin")],
-                    Overrides: []),
+                new
+                    (
+                     "@thirdparty/demo-plugin",
+                     false,
+                     "profile",
+                     "1.0.0",
+                     "Demo Plugin",
+                     "演示插件简介",
+                     true,
+                     true,
+                     false,
+                     true,
+                     [
+                         new PluginBundleRowView
+                             ("demo-plugin", "@thirdparty/demo-plugin", "Demo Plugin", "演示插件简介", "include:demo-plugin")
+                     ],
+                     []
+                    )
             };
             return Task.FromResult(Outcome<IReadOnlyList<PluginBundleInfoView>>.Ok(bundles));
         }
 
-        public override async Task<Outcome<PluginBundleDetailView>> ReadBundleDetailAsync(string bundleName, string language, CancellationToken ct = default)
+        public override async Task<Outcome<PluginBundleDetailView>> ReadBundleDetailAsync
+            (string bundleName, string language, CancellationToken ct = default)
         {
-            if (BundleGate is { } gate)
-            {
-                await gate.Task.WaitAsync(ct).ConfigureAwait(false);
-            }
+            if (BundleGate is { } gate) await gate.Task.WaitAsync(ct).ConfigureAwait(false);
 
             return Outcome<PluginBundleDetailView>.Ok(BundleDetailResult);
         }
 
-        public override Task<Outcome<SettingsDescribeSnapshotView>> DescribeSettingsAsync(CancellationToken ct = default)
+        public override Task<Outcome<SettingsDescribeSnapshotView>> DescribeSettingsAsync
+            (CancellationToken ct = default)
         {
             SettingsDescribeCalls++;
-            return Task.FromResult(Outcome<SettingsDescribeSnapshotView>.Ok(
-                new SettingsDescribeSnapshotView(Writable: true, HasDocument: true, [BuildCurrentNsView()])));
+            return Task.FromResult
+                (
+                 Outcome<SettingsDescribeSnapshotView>.Ok
+                     (
+                      new SettingsDescribeSnapshotView(true, true, [BuildCurrentNsView()])
+                     )
+                );
         }
 
-        public override Task<Outcome<SettingsNamespaceView>> MutateSettingsAsync(
+        public override Task<Outcome<SettingsNamespaceView>> MutateSettingsAsync
+        (
             string ns,
             IReadOnlyList<SettingsPathOp> ops,
             long? expectedRevision = null,
-            CancellationToken ct = default)
+            CancellationToken ct = default
+        )
         {
             LastMutateExpectedRevision = expectedRevision;
             LastMutateOps = ops;
             if (NextMutateConflict)
             {
                 NextMutateConflict = false;
-                return Task.FromResult(Outcome<SettingsNamespaceView>.Fail(DshFailureCode.SettingsConflict, "settings/conflict", retryable: true));
+                return Task.FromResult
+                    (Outcome<SettingsNamespaceView>.Fail(DshFailureCode.SettingsConflict, "settings/conflict", true));
             }
 
             foreach (var op in ops)
-            {
                 if (op.Path.SequenceEqual(["timeout"]))
                 {
                     if (op.Op == SettingsPathOpKind.Set && op.Value is { } v)
@@ -534,17 +562,18 @@ public sealed class PluginDetailViewModelTests
                         HasEnabledOverride = false;
                     }
                 }
-            }
 
             CurrentRevision++;
             return Task.FromResult(Outcome<SettingsNamespaceView>.Ok(BuildCurrentNsView()));
         }
 
-        public override Task<Outcome<SettingsNamespaceView>> ReplaceSettingsAsync(
+        public override Task<Outcome<SettingsNamespaceView>> ReplaceSettingsAsync
+        (
             string ns,
             JsonElement section,
             long? expectedRevision = null,
-            CancellationToken ct = default)
+            CancellationToken ct = default
+        )
         {
             ReplaceCallCount++;
             CurrentTimeout = 10;
@@ -558,19 +587,15 @@ public sealed class PluginDetailViewModelTests
         private SettingsNamespaceView BuildCurrentNsView()
         {
             var secretSchema = IncludeSecretSlot
-                ? ""","apiToken":{"type":"string","meta":{"role":"secret","description":"访问令牌"}}"""
-                : string.Empty;
-            var schemaJson = $$$"""{"type":"object","dict":{"enabled":{"type":"boolean"},"timeout":{"type":"number","meta":{"min":1,"max":120}}{{{secretSchema}}}}}""";
-            var valueJson = $$$"""{"enabled":{{{(CurrentEnabled ? "true" : "false")}}},"timeout":{{{CurrentTimeout}}}}""";
+                                   ? ""","apiToken":{"type":"string","meta":{"role":"secret","description":"访问令牌"}}"""
+                                   : string.Empty;
+            var schemaJson =
+                $$$"""{"type":"object","dict":{"enabled":{"type":"boolean"},"timeout":{"type":"number","meta":{"min":1,"max":120}}{{{secretSchema}}}}}""";
+            var valueJson =
+                $$$"""{"enabled":{{{(CurrentEnabled ? "true" : "false")}}},"timeout":{{{CurrentTimeout}}}}""";
             var userParts = new List<string>();
-            if (HasEnabledOverride)
-            {
-                userParts.Add($"\"enabled\":{(CurrentEnabled ? "true" : "false")}");
-            }
-            if (HasTimeoutOverride)
-            {
-                userParts.Add($"\"timeout\":{CurrentTimeout}");
-            }
+            if (HasEnabledOverride) userParts.Add($"\"enabled\":{(CurrentEnabled ? "true" : "false")}");
+            if (HasTimeoutOverride) userParts.Add($"\"timeout\":{CurrentTimeout}");
             var userJson = "{" + string.Join(',', userParts) + "}";
 
             using var schemaDoc = JsonDocument.Parse(schemaJson);
@@ -578,19 +603,21 @@ public sealed class PluginDetailViewModelTests
             using var userDoc = JsonDocument.Parse(userJson);
 
             IReadOnlyList<SettingsSecretSlotView> secrets = IncludeSecretSlot
-                ? [new SettingsSecretSlotView(["apiToken"], IsSet: true)]
-                : [];
+                                                                ? [new SettingsSecretSlotView(["apiToken"], true)]
+                                                                : [];
 
-            return new SettingsNamespaceView(
-                Namespace: "demo-plugin",
-                AutoGenerate: true,
-                Schema: schemaDoc.RootElement.Clone(),
-                Value: valDoc.RootElement.Clone(),
-                Base: null,
-                User: userDoc.RootElement.Clone(),
-                Applies: "live",
-                Secrets: secrets,
-                Revision: CurrentRevision);
+            return new SettingsNamespaceView
+                (
+                 "demo-plugin",
+                 true,
+                 schemaDoc.RootElement.Clone(),
+                 valDoc.RootElement.Clone(),
+                 null,
+                 userDoc.RootElement.Clone(),
+                 "live",
+                 secrets,
+                 CurrentRevision
+                );
         }
     }
 
@@ -603,23 +630,43 @@ public sealed class PluginDetailViewModelTests
         public string? LastUpgradePackageName { get; private set; }
         public string? LastUpgradeTargetVersion { get; private set; }
 
-        public Task<Outcome<IReadOnlyList<PluginInstalledPackageView>>> ListInstalledPackagesAsync(CancellationToken ct = default) =>
-            Task.FromResult(Outcome<IReadOnlyList<PluginInstalledPackageView>>.Ok([
-                new PluginInstalledPackageView("@thirdparty/demo-plugin", "1.0.0", HasCustomWebUi: false, HasBundleManifest: true, Description: "演示插件简介"),
-            ]));
-
-        public Task<Outcome<PluginLocalPackageDetailView>> ReadLocalPackageDetailAsync(string packageName, string language, CancellationToken ct = default)
+        public Task<Outcome<IReadOnlyList<PluginInstalledPackageView>>> ListInstalledPackagesAsync
+            (CancellationToken ct = default)
         {
-            if (string.IsNullOrWhiteSpace(LocalDetailMarkdown))
-            {
+            return Task.FromResult
+                (
+                 Outcome<IReadOnlyList<PluginInstalledPackageView>>.Ok
+                     (
+                      [
+                          new PluginInstalledPackageView
+                              (
+                               "@thirdparty/demo-plugin", "1.0.0", HasBundleManifest: true, Description: "演示插件简介"
+                              )
+                      ]
+                     )
+                );
+        }
+
+        public Task<Outcome<PluginLocalPackageDetailView>> ReadLocalPackageDetailAsync
+            (string packageName, string language, CancellationToken ct = default)
+        {
+            if (string.IsNullOrWhiteSpace
+                    (LocalDetailMarkdown))
                 return Task.FromResult(Outcome<PluginLocalPackageDetailView>.Fail(DshFailureCode.Unsupported));
-            }
-            return Task.FromResult(Outcome<PluginLocalPackageDetailView>.Ok(new PluginLocalPackageDetailView(
-                PackageName: packageName,
-                Version: "1.0.0",
-                Markdown: LocalDetailMarkdown,
-                DocumentOrigin: "readme",
-                DocumentPath: "README.md")));
+            return Task.FromResult
+                (
+                 Outcome<PluginLocalPackageDetailView>.Ok
+                     (
+                      new PluginLocalPackageDetailView
+                          (
+                           packageName,
+                           "1.0.0",
+                           Markdown: LocalDetailMarkdown,
+                           DocumentOrigin: "readme",
+                           DocumentPath: "README.md"
+                          )
+                     )
+                );
         }
 
         public Task<Outcome<Unit>> InstallPackageAsync(string packageSpec, CancellationToken ct = default)
@@ -628,11 +675,16 @@ public sealed class PluginDetailViewModelTests
             return Task.FromResult(Outcome<Unit>.Ok(Unit.Value));
         }
 
-        public Task<Outcome<Unit>> UninstallPackageAsync(string packageName, CancellationToken ct = default) =>
-            Task.FromResult(Outcome<Unit>.Ok(Unit.Value));
+        public Task<Outcome<Unit>> UninstallPackageAsync(string packageName, CancellationToken ct = default)
+        {
+            return Task.FromResult(Outcome<Unit>.Ok(Unit.Value));
+        }
 
-        public Task<Outcome<Unit>> SetPluginEnabledAsync(string entryId, string moduleName, bool enabled, CancellationToken ct = default) =>
-            Task.FromResult(Outcome<Unit>.Ok(Unit.Value));
+        public Task<Outcome<Unit>> SetPluginEnabledAsync
+            (string entryId, string moduleName, bool enabled, CancellationToken ct = default)
+        {
+            return Task.FromResult(Outcome<Unit>.Ok(Unit.Value));
+        }
 
         public Task<Outcome<Unit>> RestartDshHostAsync(CancellationToken ct = default)
         {
@@ -640,7 +692,8 @@ public sealed class PluginDetailViewModelTests
             return Task.FromResult(Outcome<Unit>.Ok(Unit.Value));
         }
 
-        public Task<Outcome<Unit>> UpgradePackageAsync(string packageName, string targetVersion, CancellationToken ct = default)
+        public Task<Outcome<Unit>> UpgradePackageAsync
+            (string packageName, string targetVersion, CancellationToken ct = default)
         {
             UpgradeCalls++;
             LastUpgradePackageName = packageName;
@@ -651,69 +704,85 @@ public sealed class PluginDetailViewModelTests
 
     private sealed class FakeDetailCatalogSearch : IPluginCatalogSearch
     {
-        public Task<Outcome<PluginCatalogSearchResult>> SearchAsync(string query, int limit = 25, CancellationToken ct = default) =>
-            Task.FromResult(Outcome<PluginCatalogSearchResult>.Ok(new PluginCatalogSearchResult([], 0)));
-
         public Outcome<PluginCatalogDetailView>? DetailOutcome { get; set; }
         public bool FailAsTimeout { get; set; }
         public bool CancelOnce { get; set; }
         public int DetailCalls { get; private set; }
 
-        public Task<Outcome<PluginCatalogDetailView>> GetPackageDetailAsync(string packageName, CancellationToken ct = default)
+        public Task<Outcome<PluginCatalogSearchResult>> SearchAsync
+            (string query, int limit = 25, CancellationToken ct = default)
+        {
+            return Task.FromResult(Outcome<PluginCatalogSearchResult>.Ok(new PluginCatalogSearchResult([], 0)));
+        }
+
+        public Task<Outcome<PluginCatalogDetailView>> GetPackageDetailAsync
+            (string packageName, CancellationToken ct = default)
         {
             DetailCalls++;
             if (CancelOnce && DetailCalls == 1)
-            {
                 return Task.FromException<Outcome<PluginCatalogDetailView>>(new OperationCanceledException());
-            }
             if (FailAsTimeout)
-            {
-                return Task.FromResult(Outcome<PluginCatalogDetailView>.Fail(
-                    DshFailureCode.Timeout,
-                    "plugins.catalog_detail_timeout",
-                    retryable: true));
-            }
-            if (DetailOutcome is { } predefined)
-            {
-                return Task.FromResult(predefined);
-            }
+                return Task.FromResult
+                    (
+                     Outcome<PluginCatalogDetailView>.Fail
+                         (
+                          DshFailureCode.Timeout,
+                          "plugins.catalog_detail_timeout",
+                          true
+                         )
+                    );
+            if (DetailOutcome is { } predefined) return Task.FromResult(predefined);
 
             if (packageName == "@thirdparty/demo-plugin")
-            {
-                return Task.FromResult(Outcome<PluginCatalogDetailView>.Ok(new PluginCatalogDetailView(
-                    PackageName: "@thirdparty/demo-plugin",
-                    LatestVersion: "2.0.0",
-                    Description: "远端简介",
-                    ReadmeMarkdown: "# 远端 NPM README",
-                    Keywords: ["dsh", "demo"],
-                    License: "MIT",
-                    Author: "Bob",
-                    HomepageUrl: "https://example.com/demo",
-                    RepositoryUrl: "https://github.com/example/demo",
-                    NpmUrl: "https://www.npmjs.com/package/@thirdparty/demo-plugin",
-                    AvailableVersions: ["2.0.0", "1.0.0"],
-                    IsOfficialScope: false,
-                    HasBundleManifest: true,
-                    HasCustomWebUi: false,
-                    RecommendedInstallSpec: "@thirdparty/demo-plugin@2.0.0")));
-            }
+                return Task.FromResult
+                    (
+                     Outcome<PluginCatalogDetailView>.Ok
+                         (
+                          new PluginCatalogDetailView
+                              (
+                               "@thirdparty/demo-plugin",
+                               "2.0.0",
+                               "远端简介",
+                               "# 远端 NPM README",
+                               ["dsh", "demo"],
+                               "MIT",
+                               "Bob",
+                               "https://example.com/demo",
+                               "https://github.com/example/demo",
+                               "https://www.npmjs.com/package/@thirdparty/demo-plugin",
+                               ["2.0.0", "1.0.0"],
+                               false,
+                               true,
+                               false,
+                               "@thirdparty/demo-plugin@2.0.0"
+                              )
+                         )
+                    );
 
-            return Task.FromResult(Outcome<PluginCatalogDetailView>.Ok(new PluginCatalogDetailView(
-                PackageName: packageName,
-                LatestVersion: "1.0.0",
-                Description: "未安装远端插件",
-                ReadmeMarkdown: "# 未安装插件文档",
-                Keywords: ["dsh"],
-                License: "Apache-2.0",
-                Author: "Carol",
-                HomepageUrl: null,
-                RepositoryUrl: null,
-                NpmUrl: $"https://www.npmjs.com/package/{packageName}",
-                AvailableVersions: ["1.0.0"],
-                IsOfficialScope: false,
-                HasBundleManifest: true,
-                HasCustomWebUi: true,
-                RecommendedInstallSpec: $"{packageName}@1.0.0")));
+            return Task.FromResult
+                (
+                 Outcome<PluginCatalogDetailView>.Ok
+                     (
+                      new PluginCatalogDetailView
+                          (
+                           packageName,
+                           "1.0.0",
+                           "未安装远端插件",
+                           "# 未安装插件文档",
+                           ["dsh"],
+                           "Apache-2.0",
+                           "Carol",
+                           null,
+                           null,
+                           $"https://www.npmjs.com/package/{packageName}",
+                           ["1.0.0"],
+                           false,
+                           true,
+                           true,
+                           $"{packageName}@1.0.0"
+                          )
+                     )
+                );
         }
     }
 }

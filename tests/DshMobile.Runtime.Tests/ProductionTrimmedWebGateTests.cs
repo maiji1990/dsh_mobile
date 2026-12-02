@@ -1,13 +1,17 @@
-using System.Text.RegularExpressions;
+#region
+
 using DshMobile.Runtime.Hosting;
+using System.Text.RegularExpressions;
+
+#endregion
 
 namespace DshMobile.Runtime.Tests;
 
 /// <summary>
-/// 生产宿主装配门禁（任务 2）：<c>BridgeHost</c> 必须为 App 内的 DSH 宿主显式启用
-/// <c>TrimmedWeb: true</c>，且 <see cref="DshHostOptions"/> 的默认值保持 <c>false</c>（测试与远程路径不受影响）。
-/// 同时钉住 <c>DshHost</c> 的两条 spawn 路径都走统一的 argv 构建入口，避免“只裁剪首启、
-/// 健康循环原地重启后浏览器前端插件又被加载回来”的回归。
+///     生产宿主装配门禁（任务 2）：<c>BridgeHost</c> 必须为 App 内的 DSH 宿主显式启用
+///     <c>TrimmedWeb: true</c>，且 <see cref="DshHostOptions" /> 的默认值保持 <c>false</c>（测试与远程路径不受影响）。
+///     同时钉住 <c>DshHost</c> 的两条 spawn 路径都走统一的 argv 构建入口，避免“只裁剪首启、
+///     健康循环原地重启后浏览器前端插件又被加载回来”的回归。
 /// </summary>
 public sealed class ProductionTrimmedWebGateTests
 {

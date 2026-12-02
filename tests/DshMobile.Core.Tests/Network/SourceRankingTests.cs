@@ -1,17 +1,25 @@
+#region
+
 using DshMobile.Core.Network;
+
+#endregion
 
 namespace DshMobile.Core.Tests.Network;
 
 public sealed class SourceRankingTests
 {
-    private static ProbeResult Probe(string id, int latency, bool official = false, bool reachable = true) =>
-        new(
-            new SourceEndpoint(id, id, SourceKind.Npm, "https://example.com/", SourceRouteMode.Direct, IsOfficial: official),
-            reachable,
-            latency,
-            reachable ? 200 : null,
-            reachable ? ProbeCodes.Ok : ProbeCodes.Timeout,
-            DateTimeOffset.UnixEpoch);
+    private static ProbeResult Probe(string id, int latency, bool official = false, bool reachable = true)
+    {
+        return new ProbeResult
+            (
+             new SourceEndpoint(id, id, SourceKind.Npm, "https://example.com/", SourceRouteMode.Direct, official),
+             reachable,
+             latency,
+             reachable ? 200 : null,
+             reachable ? ProbeCodes.Ok : ProbeCodes.Timeout,
+             DateTimeOffset.UnixEpoch
+            );
+    }
 
     [Fact]
     public void Rank_ReachableFirstThenLatency()
@@ -30,28 +38,28 @@ public sealed class SourceRankingTests
     [Fact]
     public void Rank_OfficialWithinThirtyMs_MovesToFront()
     {
-        var ranked = SourceRanking.Rank([Probe("mirror", 100), Probe("official", 130, official: true)]);
+        var ranked = SourceRanking.Rank([Probe("mirror", 100), Probe("official", 130, true)]);
         Assert.Equal("official", ranked[0].Endpoint.Id);
     }
 
     [Fact]
     public void Rank_OfficialBeyondThirtyMs_StaysBehind()
     {
-        var ranked = SourceRanking.Rank([Probe("mirror", 100), Probe("official", 131, official: true)]);
+        var ranked = SourceRanking.Rank([Probe("mirror", 100), Probe("official", 131, true)]);
         Assert.Equal("mirror", ranked[0].Endpoint.Id);
     }
 
     [Fact]
     public void Rank_OfficialFasterThanMirror_AlreadyFirst()
     {
-        var ranked = SourceRanking.Rank([Probe("mirror", 100), Probe("official", 80, official: true)]);
+        var ranked = SourceRanking.Rank([Probe("mirror", 100), Probe("official", 80, true)]);
         Assert.Equal("official", ranked[0].Endpoint.Id);
     }
 
     [Fact]
     public void Rank_OfficialUnreachable_IsNotPromoted()
     {
-        var ranked = SourceRanking.Rank([Probe("mirror", 100), Probe("official", 0, official: true, reachable: false)]);
+        var ranked = SourceRanking.Rank([Probe("mirror", 100), Probe("official", 0, true, false)]);
         Assert.Equal("mirror", ranked[0].Endpoint.Id);
     }
 
@@ -66,9 +74,11 @@ public sealed class SourceRankingTests
     [Fact]
     public void Rank_HonoursCustomHysteresis()
     {
-        var ranked = SourceRanking.Rank(
-            [Probe("mirror", 100), Probe("official", 160, official: true)],
-            TimeSpan.FromMilliseconds(80));
+        var ranked = SourceRanking.Rank
+            (
+             [Probe("mirror", 100), Probe("official", 160, true)],
+             TimeSpan.FromMilliseconds(80)
+            );
         Assert.Equal("official", ranked[0].Endpoint.Id);
     }
 
@@ -77,9 +87,11 @@ public sealed class SourceRankingTests
     {
         var endpoints = new[]
         {
-            new SourceEndpoint("slow", "slow", SourceKind.Npm, "https://a/", SourceRouteMode.Direct) { LastKnownLatencyMs = 300 },
-            new SourceEndpoint("official", "official", SourceKind.Npm, "https://b/", SourceRouteMode.Direct, IsOfficial: true),
-            new SourceEndpoint("fast", "fast", SourceKind.Npm, "https://c/", SourceRouteMode.Direct) { LastKnownLatencyMs = 40 },
+            new SourceEndpoint("slow", "slow", SourceKind.Npm, "https://a/", SourceRouteMode.Direct)
+                { LastKnownLatencyMs = 300 },
+            new SourceEndpoint("official", "official", SourceKind.Npm, "https://b/", SourceRouteMode.Direct, true),
+            new SourceEndpoint("fast", "fast", SourceKind.Npm, "https://c/", SourceRouteMode.Direct)
+                { LastKnownLatencyMs = 40 }
         };
         var ranked = SourceRanking.Unprobed(endpoints, DateTimeOffset.UnixEpoch);
         Assert.Equal(["official", "fast", "slow"], ranked.Select(r => r.Endpoint.Id));

@@ -1,4 +1,8 @@
+#region
+
 using DshMobile.Application.Runtime;
+
+#endregion
 
 namespace DshMobile.Application.Tests;
 
@@ -9,28 +13,38 @@ public sealed class WarmupIdleCoordinationTests
     public void IdleAutoStop_KeepsWarmupEligible_WhenBackToForeground()
     {
         // 后台满 3 分钟且无租约、Agent Idle：允许空闲优雅停机。
-        Assert.Equal(
-            IdleStopDecision.Stop,
-            IdleStopPolicy.Decide(
-                hostRunning: true,
-                inBackground: true,
-                hasActiveLease: false,
-                agentIdle: true,
-                backgroundIdleDuration: TimeSpan.FromMinutes(3),
-                threshold: TimeSpan.FromMinutes(3)));
+        Assert.Equal
+            (
+             IdleStopDecision.Stop,
+             IdleStopPolicy.Decide
+                 (
+                  true,
+                  true,
+                  false,
+                  true,
+                  TimeSpan.FromMinutes(3),
+                  TimeSpan.FromMinutes(3)
+                 )
+            );
 
         // 空闲停机不置位“用户已停止”，回前台后仍可按 WarmupPolicy 自动预热。
-        Assert.Equal(
-            WarmupDecision.Start,
-            WarmupPolicy.Decide(enabled: true, userStopped: false, busy: false, idle: true, lowBattery: false, powerSave: false));
+        Assert.Equal
+            (
+             WarmupDecision.Start,
+             WarmupPolicy.Decide(true, false, false, true, false, false)
+            );
 
         // 只有用户主动停止（_userStopped）才抑制预热。
-        Assert.Equal(
-            WarmupDecision.UserStopped,
-            WarmupPolicy.Decide(enabled: true, userStopped: true, busy: false, idle: true, lowBattery: false, powerSave: false));
+        Assert.Equal
+            (
+             WarmupDecision.UserStopped,
+             WarmupPolicy.Decide(true, true, false, true, false, false)
+            );
     }
 
     [Fact]
     public void IdleThreshold_RemainsThreeMinutes()
-        => Assert.Equal(TimeSpan.FromMinutes(3), IdleStopPolicy.DefaultIdleThreshold);
+    {
+        Assert.Equal(TimeSpan.FromMinutes(3), IdleStopPolicy.DefaultIdleThreshold);
+    }
 }

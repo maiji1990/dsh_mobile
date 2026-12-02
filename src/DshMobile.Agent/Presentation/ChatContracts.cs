@@ -1,10 +1,15 @@
+#region
+
 using DshMobile.Agent.Domain;
 using DshMobile.Agent.Engines;
 
+#endregion
+
 namespace DshMobile.Agent.Presentation;
 
-/// <summary>纯原生聊天页状态不可变快照（N-04-01），由连接作用域内的 <see cref="ChatViewModel"/> 驱动。</summary>
-public sealed record ChatUiState(
+/// <summary>纯原生聊天页状态不可变快照（N-04-01），由连接作用域内的 <see cref="ChatViewModel" /> 驱动。</summary>
+public sealed record ChatUiState
+(
     SessionKey ActiveSession,
     string SessionTitle,
     string? ModelLabel,
@@ -22,7 +27,8 @@ public sealed record ChatUiState(
     IReadOnlyList<ModelProviderGroupView>? ModelGroups = null,
     bool NeedsCredentialOnboarding = false,
     bool IsLoadingOlderHistory = false,
-    bool IsArchived = false)
+    bool IsArchived = false
+)
 {
     public bool CanSend => IsConnected && Capabilities.Prompt && !IsSending;
 }
@@ -35,8 +41,18 @@ public interface IChatActions
     Task ConnectAndAttachAsync(string? preferredSessionId = null, CancellationToken ct = default);
     Task SendTextAsync(string text, CancellationToken ct = default);
     Task SendWithImagesAsync(string text, IReadOnlyList<PromptAttachmentImage> images, CancellationToken ct = default);
-    Task RetryOrConfirmSendAsync(string clientOpId, PromptSendRequest originalRequest, bool userConfirmedResend, CancellationToken ct = default);
-    Task RunSlashCommandAsync(string commandLine, IReadOnlyList<PromptAttachmentImage>? images = null, CancellationToken ct = default);
+
+    Task RetryOrConfirmSendAsync
+    (
+        string clientOpId,
+        PromptSendRequest originalRequest,
+        bool userConfirmedResend,
+        CancellationToken ct = default
+    );
+
+    Task RunSlashCommandAsync
+        (string commandLine, IReadOnlyList<PromptAttachmentImage>? images = null, CancellationToken ct = default);
+
     Task AnswerApprovalAsync(string eventId, ApprovalDecision decision, CancellationToken ct = default);
     Task UndoApprovalAsync(string eventId, CancellationToken ct = default);
     Task AnswerQuestionAsync(string eventId, UserQuestionAnswerBatch answer, CancellationToken ct = default);

@@ -1,6 +1,3 @@
-using System;
-using System.Collections.Generic;
-
 namespace DshMobile.App.Chat;
 
 /// <summary>轻量代码着色 token 类别；只描述语义，不携带任何 Android 类型。</summary>
@@ -22,16 +19,16 @@ internal enum CodeSyntaxTokenKind
     Prompt,
 
     /// <summary>绝对 / 相对 / 家目录 / Windows 盘符路径。</summary>
-    Path,
+    Path
 }
 
 /// <summary>代码着色结果中的半开区间 <c>[Start, Start + Length)</c>。</summary>
 internal readonly record struct CodeSyntaxToken(int Start, int Length, CodeSyntaxTokenKind Kind);
 
 /// <summary>
-/// 纯 C# 轻量语法高亮器：单次正向字符扫描，不使用正则、不做回溯，
-/// 只识别注释、字符串、关键字、数字、Shell 提示符与路径，并由 Android 层映射为文本 Span。
-/// 超长代码或异常语言直接返回空结果，避免在 RecyclerView 绑定期间产生不可控开销。
+///     纯 C# 轻量语法高亮器：单次正向字符扫描，不使用正则、不做回溯，
+///     只识别注释、字符串、关键字、数字、Shell 提示符与路径，并由 Android 层映射为文本 Span。
+///     超长代码或异常语言直接返回空结果，避免在 RecyclerView 绑定期间产生不可控开销。
 /// </summary>
 internal static class CodeSyntaxHighlighter
 {
@@ -57,16 +54,13 @@ internal static class CodeSyntaxHighlighter
         "None", "True", "False",
         "select", "insert", "update", "values", "create", "table", "alter", "drop", "join",
         "where", "group", "order", "limit", "offset", "into", "set", "on", "having",
-        "echo", "export", "local", "declare", "unset", "alias", "source", "exit",
+        "echo", "export", "local", "declare", "unset", "alias", "source", "exit"
     };
 
     /// <summary>对一段代码生成不重叠的着色 token；语言无法识别时按通用文本处理。</summary>
     public static IReadOnlyList<CodeSyntaxToken> Highlight(string code, string? language)
     {
-        if (string.IsNullOrEmpty(code) || code.Length > MaxHighlightLength)
-        {
-            return Array.Empty<CodeSyntaxToken>();
-        }
+        if (string.IsNullOrEmpty(code) || code.Length > MaxHighlightLength) return Array.Empty<CodeSyntaxToken>();
 
         var family = ResolveFamily(language);
         var tokens = new List<CodeSyntaxToken>();
@@ -83,6 +77,7 @@ internal static class CodeSyntaxHighlighter
                 atLineStart = true;
                 continue;
             }
+
             if (ch is ' ' or '\t' or '\r')
             {
                 index++;
@@ -134,15 +129,11 @@ internal static class CodeSyntaxHighlighter
             if (IsIdentifierStart(ch))
             {
                 var wordEnd = index + 1;
-                while (wordEnd < code.Length && IsIdentifierPart(code[wordEnd]))
-                {
-                    wordEnd++;
-                }
+                while (wordEnd < code.Length && IsIdentifierPart(code[wordEnd])) wordEnd++;
                 var word = code.AsSpan(index, wordEnd - index);
-                if (Keywords.Contains(word.ToString()))
-                {
+                if (Keywords.Contains
+                        (word.ToString()))
                     Add(tokens, index, wordEnd - index, CodeSyntaxTokenKind.Keyword);
-                }
                 index = wordEnd;
                 continue;
             }
@@ -154,16 +145,14 @@ internal static class CodeSyntaxHighlighter
     }
 
     /// <summary>
-    /// 面向终端卡片 / 全量输出的保守着色：只对以 <c>$ </c> 开头的命令行按 Shell 语义着色，
-    /// 其余 stdout / stderr 纯文本一律不着色，避免把 <c>is</c> / <c>on</c> / <c>this</c> / <c>or</c>
-    /// 等普通英文错误消息词误染成关键字亮绿。
+    ///     面向终端卡片 / 全量输出的保守着色：只对以 <c>$ </c> 开头的命令行按 Shell 语义着色，
+    ///     其余 stdout / stderr 纯文本一律不着色，避免把 <c>is</c> / <c>on</c> / <c>this</c> / <c>or</c>
+    ///     等普通英文错误消息词误染成关键字亮绿。
     /// </summary>
     public static IReadOnlyList<CodeSyntaxToken> HighlightTerminal(string terminalText)
     {
         if (string.IsNullOrEmpty(terminalText) || terminalText.Length > MaxHighlightLength)
-        {
             return Array.Empty<CodeSyntaxToken>();
-        }
 
         var tokens = new List<CodeSyntaxToken>();
         var lineStart = 0;
@@ -179,18 +168,12 @@ internal static class CodeSyntaxHighlighter
                 var lineText = terminalText.Substring(lineStart, lineLength);
                 foreach (var token in Highlight(lineText, "bash"))
                 {
-                    if (tokens.Count >= MaxTokens)
-                    {
-                        break;
-                    }
+                    if (tokens.Count >= MaxTokens) break;
                     tokens.Add(new CodeSyntaxToken(token.Start + lineStart, token.Length, token.Kind));
                 }
             }
 
-            if (newline < 0)
-            {
-                break;
-            }
+            if (newline < 0) break;
             lineStart = newline + 1;
         }
 
@@ -199,10 +182,7 @@ internal static class CodeSyntaxHighlighter
 
     private static void Add(List<CodeSyntaxToken> tokens, int start, int length, CodeSyntaxTokenKind kind)
     {
-        if (length <= 0 || tokens.Count >= MaxTokens)
-        {
-            return;
-        }
+        if (length <= 0 || tokens.Count >= MaxTokens) return;
         tokens.Add(new CodeSyntaxToken(start, length, kind));
     }
 
@@ -213,14 +193,12 @@ internal static class CodeSyntaxHighlighter
         var next = index + 1 < code.Length ? code[index + 1] : '\0';
 
         if (family is LanguageFamily.Shell or LanguageFamily.Python or LanguageFamily.Generic)
-        {
             // 行首或空白后的 `#` 视为注释；`$#` 等参数展开不会被误判。
             if (ch == '#' && (index == 0 || char.IsWhiteSpace(code[index - 1]) || code[index - 1] == '\n'))
             {
                 end = ScanToLineEnd(code, index);
                 return end > index;
             }
-        }
 
         if (family is LanguageFamily.CLike or LanguageFamily.Generic)
         {
@@ -229,6 +207,7 @@ internal static class CodeSyntaxHighlighter
                 end = ScanToLineEnd(code, index);
                 return end > index;
             }
+
             if (ch == '/' && next == '*')
             {
                 var close = code.IndexOf("*/", index + 2, StringComparison.Ordinal);
@@ -256,14 +235,11 @@ internal static class CodeSyntaxHighlighter
     {
         var index = start + 1;
         var triple = allowTriple
-            && index + 1 < code.Length
-            && code[index] == quote
-            && code[index + 1] == quote;
+                  && index + 1 < code.Length
+                  && code[index] == quote
+                  && code[index + 1] == quote;
 
-        if (triple)
-        {
-            index += 2;
-        }
+        if (triple) index += 2;
 
         while (index < code.Length)
         {
@@ -278,25 +254,18 @@ internal static class CodeSyntaxHighlighter
             if (triple)
             {
                 if (ch == quote
-                    && index + 2 < code.Length
-                    && code[index + 1] == quote
-                    && code[index + 2] == quote)
-                {
+                 && index + 2 < code.Length
+                 && code[index + 1] == quote
+                 && code[index + 2] == quote)
                     return index + 3;
-                }
                 index++;
                 continue;
             }
 
-            if (ch == quote)
-            {
-                return index + 1;
-            }
+            if (ch == quote) return index + 1;
             if (ch == '\n')
-            {
                 // 普通字符串不跨行；遇到换行立即收束，避免把后续代码整体吞掉。
                 return index;
-            }
             index++;
         }
 
@@ -308,40 +277,36 @@ internal static class CodeSyntaxHighlighter
         end = index;
         var ch = code[index];
         var previousIsIdentifier = index > 0 && IsIdentifierPart(code[index - 1]);
-        if (previousIsIdentifier)
-        {
-            return false;
-        }
+        if (previousIsIdentifier) return false;
 
         var startsLikePath = ch switch
-        {
-            '/' => index + 1 < code.Length && code[index + 1] is not ('/' or '*') && !char.IsWhiteSpace(code[index + 1]),
-            '~' => index + 1 < code.Length && code[index + 1] == '/',
-            '.' => index + 1 < code.Length && (code[index + 1] == '/' || code[index + 1] == '.'),
-            _ => IsWindowsDrivePath(code, index),
-        };
-        if (!startsLikePath)
-        {
-            return false;
-        }
+                             {
+                                 '/' => index + 1 < code.Length && code[index + 1] is not ('/' or '*') &&
+                                        !char.IsWhiteSpace(code[index + 1]),
+                                 '~' => index + 1 < code.Length && code[index + 1] == '/',
+                                 '.' => index + 1 < code.Length && (code[index + 1] == '/' || code[index + 1] == '.'),
+                                 _   => IsWindowsDrivePath(code, index)
+                             };
+        if (!startsLikePath) return false;
 
         end = index + 1;
-        while (end < code.Length && IsPathPart(code[end]))
-        {
-            end++;
-        }
+        while (end < code.Length && IsPathPart(code[end])) end++;
         return end - index >= 2;
     }
 
-    private static bool IsWindowsDrivePath(string code, int index) =>
-        index + 2 < code.Length
-        && char.IsLetter(code[index])
-        && code[index + 1] == ':'
-        && code[index + 2] is '/' or '\\';
+    private static bool IsWindowsDrivePath(string code, int index)
+    {
+        return index + 2 < code.Length
+            && char.IsLetter(code[index])
+            && code[index + 1] == ':'
+            && code[index + 2] is '/' or '\\';
+    }
 
-    private static bool IsPathPart(char ch) =>
-        char.IsLetterOrDigit(ch)
-        || ch is '/' or '\\' or '.' or '_' or '-' or '~' or '@' or '+';
+    private static bool IsPathPart(char ch)
+    {
+        return char.IsLetterOrDigit(ch)
+            || ch is '/' or '\\' or '.' or '_' or '-' or '~' or '@' or '+';
+    }
 
     private static int ScanNumber(string code, int start)
     {
@@ -349,62 +314,55 @@ internal static class CodeSyntaxHighlighter
         if (code[index] == '0' && index + 1 < code.Length && code[index + 1] is 'x' or 'X')
         {
             index += 2;
-            while (index < code.Length && Uri.IsHexDigit(code[index]))
-            {
-                index++;
-            }
+            while (index < code.Length && Uri.IsHexDigit(code[index])) index++;
             return index;
         }
 
-        while (index < code.Length && (char.IsDigit(code[index]) || code[index] == '_'))
-        {
-            index++;
-        }
+        while (index < code.Length && (char.IsDigit(code[index]) || code[index] == '_')) index++;
         if (index < code.Length && code[index] == '.'
-            && index + 1 < code.Length && char.IsDigit(code[index + 1]))
+                                && index + 1 < code.Length && char.IsDigit(code[index + 1]))
         {
             index++;
-            while (index < code.Length && (char.IsDigit(code[index]) || code[index] == '_'))
-            {
-                index++;
-            }
+            while (index < code.Length && (char.IsDigit(code[index]) || code[index] == '_')) index++;
         }
+
         if (index < code.Length && code[index] is 'e' or 'E')
         {
             var exponent = index + 1;
-            if (exponent < code.Length && code[exponent] is '+' or '-')
-            {
-                exponent++;
-            }
+            if (exponent < code.Length && code[exponent] is '+' or '-') exponent++;
             if (exponent < code.Length && char.IsDigit(code[exponent]))
             {
                 index = exponent + 1;
-                while (index < code.Length && char.IsDigit(code[index]))
-                {
-                    index++;
-                }
+                while (index < code.Length && char.IsDigit(code[index])) index++;
             }
         }
+
         return index;
     }
 
-    private static bool IsIdentifierStart(char ch) => char.IsLetter(ch) || ch == '_';
+    private static bool IsIdentifierStart(char ch)
+    {
+        return char.IsLetter(ch) || ch == '_';
+    }
 
-    private static bool IsIdentifierPart(char ch) => char.IsLetterOrDigit(ch) || ch == '_';
+    private static bool IsIdentifierPart(char ch)
+    {
+        return char.IsLetterOrDigit(ch) || ch == '_';
+    }
 
     private static LanguageFamily ResolveFamily(string? language)
     {
         var normalized = language?.Trim().TrimStart('.').ToLowerInvariant() ?? string.Empty;
         return normalized switch
-        {
-            "sh" or "shell" or "bash" or "zsh" or "fish" or "console" or "shellscript" => LanguageFamily.Shell,
-            "py" or "python" or "python3" => LanguageFamily.Python,
-            "sql" or "sqlite" => LanguageFamily.Sql,
-            "cs" or "csharp" or "c#" or "java" or "kotlin" or "kt" or "js" or "javascript"
-                or "ts" or "typescript" or "c" or "cpp" or "c++" or "go" or "rust" or "swift"
-                or "json" or "xml" or "html" or "css" => LanguageFamily.CLike,
-            _ => LanguageFamily.Generic,
-        };
+               {
+                   "sh" or "shell" or "bash" or "zsh" or "fish" or "console" or "shellscript" => LanguageFamily.Shell,
+                   "py" or "python" or "python3"                                              => LanguageFamily.Python,
+                   "sql" or "sqlite"                                                          => LanguageFamily.Sql,
+                   "cs" or "csharp" or "c#" or "java" or "kotlin" or "kt" or "js" or "javascript"
+                    or "ts" or "typescript" or "c" or "cpp" or "c++" or "go" or "rust" or "swift"
+                    or "json" or "xml" or "html" or "css" => LanguageFamily.CLike,
+                   _ => LanguageFamily.Generic
+               };
     }
 
     private enum LanguageFamily
@@ -422,6 +380,6 @@ internal static class CodeSyntaxHighlighter
         Python,
 
         /// <summary>SQL 系。</summary>
-        Sql,
+        Sql
     }
 }

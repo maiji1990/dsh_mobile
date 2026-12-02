@@ -1,19 +1,26 @@
-using System.Diagnostics;
-using System.Text.RegularExpressions;
+#region
+
 using DshMobile.Runtime.Guest;
+using System.Diagnostics;
+
+#endregion
 
 namespace DshMobile.Runtime.Tests;
 
 /// <summary>
-/// C# half of the PRoot exec contract. Env: tests/TestVectors/proot-env.json is also computed by the legacy
-/// buildProotEnv (native-bridge LegacyProotEnvParityTest). Argv: checked here against the legacy builder's structure
-/// and on the device against the legacy process's /proc/&lt;pid&gt;/cmdline (docs/COMPATIBILITY.md).
+///     C# half of the PRoot exec contract. Env: tests/TestVectors/proot-env.json is also computed by the legacy
+///     buildProotEnv (native-bridge LegacyProotEnvParityTest). Argv: checked here against the legacy builder's structure
+///     and on the device against the legacy process's /proc/&lt;pid&gt;/cmdline (docs/COMPATIBILITY.md).
 /// </summary>
-public sealed partial class ProotCommandParityTests : IDisposable
+public sealed class ProotCommandParityTests : IDisposable
 {
+    private static readonly Dictionary<string, string> NoEnv = [];
     private readonly string _dir = Directory.CreateTempSubdirectory("dshm-proot-").FullName;
 
-    public void Dispose() => Directory.Delete(_dir, recursive: true);
+    public void Dispose()
+    {
+        Directory.Delete(_dir, true);
+    }
 
     [Fact]
     public void Environment_MatchesSharedVectors()
@@ -33,19 +40,28 @@ public sealed partial class ProotCommandParityTests : IDisposable
                 Directory.CreateDirectory(Path.GetDirectoryName(path)!);
                 File.WriteAllText(path, f.Value.GetString());
             }
+
             if (c.GetProperty("withProfile").GetBoolean())
-            {
-                File.WriteAllText(Path.Combine(current, "runtime-profile.json"), doc.GetProperty("profile").GetString());
-            }
+                File.WriteAllText
+                    (Path.Combine(current, "runtime-profile.json"), doc.GetProperty("profile").GetString());
             foreach (var lib in c.GetProperty("nativeLibs").EnumerateArray())
-            {
                 File.WriteAllText(Path.Combine(native, lib.GetString()!), "");
+            var env = new ProotCommandBuilder(new RuntimeLayout(files, null, native)).Environment
+                (c.GetProperty("role").GetString()!);
+
+            string Norm(string v)
+            {
+                return v.Replace(files, "@FILES@", StringComparison.Ordinal).Replace
+                    (native, "@NATIVE@", StringComparison.Ordinal).Replace('\\', '/');
             }
-            var env = new ProotCommandBuilder(new RuntimeLayout(files, null, native)).Environment(c.GetProperty("role").GetString()!);
-            string Norm(string v) => v.Replace(files, "@FILES@", StringComparison.Ordinal).Replace(native, "@NATIVE@", StringComparison.Ordinal).Replace('\\', '/');
+
             var expected = c.GetProperty("env").EnumerateObject().ToDictionary(p => p.Name, p => p.Value.GetString()!);
-            Assert.Equal(new SortedDictionary<string, string>(expected, StringComparer.Ordinal),
-                new SortedDictionary<string, string>(env.ToDictionary(kv => kv.Key, kv => Norm(kv.Value)), StringComparer.Ordinal));
+            Assert.Equal
+                (
+                 new SortedDictionary<string, string>(expected, StringComparer.Ordinal),
+                 new SortedDictionary<string, string>
+                     (env.ToDictionary(kv => kv.Key, kv => Norm(kv.Value)), StringComparer.Ordinal)
+                );
         }
     }
 
@@ -72,7 +88,7 @@ public sealed partial class ProotCommandParityTests : IDisposable
             File.WriteAllText(trimPatch, "- id: modules\n  disabled: true\n");
         }
 
-        var argv = new ProotCommandBuilder(layout).DshCommand(inPlaceRestart: inPlaceRestart, trimmedWeb: trimmedWeb).ToList();
+        var argv = new ProotCommandBuilder(layout).DshCommand(inPlaceRestart, trimmedWeb).ToList();
         var exposeIndex = argv.IndexOf("--expose-internals");
         var preserveIndex = argv.IndexOf("--preserve-symlinks");
         var firstImportIndex = argv.IndexOf("--import");
@@ -124,11 +140,15 @@ public sealed partial class ProotCommandParityTests : IDisposable
             $"--bind={layout.UserDataDir}:/root/projects",
             $"--bind={layout.NpmCacheDir}:/root/.npm",
             $"--bind={layout.PilotEntryDir}:/opt/pilot",
-            "--cwd=/root", "--kill-on-exit", "/usr/bin/bash", "-c", "uname -m",
+            "--cwd=/root", "--kill-on-exit", "/usr/bin/bash", "-c", "uname -m"
         ];
         Assert.Equal(expected, argv);
         // Bind sources PRoot requires to exist are created while building, as in legacy.
-        Assert.True(Directory.Exists(layout.NpmCacheDir) && Directory.Exists(layout.GuestCacheDir) && Directory.Exists(layout.PilotEntryDir));
+        Assert.True
+            (
+             Directory.Exists(layout.NpmCacheDir) && Directory.Exists(layout.GuestCacheDir) && Directory.Exists
+                 (layout.PilotEntryDir)
+            );
     }
 
     [Fact]
@@ -140,8 +160,11 @@ public sealed partial class ProotCommandParityTests : IDisposable
         var current = Path.Combine(files, "runtime", "runtime-current");
         Directory.CreateDirectory(current);
         // Minimal profile: no layers, so only the role-specific keys under test can differ.
-        File.WriteAllText(Path.Combine(current, "runtime-profile.json"),
-            "{\"bundle\":{\"version\":\"0.1.0\",\"arch\":\"arm64\",\"compression\":\"zstd\"},\"layers\":[],\"assembly\":[]}");
+        File.WriteAllText
+            (
+             Path.Combine(current, "runtime-profile.json"),
+             "{\"bundle\":{\"version\":\"0.1.0\",\"arch\":\"arm64\",\"compression\":\"zstd\"},\"layers\":[],\"assembly\":[]}"
+            );
         var builder = new ProotCommandBuilder(new RuntimeLayout(files, null, native));
 
         var dsh = builder.Environment("dsh");
@@ -152,7 +175,8 @@ public sealed partial class ProotCommandParityTests : IDisposable
         Assert.Equal("/opt/dshapp/runtime", dsh["PROOT_RO_CACHE_NONEXIST_PREFIXES"]);
         Assert.DoesNotContain("/usr/local", dsh["PROOT_RO_CACHE_NONEXIST_PREFIXES"], StringComparison.Ordinal);
         Assert.DoesNotContain("/root/projects", dsh["PROOT_RO_CACHE_NONEXIST_PREFIXES"], StringComparison.Ordinal);
-        Assert.DoesNotContain(RuntimeConstants.GuestCacheDir, dsh["PROOT_RO_CACHE_NONEXIST_PREFIXES"], StringComparison.Ordinal);
+        Assert.DoesNotContain
+            (RuntimeConstants.GuestCacheDir, dsh["PROOT_RO_CACHE_NONEXIST_PREFIXES"], StringComparison.Ordinal);
         // Node compile cache 只在 dsh 角色、且落在 guest 缓存目录下。
         Assert.Equal($"{RuntimeConstants.GuestCacheDir}/node-compile-cache", dsh["NODE_COMPILE_CACHE"]);
         Assert.StartsWith(RuntimeConstants.GuestCacheDir + "/", dsh["NODE_COMPILE_CACHE"], StringComparison.Ordinal);
@@ -167,12 +191,17 @@ public sealed partial class ProotCommandParityTests : IDisposable
         Directory.CreateDirectory(new RuntimeLayout(files, null, native).LayerDir("node"));
         Directory.CreateDirectory(new RuntimeLayout(files, null, native).LayerDir("dsh"));
         var argv = builder.GuestCommand("true");
-        foreach (var prefix in ProotCommandBuilder.ReadonlyPrefixCachePaths.Split(':'))
-        {
-            Assert.Contains(argv, a => a.StartsWith("--bind=", StringComparison.Ordinal) && a.EndsWith(":" + prefix, StringComparison.Ordinal));
-        }
+        foreach (var prefix in ProotCommandBuilder.ReadonlyPrefixCachePaths.Split
+                     (':'))
+            Assert.Contains
+                (
+                 argv,
+                 a => a.StartsWith("--bind=", StringComparison.Ordinal) && a.EndsWith
+                          (":" + prefix, StringComparison.Ordinal)
+                );
         Assert.DoesNotContain("/root/projects", ProotCommandBuilder.ReadonlyPrefixCachePaths, StringComparison.Ordinal);
-        Assert.DoesNotContain(RuntimeConstants.GuestCacheDir, ProotCommandBuilder.ReadonlyPrefixCachePaths, StringComparison.Ordinal);
+        Assert.DoesNotContain
+            (RuntimeConstants.GuestCacheDir, ProotCommandBuilder.ReadonlyPrefixCachePaths, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -181,7 +210,13 @@ public sealed partial class ProotCommandParityTests : IDisposable
         var layout = new RuntimeLayout(Path.Combine(_dir, "files"), null, Path.Combine(_dir, "nolibs"));
         var argv = new ProotCommandBuilder(layout).GuestCommand("true");
         Assert.Equal(Path.Combine(layout.LayerDir("android-side"), "bin", "proot"), argv[0]);
-        Assert.DoesNotContain(argv, a => a.EndsWith(":/usr/local", StringComparison.Ordinal) || a.EndsWith(":/opt/dshapp/runtime", StringComparison.Ordinal) || a.EndsWith(":/opt/browser", StringComparison.Ordinal));
+        Assert.DoesNotContain
+            (
+             argv,
+             a => a.EndsWith(":/usr/local", StringComparison.Ordinal) || a.EndsWith
+                      (":/opt/dshapp/runtime", StringComparison.Ordinal) || a.EndsWith
+                      (":/opt/browser", StringComparison.Ordinal)
+            );
     }
 
     [Fact]
@@ -189,7 +224,8 @@ public sealed partial class ProotCommandParityTests : IDisposable
     {
         // The android-side fallback lives under filesDir: executing it would violate W^X on Android 10+.
         var layout = new RuntimeLayout(Path.Combine(_dir, "files"), null, Path.Combine(_dir, "nolibs"));
-        var r = await new ProotGuestProcess(layout).RunShellAsync("true", new GuestExecutionOptions(), CancellationToken.None);
+        var r = await new ProotGuestProcess(layout).RunShellAsync
+                    ("true", new GuestExecutionOptions(), CancellationToken.None);
         Assert.False(r.Ok);
         Assert.Null(r.ExitCode);
         Assert.StartsWith("EXECUTABLE_NOT_ALLOWED", r.Error, StringComparison.Ordinal);
@@ -198,7 +234,8 @@ public sealed partial class ProotCommandParityTests : IDisposable
     [Fact]
     public void ParseEnvExports_FollowsLegacyRules()
     {
-        var parsed = ProotCommandBuilder.ParseEnvExports("# c\nexport A=\"1\"\r\nB='2'\n  export C = 3 \n=bad\nnoeq\nA=4\n").ToDictionary(p => p.Key, p => p.Value);
+        var parsed = ProotCommandBuilder.ParseEnvExports
+            ("# c\nexport A=\"1\"\r\nB='2'\n  export C = 3 \n=bad\nnoeq\nA=4\n").ToDictionary(p => p.Key, p => p.Value);
         Assert.Equal(new Dictionary<string, string> { ["A"] = "4", ["B"] = "2", ["C"] = "3" }, parsed);
     }
 
@@ -211,22 +248,26 @@ public sealed partial class ProotCommandParityTests : IDisposable
             ("arch", "uname -m"),
             ("debian", "cat /etc/debian_version"),
             ("node", "node --version"),
-            ("dsh", "node " + RuntimeConstants.GuestDshBin + " --version"),
+            ("dsh", "node " + RuntimeConstants.GuestDshBin + " --version")
         ];
         Assert.Equal(legacy, GuestDiagnostics.Commands.Select(c => (c.Key, c.Command)));
     }
 
     // ---------------------------------------------------------------- the process runner, with host commands
 
-    private static string[] Shell(string script) =>
-        OperatingSystem.IsWindows() ? ["cmd.exe", "/d", "/c", script] : ["/bin/sh", "-c", script];
-
-    private static readonly Dictionary<string, string> NoEnv = [];
+    private static string[] Shell(string script)
+    {
+        return OperatingSystem.IsWindows() ? ["cmd.exe", "/d", "/c", script] : ["/bin/sh", "-c", script];
+    }
 
     [Fact]
     public async Task Runner_ReportsRealExitCodeAndMergesStreams()
     {
-        var r = await ProotGuestProcess.RunProcessAsync(Shell("echo out& echo err 1>&2& exit 3"), NoEnv, new GuestExecutionOptions(), CancellationToken.None);
+        var r = await ProotGuestProcess.RunProcessAsync
+                    (
+                     Shell("echo out& echo err 1>&2& exit 3"), NoEnv, new GuestExecutionOptions(),
+                     CancellationToken.None
+                    );
         Assert.False(r.Ok);
         Assert.Equal(3, r.ExitCode);
         Assert.Contains("out", r.Output, StringComparison.Ordinal);
@@ -238,8 +279,11 @@ public sealed partial class ProotCommandParityTests : IDisposable
     public async Task Runner_PassesEnvironmentAndClosesStdin()
     {
         var script = OperatingSystem.IsWindows() ? "set /p X=& echo v=%DSHM_T%" : "read X; echo v=$DSHM_T";
-        var r = await ProotGuestProcess.RunProcessAsync(Shell(script), new Dictionary<string, string> { ["DSHM_T"] = "42" },
-            new GuestExecutionOptions(Timeout: TimeSpan.FromSeconds(20)), CancellationToken.None);
+        var r = await ProotGuestProcess.RunProcessAsync
+                    (
+                     Shell(script), new Dictionary<string, string> { ["DSHM_T"] = "42" },
+                     new GuestExecutionOptions(Timeout: TimeSpan.FromSeconds(20)), CancellationToken.None
+                    );
         Assert.True(r.Ok, r.Error);
         Assert.Contains("v=42", r.Output, StringComparison.Ordinal);
     }
@@ -249,7 +293,11 @@ public sealed partial class ProotCommandParityTests : IDisposable
     {
         var script = OperatingSystem.IsWindows() ? "ping -n 30 127.0.0.1 >nul" : "sleep 30";
         var sw = Stopwatch.StartNew();
-        var r = await ProotGuestProcess.RunProcessAsync(Shell(script), NoEnv, new GuestExecutionOptions(Timeout: TimeSpan.FromSeconds(1)), CancellationToken.None);
+        var r = await ProotGuestProcess.RunProcessAsync
+                    (
+                     Shell(script), NoEnv, new GuestExecutionOptions(Timeout: TimeSpan.FromSeconds(1)),
+                     CancellationToken.None
+                    );
         Assert.False(r.Ok);
         Assert.Equal(-1, r.ExitCode);
         Assert.StartsWith("GUEST_TIMEOUT", r.Error, StringComparison.Ordinal);
@@ -259,8 +307,11 @@ public sealed partial class ProotCommandParityTests : IDisposable
     [Fact]
     public async Task Runner_KeepsOnlyTheLastLines()
     {
-        var script = OperatingSystem.IsWindows() ? "for /l %i in (1,1,50) do @echo line%i" : "for i in $(seq 1 50); do echo line$i; done";
-        var r = await ProotGuestProcess.RunProcessAsync(Shell(script), NoEnv, new GuestExecutionOptions(MaxOutputLines: 5), CancellationToken.None);
+        var script = OperatingSystem.IsWindows()
+                         ? "for /l %i in (1,1,50) do @echo line%i"
+                         : "for i in $(seq 1 50); do echo line$i; done";
+        var r = await ProotGuestProcess.RunProcessAsync
+                    (Shell(script), NoEnv, new GuestExecutionOptions(MaxOutputLines: 5), CancellationToken.None);
         Assert.True(r.Ok, r.Error);
         var lines = r.Output.Split('\n');
         Assert.Equal(5, lines.Length);
@@ -270,7 +321,10 @@ public sealed partial class ProotCommandParityTests : IDisposable
     [Fact]
     public async Task Runner_MissingExecutable_IsSpawnFailed()
     {
-        var r = await ProotGuestProcess.RunProcessAsync([Path.Combine(_dir, "does-not-exist")], NoEnv, new GuestExecutionOptions(), CancellationToken.None);
+        var r = await ProotGuestProcess.RunProcessAsync
+                    (
+                     [Path.Combine(_dir, "does-not-exist")], NoEnv, new GuestExecutionOptions(), CancellationToken.None
+                    );
         Assert.False(r.Ok);
         Assert.StartsWith("GUEST_SPAWN_FAILED", r.Error, StringComparison.Ordinal);
     }

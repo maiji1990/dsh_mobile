@@ -1,10 +1,16 @@
+#region
+
 using DshMobile.Core.Terminal;
 using DshMobile.Core.Terminal.Highlighting;
 
+#endregion
+
 namespace DshMobile.Core.Tests.Terminal;
 
-/// <summary>ChromaTerm-style output rules (ADR-0046): only unstyled cells are painted, patterns never backtrack, and a
-/// wide character never shifts the painted run.</summary>
+/// <summary>
+///     ChromaTerm-style output rules (ADR-0046): only unstyled cells are painted, patterns never backtrack, and a
+///     wide character never shifts the painted run.
+/// </summary>
 public sealed class ChromaOutputHighlighterTests
 {
     [Fact]

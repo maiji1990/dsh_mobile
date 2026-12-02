@@ -1,32 +1,25 @@
+#region
+
 using DshMobile.Core.Diagnostics;
+using DshMobile.Runtime;
 using DshMobile.Runtime.Hosting;
+
+#endregion
 
 namespace DshMobile.Application.Tests;
 
 /// <summary>
-/// An <see cref="IDshHost"/> that records its calls into a shared list and follows the real host's ownership rule:
-/// alive between start and stop, after the health loop gave up (sandbox kept), or after a stop that left orphans.
+///     An <see cref="IDshHost" /> that records its calls into a shared list and follows the real host's ownership rule:
+///     alive between start and stop, after the health loop gave up (sandbox kept), or after a stop that left orphans.
 /// </summary>
 internal sealed class FakeDshHost(List<string> calls) : IDshHost
 {
     private bool _kept;
     private bool _orphans;
 
-    public DshHostState State { get; private set; }
-
-    public bool? UiToolsAtStart { get; private set; }
-
-    public bool? TrimmedWebAtStart { get; private set; }
-
     public Func<bool>? UseTrimmedWeb { get; set; }
 
-    public bool IsTrimmedWebActive => TrimmedWebAtStart ?? (UseTrimmedWeb?.Invoke() ?? true);
-
-    public int Port { get; set; } = DshMobile.Runtime.RuntimeConstants.DshPort;
-
     public string? LaunchToken { get; set; }
-
-    public bool OwnsProcesses => State is DshHostState.Starting or DshHostState.Ready or DshHostState.Stopping || _kept || _orphans;
 
     public Func<DshHostResult>? OnStart { get; set; }
 
@@ -34,14 +27,26 @@ internal sealed class FakeDshHost(List<string> calls) : IDshHost
 
     public Func<DshHealthProbeResult>? OnProbe { get; set; }
 
+    public DshHostState State { get; private set; }
+
+    public bool? UiToolsAtStart { get; private set; }
+
+    public bool? TrimmedWebAtStart { get; private set; }
+
+    public bool IsTrimmedWebActive => TrimmedWebAtStart ?? UseTrimmedWeb?.Invoke() ?? true;
+
+    public int Port { get; set; } = RuntimeConstants.DshPort;
+
+    public bool OwnsProcesses => State is DshHostState.Starting or DshHostState.Ready or DshHostState.Stopping ||
+                                 _kept || _orphans;
+
     public event EventHandler? StateChanged;
 
     public Uri? TryBuildBrowserLaunchUri()
     {
-        if (State != DshHostState.Ready || IsTrimmedWebActive || Port is <= 0 or > 65535 || string.IsNullOrWhiteSpace(LaunchToken))
-        {
+        if (State != DshHostState.Ready || IsTrimmedWebActive || Port is <= 0 or > 65535 || string.IsNullOrWhiteSpace
+                (LaunchToken))
             return null;
-        }
         return new Uri($"http://127.0.0.1:{Port}/?token={Uri.EscapeDataString(LaunchToken)}");
     }
 
@@ -50,7 +55,7 @@ internal sealed class FakeDshHost(List<string> calls) : IDshHost
         calls.Add("host.start");
         var r = OnStart?.Invoke() ?? new DshHostResult(true, "OK", null);
         UiToolsAtStart = r.Ok ? true : null;
-        TrimmedWebAtStart = r.Ok ? (UseTrimmedWeb?.Invoke() ?? true) : null;
+        TrimmedWebAtStart = r.Ok ? UseTrimmedWeb?.Invoke() ?? true : null;
         Set(r.Ok ? DshHostState.Ready : DshHostState.Failed);
         return Task.FromResult(r);
     }
@@ -76,11 +81,20 @@ internal sealed class FakeDshHost(List<string> calls) : IDshHost
             UiToolsAtStart = null;
             Set(DshHostState.Stopped);
         }
+
         return Task.FromResult(r);
     }
 
+    public ValueTask DisposeAsync()
+    {
+        return ValueTask.CompletedTask;
+    }
+
     /// <summary>模拟健康探针收口时仍有残余进程未退出。</summary>
-    public void KeepOrphansAfterProbe() => _orphans = true;
+    public void KeepOrphansAfterProbe()
+    {
+        _orphans = true;
+    }
 
     /// <summary>What the health loop does when it gives up: DSH stopped, sandbox kept.</summary>
     public void GiveUp()
@@ -94,8 +108,6 @@ internal sealed class FakeDshHost(List<string> calls) : IDshHost
         State = s;
         StateChanged?.Invoke(this, EventArgs.Empty);
     }
-
-    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 }
 
 internal static class TestRuntime
@@ -108,17 +120,17 @@ internal static class TestRuntime
         File.WriteAllText(Path.Combine(rc, "base", ".dshmobile", "layer-base.sha256"), sha);
         Directory.CreateDirectory(Path.Combine(rc, "android-side", "bin"));
         File.WriteAllText(Path.Combine(rc, "android-side", "bin", "proot"), "elf");
-        File.WriteAllText(Path.Combine(rc, "runtime-profile.json"),
-            $$"""{"bundle":{"version":"{{version}}"},"layers":[{"name":"base","sha256":"{{sha}}"}],"assembly":["base"]}""");
+        File.WriteAllText
+            (
+             Path.Combine(rc, "runtime-profile.json"),
+             $$"""{"bundle":{"version":"{{version}}"},"layers":[{"name":"base","sha256":"{{sha}}"}],"assembly":["base"]}"""
+            );
     }
 
     public static string RepoPath(params string[] parts)
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "global.json")))
-        {
-            dir = dir.Parent;
-        }
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "global.json"))) dir = dir.Parent;
         return Path.Combine([dir!.FullName, .. parts]);
     }
 }

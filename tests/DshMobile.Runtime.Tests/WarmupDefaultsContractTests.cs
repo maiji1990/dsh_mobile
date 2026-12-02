@@ -1,10 +1,14 @@
+#region
+
 using System.Xml.Linq;
+
+#endregion
 
 namespace DshMobile.Runtime.Tests;
 
 /// <summary>
-/// 5A：后台预热默认开启的源码契约。Android 偏好与资源无法在纯托管测试里实例化，这里直接钉住源码，
-/// 防止默认值被改回 false 或文案仍写着“默认关闭”。
+///     5A：后台预热默认开启的源码契约。Android 偏好与资源无法在纯托管测试里实例化，这里直接钉住源码，
+///     防止默认值被改回 false 或文案仍写着“默认关闭”。
 /// </summary>
 public sealed class WarmupDefaultsContractTests
 {
@@ -18,8 +22,8 @@ public sealed class WarmupDefaultsContractTests
     {
         var doc = XDocument.Load(Path.Combine(AndroidDir, "Resources", "values", "strings.xml"));
         return doc.Descendants("string")
-            .Single(e => (string?)e.Attribute("name") == name)
-            .Value;
+                  .Single(e => (string?)e.Attribute("name") == name)
+                  .Value;
     }
 
     [Fact]

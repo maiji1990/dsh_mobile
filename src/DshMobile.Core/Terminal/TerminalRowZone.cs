@@ -1,13 +1,14 @@
 namespace DshMobile.Core.Terminal;
 
 /// <summary>
-/// Semantic zone of one terminal row, driven by the OSC 133 shell-integration markers
-/// (<c>133;A</c> prompt, <c>133;B</c> input, <c>133;C</c> output, <c>133;D</c> command finished).
+///     Semantic zone of one terminal row, driven by the OSC 133 shell-integration markers
+///     (<c>133;A</c> prompt, <c>133;B</c> input, <c>133;C</c> output, <c>133;D</c> command finished).
 /// </summary>
 /// <remarks>
-/// The zone is read-only metadata for the highlighting overlay: it never changes what a row contains, so reflow,
-/// selection and copying keep working on the raw cells. <see cref="Unknown"/> is also the fallback when the guest shell
-/// does not emit OSC 133 at all (remote SSH, an unmanaged rc), in which case only output rules may run.
+///     The zone is read-only metadata for the highlighting overlay: it never changes what a row contains, so reflow,
+///     selection and copying keep working on the raw cells. <see cref="Unknown" /> is also the fallback when the guest
+///     shell
+///     does not emit OSC 133 at all (remote SSH, an unmanaged rc), in which case only output rules may run.
 /// </remarks>
 public enum TerminalRowZone : byte
 {
@@ -21,5 +22,5 @@ public enum TerminalRowZone : byte
     Input = 2,
 
     /// <summary>Command output (OSC 133;C until OSC 133;D).</summary>
-    Output = 3,
+    Output = 3
 }

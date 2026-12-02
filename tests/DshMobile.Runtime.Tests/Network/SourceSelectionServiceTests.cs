@@ -1,6 +1,10 @@
+#region
+
 using DshMobile.Core.Network;
 using DshMobile.Runtime.Network;
 using Microsoft.Extensions.Time.Testing;
+
+#endregion
 
 namespace DshMobile.Runtime.Tests.Network;
 
@@ -9,22 +13,34 @@ public sealed class SourceSelectionServiceTests : IDisposable
     private readonly TempFiles _files = new();
     private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 11, 29, 12, 0, 0, TimeSpan.Zero));
 
-    public void Dispose() => _files.Dispose();
-
     private SourceConfigStore Store => new(_files.Layout);
 
-    private static SourceEndpoint Endpoint(string id, bool official = false) =>
-        new(id, id, SourceKind.Npm, "https://" + id + ".example.com/", SourceRouteMode.Direct, IsOfficial: official);
-
-    private SourceSelectionService Service(ISourceProber prober, Func<TimeSpan, CancellationToken, Task>? delay = null, TimeSpan? ttl = null)
+    public void Dispose()
     {
-        Store.Write(new NetworkMirrorConfig(
-            AutoProbe: true,
-            Npm: [Endpoint("mirror"), Endpoint("official", official: true)],
-            GitHub: [Endpoint("github")]));
-        return new SourceSelectionService(prober, Store, _time, log: null, delay: delay)
+        _files.Dispose();
+    }
+
+    private static SourceEndpoint Endpoint(string id, bool official = false)
+    {
+        return new SourceEndpoint
+            (id, id, SourceKind.Npm, "https://" + id + ".example.com/", SourceRouteMode.Direct, official);
+    }
+
+    private SourceSelectionService Service
+        (ISourceProber prober, Func<TimeSpan, CancellationToken, Task>? delay = null, TimeSpan? ttl = null)
+    {
+        Store.Write
+            (
+             new NetworkMirrorConfig
+                 (
+                  true,
+                  [Endpoint("mirror"), Endpoint("official", true)],
+                  [Endpoint("github")]
+                 )
+            );
+        return new SourceSelectionService(prober, Store, _time, null, delay)
         {
-            Ttl = ttl ?? SourceSelectionService.DefaultTtl,
+            Ttl = ttl ?? SourceSelectionService.DefaultTtl
         };
     }
 
@@ -34,8 +50,8 @@ public sealed class SourceSelectionServiceTests : IDisposable
         var prober = new FakeProber().Returns("mirror", 40).Returns("official", 60);
         using var service = Service(prober);
 
-        var first = service.EnsureProbedAsync(SourceKind.Npm, force: true);
-        var second = service.EnsureProbedAsync(SourceKind.Npm, force: true);
+        var first = service.EnsureProbedAsync(SourceKind.Npm, true);
+        var second = service.EnsureProbedAsync(SourceKind.Npm, true);
 
         Assert.Same(first, second);
         await first;
@@ -48,17 +64,17 @@ public sealed class SourceSelectionServiceTests : IDisposable
         var prober = new FakeProber();
         using var service = Service(prober);
 
-        await service.EnsureProbedAsync(SourceKind.Npm, force: true);
+        await service.EnsureProbedAsync(SourceKind.Npm, true);
         Assert.Equal(2, prober.Calls.Count);
 
-        await service.EnsureProbedAsync(SourceKind.Npm, force: false);
+        await service.EnsureProbedAsync(SourceKind.Npm, false);
         Assert.Equal(2, prober.Calls.Count);
 
         _time.Advance(TimeSpan.FromMinutes(6));
-        await service.EnsureProbedAsync(SourceKind.Npm, force: false);
+        await service.EnsureProbedAsync(SourceKind.Npm, false);
         Assert.Equal(4, prober.Calls.Count);
 
-        await service.EnsureProbedAsync(SourceKind.Npm, force: true);
+        await service.EnsureProbedAsync(SourceKind.Npm, true);
         Assert.Equal(6, prober.Calls.Count);
     }
 
@@ -68,7 +84,7 @@ public sealed class SourceSelectionServiceTests : IDisposable
         var prober = new FakeProber().Returns("mirror", 100).Returns("official", 120);
         using var service = Service(prober);
 
-        var set = await service.EnsureProbedAsync(SourceKind.Npm, force: true);
+        var set = await service.EnsureProbedAsync(SourceKind.Npm, true);
 
         Assert.Equal("official", set.Best!.Id);
         Assert.Equal(2, set.ReachableCount);
@@ -81,7 +97,7 @@ public sealed class SourceSelectionServiceTests : IDisposable
         var prober = new FakeProber();
         using var service = Service(prober);
 
-        await service.EnsureProbedAsync(SourceKind.Npm, force: true);
+        await service.EnsureProbedAsync(SourceKind.Npm, true);
         Assert.NotNull(service.Current(SourceKind.Npm));
         Assert.Equal(2, prober.Calls.Count);
 
@@ -89,17 +105,17 @@ public sealed class SourceSelectionServiceTests : IDisposable
         service.Invalidate(SourceKind.Npm);
 
         Assert.Null(service.Current(SourceKind.Npm));
-        await service.EnsureProbedAsync(SourceKind.Npm, force: false);
+        await service.EnsureProbedAsync(SourceKind.Npm, false);
         Assert.Equal(4, prober.Calls.Count);
     }
 
     [Fact]
     public async Task EnsureProbed_KeepsUnreachableSourcesAtTheEndOfTheChain()
     {
-        var prober = new FakeProber().Returns("mirror", 100, reachable: false).Returns("official", 120, reachable: false);
+        var prober = new FakeProber().Returns("mirror", 100, false).Returns("official", 120, false);
         using var service = Service(prober);
 
-        var set = await service.EnsureProbedAsync(SourceKind.Npm, force: true);
+        var set = await service.EnsureProbedAsync(SourceKind.Npm, true);
 
         Assert.Equal(2, set.Ranked.Count);
         Assert.Equal(0, set.ReachableCount);
@@ -131,7 +147,7 @@ public sealed class SourceSelectionServiceTests : IDisposable
         var prober = new FakeProber();
         prober.Gate("mirror");
         prober.Gate("official");
-        using var service = Service(prober, delay: static (_, _) => Task.CompletedTask);
+        using var service = Service(prober, static (_, _) => Task.CompletedTask);
 
         var set = await service.GetRankedSourcesAsync(SourceKind.Npm, TimeSpan.FromSeconds(1500));
 
@@ -144,7 +160,7 @@ public sealed class SourceSelectionServiceTests : IDisposable
     {
         var prober = new FakeProber();
         using var service = Service(prober);
-        await service.EnsureProbedAsync(SourceKind.Npm, force: true);
+        await service.EnsureProbedAsync(SourceKind.Npm, true);
         var calls = prober.Calls.Count;
 
         var set = await service.GetRankedSourcesAsync(SourceKind.Npm, TimeSpan.Zero);
@@ -160,7 +176,7 @@ public sealed class SourceSelectionServiceTests : IDisposable
         using var service = Service(prober);
         service.MarkBad("official", "sha256 mismatch");
 
-        var set = await service.EnsureProbedAsync(SourceKind.Npm, force: true);
+        var set = await service.EnsureProbedAsync(SourceKind.Npm, true);
 
         Assert.DoesNotContain(set.Ranked, r => r.Endpoint.Id == "official");
         Assert.DoesNotContain("official", prober.Calls);
@@ -171,15 +187,20 @@ public sealed class SourceSelectionServiceTests : IDisposable
     public async Task AutoProbeDisabled_DoesNotProbe_AndPinsTheChosenSource()
     {
         var prober = new FakeProber();
-        Store.Write(new NetworkMirrorConfig(
-            AutoProbe: false,
-            Npm: [Endpoint("mirror"), Endpoint("official", official: true)],
-            GitHub: [Endpoint("github")],
-            PinnedNpm: "mirror"));
-        using var service = new SourceSelectionService(prober, Store, _time, log: null, delay: null);
+        Store.Write
+            (
+             new NetworkMirrorConfig
+                 (
+                  false,
+                  [Endpoint("mirror"), Endpoint("official", true)],
+                  [Endpoint("github")],
+                  PinnedNpm: "mirror"
+                 )
+            );
+        using var service = new SourceSelectionService(prober, Store, _time, null, null);
 
         // Automatic paths never probe in manual mode; an explicit "probe now" (force) does, and the chain stays pinned.
-        var set = await service.EnsureProbedAsync(SourceKind.Npm, force: false);
+        var set = await service.EnsureProbedAsync(SourceKind.Npm, false);
 
         Assert.Empty(prober.Calls);
         Assert.Equal("mirror", set.Ranked[0].Endpoint.Id);
@@ -192,7 +213,7 @@ public sealed class SourceSelectionServiceTests : IDisposable
         var prober = new FakeProber().Returns("mirror", 37).Returns("official", 90);
         using var service = Service(prober);
 
-        await service.EnsureProbedAsync(SourceKind.Npm, force: true);
+        await service.EnsureProbedAsync(SourceKind.Npm, true);
 
         var config = Store.Read().Config;
         Assert.NotNull(config.LastProbeUtc);
@@ -206,8 +227,8 @@ public sealed class SourceSelectionServiceTests : IDisposable
         var prober = new FakeProber().Returns("mirror", 21).Returns("official", 80).Returns("github", 33);
         using var service = Service(prober);
 
-        await service.EnsureProbedAsync(SourceKind.Npm, force: true);
-        await service.EnsureProbedAsync(SourceKind.GitHub, force: true);
+        await service.EnsureProbedAsync(SourceKind.Npm, true);
+        await service.EnsureProbedAsync(SourceKind.GitHub, true);
 
         var config = Store.Read().Config;
         Assert.Equal(21, config.Npm.Single(s => s.Id == "mirror").LastKnownLatencyMs);
@@ -224,7 +245,7 @@ public sealed class SourceSelectionServiceTests : IDisposable
         var events = 0;
         service.Changed += (_, _) => Interlocked.Increment(ref events);
 
-        await service.EnsureProbedAsync(SourceKind.Npm, force: true);
+        await service.EnsureProbedAsync(SourceKind.Npm, true);
 
         Assert.True(events >= 3, "expected at least one event per source plus the final publish, got " + events);
     }
@@ -234,13 +255,18 @@ public sealed class SourceSelectionServiceTests : IDisposable
     {
         var lines = new List<string>();
         var prober = new FakeProber().Returns("mirror", 11).Returns("official", 90);
-        Store.Write(new NetworkMirrorConfig(
-            AutoProbe: true,
-            Npm: [Endpoint("mirror"), Endpoint("official", official: true)],
-            GitHub: [Endpoint("github")]));
-        using var service = new SourceSelectionService(prober, Store, _time, lines.Add, delay: null);
+        Store.Write
+            (
+             new NetworkMirrorConfig
+                 (
+                  true,
+                  [Endpoint("mirror"), Endpoint("official", true)],
+                  [Endpoint("github")]
+                 )
+            );
+        using var service = new SourceSelectionService(prober, Store, _time, lines.Add, null);
 
-        await service.EnsureProbedAsync(SourceKind.Npm, force: true);
+        await service.EnsureProbedAsync(SourceKind.Npm, true);
 
         var line = Assert.Single(lines);
         Assert.StartsWith("source-probe trigger=manual kind=npm winner=mirror", line);
@@ -253,12 +279,10 @@ public sealed class SourceSelectionServiceTests : IDisposable
         var deadline = DateTime.UtcNow + timeout;
         while (DateTime.UtcNow < deadline)
         {
-            if (condition())
-            {
-                return;
-            }
+            if (condition()) return;
             await Task.Delay(10);
         }
+
         Assert.True(false, "condition not reached in " + timeout);
     }
 }

@@ -1,3 +1,6 @@
+#region
+
+using _Microsoft.Android.Resource.Designer;
 using Android.Views;
 using AndroidX.RecyclerView.Widget;
 using DshMobile.Agent.Presentation;
@@ -13,64 +16,63 @@ using Google.Android.Material.Snackbar;
 using Google.Android.Material.TextField;
 using Fragment = AndroidX.Fragment.App.Fragment;
 
+#endregion
+
 namespace DshMobile.App.Credentials;
 
 /// <summary>
-/// 原生 Provider 与 API Key 凭据配置 Fragment：
-/// 全 XML 视图渲染，通过 <see cref="CredentialsViewModel"/> 写入 DSH，绝不回显或持久化明文密钥；
-/// 刷新与新增自定义引用均固定在顶栏，无悬浮按钮遮挡列表底部。
+///     原生 Provider 与 API Key 凭据配置 Fragment：
+///     全 XML 视图渲染，通过 <see cref="CredentialsViewModel" /> 写入 DSH，绝不回显或持久化明文密钥；
+///     刷新与新增自定义引用均固定在顶栏，无悬浮按钮遮挡列表底部。
 /// </summary>
 public sealed class CredentialsFragment : Fragment
 {
-    private BridgeHost _bridge = null!;
-    private CredentialsViewModel _vm = null!;
     private CredentialsAdapter _adapter = null!;
-    private MaterialToolbar _toolbar = null!;
     private IMenuItem? _addMenuItem;
-    private LinearProgressIndicator _progress = null!;
+    private BridgeHost _bridge = null!;
     private View _hostBanner = null!;
-    private MaterialButton _startDshBtn = null!;
-    private int _renderPosted;
     private string? _lastToastStatusKey;
+    private LinearProgressIndicator _progress = null!;
+    private int _renderPosted;
+    private MaterialButton _startDshBtn = null!;
+    private MaterialToolbar _toolbar = null!;
+    private CredentialsViewModel _vm = null!;
 
     public override View OnCreateView(LayoutInflater inflater, ViewGroup? container, Bundle? savedInstanceState)
     {
-        var view = inflater.Inflate(Resource.Layout.fragment_credentials, container, false)!;
+        var view = inflater.Inflate(ResourceConstant.Layout.fragment_credentials, container, false)!;
         _bridge = DshMobileApplication.Current.Bridge;
         _vm = _bridge.Agent.Credentials;
 
-        _toolbar = view.FindViewById<MaterialToolbar>(Resource.Id.credentials_toolbar)!;
-        _addMenuItem = _toolbar.Menu?.FindItem(Resource.Id.credentials_menu_add);
+        _toolbar = view.FindViewById<MaterialToolbar>(ResourceConstant.Id.credentials_toolbar)!;
+        _addMenuItem = _toolbar.Menu?.FindItem(ResourceConstant.Id.credentials_menu_add);
         _addMenuItem?.SetVisible(false);
         _toolbar.NavigationClick += (_, _) => Activity?.Finish();
         _toolbar.MenuItemClick += (_, e) =>
         {
             var id = e.Item?.ItemId ?? 0;
-            if (id == Resource.Id.credentials_menu_add)
-            {
-                ShowCredentialInputDialog(fixedEntry: null);
-            }
-            else if (id == Resource.Id.credentials_menu_refresh)
-            {
-                _ = RefreshWhenReadyAsync();
-            }
+            if (id == ResourceConstant.Id.credentials_menu_add)
+                ShowCredentialInputDialog(null);
+            else if (id == ResourceConstant.Id.credentials_menu_refresh) _ = RefreshWhenReadyAsync();
         };
 
-        _progress = view.FindViewById<LinearProgressIndicator>(Resource.Id.credentials_progress)!;
-        _hostBanner = view.FindViewById(Resource.Id.credentials_host_banner)!;
-        _startDshBtn = view.FindViewById<MaterialButton>(Resource.Id.credentials_start_dsh_btn)!;
+        _progress = view.FindViewById<LinearProgressIndicator>(ResourceConstant.Id.credentials_progress)!;
+        _hostBanner = view.FindViewById(ResourceConstant.Id.credentials_host_banner)!;
+        _startDshBtn = view.FindViewById<MaterialButton>(ResourceConstant.Id.credentials_start_dsh_btn)!;
 
         _startDshBtn.Click += (_, _) => _ = _bridge.RunStartAsync();
 
-        var list = view.FindViewById<RecyclerView>(Resource.Id.credentials_list)!;
+        var list = view.FindViewById<RecyclerView>(ResourceConstant.Id.credentials_list)!;
         list.SetLayoutManager(new LinearLayoutManager(RequireContext()));
-        _adapter = new CredentialsAdapter(
-            entry => ShowCredentialInputDialog(entry),
-            entry => ConfirmClearCredential(entry));
+        _adapter = new CredentialsAdapter
+            (
+             entry => ShowCredentialInputDialog(entry),
+             entry => ConfirmClearCredential(entry)
+            );
         list.SetAdapter(_adapter);
 
         Edges.ClampMaxWidth(list);
-        Edges.ClampMaxWidthByMargin(view.FindViewById(Resource.Id.credentials_intro_card));
+        Edges.ClampMaxWidthByMargin(view.FindViewById(ResourceConstant.Id.credentials_intro_card));
 
         return view;
     }
@@ -91,32 +93,30 @@ public sealed class CredentialsFragment : Fragment
         base.OnStop();
     }
 
-    private void OnStateChanged(CredentialsUiState _) => ScheduleRender();
+    private void OnStateChanged(CredentialsUiState _)
+    {
+        ScheduleRender();
+    }
 
     private void OnBridgeChanged(object? sender, EventArgs e)
     {
         if (_bridge.Runtime.Host?.State == DshHostState.Ready &&
             _vm.State.Entries.Count == 0 &&
             !_vm.State.IsLoading)
-        {
             _ = RefreshWhenReadyAsync();
-        }
         ScheduleRender();
     }
 
     private void ScheduleRender()
     {
         if (Interlocked.Exchange(ref _renderPosted, 1) == 0)
-        {
-            Activity?.RunOnUiThread(() =>
-            {
-                Volatile.Write(ref _renderPosted, 0);
-                if (View is not null)
-                {
-                    Render(_vm.State);
-                }
-            });
-        }
+            Activity?.RunOnUiThread
+                (() =>
+                 {
+                     Volatile.Write(ref _renderPosted, 0);
+                     if (View is not null) Render(_vm.State);
+                 }
+                );
     }
 
     private void Render(CredentialsUiState state)
@@ -125,7 +125,8 @@ public sealed class CredentialsFragment : Fragment
         _progress.Visibility = state.IsLoading || state.IsSaving ? ViewStates.Visible : ViewStates.Gone;
         _hostBanner.Visibility = hostReady ? ViewStates.Gone : ViewStates.Visible;
         _startDshBtn.Enabled = !_bridge.IsBusy;
-        _toolbar.Menu?.FindItem(Resource.Id.credentials_menu_refresh)?.SetEnabled(hostReady && !state.IsLoading && !state.IsSaving);
+        _toolbar.Menu?.FindItem(ResourceConstant.Id.credentials_menu_refresh)?.SetEnabled
+            (hostReady && !state.IsLoading && !state.IsSaving);
         _addMenuItem?.SetVisible(hostReady);
         _addMenuItem?.SetEnabled(hostReady && !state.IsSaving);
         _adapter.Submit(state.Entries);
@@ -134,14 +135,19 @@ public sealed class CredentialsFragment : Fragment
         {
             if (!string.IsNullOrWhiteSpace(state.FailureCode))
             {
-                Snackbar.Make(root, Rows.Fmt(RequireContext(), Resource.String.chat_error_banner, state.FailureCode), Snackbar.LengthShort).Show();
+                Snackbar.Make
+                    (
+                     root, Rows.Fmt(RequireContext(), ResourceConstant.String.chat_error_banner, state.FailureCode),
+                     Snackbar.LengthShort
+                    ).Show();
             }
-            else if (state.StatusKey is not null && !string.Equals(state.StatusKey, _lastToastStatusKey, StringComparison.Ordinal))
+            else if (state.StatusKey is not null && !string.Equals
+                         (state.StatusKey, _lastToastStatusKey, StringComparison.Ordinal))
             {
                 _lastToastStatusKey = state.StatusKey;
                 var msgRes = state.StatusKey == "credentials.status.cleared"
-                    ? Resource.String.credentials_status_cleared
-                    : Resource.String.credentials_status_saved;
+                                 ? ResourceConstant.String.credentials_status_cleared
+                                 : ResourceConstant.String.credentials_status_saved;
                 Snackbar.Make(root, msgRes, Snackbar.LengthShort).Show();
                 _ = _bridge.Agent.Chat.RefreshCredentialReadinessAsync();
             }
@@ -154,10 +160,7 @@ public sealed class CredentialsFragment : Fragment
 
     private async Task RefreshWhenReadyAsync()
     {
-        if (_bridge.Runtime.Host?.State != DshHostState.Ready)
-        {
-            return;
-        }
+        if (_bridge.Runtime.Host?.State != DshHostState.Ready) return;
         try
         {
             await _vm.RefreshAsync().ConfigureAwait(false);
@@ -170,10 +173,10 @@ public sealed class CredentialsFragment : Fragment
     private void ShowCredentialInputDialog(CredentialEntryView? fixedEntry)
     {
         var ctx = RequireContext();
-        var content = LayoutInflater.From(ctx)!.Inflate(Resource.Layout.dialog_credential_input, null)!;
-        var refLayout = content.FindViewById<TextInputLayout>(Resource.Id.cred_dialog_ref_layout)!;
-        var refInput = content.FindViewById<TextInputEditText>(Resource.Id.cred_dialog_ref_input)!;
-        var secretInput = content.FindViewById<TextInputEditText>(Resource.Id.cred_dialog_secret_input)!;
+        var content = LayoutInflater.From(ctx)!.Inflate(ResourceConstant.Layout.dialog_credential_input, null)!;
+        var refLayout = content.FindViewById<TextInputLayout>(ResourceConstant.Id.cred_dialog_ref_layout)!;
+        var refInput = content.FindViewById<TextInputEditText>(ResourceConstant.Id.cred_dialog_ref_input)!;
+        var secretInput = content.FindViewById<TextInputEditText>(ResourceConstant.Id.cred_dialog_secret_input)!;
 
         if (fixedEntry is not null)
         {
@@ -182,46 +185,44 @@ public sealed class CredentialsFragment : Fragment
             refLayout.Enabled = false;
         }
 
-        var title = fixedEntry?.DisplayName ?? GetString(Resource.String.credentials_add_custom);
+        var title = fixedEntry?.DisplayName ?? GetString(ResourceConstant.String.credentials_add_custom);
         new MaterialAlertDialogBuilder(ctx)
-            .SetTitle(title)!
-            .SetView(content)!
-            .SetNegativeButton(Android.Resource.String.Cancel, (_, _) =>
-            {
-                secretInput.Text = string.Empty;
-            })!
-            .SetPositiveButton(Resource.String.credentials_dialog_save, (_, _) =>
-            {
-                var targetRef = fixedEntry?.Ref ?? refInput.Text?.Trim() ?? string.Empty;
-                var inputSecret = secretInput.Text ?? string.Empty;
-                secretInput.Text = string.Empty;
-                if (!RemoteDshGatewayClient.IsValidCredentialRef(targetRef))
-                {
-                    if (View is { } root)
-                    {
-                        Snackbar.Make(root, Resource.String.credentials_invalid_ref, Snackbar.LengthShort).Show();
-                    }
-                    return;
-                }
-                if (!string.IsNullOrWhiteSpace(inputSecret))
-                {
-                    _ = _vm.SaveCredentialAsync(targetRef, inputSecret);
-                }
-            })!
-            .Show();
+           .SetTitle(title)!
+           .SetView(content)!
+           .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { secretInput.Text = string.Empty; })!
+           .SetPositiveButton
+                (
+                 ResourceConstant.String.credentials_dialog_save, (_, _) =>
+                 {
+                     var targetRef = fixedEntry?.Ref ?? refInput.Text?.Trim() ?? string.Empty;
+                     var inputSecret = secretInput.Text ?? string.Empty;
+                     secretInput.Text = string.Empty;
+                     if (!RemoteDshGatewayClient.IsValidCredentialRef(targetRef))
+                     {
+                         if (View is { } root)
+                             Snackbar.Make
+                                 (root, ResourceConstant.String.credentials_invalid_ref, Snackbar.LengthShort).Show();
+                         return;
+                     }
+
+                     if (!string.IsNullOrWhiteSpace(inputSecret)) _ = _vm.SaveCredentialAsync(targetRef, inputSecret);
+                 }
+                )!
+           .Show();
     }
 
     private void ConfirmClearCredential(CredentialEntryView entry)
     {
         var ctx = RequireContext();
         new MaterialAlertDialogBuilder(ctx)
-            .SetTitle(Resource.String.credentials_dialog_clear_title)!
-            .SetMessage(Resource.String.credentials_dialog_clear_msg)!
-            .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })!
-            .SetPositiveButton(Resource.String.credentials_action_clear, (_, _) =>
-            {
-                _ = _vm.ClearCredentialAsync(entry.Ref);
-            })!
-            .Show();
+           .SetTitle(ResourceConstant.String.credentials_dialog_clear_title)!
+           .SetMessage(ResourceConstant.String.credentials_dialog_clear_msg)!
+           .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })!
+           .SetPositiveButton
+                (
+                 ResourceConstant.String.credentials_action_clear,
+                 (_, _) => { _ = _vm.ClearCredentialAsync(entry.Ref); }
+                )!
+           .Show();
     }
 }

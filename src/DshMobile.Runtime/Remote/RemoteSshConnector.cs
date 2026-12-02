@@ -1,26 +1,33 @@
-// C# SSH connection for the remote host slice (PR-09 second segment, ADR-0012) on SSH.NET 2026.0.0 (MIT). Replaces the
-// JSch session of this repo's native/native-bridge/.../RemoteHosts.kt connect / runProbe / exec; the outcome rules are
-// the ported RemoteConnectRules. Registered in docs/UPSTREAMS.md.
+#region
 
-using System.Net.Sockets;
 using DshMobile.Core.Contracts;
 using Renci.SshNet;
 using Renci.SshNet.Common;
 using Renci.SshNet.Security;
+using System.Net.Sockets;
+
+#endregion
 
 namespace DshMobile.Runtime.Remote;
 
 /// <summary>
-/// SSH user-auth with the phone's Keystore key: <c>ecdsa-sha2-nistp256</c>, public blob from <see cref="SshWire"/>, every
-/// signature made inside Keystore (DER) and converted to the SSH signature blob SSH.NET puts in the auth request.
+///     SSH user-auth with the phone's Keystore key: <c>ecdsa-sha2-nistp256</c>, public blob from <see cref="SshWire" />,
+///     every
+///     signature made inside Keystore (DER) and converted to the SSH signature blob SSH.NET puts in the auth request.
 /// </summary>
 internal sealed class KeystoreHostAlgorithm(ISshKeySource keys, byte[] publicBlob) : HostAlgorithm(SshWire.Algorithm)
 {
     public override byte[] Data => publicBlob;
 
-    public override byte[] Sign(byte[] data) => SshWire.DerToSshSignature(keys.SignDer(data));
+    public override byte[] Sign(byte[] data)
+    {
+        return SshWire.DerToSshSignature(keys.SignDer(data));
+    }
 
-    public override bool VerifySignature(byte[] data, byte[] signature) => SshWire.Verify(publicBlob, data, signature);
+    public override bool VerifySignature(byte[] data, byte[] signature)
+    {
+        return SshWire.Verify(publicBlob, data, signature);
+    }
 }
 
 internal sealed class KeystoreKeySource(HostAlgorithm algorithm) : IPrivateKeySource
@@ -28,15 +35,20 @@ internal sealed class KeystoreKeySource(HostAlgorithm algorithm) : IPrivateKeySo
     public IReadOnlyCollection<HostAlgorithm> HostKeyAlgorithms { get; } = [algorithm];
 }
 
-/// <summary>One probe command as C# ran it. <see cref="TimedOut"/> has no legacy counterpart (legacy keeps partial output).</summary>
+/// <summary>
+///     One probe command as C# ran it. <see cref="TimedOut" /> has no legacy counterpart (legacy keeps partial
+///     output).
+/// </summary>
 public sealed record ProbeRun(int? ExitStatus, string Output, bool TimedOut);
 
 /// <summary>
-/// Result of one C# connect attempt. <see cref="Session"/> is non-null only for CONNECTED (code OK or DSH_MISSING); the
-/// caller owns it. <see cref="Fingerprint"/> / <see cref="KeyType"/> follow the legacy status: fingerprint for
-/// HOST_KEY_UNKNOWN / HOST_KEY_CHANGED, key type for HOST_KEY_UNKNOWN only.
+///     Result of one C# connect attempt. <see cref="Session" /> is non-null only for CONNECTED (code OK or DSH_MISSING);
+///     the
+///     caller owns it. <see cref="Fingerprint" /> / <see cref="KeyType" /> follow the legacy status: fingerprint for
+///     HOST_KEY_UNKNOWN / HOST_KEY_CHANGED, key type for HOST_KEY_UNKNOWN only.
 /// </summary>
-public sealed record RemoteConnectAttempt(
+public sealed record RemoteConnectAttempt
+(
     string State,
     string Code,
     string? Message,
@@ -44,7 +56,8 @@ public sealed record RemoteConnectAttempt(
     string? KeyType,
     RemoteProbe? Probe,
     bool ProbeTimedOut,
-    RemoteSshSession? Session)
+    RemoteSshSession? Session
+)
 {
     /// <summary>The fingerprint of whatever key the server presented (also when it matched the pin).</summary>
     public string? SeenFingerprint { get; init; }
@@ -53,38 +66,49 @@ public sealed record RemoteConnectAttempt(
 /// <summary>Result of opening an interactive remote shell (ADR-0045): either a session or a stable failure code.</summary>
 public sealed record SshShellOpenResult(SshShellSession? Session, string? Code, string? Message)
 {
-    public static SshShellOpenResult Ok(SshShellSession session) => new(session, null, null);
+    public static SshShellOpenResult Ok(SshShellSession session)
+    {
+        return new SshShellOpenResult(session, null, null);
+    }
 
-    public static SshShellOpenResult Failed(string code, string? message) => new(null, code, message);
+    public static SshShellOpenResult Failed(string code, string? message)
+    {
+        return new SshShellOpenResult(null, code, message);
+    }
 }
 
 /// <summary>
-/// Connects to a remote host profile over SSH.NET with the ADR-0006 policy: public key only (Keystore), only the pinned
-/// host key is accepted (an unknown or different key ends the attempt during key exchange, before auth), the host-key
-/// algorithm list is JSch's, then the fixed capability probe. Never pins, never starts anything on the remote.
+///     Connects to a remote host profile over SSH.NET with the ADR-0006 policy: public key only (Keystore), only the
+///     pinned
+///     host key is accepted (an unknown or different key ends the attempt during key exchange, before auth), the host-key
+///     algorithm list is JSch's, then the fixed capability probe. Never pins, never starts anything on the remote.
 /// </summary>
 public sealed class RemoteSshConnector(ISshKeySource keys)
 {
-    /// <summary>Test hook: overrides <see cref="RemoteConnectRules.ConnectTimeout"/>.</summary>
+    /// <summary>Test hook: overrides <see cref="RemoteConnectRules.ConnectTimeout" />.</summary>
     internal TimeSpan ConnectTimeout { get; init; } = RemoteConnectRules.ConnectTimeout;
 
-    public Task<RemoteConnectAttempt> ConnectAsync(RemoteHostProfile profile, CancellationToken ct = default) => Connect(profile, true, ct);
+    public Task<RemoteConnectAttempt> ConnectAsync(RemoteHostProfile profile, CancellationToken ct = default)
+    {
+        return Connect(profile, true, ct);
+    }
 
     /// <summary>Connect without the node / dsh probe: for the PR-09 shadow checks that only need a session (ADR-0013).</summary>
-    public Task<RemoteConnectAttempt> ConnectSessionAsync(RemoteHostProfile profile, CancellationToken ct = default) => Connect(profile, false, ct);
+    public Task<RemoteConnectAttempt> ConnectSessionAsync(RemoteHostProfile profile, CancellationToken ct = default)
+    {
+        return Connect(profile, false, ct);
+    }
 
     /// <summary>
-    /// Connects (pinned host key, Keystore identity) and opens an interactive shell (ADR-0045). A refused host key or a
-    /// failed auth returns the stable code without ever opening a channel.
+    ///     Connects (pinned host key, Keystore identity) and opens an interactive shell (ADR-0045). A refused host key or a
+    ///     failed auth returns the stable code without ever opening a channel.
     /// </summary>
-    public async Task<SshShellOpenResult> OpenShellAsync(RemoteHostProfile profile, int columns, int rows, CancellationToken ct = default)
+    public async Task<SshShellOpenResult> OpenShellAsync
+        (RemoteHostProfile profile, int columns, int rows, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(profile);
         var attempt = await ConnectSessionAsync(profile, ct).ConfigureAwait(false);
-        if (attempt.Session is not { } remote)
-        {
-            return SshShellOpenResult.Failed(attempt.Code, attempt.Message);
-        }
+        if (attempt.Session is not { } remote) return SshShellOpenResult.Failed(attempt.Code, attempt.Message);
 
         try
         {
@@ -103,15 +127,20 @@ public sealed class RemoteSshConnector(ISshKeySource keys)
         ArgumentNullException.ThrowIfNull(profile);
         var pub = keys.ReadPublicKey();
         if (pub is null)
-        {
-            return Failed(new RemoteOutcome(RemoteConnectRules.IdentityMissing, RemoteConnectRules.IdentityMissingMessage), null, null, null);
-        }
+            return Failed
+                (
+                 new RemoteOutcome(RemoteConnectRules.IdentityMissing, RemoteConnectRules.IdentityMissingMessage), null,
+                 null, null
+                );
         var algorithm = new KeystoreHostAlgorithm(keys, SshIdentity.PublicBlob(pub));
-        var info = new ConnectionInfo(profile.Host, profile.Port, profile.User,
-            new PrivateKeyAuthenticationMethod(profile.User, new KeystoreKeySource(algorithm)))
-        {
-            Timeout = ConnectTimeout,
-        };
+        var info = new ConnectionInfo
+            (
+             profile.Host, profile.Port, profile.User,
+             new PrivateKeyAuthenticationMethod(profile.User, new KeystoreKeySource(algorithm))
+            )
+            {
+                Timeout = ConnectTimeout
+            };
         RestrictHostKeyAlgorithms(info);
 
         HostKeyCheck? seen = null;
@@ -129,9 +158,16 @@ public sealed class RemoteSshConnector(ISshKeySource keys)
         catch (Exception e) when (Kind(e, ct) is { } kind)
         {
             client.Dispose();
-            var outcome = RemoteConnectRules.Classify(profile.PinnedFingerprint, seen?.SeenFingerprint, kind, e.Message);
-            return Failed(outcome, seen, outcome.Code is RemoteCodes.HostKeyUnknown or RemoteCodes.HostKeyChanged ? seen?.SeenFingerprint : null,
-                outcome.Code == RemoteCodes.HostKeyUnknown ? seen?.SeenType : null);
+            var outcome = RemoteConnectRules.Classify
+                (profile.PinnedFingerprint, seen?.SeenFingerprint, kind, e.Message);
+            return Failed
+                (
+                 outcome, seen,
+                 outcome.Code is RemoteCodes.HostKeyUnknown or RemoteCodes.HostKeyChanged
+                     ? seen?.SeenFingerprint
+                     : null,
+                 outcome.Code == RemoteCodes.HostKeyUnknown ? seen?.SeenType : null
+                );
         }
         catch
         {
@@ -145,18 +181,28 @@ public sealed class RemoteSshConnector(ISshKeySource keys)
             if (!probe)
             {
                 session.SetConnected(RemoteCodes.Ok, null);
-                return new RemoteConnectAttempt("CONNECTED", RemoteCodes.Ok, null, null, null, null, false, session) { SeenFingerprint = seen?.SeenFingerprint };
+                return new RemoteConnectAttempt("CONNECTED", RemoteCodes.Ok, null, null, null, null, false, session)
+                    { SeenFingerprint = seen?.SeenFingerprint };
             }
-            var node = await session.ExecAsync(RemoteConnectRules.NodeProbe.Command, RemoteConnectRules.NodeProbe.Timeout, ct).ConfigureAwait(false);
-            var dsh = await session.ExecAsync(RemoteConnectRules.DshProbe.Command, RemoteConnectRules.DshProbe.Timeout, ct).ConfigureAwait(false);
-            var result = RemoteConnectRules.ToProbe(
-                RemoteConnectRules.Summarize(node.ExitStatus, node.Output), RemoteConnectRules.Summarize(dsh.ExitStatus, dsh.Output));
+
+            var node = await session.ExecAsync
+                                     (RemoteConnectRules.NodeProbe.Command, RemoteConnectRules.NodeProbe.Timeout, ct)
+                                    .ConfigureAwait(false);
+            var dsh = await session.ExecAsync
+                          (RemoteConnectRules.DshProbe.Command, RemoteConnectRules.DshProbe.Timeout, ct).ConfigureAwait
+                          (false);
+            var result = RemoteConnectRules.ToProbe
+                (
+                 RemoteConnectRules.Summarize(node.ExitStatus, node.Output),
+                 RemoteConnectRules.Summarize(dsh.ExitStatus, dsh.Output)
+                );
             var after = RemoteConnectRules.AfterProbe(result);
             session.SetConnected(after.Code, after.Message);
-            return new RemoteConnectAttempt("CONNECTED", after.Code, after.Message, null, null, result, node.TimedOut || dsh.TimedOut, session)
-            {
-                SeenFingerprint = seen?.SeenFingerprint,
-            };
+            return new RemoteConnectAttempt
+                ("CONNECTED", after.Code, after.Message, null, null, result, node.TimedOut || dsh.TimedOut, session)
+                {
+                    SeenFingerprint = seen?.SeenFingerprint
+                };
         }
         catch
         {
@@ -169,35 +215,35 @@ public sealed class RemoteSshConnector(ISshKeySource keys)
     internal static void RestrictHostKeyAlgorithms(ConnectionInfo info)
     {
         foreach (var name in info.HostKeyAlgorithms.Keys.ToList())
-        {
             if (!RemoteConnectRules.HostKeyAlgorithms.Contains(name))
-            {
                 info.HostKeyAlgorithms.Remove(name);
-            }
-        }
     }
 
     /// <summary>Null for the caller's own cancellation (rethrown) and for programming errors.</summary>
     internal static SshFailureKind? Kind(Exception e, CancellationToken ct)
     {
-        if (ct.IsCancellationRequested && e is OperationCanceledException)
-        {
-            return null;
-        }
+        if (ct.IsCancellationRequested && e is OperationCanceledException) return null;
         return e switch
-        {
-            SshAuthenticationException => SshFailureKind.AuthRejected,
-            SshOperationTimeoutException => SshFailureKind.Timeout,
-            SocketException { SocketErrorCode: SocketError.TimedOut } => SshFailureKind.Timeout,
-            OperationCanceledException => SshFailureKind.Timeout,
-            SshException or SocketException or ProxyException or IOException => SshFailureKind.Other,
-            _ => null,
-        };
+               {
+                   SshAuthenticationException                                       => SshFailureKind.AuthRejected,
+                   SshOperationTimeoutException                                     => SshFailureKind.Timeout,
+                   SocketException { SocketErrorCode: SocketError.TimedOut }        => SshFailureKind.Timeout,
+                   OperationCanceledException                                       => SshFailureKind.Timeout,
+                   SshException or SocketException or ProxyException or IOException => SshFailureKind.Other,
+                   _                                                                => null
+               };
     }
 
-    private static RemoteConnectAttempt Failed(RemoteOutcome outcome, HostKeyCheck? seen, string? fingerprint, string? keyType) =>
-        new("DISCONNECTED", outcome.Code, outcome.Message is { Length: > 500 } m ? m[..500] : outcome.Message, fingerprint, keyType, null, false, null)
-        {
-            SeenFingerprint = seen?.SeenFingerprint,
-        };
+    private static RemoteConnectAttempt Failed
+        (RemoteOutcome outcome, HostKeyCheck? seen, string? fingerprint, string? keyType)
+    {
+        return new RemoteConnectAttempt
+            (
+             "DISCONNECTED", outcome.Code, outcome.Message is { Length: > 500 } m ? m[..500] : outcome.Message,
+             fingerprint, keyType, null, false, null
+            )
+            {
+                SeenFingerprint = seen?.SeenFingerprint
+            };
+    }
 }

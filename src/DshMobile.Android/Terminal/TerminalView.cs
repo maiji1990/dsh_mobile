@@ -1,6 +1,9 @@
-using System.Text;
+#region
+
+using _Microsoft.Android.Resource.Designer;
 using Android.Content;
 using Android.Graphics;
+using Android.OS;
 using Android.Runtime;
 using Android.Text;
 using Android.Util;
@@ -9,41 +12,48 @@ using Android.Views.InputMethods;
 using DshMobile.Application.Terminal;
 using DshMobile.Core.Terminal;
 using DshMobile.Core.Terminal.Highlighting;
+using Java.Lang;
+using System.Text;
+using ClipboardManager = Android.Content.ClipboardManager;
+using Math = System.Math;
+using Object = Java.Lang.Object;
+
+#endregion
 
 namespace DshMobile.App.Terminal;
 
 /// <summary>
-/// The terminal surface (ADR-0041 PR-TERM-4 / N-TERM4-04/05): draws a <see cref="TerminalSession"/> viewport, scrolls the
-/// transcript, maps hardware keys through <see cref="KeyHandler"/> and feeds IME text into the PTY.
+///     The terminal surface (ADR-0041 PR-TERM-4 / N-TERM4-04/05): draws a <see cref="TerminalSession" /> viewport, scrolls
+///     the
+///     transcript, maps hardware keys through <see cref="KeyHandler" /> and feeds IME text into the PTY.
 /// </summary>
 [Register("io.github.maiji1990.dshmobile.TerminalView")]
 [Preserve(AllMembers = true)]
 public sealed class TerminalView : View
 {
     private const int ResizeDebounceMs = 120;
-    private readonly Android.OS.Handler _resizeHandler = new(Android.OS.Looper.MainLooper!);
-    private Java.Lang.Runnable _resizeRunnable = null!;
-    private float _textSizeSp = 12f;
-    private TerminalTheme _theme = TerminalTheme.Dark;
     private static readonly TimeSpan Invalidations = TimeSpan.Zero;
 
     private readonly GestureDetector _gestures;
-    private ScaleGestureDetector _scaleDetector = null!;
     private readonly TerminalHighlightEngine _highlighter = new();
-    private TerminalHighlightOptions _highlightOptions = TerminalHighlightOptions.Default;
-    private TerminalRenderer? _renderer;
-    private TerminalSession? _session;
+    private readonly Handler _resizeHandler = new(Looper.MainLooper!);
     private ActionMode? _actionMode;
+    private bool _dragging;
+    private int _draggingHandle; // 0 none, 1 selection start, 2 selection end
+    private TerminalHighlightOptions _highlightOptions = TerminalHighlightOptions.Default;
+    private float _lastY;
     private int _pendingInvalidate;
+    private TerminalRenderer? _renderer;
+    private Runnable _resizeRunnable = null!;
+    private ScaleGestureDetector _scaleDetector = null!;
     private int _scrollOffset;
     private bool _selecting;
     private int _selectionAnchorColumn;
     private int _selectionAnchorRow;
     private int _selectionCaretColumn;
     private int _selectionCaretRow;
-    private bool _dragging;
-    private int _draggingHandle; // 0 none, 1 selection start, 2 selection end
-    private float _lastY;
+    private float _textSizeSp = 12f;
+    private TerminalTheme _theme = TerminalTheme.Dark;
 
     public TerminalView(Context context)
         : base(context)
@@ -73,16 +83,16 @@ public sealed class TerminalView : View
         Initialize();
     }
 
-    /// <summary>Raised when the user selects text or asks for paste; the host may hook it for tests/telemetry.</summary>
-    public event Action<string>? TextCopied;
-
-    public TerminalSession? Session => _session;
+    public TerminalSession? Session { get; private set; }
 
     /// <summary>Sticky CTRL from the extra-keys bar: a single typed letter becomes its control code (Ctrl-C = 0x03).</summary>
     public bool CtrlActive { get; set; }
 
     /// <summary>Sticky ALT: the next text is prefixed with ESC (Meta convention).</summary>
     public bool AltActive { get; set; }
+
+    /// <summary>Raised when the user selects text or asks for paste; the host may hook it for tests/telemetry.</summary>
+    public event Action<string>? TextCopied;
 
     /// <summary>Raised after a sticky modifier was applied to one keystroke; the activity clears the unlocked state.</summary>
     public event Action? ModifiersConsumed;
@@ -93,28 +103,25 @@ public sealed class TerminalView : View
     public void Attach(TerminalSession session)
     {
         ArgumentNullException.ThrowIfNull(session);
-        if (_session is { } previous)
-        {
-            previous.Changed -= OnSessionChanged;
-        }
+        if (Session is { } previous) previous.Changed -= OnSessionChanged;
 
-        _session = session;
+        Session = session;
         session.Changed += OnSessionChanged;
         PostInvalidateOnAnimation();
     }
 
     public void Detach()
     {
-        if (_session is { } session)
-        {
-            session.Changed -= OnSessionChanged;
-        }
+        if (Session is { } session) session.Changed -= OnSessionChanged;
 
-        _session = null;
+        Session = null;
         PostInvalidateOnAnimation();
     }
 
-    public override bool OnCheckIsTextEditor() => true;
+    public override bool OnCheckIsTextEditor()
+    {
+        return true;
+    }
 
     public override IInputConnection? OnCreateInputConnection(EditorInfo? outAttrs)
     {
@@ -130,17 +137,17 @@ public sealed class TerminalView : View
 
     public override bool OnKeyDown(Keycode keyCode, KeyEvent? e)
     {
-        if (_session is null || e is null)
-        {
-            return base.OnKeyDown(keyCode, e);
-        }
+        if (Session is null || e is null) return base.OnKeyDown(keyCode, e);
 
         var meta = e.MetaState;
-        var modifiers = KeyHandler.Modifiers(
-            ctrl: (meta & MetaKeyStates.CtrlOn) != 0,
-            alt: (meta & MetaKeyStates.AltOn) != 0,
-            shift: (meta & MetaKeyStates.ShiftOn) != 0);
-        var (cursorApplication, keypadApplication) = _session.ReadLocked(em => (em.CursorApplicationMode, em.KeypadApplicationMode));
+        var modifiers = KeyHandler.Modifiers
+            (
+             (meta & MetaKeyStates.CtrlOn) != 0,
+             (meta & MetaKeyStates.AltOn) != 0,
+             (meta & MetaKeyStates.ShiftOn) != 0
+            );
+        var (cursorApplication, keypadApplication) = Session.ReadLocked
+            (em => (em.CursorApplicationMode, em.KeypadApplicationMode));
         var sequence = KeyHandler.GetCode((int)keyCode, modifiers, cursorApplication, keypadApplication);
         if (sequence is not null)
         {
@@ -182,23 +189,23 @@ public sealed class TerminalView : View
     }
 
     /// <summary>
-    /// Turns the semantic overlay on or off. The overlay is read-only: the emulator buffer, reflow and selection are
-    /// untouched either way, so this is a pure repaint.
+    ///     Turns the semantic overlay on or off. The overlay is read-only: the emulator buffer, reflow and selection are
+    ///     untouched either way, so this is a pure repaint.
     /// </summary>
     public void ApplySemanticHighlighting(bool enabled)
     {
         _highlightOptions = _highlightOptions with
         {
             EnableInputHighlight = enabled,
-            EnableOutputHighlight = enabled,
+            EnableOutputHighlight = enabled
         };
         _highlighter.Invalidate();
         Invalidate();
     }
 
     /// <summary>
-    /// Provides the guest <c>$PATH</c> executable names so a misspelled command can be painted red. <c>null</c> (remote
-    /// SSH, runtime not installed, scan still running) keeps the command slot neutral instead of guessing.
+    ///     Provides the guest <c>$PATH</c> executable names so a misspelled command can be painted red. <c>null</c> (remote
+    ///     SSH, runtime not installed, scan still running) keeps the command slot neutral instead of guessing.
     /// </summary>
     public void ApplyKnownCommands(IReadOnlySet<string>? knownCommands)
     {
@@ -210,10 +217,7 @@ public sealed class TerminalView : View
     /// <summary>Recomputes the grid for the current view size and forwards it to the session.</summary>
     public void ApplySize()
     {
-        if (_renderer is null || Width <= 0 || Height <= 0)
-        {
-            return;
-        }
+        if (_renderer is null || Width <= 0 || Height <= 0) return;
 
         ApplyGridNow();
     }
@@ -221,12 +225,9 @@ public sealed class TerminalView : View
     protected override void OnDraw(Canvas? canvas)
     {
         base.OnDraw(canvas);
-        if (canvas is null)
-        {
-            return;
-        }
+        if (canvas is null) return;
 
-        var session = _session;
+        var session = Session;
         if (session is null || _renderer is null)
         {
             canvas.DrawColor(new Color(TerminalRenderer.PaletteFor(_theme, new TerminalColors()).Background));
@@ -240,16 +241,18 @@ public sealed class TerminalView : View
         var showCursor = cursor.CursorVisible && _scrollOffset == 0 && !_selecting;
         canvas.Save();
         canvas.Translate(PaddingLeft, PaddingTop);
-        _renderer.Draw(
-            canvas,
-            viewport,
-            overlay,
-            colors,
-            _selecting ? (SelectionStartColumn(), SelectionStartRow() + _scrollOffset) : null,
-            _selecting ? (SelectionEndColumn(), SelectionEndRow() + _scrollOffset) : null,
-            showCursor ? cursor.CursorX : -1,
-            cursor.CursorY,
-            showCursor);
+        _renderer.Draw
+            (
+             canvas,
+             viewport,
+             overlay,
+             colors,
+             _selecting ? (SelectionStartColumn(), SelectionStartRow() + _scrollOffset) : null,
+             _selecting ? (SelectionEndColumn(), SelectionEndRow() + _scrollOffset) : null,
+             showCursor ? cursor.CursorX : -1,
+             cursor.CursorY,
+             showCursor
+            );
         canvas.Restore();
     }
 
@@ -257,45 +260,32 @@ public sealed class TerminalView : View
     {
         base.OnSizeChanged(w, h, oldw, oldh);
         EnsureRenderer();
-        if (_renderer is null)
-        {
-            return;
-        }
+        if (_renderer is null) return;
 
         // The keyboard animation fires size changes every frame; resizing the PTY each frame makes vim/tmux repaint
         // garbage, so coalesce them into one resize 120 ms after the layout settles.
         _resizeHandler.RemoveCallbacks(_resizeRunnable);
-        if (Width > 0 && Height > 0)
-        {
-            _resizeHandler.PostDelayed(_resizeRunnable, ResizeDebounceMs);
-        }
+        if (Width > 0 && Height > 0) _resizeHandler.PostDelayed(_resizeRunnable, ResizeDebounceMs);
     }
 
     private void ApplyGridNow()
     {
-        if (_renderer is null || Width <= 0 || Height <= 0)
-        {
-            return;
-        }
+        if (_renderer is null || Width <= 0 || Height <= 0) return;
 
-        var (columns, rows) = _renderer.Measure(
-            Math.Max(1, Width - PaddingLeft - PaddingRight),
-            Math.Max(1, Height - PaddingTop - PaddingBottom));
-        _session?.RequestResize(columns, rows);
+        var (columns, rows) = _renderer.Measure
+            (
+             Math.Max(1, Width - PaddingLeft - PaddingRight),
+             Math.Max(1, Height - PaddingTop - PaddingBottom)
+            );
+        Session?.RequestResize(columns, rows);
     }
 
     public override bool OnTouchEvent(MotionEvent? e)
     {
-        if (e is null)
-        {
-            return base.OnTouchEvent(e);
-        }
+        if (e is null) return base.OnTouchEvent(e);
 
         _scaleDetector.OnTouchEvent(e);
-        if (_scaleDetector.IsInProgress)
-        {
-            return true;
-        }
+        if (_scaleDetector.IsInProgress) return true;
 
         _gestures.OnTouchEvent(e);
         switch (e.ActionMasked)
@@ -304,10 +294,7 @@ public sealed class TerminalView : View
                 _lastY = e.GetY();
                 _dragging = false;
                 _draggingHandle = HitTestHandle((int)e.GetX(), (int)e.GetY());
-                if (_draggingHandle != 0)
-                {
-                    return true;
-                }
+                if (_draggingHandle != 0) return true;
 
                 return true;
 
@@ -360,10 +347,7 @@ public sealed class TerminalView : View
 
     internal void SendText(string text)
     {
-        if (string.IsNullOrEmpty(text) || _session is not { } session)
-        {
-            return;
-        }
+        if (string.IsNullOrEmpty(text) || Session is not { } session) return;
 
         var consumed = false;
         if (CtrlActive && text.Length == 1 && char.IsAsciiLetter(text[0]))
@@ -383,31 +367,25 @@ public sealed class TerminalView : View
             _ = session.WriteAsync(Encoding.UTF8.GetBytes(text));
         }
 
-        if (consumed)
-        {
-            ModifiersConsumed?.Invoke();
-        }
+        if (consumed) ModifiersConsumed?.Invoke();
     }
 
     internal void SendBackspaces(int count)
     {
-        if (count <= 0)
-        {
-            return;
-        }
+        if (count <= 0) return;
 
         SendText(string.Concat(Enumerable.Repeat("\u007f", Math.Min(count, 64))));
     }
 
-    internal bool HandleKeyEvent(KeyEvent? e) => e is not null && OnKeyDown(e.KeyCode, e);
+    internal bool HandleKeyEvent(KeyEvent? e)
+    {
+        return e is not null && OnKeyDown(e.KeyCode, e);
+    }
 
     protected override void OnFocusChanged(bool gainFocus, FocusSearchDirection direction, Rect? previouslyFocusedRect)
     {
         base.OnFocusChanged(gainFocus, direction, previouslyFocusedRect);
-        if (gainFocus)
-        {
-            PostInvalidateOnAnimation();
-        }
+        if (gainFocus) PostInvalidateOnAnimation();
     }
 
     protected override void Dispose(bool disposing)
@@ -425,7 +403,7 @@ public sealed class TerminalView : View
 
     private void Initialize()
     {
-        _resizeRunnable = new Java.Lang.Runnable(ApplyGridNow);
+        _resizeRunnable = new Runnable(ApplyGridNow);
         _scaleDetector = new ScaleGestureDetector(Context!, new ScaleListener(this));
         Focusable = true;
         FocusableInTouchMode = true;
@@ -434,10 +412,7 @@ public sealed class TerminalView : View
 
     private void EnsureRenderer()
     {
-        if (_renderer is not null)
-        {
-            return;
-        }
+        if (_renderer is not null) return;
 
         _renderer = new TerminalRenderer(Context!, _textSizeSp);
         _renderer.ApplyTheme(_theme);
@@ -446,39 +421,31 @@ public sealed class TerminalView : View
     private void OnSessionChanged(TerminalSession session)
     {
         if (session.State == TerminalSessionState.Exited || session.State == TerminalSessionState.Closed)
-        {
             _scrollOffset = Math.Min(_scrollOffset, 0);
-        }
 
         // Coalesce bursts into at most one invalidate per frame.
         if (Interlocked.Exchange(ref _pendingInvalidate, 1) == 0)
-        {
-            Post(() =>
-            {
-                Volatile.Write(ref _pendingInvalidate, 0);
-                Invalidate();
-            });
-        }
+            Post
+                (() =>
+                 {
+                     Volatile.Write(ref _pendingInvalidate, 0);
+                     Invalidate();
+                 }
+                );
     }
 
     private void ScrollByRows(int rows)
     {
-        if (_session is null || _renderer is null)
-        {
-            return;
-        }
+        if (Session is null || _renderer is null) return;
 
-        var transcript = _session.ReadLocked(em => em.Buffer.ActiveTranscriptRows);
+        var transcript = Session.ReadLocked(em => em.Buffer.ActiveTranscriptRows);
         _scrollOffset = Math.Clamp(_scrollOffset + rows, -transcript, 0);
         Invalidate();
     }
 
     private void BeginWordSelection(int x, int y)
     {
-        if (_session is null || _renderer is null)
-        {
-            return;
-        }
+        if (Session is null || _renderer is null) return;
 
         var column = Math.Clamp((x - PaddingLeft) / _renderer.CellWidth, 0, _renderer.Columns - 1);
         var viewportRow = Math.Clamp((y - PaddingTop) / _renderer.CellHeight, 0, _renderer.Rows - 1);
@@ -494,33 +461,26 @@ public sealed class TerminalView : View
 
     private int HitTestHandle(int x, int y)
     {
-        if (!_selecting || _renderer is null)
-        {
-            return 0;
-        }
+        if (!_selecting || _renderer is null) return 0;
 
-        var start = _renderer.HandleCenter(SelectionStartColumn(), SelectionStartRow() + _scrollOffset, start: true);
-        var end = _renderer.HandleCenter(SelectionEndColumn(), SelectionEndRow() + _scrollOffset, start: false);
+        var start = _renderer.HandleCenter(SelectionStartColumn(), SelectionStartRow() + _scrollOffset, true);
+        var end = _renderer.HandleCenter(SelectionEndColumn(), SelectionEndRow() + _scrollOffset, false);
         start = (start.X + PaddingLeft, start.Y + PaddingTop);
         end = (end.X + PaddingLeft, end.Y + PaddingTop);
         var threshold = _renderer.HandleRadius * 1.8f;
-        if (Distance(x, y, start) <= threshold)
-        {
-            return 1;
-        }
+        if (Distance(x, y, start) <= threshold) return 1;
 
         return Distance(x, y, end) <= threshold ? 2 : 0;
     }
 
-    private static double Distance(int x, int y, (float X, float Y) point) =>
-        Math.Sqrt(Math.Pow(x - point.X, 2) + Math.Pow(y - point.Y, 2));
+    private static double Distance(int x, int y, (float X, float Y) point)
+    {
+        return Math.Sqrt(Math.Pow(x - point.X, 2) + Math.Pow(y - point.Y, 2));
+    }
 
     private void MoveSelectionHandle(int x, int y)
     {
-        if (_renderer is null)
-        {
-            return;
-        }
+        if (_renderer is null) return;
 
         var column = Math.Clamp((x - PaddingLeft) / _renderer.CellWidth, 0, _renderer.Columns - 1);
         var row = Math.Clamp((y - PaddingTop) / _renderer.CellHeight, 0, _renderer.Rows - 1) - _scrollOffset;
@@ -540,10 +500,7 @@ public sealed class TerminalView : View
 
     private void ExtendSelection(int x, int y)
     {
-        if (_renderer is null)
-        {
-            return;
-        }
+        if (_renderer is null) return;
 
         _selectionCaretColumn = Math.Clamp((x - PaddingLeft) / _renderer.CellWidth, 0, _renderer.Columns - 1);
         _selectionCaretRow = Math.Clamp((y - PaddingTop) / _renderer.CellHeight, 0, _renderer.Rows - 1) - _scrollOffset;
@@ -558,29 +515,39 @@ public sealed class TerminalView : View
         Invalidate();
     }
 
-    private int SelectionStartColumn() => Math.Min(_selectionAnchorColumn, _selectionCaretColumn);
+    private int SelectionStartColumn()
+    {
+        return Math.Min(_selectionAnchorColumn, _selectionCaretColumn);
+    }
 
-    private int SelectionEndColumn() => Math.Max(_selectionAnchorColumn, _selectionCaretColumn);
+    private int SelectionEndColumn()
+    {
+        return Math.Max(_selectionAnchorColumn, _selectionCaretColumn);
+    }
 
-    private int SelectionStartRow() => _selectionAnchorRow <= _selectionCaretRow ? _selectionAnchorRow : _selectionCaretRow;
+    private int SelectionStartRow()
+    {
+        return _selectionAnchorRow <= _selectionCaretRow ? _selectionAnchorRow : _selectionCaretRow;
+    }
 
-    private int SelectionEndRow() => _selectionAnchorRow <= _selectionCaretRow ? _selectionCaretRow : _selectionAnchorRow;
+    private int SelectionEndRow()
+    {
+        return _selectionAnchorRow <= _selectionCaretRow ? _selectionCaretRow : _selectionAnchorRow;
+    }
 
     private void CopySelection()
     {
-        if (_session is not { } session)
-        {
-            return;
-        }
+        if (Session is not { } session) return;
 
-        var text = session.ReadLocked(em => em.GetSelectedText(
-            SelectionStartColumn(), SelectionStartRow(), SelectionEndColumn(), SelectionEndRow()));
-        if (string.IsNullOrEmpty(text))
-        {
-            return;
-        }
+        var text = session.ReadLocked
+            (em => em.GetSelectedText
+                 (
+                  SelectionStartColumn(), SelectionStartRow(), SelectionEndColumn(), SelectionEndRow()
+                 )
+            );
+        if (string.IsNullOrEmpty(text)) return;
 
-        var clipboard = Context?.GetSystemService(Context.ClipboardService) as Android.Content.ClipboardManager;
+        var clipboard = Context?.GetSystemService(Context.ClipboardService) as ClipboardManager;
         clipboard?.PrimaryClip = ClipData.NewPlainText("terminal", text);
         TextCopied?.Invoke(text);
         EndSelection();
@@ -588,88 +555,72 @@ public sealed class TerminalView : View
 
     private void PasteClipboard()
     {
-        if (_session is not { } session)
-        {
-            return;
-        }
+        if (Session is not { } session) return;
 
-        var clipboard = Context?.GetSystemService(Context.ClipboardService) as Android.Content.ClipboardManager;
-        var text = clipboard?.PrimaryClip?.GetItemAt(0)?.CoerceToText(Context!)?.ToString();
-        if (!string.IsNullOrEmpty(text))
-        {
-            _ = session.WriteAsync(Encoding.UTF8.GetBytes(text));
-        }
+        var clipboard = Context?.GetSystemService(Context.ClipboardService) as ClipboardManager;
+        var text = clipboard?.PrimaryClip?.GetItemAt(0)?.CoerceToText(Context!);
+        if (!string.IsNullOrEmpty(text)) _ = session.WriteAsync(Encoding.UTF8.GetBytes(text));
     }
 
     private void ShowIme()
     {
         if (Context?.GetSystemService(Context.InputMethodService) is InputMethodManager imm)
-        {
             imm.ShowSoftInput(this, ShowFlags.Implicit);
-        }
+    }
+
+    private void AdjustTextSize(float delta)
+    {
+        var next = Math.Clamp(_textSizeSp + delta, 10f, 22f);
+        if (Math.Abs(next - _textSizeSp) < 0.01f) return;
+
+        ApplyTextSize(next);
+        TextSizeChangeRequested?.Invoke(next);
     }
 
     private sealed class ScaleListener(TerminalView owner) : ScaleGestureDetector.SimpleOnScaleGestureListener
     {
         public override bool OnScale(ScaleGestureDetector? detector)
         {
-            if (detector is null)
-            {
-                return false;
-            }
+            if (detector is null) return false;
 
             // One sp per pinch step keeps the action deliberate; the activity persists the result.
             if (detector.ScaleFactor >= 1.03f)
-            {
                 owner.AdjustTextSize(1f);
-            }
-            else if (detector.ScaleFactor <= 0.97f)
-            {
-                owner.AdjustTextSize(-1f);
-            }
+            else if (detector.ScaleFactor <= 0.97f) owner.AdjustTextSize(-1f);
 
             return true;
         }
     }
 
-    private void AdjustTextSize(float delta)
-    {
-        var next = Math.Clamp(_textSizeSp + delta, 10f, 22f);
-        if (Math.Abs(next - _textSizeSp) < 0.01f)
-        {
-            return;
-        }
-
-        ApplyTextSize(next);
-        TextSizeChangeRequested?.Invoke(next);
-    }
-
     private sealed class GestureListener(TerminalView owner) : GestureDetector.SimpleOnGestureListener
     {
-        public override bool OnDown(MotionEvent? e) => true;
+        public override bool OnDown(MotionEvent? e)
+        {
+            return true;
+        }
 
         public override void OnLongPress(MotionEvent? e)
         {
-            if (e is not null)
-            {
-                owner.BeginWordSelection((int)e.GetX(), (int)e.GetY());
-            }
+            if (e is not null) owner.BeginWordSelection((int)e.GetX(), (int)e.GetY());
         }
     }
 
-    private sealed class SelectionActionMode(TerminalView owner) : Java.Lang.Object, ActionMode.ICallback
+    private sealed class SelectionActionMode(TerminalView owner) : Object, ActionMode.ICallback
     {
         private const int CopyId = 1;
         private const int PasteId = 2;
 
         public bool OnCreateActionMode(ActionMode? mode, IMenu? menu)
         {
-            menu?.Add(0, CopyId, 0, owner.Context!.GetString(Resource.String.terminal_copy_selection));
-            menu?.Add(0, PasteId, 1, owner.Context!.GetString(Resource.String.terminal_paste));
+            menu?.Add(0, CopyId, 0, owner.Context!.GetString(ResourceConstant.String.terminal_copy_selection));
+            menu?.Add(0, PasteId, 1, owner.Context!.GetString(ResourceConstant.String.terminal_paste));
             return true;
         }
 
-        public bool OnPrepareActionMode(ActionMode? mode, IMenu? menu) => false;
+        public bool OnPrepareActionMode(ActionMode? mode, IMenu? menu)
+        {
+            return false;
+        }
 
         public bool OnActionItemClicked(ActionMode? mode, IMenuItem? item)
         {
@@ -699,7 +650,7 @@ public sealed class TerminalView : View
     {
         private string _composing = string.Empty;
 
-        public override bool SetComposingText(Java.Lang.ICharSequence? text, int newCursorPosition)
+        public override bool SetComposingText(ICharSequence? text, int newCursorPosition)
         {
             // Buffer the pinyin/composition instead of streaming every keystroke into the PTY:
             // otherwise "nihao" reaches the shell as nninihnihanihao before the Chinese word is committed.
@@ -707,14 +658,11 @@ public sealed class TerminalView : View
             return true;
         }
 
-        public override bool CommitText(Java.Lang.ICharSequence? text, int newCursorPosition)
+        public override bool CommitText(ICharSequence? text, int newCursorPosition)
         {
             _composing = string.Empty;
             var committed = text?.ToString();
-            if (!string.IsNullOrEmpty(committed))
-            {
-                view.SendText(committed);
-            }
+            if (!string.IsNullOrEmpty(committed)) view.SendText(committed);
 
             return true;
         }
@@ -740,20 +688,14 @@ public sealed class TerminalView : View
                 beforeLength -= cut;
             }
 
-            if (beforeLength > 0)
-            {
-                view.SendBackspaces(beforeLength);
-            }
+            if (beforeLength > 0) view.SendBackspaces(beforeLength);
 
             return true;
         }
 
         public override bool SendKeyEvent(KeyEvent? e)
         {
-            if (e?.Action != KeyEventActions.Down)
-            {
-                return false;
-            }
+            if (e?.Action != KeyEventActions.Down) return false;
 
             FinishComposingText();
             return view.HandleKeyEvent(e);

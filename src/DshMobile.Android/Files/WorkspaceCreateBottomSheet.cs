@@ -1,37 +1,33 @@
-using Android.OS;
+#region
+
+using _Microsoft.Android.Resource.Designer;
 using Android.Views;
-using Android.Widget;
-using AndroidX.Fragment.App;
 using DshMobile.App.Ui;
 using Google.Android.Material.BottomSheet;
 using FragmentManager = AndroidX.Fragment.App.FragmentManager;
 
+#endregion
+
 namespace DshMobile.App.Files;
 
 /// <summary>
-/// UI Slice 3 / UI-S6：工作区单手新建/导入底部抽屉（全 XML <c>sheet_workspace_create.xml</c>）。
-/// 已统一为 <see cref="BottomSheetDialogFragment"/>：目录等标量经 <c>Arguments</c> 传递，
-/// 动作经宿主 <see cref="IHost"/> 回调派发；配置变更后若宿主不可用则安全关闭。
+///     UI Slice 3 / UI-S6：工作区单手新建/导入底部抽屉（全 XML <c>sheet_workspace_create.xml</c>）。
+///     已统一为 <see cref="BottomSheetDialogFragment" />：目录等标量经 <c>Arguments</c> 传递，
+///     动作经宿主 <see cref="IHost" /> 回调派发；配置变更后若宿主不可用则安全关闭。
 /// </summary>
 public sealed class WorkspaceCreateBottomSheet : BottomSheetDialogFragment
 {
-    public const string SheetTag = "dsh.workspace_create.bottom_sheet";
-
-    private const string ArgDisplayDir = "sheet.create.display_dir";
-
     /// <summary>新建抽屉可派发的轻量动作。</summary>
     public enum Action
     {
         NewFile,
         NewFolder,
-        Import,
+        Import
     }
 
-    /// <summary>宿主（文件页）回调契约；重建后宿主不再适用时由弹窗自行关闭。</summary>
-    public interface IHost
-    {
-        void OnWorkspaceCreateAction(Action action);
-    }
+    public const string SheetTag = "dsh.workspace_create.bottom_sheet";
+
+    private const string ArgDisplayDir = "sheet.create.display_dir";
 
     private IHost? _host;
 
@@ -39,10 +35,7 @@ public sealed class WorkspaceCreateBottomSheet : BottomSheetDialogFragment
     public static void ShowSheet(FragmentManager manager, string displayDir)
     {
         ArgumentNullException.ThrowIfNull(manager);
-        if (manager.FindFragmentByTag(SheetTag) is not null)
-        {
-            return;
-        }
+        if (manager.FindFragmentByTag(SheetTag) is not null) return;
 
         var args = new Bundle();
         args.PutString(ArgDisplayDir, displayDir);
@@ -52,39 +45,45 @@ public sealed class WorkspaceCreateBottomSheet : BottomSheetDialogFragment
     public override void OnCreate(Bundle? savedInstanceState)
     {
         base.OnCreate(savedInstanceState);
-        SetStyle(AndroidX.Fragment.App.DialogFragment.StyleNoTitle, Resource.Style.ThemeOverlay_DshMobile_BottomSheetDialog);
+        SetStyle(StyleNoTitle, ResourceConstant.Style.ThemeOverlay_DshMobile_BottomSheetDialog);
     }
 
     public override View OnCreateView(LayoutInflater inflater, ViewGroup? container, Bundle? savedInstanceState)
     {
-        var view = inflater.Inflate(Resource.Layout.sheet_workspace_create, container, false)!;
-        Edges.Pad(view, top: false, bottom: true);
+        var view = inflater.Inflate(ResourceConstant.Layout.sheet_workspace_create, container, false)!;
+        Edges.Pad(view, false, true);
 
         _host = ParentFragment as IHost ?? Activity as IHost;
         var ctx = RequireContext();
-        view.FindViewById<TextView>(Resource.Id.sheet_create_dir)!.Text =
+        view.FindViewById<TextView>(ResourceConstant.Id.sheet_create_dir)!.Text =
             Arguments?.GetString(ArgDisplayDir) ?? string.Empty;
 
-        BindRow(
-            view.FindViewById(Resource.Id.sheet_create_file)!,
-            Resource.Drawable.ic_file,
-            ctx.GetString(Resource.String.files_new_file),
-            ctx.GetString(Resource.String.files_create_file_sub),
-            Action.NewFile);
+        BindRow
+            (
+             view.FindViewById(ResourceConstant.Id.sheet_create_file)!,
+             ResourceConstant.Drawable.ic_file,
+             ctx.GetString(ResourceConstant.String.files_new_file),
+             ctx.GetString(ResourceConstant.String.files_create_file_sub),
+             Action.NewFile
+            );
 
-        BindRow(
-            view.FindViewById(Resource.Id.sheet_create_folder)!,
-            Resource.Drawable.ic_folder,
-            ctx.GetString(Resource.String.files_new_folder),
-            ctx.GetString(Resource.String.files_create_folder_sub),
-            Action.NewFolder);
+        BindRow
+            (
+             view.FindViewById(ResourceConstant.Id.sheet_create_folder)!,
+             ResourceConstant.Drawable.ic_folder,
+             ctx.GetString(ResourceConstant.String.files_new_folder),
+             ctx.GetString(ResourceConstant.String.files_create_folder_sub),
+             Action.NewFolder
+            );
 
-        BindRow(
-            view.FindViewById(Resource.Id.sheet_create_import)!,
-            Resource.Drawable.ic_upload,
-            ctx.GetString(Resource.String.files_import),
-            ctx.GetString(Resource.String.files_import_sub),
-            Action.Import);
+        BindRow
+            (
+             view.FindViewById(ResourceConstant.Id.sheet_create_import)!,
+             ResourceConstant.Drawable.ic_upload,
+             ctx.GetString(ResourceConstant.String.files_import),
+             ctx.GetString(ResourceConstant.String.files_import_sub),
+             Action.Import
+            );
 
         return view;
     }
@@ -108,9 +107,9 @@ public sealed class WorkspaceCreateBottomSheet : BottomSheetDialogFragment
 
     private void BindRow(View row, int iconRes, string titleText, string subtitleText, Action action)
     {
-        row.FindViewById<ImageView>(Resource.Id.row_icon)!.SetImageResource(iconRes);
-        row.FindViewById<TextView>(Resource.Id.row_title)!.Text = titleText;
-        var sub = row.FindViewById<TextView>(Resource.Id.row_subtitle)!;
+        row.FindViewById<ImageView>(ResourceConstant.Id.row_icon)!.SetImageResource(iconRes);
+        row.FindViewById<TextView>(ResourceConstant.Id.row_title)!.Text = titleText;
+        var sub = row.FindViewById<TextView>(ResourceConstant.Id.row_subtitle)!;
         sub.Text = subtitleText;
         sub.Visibility = ViewStates.Visible;
         row.Click += (_, _) => Dispatch(action);
@@ -121,5 +120,11 @@ public sealed class WorkspaceCreateBottomSheet : BottomSheetDialogFragment
         var host = _host;
         DismissAllowingStateLoss();
         host?.OnWorkspaceCreateAction(action);
+    }
+
+    /// <summary>宿主（文件页）回调契约；重建后宿主不再适用时由弹窗自行关闭。</summary>
+    public interface IHost
+    {
+        void OnWorkspaceCreateAction(Action action);
     }
 }

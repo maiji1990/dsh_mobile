@@ -1,4 +1,8 @@
+#region
+
 using DshMobile.Core.Terminal;
+
+#endregion
 
 namespace DshMobile.Core.Tests.Terminal;
 
@@ -18,8 +22,10 @@ public sealed class WcWidthTests
     [InlineData('\u0301', 0)] // COMBINING ACUTE ACCENT
     [InlineData('\u200b', 0)] // ZERO WIDTH SPACE
     [InlineData('\u00a0', 1)] // NBSP is printable, width 1
-    public void Width_MatchesUpstreamTable(int codePoint, int expected) =>
+    public void Width_MatchesUpstreamTable(int codePoint, int expected)
+    {
         Assert.Equal(expected, WcWidth.Width(codePoint));
+    }
 
     [Fact]
     public void Width_CountsEmojiAsWide()
@@ -37,7 +43,7 @@ public sealed class WcWidthTests
         Assert.Equal(0, WcWidth.Width(0x0300)); // first zero-width range
         Assert.Equal(0, WcWidth.Width(0x036F));
         Assert.Equal(1, WcWidth.Width(0x0370));
-        Assert.Equal(2, WcWidth.Width(0x4E00)); // CJK unified ideographs
+        Assert.Equal(2, WcWidth.Width(0x4E00));  // CJK unified ideographs
         Assert.Equal(2, WcWidth.Width(0x1F600)); // emoji block
     }
 

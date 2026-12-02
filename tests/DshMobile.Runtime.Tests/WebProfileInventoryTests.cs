@@ -1,4 +1,8 @@
+#region
+
 using DshMobile.Runtime.Migration;
+
+#endregion
 
 namespace DshMobile.Runtime.Tests;
 
@@ -8,10 +12,7 @@ public sealed class WebProfileInventoryTests : IDisposable
 
     public void Dispose()
     {
-        if (Directory.Exists(_root))
-        {
-            Directory.Delete(_root, recursive: true);
-        }
+        if (Directory.Exists(_root)) Directory.Delete(_root, true);
     }
 
     [Fact]
@@ -30,9 +31,11 @@ public sealed class WebProfileInventoryTests : IDisposable
         var legacyFile = Path.Combine(projectSessionsDir, "sess-legacy-9.jsonl");
         File.WriteAllText(legacyFile, "{}");
 
-        var report = WebProfileInventory.InspectReadOnly(
-            _root,
-            new HashSet<string>(["sess-known-1"], StringComparer.Ordinal));
+        var report = WebProfileInventory.InspectReadOnly
+            (
+             _root,
+             new HashSet<string>(["sess-known-1"], StringComparer.Ordinal)
+            );
 
         Assert.True(report.HasUserDshDirectory);
         Assert.True(report.HasCredentialsFile);

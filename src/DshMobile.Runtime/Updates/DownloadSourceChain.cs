@@ -1,10 +1,14 @@
+#region
+
 using DshMobile.Core.Network;
+
+#endregion
 
 namespace DshMobile.Runtime.Updates;
 
 /// <summary>
-/// Supplies the ordered GitHub source chain for a download (ADR-0040 decision 5). Production: the selection service;
-/// tests: a fixed list. A null provider keeps the legacy behaviour (official source only, api.github.com fallback).
+///     Supplies the ordered GitHub source chain for a download (ADR-0040 decision 5). Production: the selection service;
+///     tests: a fixed list. A null provider keeps the legacy behaviour (official source only, api.github.com fallback).
 /// </summary>
 public interface ISourceChainProvider
 {

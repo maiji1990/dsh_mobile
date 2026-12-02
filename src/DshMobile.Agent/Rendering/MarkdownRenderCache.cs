@@ -1,9 +1,12 @@
-using System.Collections.Concurrent;
-using System.Text;
-using Markdig;
+#region
+
 using Markdig.Extensions.Tables;
 using Markdig.Syntax;
 using Markdig.Syntax.Inlines;
+using System.Collections.Concurrent;
+using System.Text;
+
+#endregion
 
 namespace DshMobile.Agent.Rendering;
 
@@ -14,14 +17,16 @@ public enum MarkdownSpanKind
     Emphasis,
     Strikethrough,
     InlineCode,
-    Link,
+    Link
 }
 
-public sealed record MarkdownInlineSpan(
+public sealed record MarkdownInlineSpan
+(
     int Start,
     int Length,
     MarkdownSpanKind Kind,
-    string? Url = null);
+    string? Url = null
+);
 
 public enum MarkdownSegmentKind
 {
@@ -32,61 +37,71 @@ public enum MarkdownSegmentKind
     CodeBlock,
     DiffBlock,
     TableBlock,
-    ThematicBreak,
+    ThematicBreak
 }
 
 public abstract record MarkdownSegment(MarkdownSegmentKind Kind);
 
-public sealed record MarkdownTextSegment(
+public sealed record MarkdownTextSegment
+(
     MarkdownSegmentKind Kind,
     string PlainText,
     IReadOnlyList<MarkdownInlineSpan> Spans,
     int HeadingLevel = 0,
     int ListDepth = 0,
-    string? ListPrefix = null) : MarkdownSegment(Kind);
+    string? ListPrefix = null
+) : MarkdownSegment(Kind);
 
-public sealed record MarkdownCodeSegment(
+public sealed record MarkdownCodeSegment
+(
     string? Language,
-    string Code) : MarkdownSegment(MarkdownSegmentKind.CodeBlock);
+    string Code
+) : MarkdownSegment(MarkdownSegmentKind.CodeBlock);
 
 public enum DiffLineKind
 {
     Context,
     Added,
     Removed,
-    HunkHeader,
+    HunkHeader
 }
 
 public sealed record MarkdownDiffLine(DiffLineKind LineKind, string Text);
 
-public sealed record MarkdownDiffSegment(
-    IReadOnlyList<MarkdownDiffLine> Lines) : MarkdownSegment(MarkdownSegmentKind.DiffBlock);
+public sealed record MarkdownDiffSegment
+(
+    IReadOnlyList<MarkdownDiffLine> Lines
+) : MarkdownSegment(MarkdownSegmentKind.DiffBlock);
 
-public sealed record MarkdownTableSegment(
+public sealed record MarkdownTableSegment
+(
     IReadOnlyList<string> Headers,
-    IReadOnlyList<IReadOnlyList<string>> Rows) : MarkdownSegment(MarkdownSegmentKind.TableBlock);
+    IReadOnlyList<IReadOnlyList<string>> Rows
+) : MarkdownSegment(MarkdownSegmentKind.TableBlock);
 
 public sealed record MarkdownThematicBreakSegment() : MarkdownSegment(MarkdownSegmentKind.ThematicBreak);
 
-public sealed record MarkdownRenderResult(
+public sealed record MarkdownRenderResult
+(
     string ItemId,
     long Revision,
     string ContentFingerprint,
-    IReadOnlyList<MarkdownSegment> Segments);
+    IReadOnlyList<MarkdownSegment> Segments
+);
 
 /// <summary>
-/// 将 <see cref="MarkdownParser"/> 产出的 Markdig AST 转换为轻量纯托管 IR（N-04-02），
-/// 并按 <c>ItemId</c> 与单调版本号缓存后台解析结果，确保旧任务不会覆盖新版本。
+///     将 <see cref="MarkdownParser" /> 产出的 Markdig AST 转换为轻量纯托管 IR（N-04-02），
+///     并按 <c>ItemId</c> 与单调版本号缓存后台解析结果，确保旧任务不会覆盖新版本。
 /// </summary>
 public sealed class MarkdownRenderCache
 {
     private const int DefaultMaxEntries = 512;
+    private readonly ConcurrentDictionary<string, MarkdownRenderResult> _byFingerprint = new(StringComparer.Ordinal);
+    private readonly Queue<string> _fifo = [];
+    private readonly Lock _fifoLock = new();
+    private readonly ConcurrentDictionary<string, long> _latestRevisionByItem = new(StringComparer.Ordinal);
 
     private readonly int _maxEntries;
-    private readonly ConcurrentDictionary<string, MarkdownRenderResult> _byFingerprint = new(StringComparer.Ordinal);
-    private readonly ConcurrentDictionary<string, long> _latestRevisionByItem = new(StringComparer.Ordinal);
-    private readonly Lock _fifoLock = new();
-    private readonly Queue<string> _fifo = [];
 
     public MarkdownRenderCache(int maxEntries = DefaultMaxEntries)
     {
@@ -97,12 +112,13 @@ public sealed class MarkdownRenderCache
     public static string ComputeFingerprint(string markdown)
     {
         ArgumentNullException.ThrowIfNull(markdown);
-        ulong hash = 14695981039346656037UL;
+        var hash = 14695981039346656037UL;
         foreach (var ch in markdown)
         {
             hash ^= ch;
             hash *= 1099511628211UL;
         }
+
         return $"{markdown.Length}:{hash:x16}";
     }
 
@@ -117,34 +133,39 @@ public sealed class MarkdownRenderCache
             result = cached with { ItemId = itemId, Revision = revision };
             return true;
         }
+
         result = null;
         return false;
     }
 
     /// <summary>
-    /// 后台解析 Markdown 块并写入缓存；若调用期间该 <paramref name="itemId"/> 已有更高版本提交，则丢弃过期写回。
+    ///     后台解析 Markdown 块并写入缓存；若调用期间该 <paramref name="itemId" /> 已有更高版本提交，则丢弃过期写回。
     /// </summary>
-    public async Task<MarkdownRenderResult?> ParseAsync(
+    public async Task<MarkdownRenderResult?> ParseAsync
+    (
         string itemId,
         long revision,
         string markdown,
-        CancellationToken ct = default)
+        CancellationToken ct = default
+    )
     {
         ArgumentException.ThrowIfNullOrEmpty(itemId);
         ArgumentNullException.ThrowIfNull(markdown);
 
         _latestRevisionByItem.AddOrUpdate(itemId, revision, (_, prev) => Math.Max(prev, revision));
         var fp = ComputeFingerprint(markdown);
-        if (_byFingerprint.TryGetValue(fp, out var cached))
-        {
+        if (_byFingerprint.TryGetValue
+                (fp, out var cached))
             return IsStale(itemId, revision) ? null : cached with { ItemId = itemId, Revision = revision };
-        }
 
-        var segments = await Task.Run(() =>
-        {
-            ct.ThrowIfCancellationRequested();
-            return BuildSegments(markdown);
-        }, ct).ConfigureAwait(false);
+        var segments = await Task.Run
+                           (
+                            () =>
+                            {
+                                ct.ThrowIfCancellationRequested();
+                                return BuildSegments(markdown);
+                            }, ct
+                           ).ConfigureAwait(false);
 
         ct.ThrowIfCancellationRequested();
         var built = new MarkdownRenderResult(itemId, revision, fp, segments);
@@ -152,22 +173,19 @@ public sealed class MarkdownRenderCache
         return IsStale(itemId, revision) ? null : built;
     }
 
-    public bool IsStale(string itemId, long revision) =>
-        _latestRevisionByItem.TryGetValue(itemId, out var latest) && revision < latest;
+    public bool IsStale(string itemId, long revision)
+    {
+        return _latestRevisionByItem.TryGetValue(itemId, out var latest) && revision < latest;
+    }
 
     private void StoreCached(string fingerprint, MarkdownRenderResult result)
     {
-        if (!_byFingerprint.TryAdd(fingerprint, result))
-        {
-            return;
-        }
+        if (!_byFingerprint.TryAdd(fingerprint, result)) return;
         lock (_fifoLock)
         {
             _fifo.Enqueue(fingerprint);
             while (_byFingerprint.Count > _maxEntries && _fifo.TryDequeue(out var oldest))
-            {
                 _byFingerprint.TryRemove(oldest, out _);
-            }
         }
     }
 
@@ -176,28 +194,34 @@ public sealed class MarkdownRenderCache
         ArgumentNullException.ThrowIfNull(markdown);
         var doc = MarkdownParser.Parse(markdown);
         var segments = new List<MarkdownSegment>();
-        AppendContainerBlocks(doc, segments, listDepth: 0, inQuote: false);
+        AppendContainerBlocks(doc, segments, 0, false);
         return segments;
     }
 
-    private static void AppendContainerBlocks(
+    private static void AppendContainerBlocks
+    (
         ContainerBlock container,
         List<MarkdownSegment> segments,
         int listDepth,
-        bool inQuote)
+        bool inQuote
+    )
     {
         foreach (var block in container)
-        {
             switch (block)
             {
                 case HeadingBlock heading:
                 {
                     var (text, spans) = ExtractInlines(heading.Inline);
-                    segments.Add(new MarkdownTextSegment(
-                        MarkdownSegmentKind.Heading,
-                        text,
-                        spans,
-                        HeadingLevel: heading.Level));
+                    segments.Add
+                        (
+                         new MarkdownTextSegment
+                             (
+                              MarkdownSegmentKind.Heading,
+                              text,
+                              spans,
+                              heading.Level
+                             )
+                        );
                     break;
                 }
                 case FencedCodeBlock fenced:
@@ -225,37 +249,36 @@ public sealed class MarkdownRenderCache
                 }
                 case QuoteBlock quote:
                 {
-                    AppendContainerBlocks(quote, segments, listDepth, inQuote: true);
+                    AppendContainerBlocks(quote, segments, listDepth, true);
                     break;
                 }
                 case ListBlock list:
                 {
                     var order = 1;
                     if (list.IsOrdered && int.TryParse(list.OrderedStart, out var parsedStart) && parsedStart > 0)
-                    {
                         order = parsedStart;
-                    }
                     foreach (var child in list)
                     {
-                        if (child is not ListItemBlock item)
-                        {
-                            continue;
-                        }
+                        if (child is not ListItemBlock item) continue;
                         var prefix = list.IsOrdered ? $"{order++}. " : "• ";
                         AppendListItem(item, segments, listDepth + 1, prefix);
                     }
+
                     break;
                 }
                 case ParagraphBlock paragraph:
                 {
                     var (text, spans) = ExtractInlines(paragraph.Inline);
                     if (text.Length > 0)
-                    {
-                        segments.Add(new MarkdownTextSegment(
-                            inQuote ? MarkdownSegmentKind.Quote : MarkdownSegmentKind.Paragraph,
-                            text,
-                            spans));
-                    }
+                        segments.Add
+                            (
+                             new MarkdownTextSegment
+                                 (
+                                  inQuote ? MarkdownSegmentKind.Quote : MarkdownSegmentKind.Paragraph,
+                                  text,
+                                  spans
+                                 )
+                            );
                     break;
                 }
                 case ContainerBlock nested:
@@ -264,40 +287,45 @@ public sealed class MarkdownRenderCache
                     break;
                 }
             }
-        }
     }
 
-    private static void AppendListItem(
+    private static void AppendListItem
+    (
         ListItemBlock item,
         List<MarkdownSegment> segments,
         int depth,
-        string prefix)
+        string prefix
+    )
     {
         var usedPrefix = false;
         foreach (var child in item)
-        {
             switch (child)
             {
                 case ParagraphBlock p:
                 {
                     var (text, spans) = ExtractInlines(p.Inline);
-                    segments.Add(new MarkdownTextSegment(
-                        MarkdownSegmentKind.ListItem,
-                        text,
-                        spans,
-                        ListDepth: depth,
-                        ListPrefix: usedPrefix ? "  " : prefix));
+                    segments.Add
+                        (
+                         new MarkdownTextSegment
+                             (
+                              MarkdownSegmentKind.ListItem,
+                              text,
+                              spans,
+                              ListDepth: depth,
+                              ListPrefix: usedPrefix ? "  " : prefix
+                             )
+                        );
                     usedPrefix = true;
                     break;
                 }
                 case ListBlock nestedList:
                 {
-                    AppendContainerBlocks(nestedList, segments, depth, inQuote: false);
+                    AppendContainerBlocks(nestedList, segments, depth, false);
                     break;
                 }
                 case ContainerBlock nestedContainer:
                 {
-                    AppendContainerBlocks(nestedContainer, segments, depth, inQuote: false);
+                    AppendContainerBlocks(nestedContainer, segments, depth, false);
                     break;
                 }
                 case LeafBlock leaf when leaf is FencedCodeBlock or CodeBlock:
@@ -308,13 +336,12 @@ public sealed class MarkdownRenderCache
                     break;
                 }
             }
-        }
     }
 
     private static MarkdownSegment CreateCodeOrDiffSegment(string? language, string code)
     {
         if (string.Equals(language, "diff", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(language, "patch", StringComparison.OrdinalIgnoreCase))
+         || string.Equals(language, "patch", StringComparison.OrdinalIgnoreCase))
         {
             var rawLines = code.Split('\n');
             var diffLines = new List<MarkdownDiffLine>(rawLines.Length);
@@ -322,16 +349,18 @@ public sealed class MarkdownRenderCache
             {
                 var line = raw.TrimEnd('\r');
                 var kind = line.StartsWith("@@", StringComparison.Ordinal)
-                    ? DiffLineKind.HunkHeader
-                    : line.StartsWith('+') && !line.StartsWith("+++", StringComparison.Ordinal)
-                        ? DiffLineKind.Added
-                        : line.StartsWith('-') && !line.StartsWith("---", StringComparison.Ordinal)
-                            ? DiffLineKind.Removed
-                            : DiffLineKind.Context;
+                               ? DiffLineKind.HunkHeader
+                               : line.StartsWith('+') && !line.StartsWith("+++", StringComparison.Ordinal)
+                                   ? DiffLineKind.Added
+                                   : line.StartsWith('-') && !line.StartsWith("---", StringComparison.Ordinal)
+                                       ? DiffLineKind.Removed
+                                       : DiffLineKind.Context;
                 diffLines.Add(new MarkdownDiffLine(kind, line));
             }
+
             return new MarkdownDiffSegment(diffLines);
         }
+
         return new MarkdownCodeSegment(language, code);
     }
 
@@ -341,27 +370,18 @@ public sealed class MarkdownRenderCache
         var rows = new List<IReadOnlyList<string>>();
         foreach (var child in table)
         {
-            if (child is not TableRow row)
-            {
-                continue;
-            }
+            if (child is not TableRow row) continue;
             var cells = new List<string>(row.Count);
             foreach (var cellObj in row)
-            {
                 if (cellObj is TableCell cell)
-                {
                     cells.Add(ExtractTableCellText(cell));
-                }
-            }
+
             if (row.IsHeader && headers.Count == 0)
-            {
                 headers.AddRange(cells);
-            }
             else
-            {
                 rows.Add(cells);
-            }
         }
+
         return new MarkdownTableSegment(headers, rows);
     }
 
@@ -369,35 +389,28 @@ public sealed class MarkdownRenderCache
     {
         var sb = new StringBuilder();
         foreach (var child in cell)
-        {
             if (child is ParagraphBlock p)
             {
-                if (sb.Length > 0)
-                {
-                    sb.Append(' ');
-                }
+                if (sb.Length > 0) sb.Append(' ');
                 sb.Append(ExtractInlines(p.Inline).Text);
             }
-        }
+
         return sb.ToString();
     }
 
     private static (string Text, IReadOnlyList<MarkdownInlineSpan> Spans) ExtractInlines(ContainerInline? container)
     {
-        if (container is null)
-        {
-            return (string.Empty, []);
-        }
+        if (container is null) return (string.Empty, []);
         var sb = new StringBuilder();
         var spans = new List<MarkdownInlineSpan>();
         AppendInlineChildren(container, sb, spans);
         return (sb.ToString(), spans);
     }
 
-    private static void AppendInlineChildren(ContainerInline container, StringBuilder sb, List<MarkdownInlineSpan> spans)
+    private static void AppendInlineChildren
+        (ContainerInline container, StringBuilder sb, List<MarkdownInlineSpan> spans)
     {
         foreach (var inline in container)
-        {
             switch (inline)
             {
                 case LiteralInline lit:
@@ -408,9 +421,7 @@ public sealed class MarkdownRenderCache
                     var start = sb.Length;
                     sb.Append(code.Content);
                     if (sb.Length > start)
-                    {
                         spans.Add(new MarkdownInlineSpan(start, sb.Length - start, MarkdownSpanKind.InlineCode));
-                    }
                     break;
                 }
                 case LineBreakInline lb:
@@ -420,17 +431,10 @@ public sealed class MarkdownRenderCache
                 {
                     var start = sb.Length;
                     if (link.FirstChild is not null)
-                    {
                         AppendInlineChildren(link, sb, spans);
-                    }
-                    else if (!string.IsNullOrEmpty(link.Url))
-                    {
-                        sb.Append(link.Url);
-                    }
+                    else if (!string.IsNullOrEmpty(link.Url)) sb.Append(link.Url);
                     if (sb.Length > start && !string.IsNullOrWhiteSpace(link.Url))
-                    {
                         spans.Add(new MarkdownInlineSpan(start, sb.Length - start, MarkdownSpanKind.Link, link.Url));
-                    }
                     break;
                 }
                 case AutolinkInline auto:
@@ -438,9 +442,7 @@ public sealed class MarkdownRenderCache
                     var start = sb.Length;
                     sb.Append(auto.Url);
                     if (sb.Length > start)
-                    {
                         spans.Add(new MarkdownInlineSpan(start, sb.Length - start, MarkdownSpanKind.Link, auto.Url));
-                    }
                     break;
                 }
                 case EmphasisInline em:
@@ -450,18 +452,18 @@ public sealed class MarkdownRenderCache
                     if (sb.Length > start)
                     {
                         var kind = em.DelimiterChar == '~'
-                            ? MarkdownSpanKind.Strikethrough
-                            : em.DelimiterCount >= 2
-                                ? MarkdownSpanKind.Strong
-                                : MarkdownSpanKind.Emphasis;
+                                       ? MarkdownSpanKind.Strikethrough
+                                       : em.DelimiterCount >= 2
+                                           ? MarkdownSpanKind.Strong
+                                           : MarkdownSpanKind.Emphasis;
                         spans.Add(new MarkdownInlineSpan(start, sb.Length - start, kind));
                     }
+
                     break;
                 }
                 case ContainerInline nested:
                     AppendInlineChildren(nested, sb, spans);
                     break;
             }
-        }
     }
 }

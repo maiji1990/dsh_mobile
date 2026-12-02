@@ -1,15 +1,15 @@
-// Ported from DSHBox pilot/interlock-relay-core (GPL-3.0, v1.5.1 @ 7c9d33c1f29dd2c42dde6c7e2fcdf38814f491c4):
-//   src/main/java/interlock/relay/core/storage/QuotaLedger.kt
-// Registered in docs/UPSTREAMS.md. Locked by tests/TestVectors/relay-storage.json.
+#region
 
 using System.Globalization;
+
+#endregion
 
 namespace DshMobile.Runtime.Automation.Relay.Storage;
 
 /// <summary>
-/// Upstream <c>QuotaLedger</c>: storage accounting in 4 KiB blocks, every change under one lock and persisted at
-/// once; writers <see cref="Reserve"/> first, then <see cref="Commit"/> the real size or <see cref="Release"/>.
-/// A probe that fails counts as "no room".
+///     Upstream <c>QuotaLedger</c>: storage accounting in 4 KiB blocks, every change under one lock and persisted at
+///     once; writers <see cref="Reserve" /> first, then <see cref="Commit" /> the real size or <see cref="Release" />.
+///     A probe that fails counts as "no room".
 /// </summary>
 public sealed class QuotaLedger
 {
@@ -23,14 +23,12 @@ public sealed class QuotaLedger
     private const string KeyCount = "artifactCount";
     private const string KeyUpdated = "updatedAtWallClock";
 
-    public sealed record Reservation(long Bytes, long Seq);
-
     private readonly string _file;
-    private readonly Func<long> _wallNowMs;
     private readonly Lock _lock = new();
     private readonly Dictionary<long, long> _reservations = [];
-    private long _reservedBytes;
+    private readonly Func<long> _wallNowMs;
     private long _nextSeq;
+    private long _reservedBytes;
 
     public QuotaLedger(string file, long maxBytes = DefaultMaxBytes, Func<long>? wallNowMs = null)
     {
@@ -47,10 +45,7 @@ public sealed class QuotaLedger
     /// <summary>Upstream <c>load</c>: a lost or half ledger is reported (reconcile from disk), never zeroed silently.</summary>
     public bool Load(Action<string>? onCorrupted = null)
     {
-        if (!File.Exists(_file))
-        {
-            return true;
-        }
+        if (!File.Exists(_file)) return true;
         string text;
         try
         {
@@ -61,45 +56,58 @@ public sealed class QuotaLedger
             onCorrupted?.Invoke("quota ledger unreadable");
             return false;
         }
+
         var map = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var line in text.Split('\n'))
         {
             var index = line.IndexOf('=', StringComparison.Ordinal);
-            if (index > 0)
-            {
-                map[line[..index]] = line[(index + 1)..];
-            }
+            if (index > 0) map[line[..index]] = line[(index + 1)..];
         }
+
         long total = -1;
         var count = 0;
-        var ok = map.TryGetValue(KeyTotal, out var t) && long.TryParse(t, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out total)
-            && map.TryGetValue(KeyCount, out var c) && int.TryParse(c, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out count);
+        var ok = map.TryGetValue
+                     (KeyTotal, out var t) && long.TryParse
+                                                  (
+                                                   t, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture,
+                                                   out total
+                                                  )
+                                           && map.TryGetValue(KeyCount, out var c) && int.TryParse
+                                                  (
+                                                   c, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture,
+                                                   out count
+                                                  );
         if (!ok || total < 0)
         {
             onCorrupted?.Invoke("quota ledger malformed, reconcile from disk required");
             return false;
         }
+
         lock (_lock)
         {
             TotalBytes = total;
             ArtifactCount = count;
         }
+
         return true;
     }
 
-    public void RecordWritten(long bytes) => Mutate(Charged(bytes), () => ArtifactCount += 1);
+    public void RecordWritten(long bytes)
+    {
+        Mutate(Charged(bytes), () => ArtifactCount += 1);
+    }
 
-    public void RecordFreed(long bytes) => Mutate(-Charged(bytes), () => ArtifactCount = Math.Max(0, ArtifactCount - 1));
+    public void RecordFreed(long bytes)
+    {
+        Mutate(-Charged(bytes), () => ArtifactCount = Math.Max(0, ArtifactCount - 1));
+    }
 
     public Reservation? Reserve(long bytes)
     {
         lock (_lock)
         {
             var need = Charged(bytes);
-            if (UsableLocked() < need)
-            {
-                return null;
-            }
+            if (UsableLocked() < need) return null;
             var seq = _nextSeq++;
             _reservations[seq] = need;
             _reservedBytes += need;
@@ -112,10 +120,7 @@ public sealed class QuotaLedger
         ArgumentNullException.ThrowIfNull(reservation);
         lock (_lock)
         {
-            if (!_reservations.Remove(reservation.Seq, out var pledged))
-            {
-                return;
-            }
+            if (!_reservations.Remove(reservation.Seq, out var pledged)) return;
             _reservedBytes -= pledged;
             Mutate(Charged(actualBytes), () => ArtifactCount += 1);
         }
@@ -126,10 +131,7 @@ public sealed class QuotaLedger
         ArgumentNullException.ThrowIfNull(reservation);
         lock (_lock)
         {
-            if (_reservations.Remove(reservation.Seq, out var pledged))
-            {
-                _reservedBytes -= pledged;
-            }
+            if (_reservations.Remove(reservation.Seq, out var pledged)) _reservedBytes -= pledged;
         }
     }
 
@@ -162,16 +164,28 @@ public sealed class QuotaLedger
     }
 
     /// <summary>Upstream <c>deviceHasRoom</c>: free space above the size plus a 64 MiB floor; a failed probe is "no".</summary>
-    public static bool DeviceHasRoom(long availableBytes, long bytes) => availableBytes > Charged(bytes) + ReservedFloorBytes;
+    public static bool DeviceHasRoom(long availableBytes, long bytes)
+    {
+        return availableBytes > Charged(bytes) + ReservedFloorBytes;
+    }
 
     /// <summary>The persisted text (upstream <c>persistLocked</c> snapshot).</summary>
-    public static string Snapshot(long total, int count, long wallNowMs) =>
-        string.Create(CultureInfo.InvariantCulture, $"{KeyTotal}={total}\n{KeyCount}={count}\n{KeyUpdated}={wallNowMs}\n");
+    public static string Snapshot(long total, int count, long wallNowMs)
+    {
+        return string.Create
+            (CultureInfo.InvariantCulture, $"{KeyTotal}={total}\n{KeyCount}={count}\n{KeyUpdated}={wallNowMs}\n");
+    }
 
     /// <summary>Upstream <c>charged</c>: round up to whole 4 KiB blocks; non-positive is 0.</summary>
-    public static long Charged(long bytes) => bytes <= 0 ? 0 : (bytes + BlockBytes - 1) / BlockBytes * BlockBytes;
+    public static long Charged(long bytes)
+    {
+        return bytes <= 0 ? 0 : (bytes + BlockBytes - 1) / BlockBytes * BlockBytes;
+    }
 
-    private long UsableLocked() => Math.Max(0, MaxBytes - TotalBytes - _reservedBytes);
+    private long UsableLocked()
+    {
+        return Math.Max(0, MaxBytes - TotalBytes - _reservedBytes);
+    }
 
     private void Mutate(long delta, Action extra)
     {
@@ -194,13 +208,14 @@ public sealed class QuotaLedger
             File.WriteAllText(temp, snapshot);
             try
             {
-                File.Move(temp, _file, overwrite: true);
+                File.Move(temp, _file, true);
             }
             catch (IOException)
             {
                 File.WriteAllText(_file, snapshot);
                 File.Delete(temp);
             }
+
             PersistHealthy = true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -208,4 +223,6 @@ public sealed class QuotaLedger
             PersistHealthy = false;
         }
     }
+
+    public sealed record Reservation(long Bytes, long Seq);
 }

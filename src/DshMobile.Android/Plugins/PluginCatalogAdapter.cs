@@ -1,26 +1,35 @@
+#region
+
+using _Microsoft.Android.Resource.Designer;
+using Android.Content;
 using Android.Views;
-using Android.Widget;
 using AndroidX.RecyclerView.Widget;
 using DshMobile.Agent.Domain;
 using DshMobile.Agent.Presentation;
 using DshMobile.App.Ui;
 using Google.Android.Material.Button;
 
+#endregion
+
 namespace DshMobile.App.Plugins;
 
 /// <summary>
-/// 远端插件发现列表适配器（ADR-0034 增强）：
-/// 绑定 <c>item_plugin_catalog_entry.xml</c>，展示短标题、版本、官方/已安装状态胶囊、描述、
-/// 完整包名与发布者/关键词元信息，支持点击整卡进入详情页并提供受控快捷安装按钮。
+///     远端插件发现列表适配器（ADR-0034 增强）：
+///     绑定 <c>item_plugin_catalog_entry.xml</c>，展示短标题、版本、官方/已安装状态胶囊、描述、
+///     完整包名与发布者/关键词元信息，支持点击整卡进入详情页并提供受控快捷安装按钮。
 /// </summary>
-internal sealed class PluginCatalogAdapter(
+internal sealed class PluginCatalogAdapter
+(
     Action<PluginCatalogEntryView> onOpenDetail,
     Action<PluginCatalogEntryView> onInstallRequested,
-    Action<PluginCatalogEntryView> onUpgradeRequested) : RecyclerView.Adapter
+    Action<PluginCatalogEntryView> onUpgradeRequested
+) : RecyclerView.Adapter
 {
-    private IReadOnlyList<PluginCatalogEntryView> _items = [];
     private bool _hostReady;
     private bool _isBusy;
+    private IReadOnlyList<PluginCatalogEntryView> _items = [];
+
+    public override int ItemCount => _items.Count;
 
     public void Submit(IReadOnlyList<PluginCatalogEntryView> items, bool hostReady, bool isBusy)
     {
@@ -30,11 +39,10 @@ internal sealed class PluginCatalogAdapter(
         NotifyDataSetChanged();
     }
 
-    public override int ItemCount => _items.Count;
-
     public override RecyclerView.ViewHolder OnCreateViewHolder(ViewGroup parent, int viewType)
     {
-        var view = LayoutInflater.From(parent.Context)!.Inflate(Resource.Layout.item_plugin_catalog_entry, parent, false)!;
+        var view = LayoutInflater.From(parent.Context)!.Inflate
+            (ResourceConstant.Layout.item_plugin_catalog_entry, parent, false)!;
         return new CatalogEntryHolder(view, onOpenDetail, onInstallRequested, onUpgradeRequested);
     }
 
@@ -45,58 +53,49 @@ internal sealed class PluginCatalogAdapter(
 
     private sealed class CatalogEntryHolder : RecyclerView.ViewHolder
     {
+        private readonly TextView _descriptionView;
+        private readonly MaterialButton _installButton;
+        private readonly TextView _installHintView;
+        private readonly TextView _installedBadge;
+        private readonly TextView _metaView;
+        private readonly TextView _officialBadge;
+        private readonly View _spacerView;
         private readonly TextView _titleView;
         private readonly TextView _versionBadge;
-        private readonly TextView _officialBadge;
-        private readonly TextView _installedBadge;
-        private readonly TextView _descriptionView;
-        private readonly TextView _metaView;
-        private readonly TextView _installHintView;
-        private readonly View _spacerView;
-        private readonly MaterialButton _installButton;
 
         private PluginCatalogEntryView? _boundEntry;
         private bool _canInvokeInstall;
         private bool _canInvokeUpgrade;
 
-        public CatalogEntryHolder(
+        public CatalogEntryHolder
+        (
             View itemView,
             Action<PluginCatalogEntryView> onOpenDetail,
             Action<PluginCatalogEntryView> onInstallRequested,
-            Action<PluginCatalogEntryView> onUpgradeRequested) : base(itemView)
+            Action<PluginCatalogEntryView> onUpgradeRequested
+        ) : base(itemView)
         {
-            _titleView = itemView.FindViewById<TextView>(Resource.Id.catalog_item_title)!;
-            _versionBadge = itemView.FindViewById<TextView>(Resource.Id.catalog_item_version)!;
-            _officialBadge = itemView.FindViewById<TextView>(Resource.Id.catalog_item_official)!;
-            _installedBadge = itemView.FindViewById<TextView>(Resource.Id.catalog_item_installed_badge)!;
-            _descriptionView = itemView.FindViewById<TextView>(Resource.Id.catalog_item_desc)!;
-            _metaView = itemView.FindViewById<TextView>(Resource.Id.catalog_item_meta)!;
-            _installHintView = itemView.FindViewById<TextView>(Resource.Id.catalog_item_install_hint)!;
-            _spacerView = itemView.FindViewById(Resource.Id.catalog_item_spacer)!;
-            _installButton = itemView.FindViewById<MaterialButton>(Resource.Id.catalog_item_install_btn)!;
+            _titleView = itemView.FindViewById<TextView>(ResourceConstant.Id.catalog_item_title)!;
+            _versionBadge = itemView.FindViewById<TextView>(ResourceConstant.Id.catalog_item_version)!;
+            _officialBadge = itemView.FindViewById<TextView>(ResourceConstant.Id.catalog_item_official)!;
+            _installedBadge = itemView.FindViewById<TextView>(ResourceConstant.Id.catalog_item_installed_badge)!;
+            _descriptionView = itemView.FindViewById<TextView>(ResourceConstant.Id.catalog_item_desc)!;
+            _metaView = itemView.FindViewById<TextView>(ResourceConstant.Id.catalog_item_meta)!;
+            _installHintView = itemView.FindViewById<TextView>(ResourceConstant.Id.catalog_item_install_hint)!;
+            _spacerView = itemView.FindViewById(ResourceConstant.Id.catalog_item_spacer)!;
+            _installButton = itemView.FindViewById<MaterialButton>(ResourceConstant.Id.catalog_item_install_btn)!;
 
             itemView.Click += (_, _) =>
             {
-                if (_boundEntry is { } entry)
-                {
-                    onOpenDetail(entry);
-                }
+                if (_boundEntry is { } entry) onOpenDetail(entry);
             };
 
             _installButton.Click += (_, _) =>
             {
-                if (_boundEntry is not { } entry)
-                {
-                    return;
-                }
+                if (_boundEntry is not { } entry) return;
                 if (_canInvokeUpgrade)
-                {
                     onUpgradeRequested(entry);
-                }
-                else if (_canInvokeInstall)
-                {
-                    onInstallRequested(entry);
-                }
+                else if (_canInvokeInstall) onInstallRequested(entry);
             };
         }
 
@@ -122,8 +121,8 @@ internal sealed class PluginCatalogAdapter(
             _installedBadge.Visibility = entry.IsInstalled ? ViewStates.Visible : ViewStates.Gone;
 
             _descriptionView.Text = !string.IsNullOrWhiteSpace(formatted.Description)
-                ? formatted.Description
-                : context.GetString(Resource.String.plugins_catalog_no_desc);
+                                        ? formatted.Description
+                                        : context.GetString(ResourceConstant.String.plugins_catalog_no_desc);
 
             _metaView.Text = BuildMetadataSummary(context, entry);
 
@@ -139,26 +138,33 @@ internal sealed class PluginCatalogAdapter(
                 {
                     _canInvokeInstall = false;
                     _canInvokeUpgrade = !isBusy;
-                    _installButton.SetText(Resource.String.plugins_action_upgrade);
+                    _installButton.SetText(ResourceConstant.String.plugins_action_upgrade);
                     _installButton.Enabled = _canInvokeUpgrade;
-                    SetInstallHint(!string.IsNullOrWhiteSpace(installedVersion)
-                        ? Rows.Fmt(context, Resource.String.plugins_catalog_update_fmt, installedVersion, targetVersion!)
-                        : null);
+                    SetInstallHint
+                        (
+                         !string.IsNullOrWhiteSpace(installedVersion)
+                             ? Rows.Fmt
+                                 (
+                                  context, ResourceConstant.String.plugins_catalog_update_fmt, installedVersion,
+                                  targetVersion!
+                                 )
+                             : null
+                        );
                     return;
                 }
 
                 _canInvokeInstall = false;
                 _canInvokeUpgrade = false;
-                _installButton.SetText(Resource.String.plugins_catalog_action_installed);
+                _installButton.SetText(ResourceConstant.String.plugins_catalog_action_installed);
                 _installButton.Enabled = false;
                 if (!string.IsNullOrWhiteSpace(installedVersion))
-                {
-                    SetInstallHint(Rows.Fmt(context, Resource.String.plugins_catalog_installed_version_fmt, installedVersion));
-                }
+                    SetInstallHint
+                        (
+                         Rows.Fmt
+                             (context, ResourceConstant.String.plugins_catalog_installed_version_fmt, installedVersion)
+                        );
                 else
-                {
                     SetInstallHint(null);
-                }
                 return;
             }
 
@@ -166,15 +172,15 @@ internal sealed class PluginCatalogAdapter(
             if (!hostReady)
             {
                 _canInvokeInstall = false;
-                _installButton.SetText(Resource.String.plugins_catalog_action_install);
+                _installButton.SetText(ResourceConstant.String.plugins_catalog_action_install);
                 _installButton.Enabled = false;
-                SetInstallHint(context.GetString(Resource.String.plugins_catalog_action_need_host));
+                SetInstallHint(context.GetString(ResourceConstant.String.plugins_catalog_action_need_host));
                 return;
             }
 
             var hasValidSpec = PluginPackageValidator.IsValidInstallSpec(entry.RecommendedInstallSpec);
             _canInvokeInstall = hasValidSpec && !isBusy;
-            _installButton.SetText(Resource.String.plugins_catalog_action_install);
+            _installButton.SetText(ResourceConstant.String.plugins_catalog_action_install);
             _installButton.Enabled = _canInvokeInstall;
             SetInstallHint(null);
         }
@@ -195,26 +201,23 @@ internal sealed class PluginCatalogAdapter(
             }
         }
 
-        private static string BuildMetadataSummary(Android.Content.Context context, PluginCatalogEntryView entry)
+        private static string BuildMetadataSummary(Context context, PluginCatalogEntryView entry)
         {
             var segments = new List<string>(3) { entry.PackageName };
             if (!string.IsNullOrWhiteSpace(entry.Publisher))
-            {
-                segments.Add(Rows.Fmt(context, Resource.String.plugins_catalog_publisher_fmt, entry.Publisher.Trim()));
-            }
+                segments.Add
+                    (Rows.Fmt(context, ResourceConstant.String.plugins_catalog_publisher_fmt, entry.Publisher.Trim()));
             if (entry.Keywords is { Count: > 0 })
             {
                 var topKeywords = entry.Keywords
-                    .Select(keyword => keyword?.Trim())
-                    .Where(keyword => !string.IsNullOrEmpty(keyword))
-                    .Distinct(StringComparer.OrdinalIgnoreCase)
-                    .Take(3)
-                    .ToArray();
-                if (topKeywords.Length > 0)
-                {
-                    segments.Add(string.Join(", ", topKeywords));
-                }
+                                       .Select(keyword => keyword?.Trim())
+                                       .Where(keyword => !string.IsNullOrEmpty(keyword))
+                                       .Distinct(StringComparer.OrdinalIgnoreCase)
+                                       .Take(3)
+                                       .ToArray();
+                if (topKeywords.Length > 0) segments.Add(string.Join(", ", topKeywords));
             }
+
             return string.Join(" · ", segments);
         }
     }

@@ -1,5 +1,9 @@
+#region
+
 using DshMobile.Application.Ui;
 using DshMobile.Runtime;
+
+#endregion
 
 namespace DshMobile.Application.Tests;
 
@@ -8,13 +12,28 @@ public sealed class HomeStatusTests
 {
     private static readonly DateTimeOffset At = new(2026, 11, 15, 0, 0, 0, TimeSpan.Zero);
 
-    private static RuntimeSnapshot Snap(RuntimeState state, HarnessState harness = HarnessState.Stopped, string? code = null, string? version = "0.2.1-rc.5") =>
-        new(state, harness, 1, version, code, code is null ? null : "why", At);
+    private static RuntimeSnapshot Snap
+    (
+        RuntimeState state,
+        HarnessState harness = HarnessState.Stopped,
+        string? code = null,
+        string? version = "0.2.1-rc.5"
+    )
+    {
+        return new RuntimeSnapshot(state, harness, 1, version, code, code is null ? null : "why", At);
+    }
 
-    private static OperationOutcome Outcome(string op, bool ok, string code = "OK") => new(op, ok, code, ok ? null : "message", At);
+    private static OperationOutcome Outcome(string op, bool ok, string code = "OK")
+    {
+        return new OperationOutcome(op, ok, code, ok ? null : "message", At);
+    }
 
     [Theory]
-    [InlineData(RuntimeState.NotInstalled, HarnessState.Stopped, HomePhase.NotInstalled, HomeAction.OnlineInstall, HomeAction.ImportRuntime)]
+    [InlineData
+        (
+            RuntimeState.NotInstalled, HarnessState.Stopped, HomePhase.NotInstalled, HomeAction.OnlineInstall,
+            HomeAction.ImportRuntime
+        )]
     [InlineData(RuntimeState.Staging, HarnessState.Stopped, HomePhase.Busy, HomeAction.None, HomeAction.None)]
     [InlineData(RuntimeState.Ready, HarnessState.Stopped, HomePhase.Stopped, HomeAction.Start, HomeAction.None)]
     [InlineData(RuntimeState.Starting, HarnessState.Starting, HomePhase.Starting, HomeAction.None, HomeAction.Stop)]
@@ -26,7 +45,8 @@ public sealed class HomeStatusTests
     [InlineData(RuntimeState.Running, HarnessState.Stopped, HomePhase.Failed, HomeAction.Start, HomeAction.Stop)]
     [InlineData(RuntimeState.Stopping, HarnessState.Ready, HomePhase.Stopping, HomeAction.None, HomeAction.None)]
     [InlineData(RuntimeState.Failed, HarnessState.Stopped, HomePhase.Failed, HomeAction.Start, HomeAction.None)]
-    public void Journal_MapsToOneCard(RuntimeState state, HarnessState harness, HomePhase phase, HomeAction primary, HomeAction secondary)
+    public void Journal_MapsToOneCard
+        (RuntimeState state, HarnessState harness, HomePhase phase, HomeAction primary, HomeAction secondary)
     {
         var s = HomeStatus.From(Snap(state, harness), null, null);
 
@@ -40,12 +60,8 @@ public sealed class HomeStatusTests
     public void EveryJournalState_HasACard()
     {
         foreach (var state in Enum.GetValues<RuntimeState>())
-        {
-            foreach (var harness in Enum.GetValues<HarnessState>())
-            {
-                Assert.True(Enum.IsDefined(HomeStatus.From(Snap(state, harness), null, null).Phase));
-            }
-        }
+        foreach (var harness in Enum.GetValues<HarnessState>())
+            Assert.True(Enum.IsDefined(HomeStatus.From(Snap(state, harness), null, null).Phase));
     }
 
     [Fact]
@@ -67,7 +83,7 @@ public sealed class HomeStatusTests
     [InlineData("diagnostics", HomePhase.Busy)]
     public void RunningOperation_WinsOverTheJournal_AndOffersNoButtons(string operation, HomePhase phase)
     {
-        var s = HomeStatus.From(Snap(RuntimeState.Ready), operation, Outcome("start", ok: false));
+        var s = HomeStatus.From(Snap(RuntimeState.Ready), operation, Outcome("start", false));
 
         Assert.Equal(phase, s.Phase);
         Assert.Equal(HomeAction.None, s.Primary);
@@ -79,12 +95,29 @@ public sealed class HomeStatusTests
     [Fact]
     public void FailedJournal_KeepsItsCode_AndRetriesTheImportThatFailed()
     {
-        var afterImport = HomeStatus.From(Snap(RuntimeState.Failed, code: "RUNTIME_IMPORT_UNVERIFIED"), null, Outcome(HomeStatus.ImportOperation, ok: false, "RUNTIME_IMPORT_UNVERIFIED"));
-        var afterDshImport = HomeStatus.From(Snap(RuntimeState.Failed, code: "DSH_BUNDLE_INVALID"), null, Outcome(HomeStatus.ImportDshOperation, ok: false, "DSH_BUNDLE_INVALID"));
-        var afterOnline = HomeStatus.From(Snap(RuntimeState.Failed, code: "UPDATE_HEALTH_FAILED"), null, Outcome(HomeStatus.UpdateInstallOperation, ok: false, "UPDATE_HEALTH_FAILED"));
-        var afterStart = HomeStatus.From(Snap(RuntimeState.Failed, code: "DSH_EXITED"), null, Outcome(HomeStatus.StartOperation, ok: false, "DSH_EXITED"));
+        var afterImport = HomeStatus.From
+            (
+             Snap(RuntimeState.Failed, code: "RUNTIME_IMPORT_UNVERIFIED"), null,
+             Outcome(HomeStatus.ImportOperation, false, "RUNTIME_IMPORT_UNVERIFIED")
+            );
+        var afterDshImport = HomeStatus.From
+            (
+             Snap(RuntimeState.Failed, code: "DSH_BUNDLE_INVALID"), null,
+             Outcome(HomeStatus.ImportDshOperation, false, "DSH_BUNDLE_INVALID")
+            );
+        var afterOnline = HomeStatus.From
+            (
+             Snap(RuntimeState.Failed, code: "UPDATE_HEALTH_FAILED"), null,
+             Outcome(HomeStatus.UpdateInstallOperation, false, "UPDATE_HEALTH_FAILED")
+            );
+        var afterStart = HomeStatus.From
+            (
+             Snap(RuntimeState.Failed, code: "DSH_EXITED"), null,
+             Outcome(HomeStatus.StartOperation, false, "DSH_EXITED")
+            );
 
-        Assert.Equal(("RUNTIME_IMPORT_UNVERIFIED", HomeAction.ImportRuntime), (afterImport.ErrorCode, afterImport.Primary));
+        Assert.Equal
+            (("RUNTIME_IMPORT_UNVERIFIED", HomeAction.ImportRuntime), (afterImport.ErrorCode, afterImport.Primary));
         Assert.Equal(("DSH_BUNDLE_INVALID", HomeAction.ImportDsh), (afterDshImport.ErrorCode, afterDshImport.Primary));
         Assert.Equal(("UPDATE_HEALTH_FAILED", HomeAction.OnlineInstall), (afterOnline.ErrorCode, afterOnline.Primary));
         Assert.Equal(("DSH_EXITED", HomeAction.Start), (afterStart.ErrorCode, afterStart.Primary));
@@ -96,12 +129,12 @@ public sealed class HomeStatusTests
     [Fact]
     public void FailedOperation_TheJournalDoesNotShow_IsReportedUnderTheCard()
     {
-        var refused = Outcome(HomeStatus.StartOperation, ok: false, "INVALID_TRANSITION");
+        var refused = Outcome(HomeStatus.StartOperation, false, "INVALID_TRANSITION");
 
         var s = HomeStatus.From(Snap(RuntimeState.Ready), null, refused);
 
         Assert.Equal(HomePhase.Stopped, s.Phase);
         Assert.Same(refused, s.FailedOperation);
-        Assert.Null(HomeStatus.From(Snap(RuntimeState.Ready), null, Outcome("start", ok: true)).FailedOperation);
+        Assert.Null(HomeStatus.From(Snap(RuntimeState.Ready), null, Outcome("start", true)).FailedOperation);
     }
 }

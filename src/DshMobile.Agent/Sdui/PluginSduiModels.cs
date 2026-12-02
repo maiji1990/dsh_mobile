@@ -1,12 +1,16 @@
+#region
+
 using System.Text.Json;
 using System.Text.Json.Serialization;
+
+#endregion
 
 namespace DshMobile.Agent.Sdui;
 
 /// <summary>
-/// 插件声明式 SDUI（服务端驱动界面）文档根模型（Slice 1B，ADR-0033 受控 L2）。
-/// 文档来源于插件包内只读的 <c>dshmobile.sdui.json</c>，只描述原生控件的组合与数据绑定，
-/// 绝不包含 HTML、脚本或任意布局指令。
+///     插件声明式 SDUI（服务端驱动界面）文档根模型（Slice 1B，ADR-0033 受控 L2）。
+///     文档来源于插件包内只读的 <c>dshmobile.sdui.json</c>，只描述原生控件的组合与数据绑定，
+///     绝不包含 HTML、脚本或任意布局指令。
 /// </summary>
 public sealed class PluginSduiDocument
 {
@@ -41,8 +45,8 @@ public sealed class PluginSduiDocument
     public IReadOnlyList<SduiActionSpec> Actions { get; init; } = [];
 
     /// <summary>
-    /// 对话界面第三方插件受控原生扩展槽（ADR-0046，可选）：状态胶囊、快捷托盘动作与时间线工具富卡片。
-    /// 旧文档与旧缓存缺失该属性时行为与 SDUI v1 完全一致。
+    ///     对话界面第三方插件受控原生扩展槽（ADR-0046，可选）：状态胶囊、快捷托盘动作与时间线工具富卡片。
+    ///     旧文档与旧缓存缺失该属性时行为与 SDUI v1 完全一致。
     /// </summary>
     public SduiChatSlotsSpec? ChatSlots { get; init; }
 
@@ -105,12 +109,12 @@ public sealed class SduiTabSpec
 }
 
 /// <summary>
-/// 扁平强类型区块：所有区块类型共用一个模型，由 <see cref="Type"/> 决定实际渲染的字段，
-/// 未使用的字段保持为 <see langword="null"/>，避免为每种区块引入继承层级。
+///     扁平强类型区块：所有区块类型共用一个模型，由 <see cref="Type" /> 决定实际渲染的字段，
+///     未使用的字段保持为 <see langword="null" />，避免为每种区块引入继承层级。
 /// </summary>
 public sealed class SduiBlockSpec
 {
-    /// <summary>区块类型，取值见 <see cref="SduiBlockTypes"/>。</summary>
+    /// <summary>区块类型，取值见 <see cref="SduiBlockTypes" />。</summary>
     public string Type { get; init; } = string.Empty;
 
     /// <summary>语义色调（如 <c>info</c> / <c>warn</c> / <c>success</c> / <c>danger</c>）。</summary>
@@ -212,7 +216,7 @@ public sealed class SduiMetricOrKvItem
     /// <summary>展示单位，如 <c>USD</c>。</summary>
     public string? Unit { get; init; }
 
-    /// <summary>取值格式化方式，取值见 <see cref="SduiValueFormats"/>。</summary>
+    /// <summary>取值格式化方式，取值见 <see cref="SduiValueFormats" />。</summary>
     public string? Format { get; init; }
 
     /// <summary>是否使用等宽字体展示。</summary>
@@ -279,7 +283,7 @@ public sealed class SduiActionSpec
     /// <summary>动作 ID，供区块引用。</summary>
     public string Id { get; init; } = string.Empty;
 
-    /// <summary>动作类型，取值见 <see cref="SduiActionKinds"/>。</summary>
+    /// <summary>动作类型，取值见 <see cref="SduiActionKinds" />。</summary>
     public string Kind { get; init; } = string.Empty;
 
     /// <summary>RPC 端点（<c>kind = rpc</c>）。</summary>
@@ -297,7 +301,7 @@ public sealed class SduiActionSpec
     /// <summary>表单字段（<c>open_form</c>）。</summary>
     public IReadOnlyList<SduiFormField>? Fields { get; init; }
 
-    /// <summary>表单提交后执行的动作 ID（<c>open_form</c>；与 <see cref="SubmitSource"/> 严格二选一）。</summary>
+    /// <summary>表单提交后执行的动作 ID（<c>open_form</c>；与 <see cref="SubmitSource" /> 严格二选一）。</summary>
     public string? SubmitAction { get; init; }
 
     /// <summary>表单提交后查询的数据源 ID（<c>open_form</c>；目标必须是 <c>autoLoad=false</c> 的 rpc 源）。</summary>
@@ -339,7 +343,7 @@ public sealed class SduiFormField
     /// <summary>字段显示文本。</summary>
     public string Label { get; init; } = string.Empty;
 
-    /// <summary>字段类型，取值见 <see cref="SduiFormFieldTypes"/>。</summary>
+    /// <summary>字段类型，取值见 <see cref="SduiFormFieldTypes" />。</summary>
     public string Type { get; init; } = SduiFormFieldTypes.Text;
 
     /// <summary>是否必填。</summary>
@@ -374,8 +378,8 @@ public static class SduiFormFieldTypes
 }
 
 /// <summary>
-/// 对话界面第三方插件受控原生扩展槽（ADR-0046）。三个集合相互独立，均可缺省；
-/// 任意集合超过单插件上限、引用非法源或含控制字符时整份文档按 fail-closed 拒绝。
+///     对话界面第三方插件受控原生扩展槽（ADR-0046）。三个集合相互独立，均可缺省；
+///     任意集合超过单插件上限、引用非法源或含控制字符时整份文档按 fail-closed 拒绝。
 /// </summary>
 public sealed class SduiChatSlotsSpec
 {
@@ -390,8 +394,8 @@ public sealed class SduiChatSlotsSpec
 }
 
 /// <summary>
-/// 对话顶栏状态胶囊：只读一个 <c>kind = rpc</c> 且 <c>autoLoad = true</c> 的数据源，
-/// 通过 <see cref="ValueBind"/> 的 <c>sources.&lt;id&gt;...&lt;/c> 路径取得展示值。
+///     对话顶栏状态胶囊：只读一个 <c>kind = rpc</c> 且 <c>autoLoad = true</c> 的数据源，
+///     通过 <see cref="ValueBind" /> 的 <c>sources.&lt;id&gt;...&lt;/c> 路径取得展示值。
 /// </summary>
 public sealed class SduiChatStatusPillSpec
 {
@@ -401,13 +405,13 @@ public sealed class SduiChatStatusPillSpec
     /// <summary>取值绑定路径，必须是 <c>sources.&lt;数据源&gt;.&lt;路径&gt;</c>，且数据源须为自动加载的只读 rpc 源。</summary>
     public string ValueBind { get; init; } = string.Empty;
 
-    /// <summary>取值格式化方式，取值见 <see cref="SduiValueFormats"/>。</summary>
+    /// <summary>取值格式化方式，取值见 <see cref="SduiValueFormats" />。</summary>
     public string? Format { get; init; }
 
     /// <summary>展示单位，去空白后最多 16 字符。</summary>
     public string? Unit { get; init; }
 
-    /// <summary>默认语义色调；取值见 <see cref="SduiChatPillTones"/>。</summary>
+    /// <summary>默认语义色调；取值见 <see cref="SduiChatPillTones" />。</summary>
     public string? Tone { get; init; }
 
     /// <summary>色调绑定路径，必须是同一数据源下的 <c>sources.&lt;id&gt;.&lt;路径&gt;</c>。</summary>
@@ -442,11 +446,11 @@ public sealed class SduiChatComposerActionSpec
     /// <summary>托盘按钮文本，去空白后长度 1..20，禁止控制字符。</summary>
     public string Label { get; init; } = string.Empty;
 
-    /// <summary>动作类型，取值见 <see cref="SduiChatComposerActionKinds"/>。</summary>
+    /// <summary>动作类型，取值见 <see cref="SduiChatComposerActionKinds" />。</summary>
     public string Kind { get; init; } = string.Empty;
 
     /// <summary>
-    /// 斜杠命令文本。仅 <c>slash_command</c> 必填：必须以 <c>/</c> 开头、不含控制字符、长度不超过 120。
+    ///     斜杠命令文本。仅 <c>slash_command</c> 必填：必须以 <c>/</c> 开头、不含控制字符、长度不超过 120。
     /// </summary>
     public string? Command { get; init; }
 
@@ -462,21 +466,21 @@ public static class SduiChatComposerActionKinds
 }
 
 /// <summary>
-/// 时间线工具结果富卡片渲染器：把工具输出 JSON 对象中的少量字段映射为静态行、进度与状态文本。
-/// 所有绑定根只能是 <c>result.*</c>，不读取 <c>sources</c> / <c>ui</c> / <c>form</c>。
+///     时间线工具结果富卡片渲染器：把工具输出 JSON 对象中的少量字段映射为静态行、进度与状态文本。
+///     所有绑定根只能是 <c>result.*</c>，不读取 <c>sources</c> / <c>ui</c> / <c>form</c>。
 /// </summary>
 public sealed class SduiChatToolRendererSpec
 {
     /// <summary>
-    /// 工具名匹配模式：精确工具名，或单一尾部 <c>前缀*</c>；拒绝纯 <c>*</c>、中间/多个星号与任何控制字符。
-    /// 去空白后长度 1..80。
+    ///     工具名匹配模式：精确工具名，或单一尾部 <c>前缀*</c>；拒绝纯 <c>*</c>、中间/多个星号与任何控制字符。
+    ///     去空白后长度 1..80。
     /// </summary>
     public string ToolNamePattern { get; init; } = string.Empty;
 
     /// <summary>富卡片标题，去空白后长度 1..40，禁止控制字符。</summary>
     public string Title { get; init; } = string.Empty;
 
-    /// <summary>静态键值行，数量 1..6；每行 <see cref="SduiMetricOrKvItem.ValueBind"/> 必须为 <c>result.*</c>。</summary>
+    /// <summary>静态键值行，数量 1..6；每行 <see cref="SduiMetricOrKvItem.ValueBind" /> 必须为 <c>result.*</c>。</summary>
     public IReadOnlyList<SduiMetricOrKvItem> Items { get; init; } = [];
 
     /// <summary>进度百分比绑定，可空；存在时必须是 <c>result.*</c>。</summary>

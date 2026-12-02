@@ -1,10 +1,15 @@
+#region
+
 using System.Text;
+
+#endregion
 
 namespace DshMobile.Core.Terminal;
 
 /// <summary>
-/// Maps key presses to the escape sequences a VT100/xterm expects (ADR-0041 port of <c>terminal-emulator/.../KeyHandler.java</c>
-/// @ 5b657c6). Pure managed: the Android layer passes the key code plus a modifier mask.
+///     Maps key presses to the escape sequences a VT100/xterm expects (ADR-0041 port of
+///     <c>terminal-emulator/.../KeyHandler.java</c>
+///     @ 5b657c6). Pure managed: the Android layer passes the key code plus a modifier mask.
 /// </summary>
 public static class KeyHandler
 {
@@ -13,29 +18,17 @@ public static class KeyHandler
     public const int ModShift = 0x20000000;
     public const int ModNumLock = 0x10000000;
 
-    /// <summary>Composes the modifier mask expected by <see cref="GetCode"/> (the mask never contains the key code).</summary>
+    /// <summary>Composes the modifier mask expected by <see cref="GetCode" /> (the mask never contains the key code).</summary>
     public static int Modifiers(bool ctrl = false, bool alt = false, bool shift = false, bool numLock = false)
     {
         var mode = 0;
-        if (ctrl)
-        {
-            mode |= ModCtrl;
-        }
+        if (ctrl) mode |= ModCtrl;
 
-        if (alt)
-        {
-            mode |= ModAlt;
-        }
+        if (alt) mode |= ModAlt;
 
-        if (shift)
-        {
-            mode |= ModShift;
-        }
+        if (shift) mode |= ModShift;
 
-        if (numLock)
-        {
-            mode |= ModNumLock;
-        }
+        if (numLock) mode |= ModNumLock;
 
         return mode;
     }
@@ -51,17 +44,29 @@ public static class KeyHandler
             case TerminalKey.DpadCenter:
                 return "\r";
             case TerminalKey.DpadUp:
-                return keyMode == 0 ? (cursorApplication ? "\u001bOA" : "\u001b[A") : TransformForModifiers("\u001b[1", keyMode, 'A');
+                return keyMode == 0
+                           ? cursorApplication ? "\u001bOA" : "\u001b[A"
+                           : TransformForModifiers("\u001b[1", keyMode, 'A');
             case TerminalKey.DpadDown:
-                return keyMode == 0 ? (cursorApplication ? "\u001bOB" : "\u001b[B") : TransformForModifiers("\u001b[1", keyMode, 'B');
+                return keyMode == 0
+                           ? cursorApplication ? "\u001bOB" : "\u001b[B"
+                           : TransformForModifiers("\u001b[1", keyMode, 'B');
             case TerminalKey.DpadRight:
-                return keyMode == 0 ? (cursorApplication ? "\u001bOC" : "\u001b[C") : TransformForModifiers("\u001b[1", keyMode, 'C');
+                return keyMode == 0
+                           ? cursorApplication ? "\u001bOC" : "\u001b[C"
+                           : TransformForModifiers("\u001b[1", keyMode, 'C');
             case TerminalKey.DpadLeft:
-                return keyMode == 0 ? (cursorApplication ? "\u001bOD" : "\u001b[D") : TransformForModifiers("\u001b[1", keyMode, 'D');
+                return keyMode == 0
+                           ? cursorApplication ? "\u001bOD" : "\u001b[D"
+                           : TransformForModifiers("\u001b[1", keyMode, 'D');
             case TerminalKey.MoveHome:
-                return keyMode == 0 ? (cursorApplication ? "\u001bOH" : "\u001b[H") : TransformForModifiers("\u001b[1", keyMode, 'H');
+                return keyMode == 0
+                           ? cursorApplication ? "\u001bOH" : "\u001b[H"
+                           : TransformForModifiers("\u001b[1", keyMode, 'H');
             case TerminalKey.MoveEnd:
-                return keyMode == 0 ? (cursorApplication ? "\u001bOF" : "\u001b[F") : TransformForModifiers("\u001b[1", keyMode, 'F');
+                return keyMode == 0
+                           ? cursorApplication ? "\u001bOF" : "\u001b[F"
+                           : TransformForModifiers("\u001b[1", keyMode, 'F');
             case TerminalKey.F1:
                 return keyMode == 0 ? "\u001bOP" : TransformForModifiers("\u001b[1", keyMode, 'P');
             case TerminalKey.F2:
@@ -125,50 +130,62 @@ public static class KeyHandler
                 return ",";
             case TerminalKey.NumpadDot:
                 return numLockOn
-                    ? (keypadApplication ? "\u001bOn" : ".")
-                    : TransformForModifiers("\u001b[3", keyMode, '~');
+                           ? keypadApplication ? "\u001bOn" : "."
+                           : TransformForModifiers("\u001b[3", keyMode, '~');
             case TerminalKey.NumpadSubtract:
                 return keypadApplication ? TransformForModifiers("\u001bO", keyMode, 'm') : "-";
             case TerminalKey.NumpadDivide:
                 return keypadApplication ? TransformForModifiers("\u001bO", keyMode, 'o') : "/";
             case TerminalKey.Numpad0:
                 return numLockOn
-                    ? (keypadApplication ? TransformForModifiers("\u001bO", keyMode, 'p') : "0")
-                    : TransformForModifiers("\u001b[2", keyMode, '~');
+                           ? keypadApplication ? TransformForModifiers("\u001bO", keyMode, 'p') : "0"
+                           : TransformForModifiers("\u001b[2", keyMode, '~');
             case TerminalKey.Numpad1:
                 return numLockOn
-                    ? (keypadApplication ? TransformForModifiers("\u001bO", keyMode, 'q') : "1")
-                    : (keyMode == 0 ? (cursorApplication ? "\u001bOF" : "\u001b[F") : TransformForModifiers("\u001b[1", keyMode, 'F'));
+                           ? keypadApplication ? TransformForModifiers("\u001bO", keyMode, 'q') : "1"
+                           : keyMode == 0
+                               ? cursorApplication ? "\u001bOF" : "\u001b[F"
+                               : TransformForModifiers("\u001b[1", keyMode, 'F');
             case TerminalKey.Numpad2:
                 return numLockOn
-                    ? (keypadApplication ? TransformForModifiers("\u001bO", keyMode, 'r') : "2")
-                    : (keyMode == 0 ? (cursorApplication ? "\u001bOB" : "\u001b[B") : TransformForModifiers("\u001b[1", keyMode, 'B'));
+                           ? keypadApplication ? TransformForModifiers("\u001bO", keyMode, 'r') : "2"
+                           : keyMode == 0
+                               ? cursorApplication ? "\u001bOB" : "\u001b[B"
+                               : TransformForModifiers("\u001b[1", keyMode, 'B');
             case TerminalKey.Numpad3:
                 return numLockOn
-                    ? (keypadApplication ? TransformForModifiers("\u001bO", keyMode, 's') : "3")
-                    : "\u001b[6~";
+                           ? keypadApplication ? TransformForModifiers("\u001bO", keyMode, 's') : "3"
+                           : "\u001b[6~";
             case TerminalKey.Numpad4:
                 return numLockOn
-                    ? (keypadApplication ? TransformForModifiers("\u001bO", keyMode, 't') : "4")
-                    : (keyMode == 0 ? (cursorApplication ? "\u001bOD" : "\u001b[D") : TransformForModifiers("\u001b[1", keyMode, 'D'));
+                           ? keypadApplication ? TransformForModifiers("\u001bO", keyMode, 't') : "4"
+                           : keyMode == 0
+                               ? cursorApplication ? "\u001bOD" : "\u001b[D"
+                               : TransformForModifiers("\u001b[1", keyMode, 'D');
             case TerminalKey.Numpad5:
                 return keypadApplication ? TransformForModifiers("\u001bO", keyMode, 'u') : "5";
             case TerminalKey.Numpad6:
                 return numLockOn
-                    ? (keypadApplication ? TransformForModifiers("\u001bO", keyMode, 'v') : "6")
-                    : (keyMode == 0 ? (cursorApplication ? "\u001bOC" : "\u001b[C") : TransformForModifiers("\u001b[1", keyMode, 'C'));
+                           ? keypadApplication ? TransformForModifiers("\u001bO", keyMode, 'v') : "6"
+                           : keyMode == 0
+                               ? cursorApplication ? "\u001bOC" : "\u001b[C"
+                               : TransformForModifiers("\u001b[1", keyMode, 'C');
             case TerminalKey.Numpad7:
                 return numLockOn
-                    ? (keypadApplication ? TransformForModifiers("\u001bO", keyMode, 'w') : "7")
-                    : (keyMode == 0 ? (cursorApplication ? "\u001bOH" : "\u001b[H") : TransformForModifiers("\u001b[1", keyMode, 'H'));
+                           ? keypadApplication ? TransformForModifiers("\u001bO", keyMode, 'w') : "7"
+                           : keyMode == 0
+                               ? cursorApplication ? "\u001bOH" : "\u001b[H"
+                               : TransformForModifiers("\u001b[1", keyMode, 'H');
             case TerminalKey.Numpad8:
                 return numLockOn
-                    ? (keypadApplication ? TransformForModifiers("\u001bO", keyMode, 'x') : "8")
-                    : (keyMode == 0 ? (cursorApplication ? "\u001bOA" : "\u001b[A") : TransformForModifiers("\u001b[1", keyMode, 'A'));
+                           ? keypadApplication ? TransformForModifiers("\u001bO", keyMode, 'x') : "8"
+                           : keyMode == 0
+                               ? cursorApplication ? "\u001bOA" : "\u001b[A"
+                               : TransformForModifiers("\u001b[1", keyMode, 'A');
             case TerminalKey.Numpad9:
                 return numLockOn
-                    ? (keypadApplication ? TransformForModifiers("\u001bO", keyMode, 'y') : "9")
-                    : "\u001b[5~";
+                           ? keypadApplication ? TransformForModifiers("\u001bO", keyMode, 'y') : "9"
+                           : "\u001b[5~";
             case TerminalKey.NumpadEquals:
                 return keypadApplication ? TransformForModifiers("\u001bO", keyMode, 'X') : "=";
             default:

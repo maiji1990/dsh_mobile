@@ -1,5 +1,10 @@
-using System.Net;
+#region
+
 using DshMobile.Core.Network;
+using System.Net;
+using System.Text.RegularExpressions;
+
+#endregion
 
 namespace DshMobile.Runtime.Network;
 
@@ -11,8 +16,8 @@ public static class NetworkProxyCodes
 }
 
 /// <summary>
-/// The one place that builds HTTP handlers for the network layer (ADR-0040 decision 7): timeouts, redirects and the
-/// proxy live here, so a probe and a download cannot drift apart. Callers own and dispose what they create.
+///     The one place that builds HTTP handlers for the network layer (ADR-0040 decision 7): timeouts, redirects and the
+///     proxy live here, so a probe and a download cannot drift apart. Callers own and dispose what they create.
 /// </summary>
 public static class NetworkHttpClientFactory
 {
@@ -29,49 +34,50 @@ public static class NetworkHttpClientFactory
     public static IReadOnlyList<string> LoopbackBypass { get; } = ["127.0.0.1", "localhost", "::1", "[::1]"];
 
     /// <summary>
-    /// Parses the configured proxy. Only http/https proxies are supported: .NET's <see cref="WebProxy"/> has no SOCKS
-    /// implementation, so socks5 is reported as unsupported instead of being silently ignored.
+    ///     Parses the configured proxy. Only http/https proxies are supported: .NET's <see cref="WebProxy" /> has no SOCKS
+    ///     implementation, so socks5 is reported as unsupported instead of being silently ignored.
     /// </summary>
     public static bool TryCreateProxy(NetworkProxyConfig? config, out IWebProxy? proxy, out string? errorCode)
     {
         proxy = null;
         errorCode = null;
-        if (config is null || !config.IsActive)
-        {
-            return true;
-        }
+        if (config is null || !config.IsActive) return true;
         if (!Uri.TryCreate(config.Url!.Trim(), UriKind.Absolute, out var uri) || uri.Host.Length == 0)
         {
             errorCode = NetworkProxyCodes.Invalid;
             return false;
         }
+
         if (string.Equals(uri.Scheme, "socks5", StringComparison.OrdinalIgnoreCase))
         {
             errorCode = NetworkProxyCodes.Unsupported;
             return false;
         }
+
         if (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)
         {
             errorCode = NetworkProxyCodes.Invalid;
             return false;
         }
+
         if (uri.UserInfo.Length > 0)
         {
             errorCode = NetworkProxyCodes.Invalid;
             return false;
         }
+
         var web = new WebProxy(uri)
         {
             BypassProxyOnLocal = true,
-            BypassList = [.. LoopbackBypass.Select(static host => "^" + System.Text.RegularExpressions.Regex.Escape(host) + "$")],
+            BypassList = [.. LoopbackBypass.Select(static host => "^" + Regex.Escape(host) + "$")]
         };
         proxy = web;
         return true;
     }
 
     /// <summary>
-    /// A probe handler: no redirects (the prober follows at most one itself, https only), no cookies, no connection
-    /// reuse across probes (the prober creates a fresh handler per attempt).
+    ///     A probe handler: no redirects (the prober follows at most one itself, https only), no cookies, no connection
+    ///     reuse across probes (the prober creates a fresh handler per attempt).
     /// </summary>
     public static SocketsHttpHandler CreateProbeHandler(NetworkProxyConfig? config = null)
     {
@@ -81,13 +87,14 @@ public static class NetworkHttpClientFactory
             UseCookies = false,
             ConnectTimeout = ProbeConnectTimeout,
             PooledConnectionLifetime = TimeSpan.Zero,
-            AutomaticDecompression = DecompressionMethods.None,
+            AutomaticDecompression = DecompressionMethods.None
         };
         if (TryCreateProxy(config, out var proxy, out _) && proxy is not null)
         {
             handler.Proxy = proxy;
             handler.UseProxy = true;
         }
+
         return handler;
     }
 
@@ -100,23 +107,24 @@ public static class NetworkHttpClientFactory
             MaxAutomaticRedirections = 5,
             UseCookies = false,
             ConnectTimeout = DownloadConnectTimeout,
-            PooledConnectionLifetime = TimeSpan.FromMinutes(2),
+            PooledConnectionLifetime = TimeSpan.FromMinutes(2)
         };
         if (TryCreateProxy(config, out var proxy, out _) && proxy is not null)
         {
             handler.Proxy = proxy;
             handler.UseProxy = true;
         }
+
         return handler;
     }
 
-    /// <summary>An HttpClient over <paramref name="handler"/> with no overall timeout (per-request budgets are the caller's).</summary>
+    /// <summary>An HttpClient over <paramref name="handler" /> with no overall timeout (per-request budgets are the caller's).</summary>
     public static HttpClient CreateClient(HttpMessageHandler handler, TimeSpan? timeout = null)
     {
         ArgumentNullException.ThrowIfNull(handler);
-        return new HttpClient(handler, disposeHandler: true)
+        return new HttpClient(handler, true)
         {
-            Timeout = timeout ?? Timeout.InfiniteTimeSpan,
+            Timeout = timeout ?? Timeout.InfiniteTimeSpan
         };
     }
 
@@ -127,13 +135,15 @@ public static class NetworkHttpClientFactory
         {
             AllowAutoRedirect = false,
             UseCookies = false,
-            ConnectTimeout = ProbeConnectTimeout,
+            ConnectTimeout = ProbeConnectTimeout
         };
-        if (handler is null && TryCreateProxy(config, out var proxy, out _) && proxy is not null && h is SocketsHttpHandler sockets)
+        if (handler is null && TryCreateProxy
+                (config, out var proxy, out _) && proxy is not null && h is SocketsHttpHandler sockets)
         {
             sockets.Proxy = proxy;
             sockets.UseProxy = true;
         }
+
         return CreateClient(h, SmallTimeout);
     }
 }

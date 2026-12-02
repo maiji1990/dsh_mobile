@@ -1,18 +1,29 @@
+#region
+
 using DshMobile.Core.Network;
 using DshMobile.Runtime.Network;
+
+#endregion
 
 namespace DshMobile.Runtime.Tests.Network;
 
 public sealed class SourceLatencyProberTests
 {
-    private static SourceEndpoint Npm(string baseUrl = "https://registry.example.com") =>
-        new("npm-test", "test", SourceKind.Npm, baseUrl, SourceRouteMode.Direct);
+    private static SourceEndpoint Npm(string baseUrl = "https://registry.example.com")
+    {
+        return new SourceEndpoint("npm-test", "test", SourceKind.Npm, baseUrl, SourceRouteMode.Direct);
+    }
 
-    private static SourceEndpoint GitHub(SourceRouteMode mode = SourceRouteMode.Direct, string baseUrl = "https://github.com/") =>
-        new("gh-test", "test", SourceKind.GitHub, baseUrl, mode);
+    private static SourceEndpoint GitHub
+        (SourceRouteMode mode = SourceRouteMode.Direct, string baseUrl = "https://github.com/")
+    {
+        return new SourceEndpoint("gh-test", "test", SourceKind.GitHub, baseUrl, mode);
+    }
 
-    private static SourceLatencyProber Prober(ScriptedHandler handler) =>
-        new(handler: handler, time: TimeProvider.System);
+    private static SourceLatencyProber Prober(ScriptedHandler handler)
+    {
+        return new SourceLatencyProber(handler: handler, time: TimeProvider.System);
+    }
 
     [Fact]
     public async Task Npm_Packument200_IsReachableWithoutFallback()
@@ -33,8 +44,13 @@ public sealed class SourceLatencyProberTests
     [Fact]
     public async Task Npm_Packument404_FallsBackToPing()
     {
-        var handler = new ScriptedHandler(request =>
-            request.Url.EndsWith("/-/ping", StringComparison.Ordinal) ? ScriptedHandler.Json() : ScriptedHandler.Json(404));
+        var handler = new ScriptedHandler
+            (request =>
+                 request.Url.EndsWith
+                     ("/-/ping", StringComparison.Ordinal)
+                     ? ScriptedHandler.Json()
+                     : ScriptedHandler.Json(404)
+            );
         using var prober = Prober(handler);
 
         var result = await prober.ProbeAsync(Npm(), CancellationToken.None);
@@ -47,14 +63,15 @@ public sealed class SourceLatencyProberTests
     [Fact]
     public async Task Npm_PingHead405_FallsBackToRangeGet()
     {
-        var handler = new ScriptedHandler(request =>
-        {
-            if (request.Url.EndsWith("/-/ping", StringComparison.Ordinal))
-            {
-                return request.Method == "GET" ? ScriptedHandler.Json(206) : ScriptedHandler.Json(405);
-            }
-            return ScriptedHandler.Json(404);
-        });
+        var handler = new ScriptedHandler
+            (request =>
+             {
+                 if (request.Url.EndsWith
+                         ("/-/ping", StringComparison.Ordinal))
+                     return request.Method == "GET" ? ScriptedHandler.Json(206) : ScriptedHandler.Json(405);
+                 return ScriptedHandler.Json(404);
+             }
+            );
         using var prober = Prober(handler);
 
         var result = await prober.ProbeAsync(Npm(), CancellationToken.None);
@@ -108,9 +125,11 @@ public sealed class SourceLatencyProberTests
     [Fact]
     public async Task GitHub_HeadRedirect_FollowsOnceToHttps()
     {
-        var handler = new ScriptedHandler(request => request.Method == "HEAD"
-            ? ScriptedHandler.Redirect("https://release-assets.example.com/asset")
-            : ScriptedHandler.Json(type: "application/octet-stream", length: 107));
+        var handler = new ScriptedHandler
+            (request => request.Method == "HEAD"
+                            ? ScriptedHandler.Redirect("https://release-assets.example.com/asset")
+                            : ScriptedHandler.Json(type: "application/octet-stream", length: 107)
+            );
         using var prober = Prober(handler);
 
         var result = await prober.ProbeAsync(GitHub(), CancellationToken.None);
@@ -137,9 +156,11 @@ public sealed class SourceLatencyProberTests
     [Fact]
     public async Task GitHub_SecondRedirect_IsRejected()
     {
-        var handler = new ScriptedHandler(request => request.Method == "HEAD"
-            ? ScriptedHandler.Redirect("https://release-assets.example.com/one")
-            : ScriptedHandler.Redirect("https://release-assets.example.com/two"));
+        var handler = new ScriptedHandler
+            (request => request.Method == "HEAD"
+                            ? ScriptedHandler.Redirect("https://release-assets.example.com/one")
+                            : ScriptedHandler.Redirect("https://release-assets.example.com/two")
+            );
         using var prober = Prober(handler);
 
         var result = await prober.ProbeAsync(GitHub(), CancellationToken.None);
@@ -151,8 +172,12 @@ public sealed class SourceLatencyProberTests
     [Fact]
     public async Task GitHub_Head405_FallsBackToRangeGet()
     {
-        var handler = new ScriptedHandler(request =>
-            request.Method == "HEAD" ? ScriptedHandler.Json(405) : ScriptedHandler.Json(type: "application/octet-stream", length: 1));
+        var handler = new ScriptedHandler
+            (request =>
+                 request.Method == "HEAD"
+                     ? ScriptedHandler.Json(405)
+                     : ScriptedHandler.Json(type: "application/octet-stream", length: 1)
+            );
         using var prober = Prober(handler);
 
         var result = await prober.ProbeAsync(GitHub(), CancellationToken.None);
@@ -168,7 +193,8 @@ public sealed class SourceLatencyProberTests
         var handler = new ScriptedHandler(_ => ScriptedHandler.Json(type: "application/octet-stream", length: 107));
         using var prober = Prober(handler);
 
-        _ = await prober.ProbeAsync(GitHub(SourceRouteMode.PrefixProxy, "https://gh.example.com/"), CancellationToken.None);
+        _ = await prober.ProbeAsync
+                (GitHub(SourceRouteMode.PrefixProxy, "https://gh.example.com/"), CancellationToken.None);
 
         Assert.StartsWith("https://gh.example.com/https://github.com/", handler.Requests[0].Url);
     }
@@ -188,15 +214,18 @@ public sealed class SourceLatencyProberTests
     public async Task LanDenied_ReportsStableCodeWithoutTouchingTheNetwork()
     {
         // ADR-0032: without ACCESS_LOCAL_NETWORK a private-address source must say why, not look like a timeout.
-        var endpoint = new SourceEndpoint("lan", "LAN 镜像", SourceKind.GitHub, "https://192.168.1.9/", SourceRouteMode.PrefixProxy);
+        var endpoint = new SourceEndpoint
+            ("lan", "LAN 镜像", SourceKind.GitHub, "https://192.168.1.9/", SourceRouteMode.PrefixProxy);
         string? seenHost = null;
-        using var prober = new SourceLatencyProber(
-            handler: new ThrowingHandler(new InvalidOperationException("the network must not be used")),
-            lanDenial: uri =>
-            {
-                seenHost = uri.Host;
-                return "LAN_PERMISSION_DENIED";
-            });
+        using var prober = new SourceLatencyProber
+            (
+             handler: new ThrowingHandler(new InvalidOperationException("the network must not be used")),
+             lanDenial: uri =>
+             {
+                 seenHost = uri.Host;
+                 return "LAN_PERMISSION_DENIED";
+             }
+            );
 
         var result = await prober.ProbeAsync(endpoint, CancellationToken.None);
 
@@ -242,7 +271,8 @@ public sealed class SourceLatencyProberTests
     {
         var handler = new ScriptedHandler(_ => ScriptedHandler.Json());
         using var prober = Prober(handler);
-        var endpoint = new SourceEndpoint("x", "x", SourceKind.GitHub, "http://insecure.example.com/", SourceRouteMode.PrefixProxy);
+        var endpoint = new SourceEndpoint
+            ("x", "x", SourceKind.GitHub, "http://insecure.example.com/", SourceRouteMode.PrefixProxy);
 
         var result = await prober.ProbeAsync(endpoint, CancellationToken.None);
 

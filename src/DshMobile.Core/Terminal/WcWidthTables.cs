@@ -1,8 +1,8 @@
 namespace DshMobile.Core.Terminal;
 
 /// <summary>
-/// Unicode 15 width tables (zero-width/combining and East Asian Wide/Fullwidth), generated from Termux
-/// <c>WcWidth.java</c> @ 5b657c6 (which tracks jquast/wcwidth @ 1b9b658).
+///     Unicode 15 width tables (zero-width/combining and East Asian Wide/Fullwidth), generated from Termux
+///     <c>WcWidth.java</c> @ 5b657c6 (which tracks jquast/wcwidth @ 1b9b658).
 /// </summary>
 internal static class WcWidthTables
 {
@@ -350,7 +350,7 @@ internal static class WcWidthTables
         { 0x1e4ec, 0x1e4ef },
         { 0x1e8d0, 0x1e8d6 },
         { 0x1e944, 0x1e94a },
-        { 0xe0100, 0xe01ef },
+        { 0xe0100, 0xe01ef }
     };
 
     internal static readonly int[,] WideEastAsian =
@@ -475,16 +475,13 @@ internal static class WcWidthTables
         { 0x1fae0, 0x1fae8 },
         { 0x1faf0, 0x1faf8 },
         { 0x20000, 0x2fffd },
-        { 0x30000, 0x3fffd },
+        { 0x30000, 0x3fffd }
     };
 
     /// <summary>Binary search over [start, end] pairs, the same walk as upstream's <c>intable</c>.</summary>
     internal static bool InTable(int[,] table, int c)
     {
-        if (c < table[0, 0])
-        {
-            return false;
-        }
+        if (c < table[0, 0]) return false;
 
         var bottom = 0;
         var top = table.GetLength(0) - 1;
@@ -492,17 +489,11 @@ internal static class WcWidthTables
         {
             var middle = (bottom + top) / 2;
             if (table[middle, 1] < c)
-            {
                 bottom = middle + 1;
-            }
             else if (table[middle, 0] > c)
-            {
                 top = middle - 1;
-            }
             else
-            {
                 return true;
-            }
         }
 
         return false;

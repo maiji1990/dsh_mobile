@@ -1,8 +1,13 @@
-using System.Diagnostics;
-using System.Text;
+#region
+
 using DshMobile.Runtime.Guest;
 using DshMobile.Runtime.Hosting;
 using DshMobile.Runtime.Plugins;
+using System.Diagnostics;
+using System.Text;
+using System.Text.Json;
+
+#endregion
 
 namespace DshMobile.Runtime.Tests;
 
@@ -10,12 +15,20 @@ public sealed class GuestPluginServiceTests : IDisposable
 {
     private readonly string _dir = Directory.CreateTempSubdirectory("dshm-plugins-").FullName;
 
-    public void Dispose() => Directory.Delete(_dir, recursive: true);
+    public void Dispose()
+    {
+        Directory.Delete(_dir, true);
+    }
 
-    private RuntimeLayout CreateLayout() => new(
-        Path.Combine(_dir, "files"),
-        Path.Combine(_dir, "cache"),
-        Path.Combine(_dir, "native"));
+    private RuntimeLayout CreateLayout()
+    {
+        return new RuntimeLayout
+            (
+             Path.Combine(_dir, "files"),
+             Path.Combine(_dir, "cache"),
+             Path.Combine(_dir, "native")
+            );
+    }
 
     [Theory]
     [InlineData("is-number")]
@@ -76,21 +89,29 @@ public sealed class GuestPluginServiceTests : IDisposable
     [Fact]
     public void BuildAddCommand_UsesGuestCommandLineSingleQuoting()
     {
-        Assert.True(PluginCommandRules.TryBuildAddCommand("web", "@deepseek-ai/dsh-demo@0.2.2-rc.5", out var line, out var error));
+        Assert.True
+            (
+             PluginCommandRules.TryBuildAddCommand
+                 ("web", "@deepseek-ai/dsh-demo@0.2.2-rc.5", out var line, out var error)
+            );
         Assert.Null(error);
         Assert.Contains("'/root/projects/.dsh/dshmobile/bin/dsh'", line, StringComparison.Ordinal);
-        Assert.Contains("'plugin' '--profile' 'web' 'add' '@deepseek-ai/dsh-demo@0.2.2-rc.5'", line, StringComparison.Ordinal);
+        Assert.Contains
+            ("'plugin' '--profile' 'web' 'add' '@deepseek-ai/dsh-demo@0.2.2-rc.5'", line, StringComparison.Ordinal);
     }
 
     [Fact]
     public async Task InstallAndRemove_InvalidInputs_DoNotInvokeGuestRunner()
     {
         var calls = 0;
-        var svc = new GuestPluginService(CreateLayout(), (_, _, _) =>
-        {
-            calls++;
-            return Task.FromResult(new GuestProcessResult(true, 0, "", null));
-        });
+        var svc = new GuestPluginService
+            (
+             CreateLayout(), (_, _, _) =>
+             {
+                 calls++;
+                 return Task.FromResult(new GuestProcessResult(true, 0, "", null));
+             }
+            );
 
         foreach (var bad in new[] { "foo;id", "foo && ls", "$(id)", "--flag", "../bad", "pkg@^1.0.0", "pkg\n" })
         {
@@ -112,12 +133,20 @@ public sealed class GuestPluginServiceTests : IDisposable
     [Fact]
     public async Task InstallAsync_RedactsSecretsOnFailure()
     {
-        var svc = new GuestPluginService(CreateLayout(), (_, _, _) =>
-            Task.FromResult(new GuestProcessResult(
-                false,
-                1,
-                "npm ERR! Authorization: Bearer secret-jwt-token-xyz\napiKey=sk-live-secret-999999",
-                "GUEST_CMD_FAILED")));
+        var svc = new GuestPluginService
+            (
+             CreateLayout(), (_, _, _) =>
+                 Task.FromResult
+                     (
+                      new GuestProcessResult
+                          (
+                           false,
+                           1,
+                           "npm ERR! Authorization: Bearer secret-jwt-token-xyz\napiKey=sk-live-secret-999999",
+                           "GUEST_CMD_FAILED"
+                          )
+                     )
+            );
 
         var res = await svc.InstallAsync("demo-plugin@1.0.0", CancellationToken.None);
         Assert.False(res.Ok);
@@ -130,27 +159,33 @@ public sealed class GuestPluginServiceTests : IDisposable
     public async Task ListInstalledAsync_ParsesPnpmJsonAndDetectsCustomWebUi()
     {
         var layout = CreateLayout();
-        var pkgDir = Path.Combine(GuestPluginService.WebProfileHostDir(layout), "node_modules", "@thirdparty", "my-ui-plugin");
+        var pkgDir = Path.Combine
+            (GuestPluginService.WebProfileHostDir(layout), "node_modules", "@thirdparty", "my-ui-plugin");
         Directory.CreateDirectory(pkgDir);
-        await File.WriteAllTextAsync(
-            Path.Combine(pkgDir, "package.json"),
-            """{"name":"@thirdparty/my-ui-plugin","version":"1.4.2","dsh":{"client":{"platform":"web"}}}""");
+        await File.WriteAllTextAsync
+            (
+             Path.Combine(pkgDir, "package.json"),
+             """{"name":"@thirdparty/my-ui-plugin","version":"1.4.2","dsh":{"client":{"platform":"web"}}}"""
+            );
 
         const string stdout = """
-            dsh: warning: sample pre-output
-            [
-              {
-                "name": "web-profile",
-                "dependencies": {
-                  "@thirdparty/my-ui-plugin": { "version": "1.4.2" },
-                  "helper-plugin": { "version": "0.9.0" }
-                }
-              }
-            ]
-            """;
+                              dsh: warning: sample pre-output
+                              [
+                                {
+                                  "name": "web-profile",
+                                  "dependencies": {
+                                    "@thirdparty/my-ui-plugin": { "version": "1.4.2" },
+                                    "helper-plugin": { "version": "0.9.0" }
+                                  }
+                                }
+                              ]
+                              """;
 
-        var svc = new GuestPluginService(layout, (_, _, _) =>
-            Task.FromResult(new GuestProcessResult(true, 0, stdout, null)));
+        var svc = new GuestPluginService
+            (
+             layout, (_, _, _) =>
+                 Task.FromResult(new GuestProcessResult(true, 0, stdout, null))
+            );
 
         var res = await svc.ListInstalledAsync(CancellationToken.None);
         Assert.True(res.Ok);
@@ -167,22 +202,25 @@ public sealed class GuestPluginServiceTests : IDisposable
     public void PluginPatchEditor_PreservesCommentsAndUpdatesDisabledFlagAtomically()
     {
         var patchPath = Path.Combine(_dir, "cordis.patch.yml");
-        File.WriteAllText(patchPath, """
-            # user comment
-            - id: custom-plugin
-              disabled: false
-            - id: other-js
-              config: !!js process.env.FOO
-            """);
+        File.WriteAllText
+            (
+             patchPath, """
+                        # user comment
+                        - id: custom-plugin
+                          disabled: false
+                        - id: other-js
+                          config: !!js process.env.FOO
+                        """
+            );
 
-        var first = PluginPatchEditor.SetPluginDisabled(patchPath, "custom-plugin", disabled: true);
+        var first = PluginPatchEditor.SetPluginDisabled(patchPath, "custom-plugin", true);
         Assert.True(first.Ok);
         var content1 = File.ReadAllText(patchPath);
         Assert.Contains("# user comment", content1, StringComparison.Ordinal);
         Assert.Contains("disabled: true", content1, StringComparison.Ordinal);
         Assert.Contains("config: !!js process.env.FOO", content1, StringComparison.Ordinal);
 
-        var second = PluginPatchEditor.SetPluginDisabled(patchPath, "new-plugin", disabled: true);
+        var second = PluginPatchEditor.SetPluginDisabled(patchPath, "new-plugin", true);
         Assert.True(second.Ok);
         var content2 = File.ReadAllText(patchPath);
         Assert.Contains("- id: new-plugin", content2, StringComparison.Ordinal);
@@ -195,7 +233,11 @@ public sealed class GuestPluginServiceTests : IDisposable
         var layout = CreateLayout();
         var svc = new GuestPluginService(layout);
 
-        var protectedRes = await svc.SetEnabledAsync("include:connection", "@deepseek-ai/dsh-client-connection", false, CancellationToken.None);
+        var protectedRes = await svc.SetEnabledAsync
+                               (
+                                "include:connection", "@deepseek-ai/dsh-client-connection", false,
+                                CancellationToken.None
+                               );
         Assert.False(protectedRes.Ok);
         Assert.Equal(RuntimeErrorCodes.BadRequest, protectedRes.Code);
         Assert.False(File.Exists(GuestPluginService.WebProfilePatchFile(layout)));
@@ -206,63 +248,73 @@ public sealed class GuestPluginServiceTests : IDisposable
     {
         var layout = CreateLayout();
         var nodeModulesDir = GuestPluginService.WebProfileNodeModulesHostDir(layout);
-        var pnpmPkgDir = Path.Combine(nodeModulesDir, ".pnpm", "@thirdparty+ui-ext@2.1.0", "node_modules", "@thirdparty", "ui-ext");
+        var pnpmPkgDir = Path.Combine
+            (nodeModulesDir, ".pnpm", "@thirdparty+ui-ext@2.1.0", "node_modules", "@thirdparty", "ui-ext");
         Directory.CreateDirectory(pnpmPkgDir);
-        await File.WriteAllTextAsync(
-            Path.Combine(pnpmPkgDir, "package.json"),
-            """
-            {
-              "name": "@thirdparty/ui-ext",
-              "version": "2.1.0",
-              "description": "Custom WebUI extension",
-              "author": { "name": "Alice Developer" },
-              "license": "MIT",
-              "homepage": "https://example.com/ui-ext",
-              "repository": { "type": "git", "url": "git+https://github.com/example/ui-ext.git" },
-              "dsh": {
-                "client": { "platform": "web" },
-                "bundle": { "patch": "./cordis.patch.yml" }
-              }
-            }
-            """);
+        await File.WriteAllTextAsync
+            (
+             Path.Combine(pnpmPkgDir, "package.json"),
+             """
+             {
+               "name": "@thirdparty/ui-ext",
+               "version": "2.1.0",
+               "description": "Custom WebUI extension",
+               "author": { "name": "Alice Developer" },
+               "license": "MIT",
+               "homepage": "https://example.com/ui-ext",
+               "repository": { "type": "git", "url": "git+https://github.com/example/ui-ext.git" },
+               "dsh": {
+                 "client": { "platform": "web" },
+                 "bundle": { "patch": "./cordis.patch.yml" }
+               }
+             }
+             """
+            );
 
         var scopeDir = Path.Combine(nodeModulesDir, "@thirdparty");
         Directory.CreateDirectory(scopeDir);
         var symlinkPath = Path.Combine(scopeDir, "ui-ext");
-        CreateDirectoryLinkForTest(
-            symlinkPath,
-            relativeTarget: Path.Combine("..", ".pnpm", "@thirdparty+ui-ext@2.1.0", "node_modules", "@thirdparty", "ui-ext"),
-            absoluteTarget: pnpmPkgDir);
+        CreateDirectoryLinkForTest
+            (
+             symlinkPath,
+             Path.Combine("..", ".pnpm", "@thirdparty+ui-ext@2.1.0", "node_modules", "@thirdparty", "ui-ext"),
+             pnpmPkgDir
+            );
 
         // 同时验证不安全 URL（http / javascript / 含凭据）会被拒绝置空。
         var unsafePkgDir = Path.Combine(nodeModulesDir, "plain-helper");
         Directory.CreateDirectory(unsafePkgDir);
-        await File.WriteAllTextAsync(
-            Path.Combine(unsafePkgDir, "package.json"),
-            """
-            {
-              "name": "plain-helper",
-              "version": "0.5.0",
-              "author": "Bob",
-              "homepage": "javascript:alert(1)",
-              "repository": "http://insecure.example.com/repo.git"
-            }
-            """);
+        await File.WriteAllTextAsync
+            (
+             Path.Combine(unsafePkgDir, "package.json"),
+             """
+             {
+               "name": "plain-helper",
+               "version": "0.5.0",
+               "author": "Bob",
+               "homepage": "javascript:alert(1)",
+               "repository": "http://insecure.example.com/repo.git"
+             }
+             """
+            );
 
         const string stdout = """
-            [
-              {
-                "name": "web-profile",
-                "dependencies": {
-                  "@thirdparty/ui-ext": { "version": "2.1.0" },
-                  "plain-helper": { "version": "0.5.0" }
-                }
-              }
-            ]
-            """;
+                              [
+                                {
+                                  "name": "web-profile",
+                                  "dependencies": {
+                                    "@thirdparty/ui-ext": { "version": "2.1.0" },
+                                    "plain-helper": { "version": "0.5.0" }
+                                  }
+                                }
+                              ]
+                              """;
 
-        var svc = new GuestPluginService(layout, (_, _, _) =>
-            Task.FromResult(new GuestProcessResult(true, 0, stdout, null)));
+        var svc = new GuestPluginService
+            (
+             layout, (_, _, _) =>
+                 Task.FromResult(new GuestProcessResult(true, 0, stdout, null))
+            );
 
         var res = await svc.ListInstalledAsync(CancellationToken.None);
         Assert.True(res.Ok);
@@ -294,49 +346,62 @@ public sealed class GuestPluginServiceTests : IDisposable
         // 构造逃逸到 node_modules 边界之外的目录与 manifest。
         var outsideDir = Path.Combine(_dir, "outside-secret-pkg");
         Directory.CreateDirectory(outsideDir);
-        await File.WriteAllTextAsync(
-            Path.Combine(outsideDir, "package.json"),
-            """{"name":"escaped-pkg","version":"1.0.0","dsh":{"client":{"platform":"web"},"bundle":{"patch":"./p.yml"}}}""");
+        await File.WriteAllTextAsync
+            (
+             Path.Combine(outsideDir, "package.json"),
+             """{"name":"escaped-pkg","version":"1.0.0","dsh":{"client":{"platform":"web"},"bundle":{"patch":"./p.yml"}}}"""
+            );
 
         // 1) 直接逃逸符号链接
-        CreateDirectoryLinkForTest(
-            Path.Combine(nodeModulesDir, "escaped-pkg"),
-            relativeTarget: Path.GetRelativePath(nodeModulesDir, outsideDir),
-            absoluteTarget: outsideDir);
+        CreateDirectoryLinkForTest
+            (
+             Path.Combine(nodeModulesDir, "escaped-pkg"),
+             Path.GetRelativePath(nodeModulesDir, outsideDir),
+             outsideDir
+            );
 
         // 2) 中间目录逃逸的多级符号链接：node_modules/nested-escape -> .pnpm/bridge/pkg，而 .pnpm/bridge -> outsideRoot
         var outsideNestedRoot = Path.Combine(_dir, "outside-nested");
         var outsideNestedPkg = Path.Combine(outsideNestedRoot, "pkg");
         Directory.CreateDirectory(outsideNestedPkg);
-        await File.WriteAllTextAsync(
-            Path.Combine(outsideNestedPkg, "package.json"),
-            """{"name":"nested-escape","version":"1.0.0","dsh":{"client":{"platform":"web"}}}""");
+        await File.WriteAllTextAsync
+            (
+             Path.Combine(outsideNestedPkg, "package.json"),
+             """{"name":"nested-escape","version":"1.0.0","dsh":{"client":{"platform":"web"}}}"""
+            );
         var pnpmDir = Path.Combine(nodeModulesDir, ".pnpm");
         Directory.CreateDirectory(pnpmDir);
         var bridgeLink = Path.Combine(pnpmDir, "bridge");
-        CreateDirectoryLinkForTest(
-            bridgeLink,
-            relativeTarget: Path.GetRelativePath(pnpmDir, outsideNestedRoot),
-            absoluteTarget: outsideNestedRoot);
-        CreateDirectoryLinkForTest(
-            Path.Combine(nodeModulesDir, "nested-escape"),
-            relativeTarget: Path.Combine(".pnpm", "bridge", "pkg"),
-            absoluteTarget: Path.Combine(bridgeLink, "pkg"));
+        CreateDirectoryLinkForTest
+            (
+             bridgeLink,
+             Path.GetRelativePath(pnpmDir, outsideNestedRoot),
+             outsideNestedRoot
+            );
+        CreateDirectoryLinkForTest
+            (
+             Path.Combine(nodeModulesDir, "nested-escape"),
+             Path.Combine(".pnpm", "bridge", "pkg"),
+             Path.Combine(bridgeLink, "pkg")
+            );
 
         const string stdout = """
-            [
-              {
-                "name": "web-profile",
-                "dependencies": {
-                  "escaped-pkg": { "version": "1.0.0" },
-                  "nested-escape": { "version": "1.0.0" }
-                }
-              }
-            ]
-            """;
+                              [
+                                {
+                                  "name": "web-profile",
+                                  "dependencies": {
+                                    "escaped-pkg": { "version": "1.0.0" },
+                                    "nested-escape": { "version": "1.0.0" }
+                                  }
+                                }
+                              ]
+                              """;
 
-        var svc = new GuestPluginService(layout, (_, _, _) =>
-            Task.FromResult(new GuestProcessResult(true, 0, stdout, null)));
+        var svc = new GuestPluginService
+            (
+             layout, (_, _, _) =>
+                 Task.FromResult(new GuestProcessResult(true, 0, stdout, null))
+            );
 
         var res = await svc.ListInstalledAsync(CancellationToken.None);
         Assert.True(res.Ok);
@@ -356,8 +421,15 @@ public sealed class GuestPluginServiceTests : IDisposable
         var layout = CreateLayout();
 
         // 情形 1：dsh plugin add 输出明确告警 declares no dsh.bundle
-        var warnSvc = new GuestPluginService(layout, (_, _, _) =>
-            Task.FromResult(new GuestProcessResult(true, 0, "warn: package foo-lib declares no dsh.bundle; installed as dependency", null)));
+        var warnSvc = new GuestPluginService
+            (
+             layout, (_, _, _) =>
+                 Task.FromResult
+                     (
+                      new GuestProcessResult
+                          (true, 0, "warn: package foo-lib declares no dsh.bundle; installed as dependency", null)
+                     )
+            );
         var warnRes = await warnSvc.InstallAsync("foo-lib@1.0.0", CancellationToken.None);
         Assert.True(warnRes.Ok);
         Assert.False(warnRes.DeclaredBundleManifest);
@@ -366,20 +438,27 @@ public sealed class GuestPluginServiceTests : IDisposable
         // 情形 2：stdout 无提示，但落盘 package.json 未声明 dsh.bundle.patch
         var plainPkgDir = Path.Combine(GuestPluginService.WebProfileNodeModulesHostDir(layout), "quiet-lib");
         Directory.CreateDirectory(plainPkgDir);
-        await File.WriteAllTextAsync(Path.Combine(plainPkgDir, "package.json"), """{"name":"quiet-lib","version":"1.2.3"}""");
-        var quietSvc = new GuestPluginService(layout, (_, _, _) =>
-            Task.FromResult(new GuestProcessResult(true, 0, "Done in 1.2s", null)));
+        await File.WriteAllTextAsync
+            (Path.Combine(plainPkgDir, "package.json"), """{"name":"quiet-lib","version":"1.2.3"}""");
+        var quietSvc = new GuestPluginService
+            (
+             layout, (_, _, _) =>
+                 Task.FromResult(new GuestProcessResult(true, 0, "Done in 1.2s", null))
+            );
         var quietRes = await quietSvc.InstallAsync("quiet-lib@1.2.3", CancellationToken.None);
         Assert.True(quietRes.Ok);
         Assert.False(quietRes.DeclaredBundleManifest);
         Assert.NotNull(quietRes.WarningSummary);
 
         // 情形 3：正常声明了 dsh.bundle.patch 的插件包不产生告警
-        var bundlePkgDir = Path.Combine(GuestPluginService.WebProfileNodeModulesHostDir(layout), "@thirdparty", "real-bundle");
+        var bundlePkgDir = Path.Combine
+            (GuestPluginService.WebProfileNodeModulesHostDir(layout), "@thirdparty", "real-bundle");
         Directory.CreateDirectory(bundlePkgDir);
-        await File.WriteAllTextAsync(
-            Path.Combine(bundlePkgDir, "package.json"),
-            """{"name":"@thirdparty/real-bundle","version":"1.0.0","dsh":{"bundle":{"patch":"./cordis.patch.yml"}}}""");
+        await File.WriteAllTextAsync
+            (
+             Path.Combine(bundlePkgDir, "package.json"),
+             """{"name":"@thirdparty/real-bundle","version":"1.0.0","dsh":{"bundle":{"patch":"./cordis.patch.yml"}}}"""
+            );
         var bundleRes = await quietSvc.InstallAsync("@thirdparty/real-bundle@1.0.0", CancellationToken.None);
         Assert.True(bundleRes.Ok);
         Assert.True(bundleRes.DeclaredBundleManifest);
@@ -395,35 +474,45 @@ public sealed class GuestPluginServiceTests : IDisposable
         Directory.CreateDirectory(Path.Combine(realPkgDir, "locale"));
         Directory.CreateDirectory(Path.Combine(realPkgDir, "docs"));
 
-        await File.WriteAllTextAsync(
-            Path.Combine(realPkgDir, "package.json"),
-            """
-            {
-              "name": "demo-plugin",
-              "version": "3.0.0",
-              "description": "Demo plugin description",
-              "author": "Demo Team",
-              "license": "Apache-2.0",
-              "homepage": "https://example.com/demo",
-              "repository": { "url": "https://github.com/example/demo" },
-              "dsh": { "client": { "entry": "index.js" }, "bundle": { "patch": "patch.yml" } }
-            }
-            """);
-        await File.WriteAllTextAsync(
-            Path.Combine(realPkgDir, "locale", "zh-cn.json"),
-            """{"meta":{"title":"演示插件","detail":"./docs/detail-zh.md"}}""");
-        await File.WriteAllTextAsync(
-            Path.Combine(realPkgDir, "docs", "detail-zh.md"),
-            "\uFEFF---\ntitle: 演示插件\norder: 1\n---\n\n# 演示插件\n\n这是中文详情文档。",
-            new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
-        await File.WriteAllTextAsync(
-            Path.Combine(realPkgDir, "README.md"),
-            "# Fallback README");
+        await File.WriteAllTextAsync
+            (
+             Path.Combine(realPkgDir, "package.json"),
+             """
+             {
+               "name": "demo-plugin",
+               "version": "3.0.0",
+               "description": "Demo plugin description",
+               "author": "Demo Team",
+               "license": "Apache-2.0",
+               "homepage": "https://example.com/demo",
+               "repository": { "url": "https://github.com/example/demo" },
+               "dsh": { "client": { "entry": "index.js" }, "bundle": { "patch": "patch.yml" } }
+             }
+             """
+            );
+        await File.WriteAllTextAsync
+            (
+             Path.Combine(realPkgDir, "locale", "zh-cn.json"),
+             """{"meta":{"title":"演示插件","detail":"./docs/detail-zh.md"}}"""
+            );
+        await File.WriteAllTextAsync
+            (
+             Path.Combine(realPkgDir, "docs", "detail-zh.md"),
+             "\uFEFF---\ntitle: 演示插件\norder: 1\n---\n\n# 演示插件\n\n这是中文详情文档。",
+             new UTF8Encoding(true)
+            );
+        await File.WriteAllTextAsync
+            (
+             Path.Combine(realPkgDir, "README.md"),
+             "# Fallback README"
+            );
 
-        CreateDirectoryLinkForTest(
-            Path.Combine(nodeModulesDir, "demo-plugin"),
-            relativeTarget: Path.Combine(".pnpm", "demo-plugin@3.0.0", "node_modules", "demo-plugin"),
-            absoluteTarget: realPkgDir);
+        CreateDirectoryLinkForTest
+            (
+             Path.Combine(nodeModulesDir, "demo-plugin"),
+             Path.Combine(".pnpm", "demo-plugin@3.0.0", "node_modules", "demo-plugin"),
+             realPkgDir
+            );
 
         var svc = new GuestPluginService(layout);
         var detail = await svc.ReadLocalPackageDetailAsync("demo-plugin", "zh-CN", CancellationToken.None);
@@ -448,14 +537,19 @@ public sealed class GuestPluginServiceTests : IDisposable
     public async Task ReadLocalPackageDetailAsync_FallsBackToReadme_AndReadonlyDshLayer()
     {
         var layout = CreateLayout();
-        var runtimePkgDir = Path.Combine(GuestPluginService.DshRuntimeNodeModulesHostDir(layout), "@deepseek-ai", "dsh-sample");
+        var runtimePkgDir = Path.Combine
+            (GuestPluginService.DshRuntimeNodeModulesHostDir(layout), "@deepseek-ai", "dsh-sample");
         Directory.CreateDirectory(runtimePkgDir);
-        await File.WriteAllTextAsync(
-            Path.Combine(runtimePkgDir, "package.json"),
-            """{"name":"@deepseek-ai/dsh-sample","version":"0.2.2","description":"Built-in sample"}""");
-        await File.WriteAllTextAsync(
-            Path.Combine(runtimePkgDir, "README.md"),
-            "---\nlang: en\n---\n# Built-in Sample\n\nLoaded from readonly layer.");
+        await File.WriteAllTextAsync
+            (
+             Path.Combine(runtimePkgDir, "package.json"),
+             """{"name":"@deepseek-ai/dsh-sample","version":"0.2.2","description":"Built-in sample"}"""
+            );
+        await File.WriteAllTextAsync
+            (
+             Path.Combine(runtimePkgDir, "README.md"),
+             "---\nlang: en\n---\n# Built-in Sample\n\nLoaded from readonly layer."
+            );
 
         var svc = new GuestPluginService(layout);
         var detail = await svc.ReadLocalPackageDetailAsync("@deepseek-ai/dsh-sample", "zh-CN", CancellationToken.None);
@@ -481,10 +575,13 @@ public sealed class GuestPluginServiceTests : IDisposable
         var pkgDir = Path.Combine(nodeModulesDir, "malicious-detail");
         Directory.CreateDirectory(Path.Combine(pkgDir, "locale"));
         await File.WriteAllTextAsync(Path.Combine(nodeModulesDir, "secret.md"), "TOP_SECRET_DATA");
-        await File.WriteAllTextAsync(Path.Combine(pkgDir, "package.json"), """{"name":"malicious-detail","version":"1.0.0"}""");
-        await File.WriteAllTextAsync(
-            Path.Combine(pkgDir, "locale", "zh-cn.json"),
-            "{\"meta\":{\"detail\":" + System.Text.Json.JsonSerializer.Serialize(maliciousDetailPath) + "}}");
+        await File.WriteAllTextAsync
+            (Path.Combine(pkgDir, "package.json"), """{"name":"malicious-detail","version":"1.0.0"}""");
+        await File.WriteAllTextAsync
+            (
+             Path.Combine(pkgDir, "locale", "zh-cn.json"),
+             "{\"meta\":{\"detail\":" + JsonSerializer.Serialize(maliciousDetailPath) + "}}"
+            );
 
         var svc = new GuestPluginService(layout);
         var detail = await svc.ReadLocalPackageDetailAsync("malicious-detail", "zh-CN", CancellationToken.None);
@@ -507,13 +604,17 @@ public sealed class GuestPluginServiceTests : IDisposable
         await File.WriteAllTextAsync(Path.Combine(outsideDocsDir, "secret.md"), "SECRET_OUTSIDE_CONTENT");
 
         // 包内 docs 目录指向包外目录，应被严格拒绝，随后回退至超大 README 并按 64 KiB 截断。
-        CreateDirectoryLinkForTest(
-            Path.Combine(pkgDir, "docs"),
-            relativeTarget: Path.GetRelativePath(pkgDir, outsideDocsDir),
-            absoluteTarget: outsideDocsDir);
+        CreateDirectoryLinkForTest
+            (
+             Path.Combine(pkgDir, "docs"),
+             Path.GetRelativePath(pkgDir, outsideDocsDir),
+             outsideDocsDir
+            );
 
-        await File.WriteAllTextAsync(Path.Combine(pkgDir, "package.json"), """{"name":"link-escape-doc","version":"1.0.0"}""");
-        await File.WriteAllTextAsync(Path.Combine(pkgDir, "locale", "en.json"), """{"meta":{"detail":"docs/secret.md"}}""");
+        await File.WriteAllTextAsync
+            (Path.Combine(pkgDir, "package.json"), """{"name":"link-escape-doc","version":"1.0.0"}""");
+        await File.WriteAllTextAsync
+            (Path.Combine(pkgDir, "locale", "en.json"), """{"meta":{"detail":"docs/secret.md"}}""");
 
         // 构造超过 64 KiB 的中文 README（每字 3 字节）验证截断不会产生乱码字符。
         var oversized = new string('测', 30_000);
@@ -545,15 +646,18 @@ public sealed class GuestPluginServiceTests : IDisposable
         Assert.True(WebTrimPatchInventory.IsTrimmedEntry("include:ui-layout"));
         Assert.False(WebTrimPatchInventory.IsTrimmedEntry("include:settings-controller"));
 
-        var parsed = WebTrimPatchInventory.ParseDisabledEntryIds("""
-            # comment
-            - id: alpha
-              disabled: true
-            - id: beta
-              disabled: false
-            - id: gamma
-              disabled: true
-            """);
+        var parsed = WebTrimPatchInventory.ParseDisabledEntryIds
+            (
+             """
+             # comment
+             - id: alpha
+               disabled: true
+             - id: beta
+               disabled: false
+             - id: gamma
+               disabled: true
+             """
+            );
         Assert.Contains("alpha", parsed);
         Assert.DoesNotContain("beta", parsed);
         Assert.Contains("gamma", parsed);
@@ -570,7 +674,7 @@ public sealed class GuestPluginServiceTests : IDisposable
         File.WriteAllText(trimHost, "- id: modules\n  disabled: true\n");
 
         var preferTrimmed = true;
-        var options = new DshHostOptions(TrimmedWeb: true, UseTrimmedWeb: () => preferTrimmed);
+        var options = new DshHostOptions(true, UseTrimmedWeb: () => preferTrimmed);
         var builder = new ProotCommandBuilder(layout);
 
         var trimmedArgv = DshHost.BuildDshArgv(builder, options, inPlaceRestart, out var effective1);
@@ -589,22 +693,22 @@ public sealed class GuestPluginServiceTests : IDisposable
     public async Task DshHost_TryBuildBrowserLaunchUri_EnforcesStrictSafetyGates()
     {
         // 非 Ready 状态一律返回 null
-        Assert.Null(DshHost.TryBuildBrowserLaunchUri(DshHostState.Stopped, isTrimmedWebActive: false, 3080, "tok-123"));
-        Assert.Null(DshHost.TryBuildBrowserLaunchUri(DshHostState.Starting, isTrimmedWebActive: false, 3080, "tok-123"));
-        Assert.Null(DshHost.TryBuildBrowserLaunchUri(DshHostState.Stopping, isTrimmedWebActive: false, 3080, "tok-123"));
-        Assert.Null(DshHost.TryBuildBrowserLaunchUri(DshHostState.Failed, isTrimmedWebActive: false, 3080, "tok-123"));
+        Assert.Null(DshHost.TryBuildBrowserLaunchUri(DshHostState.Stopped, false, 3080, "tok-123"));
+        Assert.Null(DshHost.TryBuildBrowserLaunchUri(DshHostState.Starting, false, 3080, "tok-123"));
+        Assert.Null(DshHost.TryBuildBrowserLaunchUri(DshHostState.Stopping, false, 3080, "tok-123"));
+        Assert.Null(DshHost.TryBuildBrowserLaunchUri(DshHostState.Failed, false, 3080, "tok-123"));
 
         // 精简模式一律返回 null
-        Assert.Null(DshHost.TryBuildBrowserLaunchUri(DshHostState.Ready, isTrimmedWebActive: true, 3080, "tok-123"));
+        Assert.Null(DshHost.TryBuildBrowserLaunchUri(DshHostState.Ready, true, 3080, "tok-123"));
 
         // 令牌缺失或端口非法一律返回 null
-        Assert.Null(DshHost.TryBuildBrowserLaunchUri(DshHostState.Ready, isTrimmedWebActive: false, 3080, null));
-        Assert.Null(DshHost.TryBuildBrowserLaunchUri(DshHostState.Ready, isTrimmedWebActive: false, 3080, "   "));
-        Assert.Null(DshHost.TryBuildBrowserLaunchUri(DshHostState.Ready, isTrimmedWebActive: false, 0, "tok-123"));
-        Assert.Null(DshHost.TryBuildBrowserLaunchUri(DshHostState.Ready, isTrimmedWebActive: false, 70000, "tok-123"));
+        Assert.Null(DshHost.TryBuildBrowserLaunchUri(DshHostState.Ready, false, 3080, null));
+        Assert.Null(DshHost.TryBuildBrowserLaunchUri(DshHostState.Ready, false, 3080, "   "));
+        Assert.Null(DshHost.TryBuildBrowserLaunchUri(DshHostState.Ready, false, 0, "tok-123"));
+        Assert.Null(DshHost.TryBuildBrowserLaunchUri(DshHostState.Ready, false, 70000, "tok-123"));
 
         // 仅当 Ready + 完整模式 + 合法端口 + 非空令牌时返回 127.0.0.1 URI，且对特殊字符进行安全转义
-        var uri = DshHost.TryBuildBrowserLaunchUri(DshHostState.Ready, isTrimmedWebActive: false, 3080, "abc+123/=?&");
+        var uri = DshHost.TryBuildBrowserLaunchUri(DshHostState.Ready, false, 3080, "abc+123/=?&");
         Assert.NotNull(uri);
         Assert.Equal("http", uri!.Scheme);
         Assert.Equal("127.0.0.1", uri.Host);
@@ -612,13 +716,15 @@ public sealed class GuestPluginServiceTests : IDisposable
         Assert.Equal("http://127.0.0.1:3080/?token=abc%2B123%2F%3D%3F%26", uri.AbsoluteUri);
 
         // 未启动的真实 DshHost 实例应返回 null
-        await using var host = new DshHost(
-            CreateLayout(),
-            _ => { },
-            time: null,
-            terminator: null,
-            gracefulStopTimeout: null,
-            options: new DshHostOptions(TrimmedWeb: false));
+        await using var host = new DshHost
+            (
+             CreateLayout(),
+             _ => { },
+             null,
+             null,
+             null,
+             new DshHostOptions(false)
+            );
         Assert.Null(host.TryBuildBrowserLaunchUri());
     }
 
@@ -629,9 +735,11 @@ public sealed class GuestPluginServiceTests : IDisposable
 
         var profilePkgDir = Path.Combine(GuestPluginService.WebProfileNodeModulesHostDir(layout), "sdui-demo");
         Directory.CreateDirectory(profilePkgDir);
-        File.WriteAllText(
-            Path.Combine(profilePkgDir, GuestPluginService.SduiManifestFileName),
-            """{"version":1,"screens":[{"id":"home"}]}""");
+        File.WriteAllText
+            (
+             Path.Combine(profilePkgDir, GuestPluginService.SduiManifestFileName),
+             """{"version":1,"screens":[{"id":"home"}]}"""
+            );
 
         var svc = new GuestPluginService(layout);
 
@@ -642,12 +750,16 @@ public sealed class GuestPluginServiceTests : IDisposable
         Assert.Null(profileResult.Diagnostic);
 
         // 同名的清单在 web profile 未命中时回退只读 DSH 层（含 scoped 包）。
-        var runtimePkgDir = Path.Combine(
-            GuestPluginService.DshRuntimeNodeModulesHostDir(layout), "@deepseek-ai", "builtin-sdui");
+        var runtimePkgDir = Path.Combine
+            (
+             GuestPluginService.DshRuntimeNodeModulesHostDir(layout), "@deepseek-ai", "builtin-sdui"
+            );
         Directory.CreateDirectory(runtimePkgDir);
-        File.WriteAllText(
-            Path.Combine(runtimePkgDir, GuestPluginService.SduiManifestFileName),
-            """{"version":1,"origin":"dsh-runtime"}""");
+        File.WriteAllText
+            (
+             Path.Combine(runtimePkgDir, GuestPluginService.SduiManifestFileName),
+             """{"version":1,"origin":"dsh-runtime"}"""
+            );
 
         var runtimeResult = svc.ReadLocalSduiManifest("@deepseek-ai/builtin-sdui");
         Assert.True(runtimeResult.Ok);
@@ -683,15 +795,19 @@ public sealed class GuestPluginServiceTests : IDisposable
 
         var outsideDir = Path.Combine(_dir, "outside-sdui");
         Directory.CreateDirectory(outsideDir);
-        File.WriteAllText(
-            Path.Combine(outsideDir, GuestPluginService.SduiManifestFileName),
-            """{"secret":true}""");
+        File.WriteAllText
+            (
+             Path.Combine(outsideDir, GuestPluginService.SduiManifestFileName),
+             """{"secret":true}"""
+            );
 
         // 包目录符号链接指向 node_modules 之外，必须被边界解析拒绝。
-        CreateDirectoryLinkForTest(
-            Path.Combine(nodeModulesDir, "escape-sdui"),
-            relativeTarget: Path.GetRelativePath(nodeModulesDir, outsideDir),
-            absoluteTarget: outsideDir);
+        CreateDirectoryLinkForTest
+            (
+             Path.Combine(nodeModulesDir, "escape-sdui"),
+             Path.GetRelativePath(nodeModulesDir, outsideDir),
+             outsideDir
+            );
 
         var svc = new GuestPluginService(layout);
         var result = svc.ReadLocalSduiManifest("escape-sdui");
@@ -709,10 +825,12 @@ public sealed class GuestPluginServiceTests : IDisposable
         Directory.CreateDirectory(pkgDir);
 
         var oversized = new string('x', GuestPluginService.MaxLocalSduiManifestBytes + 1);
-        File.WriteAllText(
-            Path.Combine(pkgDir, GuestPluginService.SduiManifestFileName),
-            oversized,
-            new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+        File.WriteAllText
+            (
+             Path.Combine(pkgDir, GuestPluginService.SduiManifestFileName),
+             oversized,
+             new UTF8Encoding(false)
+            );
 
         var svc = new GuestPluginService(layout);
         var result = svc.ReadLocalSduiManifest("oversized-sdui");
@@ -730,18 +848,26 @@ public sealed class GuestPluginServiceTests : IDisposable
         var layout = CreateLayout();
         var packageDir = Path.Combine(GuestPluginService.WebProfileNodeModulesHostDir(layout), "dts-demo");
         Directory.CreateDirectory(Path.Combine(packageDir, "lib", "types", "client"));
-        File.WriteAllText(
-            Path.Combine(packageDir, "lib", "types", "contracts.d.ts"),
-            "export interface Contract { value: string; }");
-        File.WriteAllText(
-            Path.Combine(packageDir, "lib", "types", "client", "extra.d.ts"),
-            "export interface Extra { value: number; }");
-        File.WriteAllText(
-            Path.Combine(packageDir, "lib", "root.d.ts"),
-            "export interface OutsideTypes { secret: string; }");
-        File.WriteAllText(
-            Path.Combine(packageDir, "lib", "types", "notes.txt"),
-            "not a declaration");
+        File.WriteAllText
+            (
+             Path.Combine(packageDir, "lib", "types", "contracts.d.ts"),
+             "export interface Contract { value: string; }"
+            );
+        File.WriteAllText
+            (
+             Path.Combine(packageDir, "lib", "types", "client", "extra.d.ts"),
+             "export interface Extra { value: number; }"
+            );
+        File.WriteAllText
+            (
+             Path.Combine(packageDir, "lib", "root.d.ts"),
+             "export interface OutsideTypes { secret: string; }"
+            );
+        File.WriteAllText
+            (
+             Path.Combine(packageDir, "lib", "types", "notes.txt"),
+             "not a declaration"
+            );
 
         var svc = new GuestPluginService(layout);
         var result = svc.ReadLocalDtsContracts("dts-demo");
@@ -768,17 +894,20 @@ public sealed class GuestPluginServiceTests : IDisposable
         var secretPath = Path.Combine(outsideDir, "secret.d.ts");
         File.WriteAllText(secretPath, "export interface Secret { token: string; }");
 
-        CreateDirectoryLinkForTest(
-            Path.Combine(typesDir, "secret.d.ts"),
-            relativeTarget: Path.GetRelativePath(typesDir, secretPath),
-            absoluteTarget: secretPath);
+        CreateDirectoryLinkForTest
+            (
+             Path.Combine(typesDir, "secret.d.ts"),
+             Path.GetRelativePath(typesDir, secretPath),
+             secretPath
+            );
 
         var svc = new GuestPluginService(layout);
         var result = svc.ReadLocalDtsContracts("dts-escape");
 
         Assert.False(result.Ok);
         Assert.Empty(result.Files);
-        Assert.DoesNotContain("token", string.Join('\n', result.Files.Select(file => file.Content)), StringComparison.Ordinal);
+        Assert.DoesNotContain
+            ("token", string.Join('\n', result.Files.Select(file => file.Content)), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -788,10 +917,12 @@ public sealed class GuestPluginServiceTests : IDisposable
         var packageDir = Path.Combine(GuestPluginService.WebProfileNodeModulesHostDir(layout), "dts-oversized");
         var typesDir = Path.Combine(packageDir, "lib", "types");
         Directory.CreateDirectory(typesDir);
-        File.WriteAllText(
-            Path.Combine(typesDir, "contracts.d.ts"),
-            new string('x', GuestPluginService.MaxLocalDtsFileBytes + 1),
-            new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+        File.WriteAllText
+            (
+             Path.Combine(typesDir, "contracts.d.ts"),
+             new string('x', GuestPluginService.MaxLocalDtsFileBytes + 1),
+             new UTF8Encoding(false)
+            );
 
         var svc = new GuestPluginService(layout);
         var result = svc.ReadLocalDtsContracts("dts-oversized");
@@ -810,17 +941,17 @@ public sealed class GuestPluginServiceTests : IDisposable
         catch (Exception ex) when (OperatingSystem.IsWindows() && ex is UnauthorizedAccessException or IOException)
         {
             // 未开启开发者模式的 Windows 环境回退到 NTFS Junction（同样会被 DirectoryInfo.LinkTarget / ResolveLinkTarget 解析）。
-            using var proc = Process.Start(new ProcessStartInfo("cmd.exe", $"/c mklink /J \"{linkPath}\" \"{absoluteTarget}\"")
-            {
-                UseShellExecute = false,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-            })!;
+            using var proc = Process.Start
+                (
+                 new ProcessStartInfo("cmd.exe", $"/c mklink /J \"{linkPath}\" \"{absoluteTarget}\"")
+                 {
+                     UseShellExecute = false,
+                     RedirectStandardOutput = true,
+                     RedirectStandardError = true
+                 }
+                )!;
             proc.WaitForExit();
-            if (proc.ExitCode != 0)
-            {
-                throw new IOException($"mklink /J failed: {proc.StandardError.ReadToEnd()}");
-            }
+            if (proc.ExitCode != 0) throw new IOException($"mklink /J failed: {proc.StandardError.ReadToEnd()}");
         }
     }
 }
