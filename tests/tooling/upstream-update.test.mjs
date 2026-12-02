@@ -53,7 +53,13 @@ test('reviewed preview spec matches the App parser input schema', () => {
     assert.equal(p.artifacts[i].releaseTag,tag);
     assert.equal(a.url,'https://github.com/'+p.repository+'/releases/download/'+tag+'/'+a.archive);
   }
-  assert.equal(manifest.artifacts[0].providesNode,'26.13.1');
-  assert.equal(manifest.artifacts[1].sourceTag,'dsh-v'+manifest.artifacts[1].version);
-  assert.match(manifest.artifacts[1].sourceCommit,/^[a-f0-9]{40,64}$/);
+  // providesNode 随 runtime 升级变化（26.13.1 -> 26.14.0 ...），而自动化上游升级 PR 只改 release/preview.json，
+  // 因此这里校验 schema 与联合安装前提（ADR-0029），不钉死具体补丁号——钉死会让每个 runtime 升级提案必然报红。
+  const [runtime,dsh]=manifest.artifacts;
+  assert.match(runtime.providesNode,/^\d+\.\d+\.\d+$/);
+  assert.equal(dsh.providesNode,undefined);
+  assert.match(dsh.requiresNode,/^\d+\.x$/);
+  assert.equal(dsh.requiresNode,runtime.providesNode.split('.')[0]+'.x','runtime 提供的 Node 必须满足 dsh 的 requiresNode');
+  assert.equal(dsh.sourceTag,'dsh-v'+dsh.version);
+  assert.match(dsh.sourceCommit,/^[a-f0-9]{40,64}$/);
 });
