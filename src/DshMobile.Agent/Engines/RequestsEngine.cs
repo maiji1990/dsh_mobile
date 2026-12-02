@@ -25,11 +25,9 @@ public enum PendingRequestKind
 public sealed record PendingInteractionCard
 (
     string EventId,
-    string ClientId,
     SessionKey Scope,
     PendingRequestKind Kind,
     PendingRequestState State,
-    string? CallId,
     string? ToolName,
     bool ArgumentsReady,
     string? SanitizedArgumentsSummary,
@@ -166,7 +164,8 @@ public sealed class RequestsEngine : IAsyncDisposable
             if (Volatile.Read(ref _disposed) != 0 || _settledIds.Contains(request.EventId)) return;
             if (_active.TryGetValue(request.EventId, out var existing))
             {
-                // Allow reconnect server replay to re-arm a `TransportLost` card cleanly, never duplicate live/sending cards.
+                // Allow a server reconnect replay to re-arm a `TransportLost` card cleanly, never duplicating live or
+                // sending cards.
                 if (existing.State != PendingRequestState.TransportLost) return;
                 existing.HoldTimer?.Dispose();
                 existing.HoldTimer = null;
@@ -578,11 +577,9 @@ public sealed class RequestsEngine : IAsyncDisposable
             (e => new PendingInteractionCard
                  (
                   e.EventId,
-                  e.ClientId,
                   e.Scope,
                   e.Kind,
                   e.State,
-                  e.CallId,
                   e.ToolName,
                   e.ArgumentsReady,
                   e.SanitizedArgumentsSummary,
