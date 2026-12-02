@@ -1,0 +1,17 @@
+{
+  "name": "@dshmobile/sdui-adapters",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Host-only Cordis adapters exposing Live SDUI render/dispatch for supported plugins (ADR-0047).",
+  "type": "module",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./package.json": "./package.json"
+  },
+  "license": "GPL-3.0-only",
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "~4.1.0",
+    "@deepseek-ai/dsh-typert-protocol": "*"
+  }
+}

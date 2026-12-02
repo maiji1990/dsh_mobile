@@ -65,7 +65,7 @@ public sealed class SduiDataSource
     /// <summary>数据源 ID，在同级 <c>sources</c> 中唯一，供 <c>sources.&lt;id&gt;</c> 绑定使用。</summary>
     public string Id { get; init; } = string.Empty;
 
-    /// <summary>数据源类型：<c>rpc</c> 或 <c>settings</c>。</summary>
+    /// <summary>数据源类型：<c>rpc</c>、<c>settings</c> 或 Live 专用的 <c>inline</c>。</summary>
     public string Kind { get; init; } = SduiDataSourceKinds.Rpc;
 
     /// <summary>RPC 端点（<c>namespace/method</c> 两段式），仅在 <c>kind = rpc</c> 时使用。</summary>
@@ -76,6 +76,12 @@ public sealed class SduiDataSource
 
     /// <summary>RPC 调用参数模板，支持 <c>$bind</c> 与 <c>$gen</c> 展开。</summary>
     public JsonElement? ArgsTemplate { get; init; }
+
+    /// <summary>
+    /// 内联数据（仅 <c>kind = inline</c> 的 Live 数据源使用）。
+    /// 数据随文档一次性到达，不参与轮询，也不写入静态缓存。
+    /// </summary>
+    public JsonElement? Data { get; init; }
 
     /// <summary>自动刷新间隔（秒），存在时必须大于等于 15。</summary>
     public int? RefreshIntervalSec { get; init; }
@@ -89,6 +95,9 @@ public static class SduiDataSourceKinds
 {
     public const string Rpc = "rpc";
     public const string Settings = "settings";
+
+    /// <summary>Live 文档内联数据源；仅允许在 Live 上下文中使用。</summary>
+    public const string Inline = "inline";
 }
 
 /// <summary>单个标签页及其区块列表。</summary>
@@ -328,6 +337,9 @@ public static class SduiActionKinds
     public const string OpenUrl = "open_url";
     public const string RefreshSources = "refresh_sources";
     public const string SetUiState = "set_ui_state";
+
+    /// <summary>Live 面板动作：由当前 Live 命名空间的 <c>dispatch</c> 端点处理。</summary>
+    public const string LiveDispatch = "live_dispatch";
 }
 
 /// <summary>表单字段声明（<c>open_form</c>）。</summary>

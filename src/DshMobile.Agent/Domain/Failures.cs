@@ -29,6 +29,9 @@ public enum DshFailureCode
     MemoryLimited,
     SettingsConflict,
     SettingsRejected,
+
+    /// <summary>同一能力已有请求在途，当前请求被主动拒绝（不做排队或重放）。</summary>
+    Busy,
 }
 
 public sealed record DshFailure(

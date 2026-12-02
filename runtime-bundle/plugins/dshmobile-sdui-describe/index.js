@@ -52,6 +52,45 @@ const DIAGNOSTIC_TRUNCATED = "truncated";
 /** 稳定诊断码：即使去掉全部端点仍超出上限。 */
 const DIAGNOSTIC_RESPONSE_TOO_LARGE = "response_too_large";
 
+/** Live SDUI 协议版本；Agent 侧只接受 1（ADR-0047）。 */
+const LIVE_PROTOCOL_VERSION = 1;
+
+/** Live 面板首次打开时的默认路由。 */
+const LIVE_INITIAL_ROUTE = "/";
+
+/** 插件原生 Live 服务的两个公开端点方法名。 */
+const LIVE_RENDER_METHOD = "render";
+const LIVE_DISPATCH_METHOD = "dispatch";
+
+/** 官方 Host-only 适配器注册的 Cordis service key。 */
+const LIVE_ADAPTER_SERVICE_KEY = "dshmobileLiveSdui";
+
+/** 适配器未提供 namespaceFor 时使用的默认 Live 命名空间。 */
+const LIVE_DEFAULT_NAMESPACE = "dshmobileLiveSdui";
+
+/** Live 命名空间单段格式（与 Agent 侧 PluginRpcEndpointValidator 保持一致）。 */
+const LIVE_NAMESPACE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
+
+/** 宿主保留命名空间：Live 发现绝不指向这些通道（大小写不敏感）。 */
+const LIVE_RESERVED_NAMESPACES = new Set([
+  "session",
+  "commands",
+  "credentials",
+  "settings",
+  "plugininventory",
+  "pluginmanager",
+  "workspace",
+  "fs",
+  "system",
+  "relay",
+  "ui",
+  "remote",
+  "connection",
+  "webserver",
+  "typert",
+  "sduidescribe",
+]);
+
 /**
  * 依赖解析锚点（顺序敏感）。
  *
@@ -181,6 +220,111 @@ function baseResponse(packageName, endpoints, services, diagnostics) {
   };
 }
 
+/** 判断命名空间能否作为 Live 扩展 RPC 的一段；保留命名空间一律拒绝。 */
+function isAllowedLiveNamespace(value) {
+  if (typeof value !== "string") return false;
+  const namespace = value.trim();
+  if (!LIVE_NAMESPACE_PATTERN.test(namespace) || namespace.includes("..")) return false;
+  return !LIVE_RESERVED_NAMESPACES.has(namespace.toLowerCase());
+}
+
+/** 组装 Live 发现声明；字段名与 Agent 侧 SduiLiveDiscoveryDescriptor 一一对应。 */
+function buildLiveDiscovery(namespace) {
+  return {
+    namespace,
+    protocolVersion: LIVE_PROTOCOL_VERSION,
+    initialRoute: LIVE_INITIAL_ROUTE,
+  };
+}
+
+/**
+ * 方式 A（插件原生）：同一活动 Service 同时公开非流式、direct 调用的 render 与 dispatch。
+ * 只有两个端点齐全且命名空间合法时才构成 Live 声明，绝不因单个端点臆测能力。
+ */
+function detectNativeLiveSdui(descriptors, activeKeys) {
+  const active = new Set(activeKeys);
+  const byService = new Map();
+  for (const descriptor of descriptors) {
+    if (descriptor === null || typeof descriptor !== "object") continue;
+    if (typeof descriptor.service !== "string" || !active.has(descriptor.service)) continue;
+    if (descriptor.mode === "stream") continue;
+    if (descriptor.invocation?.kind !== "direct") continue;
+    const method = descriptor.method;
+    if (method !== LIVE_RENDER_METHOD && method !== LIVE_DISPATCH_METHOD) continue;
+
+    let entry = byService.get(descriptor.service);
+    if (entry === undefined) {
+      entry = { hasRender: false, hasDispatch: false, namespace: undefined };
+      byService.set(descriptor.service, entry);
+    }
+    if (method === LIVE_RENDER_METHOD) entry.hasRender = true;
+    if (method === LIVE_DISPATCH_METHOD) entry.hasDispatch = true;
+    if (entry.namespace === undefined &&
+        typeof descriptor.namespace === "string" &&
+        descriptor.namespace.trim().length > 0) {
+      entry.namespace = descriptor.namespace.trim();
+    }
+  }
+
+  for (const entry of byService.values()) {
+    if (!entry.hasRender || !entry.hasDispatch) continue;
+    if (!isAllowedLiveNamespace(entry.namespace)) continue;
+    return buildLiveDiscovery(entry.namespace);
+  }
+  return undefined;
+}
+
+/**
+ * 方式 B（Host-only 适配器）：已激活的 @dshmobile/sdui-adapters 声明支持当前包时提供 Live 能力。
+ * 读取适配器失败、supportsPackage 抛错或命名空间非法都视为没有 Live，绝不抛出到调用方。
+ */
+function detectAdapterLiveSdui(ctx, packageName) {
+  let adapter;
+  try {
+    adapter = ctx.get(LIVE_ADAPTER_SERVICE_KEY, true);
+  } catch {
+    return undefined;
+  }
+  if (adapter === null || typeof adapter !== "object") return undefined;
+
+  let supported = false;
+  try {
+    supported = typeof adapter.supportsPackage === "function" &&
+      adapter.supportsPackage(packageName) === true;
+  } catch {
+    return undefined;
+  }
+  if (!supported) return undefined;
+
+  let namespace = LIVE_DEFAULT_NAMESPACE;
+  if (typeof adapter.namespaceFor === "function") {
+    let candidate;
+    try {
+      candidate = adapter.namespaceFor(packageName);
+    } catch {
+      return undefined;
+    }
+    if (typeof candidate === "string" && candidate.trim().length > 0) {
+      namespace = candidate.trim();
+    }
+  }
+  if (!isAllowedLiveNamespace(namespace)) return undefined;
+  return buildLiveDiscovery(namespace);
+}
+
+/** 依次尝试插件原生与官方适配器；两者都没有时返回 undefined，响应中完全省略 liveSdui。 */
+function detectLiveSdui(ctx, descriptors, activeKeys, packageName) {
+  return detectNativeLiveSdui(descriptors, activeKeys) ??
+    detectAdapterLiveSdui(ctx, packageName);
+}
+
+/** 只在确实发现 Live 能力时附加 liveSdui，保证无 Live 的旧响应字节不变。 */
+function attachLiveSdui(ctx, packageName, response, descriptors = [], activeKeys = []) {
+  const liveSdui = detectLiveSdui(ctx, descriptors, activeKeys, packageName);
+  if (liveSdui !== undefined) response.liveSdui = liveSdui;
+  return response;
+}
+
 /**
  * 把响应压到 512 KiB 以内：按端点尾部逐个丢弃并标记 truncated。
  * 不做字符串截断，保证交出去的永远是完整 JSON。
@@ -195,10 +339,13 @@ function limitResponse(response) {
     const truncated = { ...response, endpoints, diagnostics, truncated: true };
     if (Buffer.byteLength(JSON.stringify(truncated), "utf8") <= MAX_RESPONSE_BYTES) return truncated;
   }
-  return {
+  const fallback = {
     ...baseResponse(response.package, [], [], [...diagnostics, DIAGNOSTIC_RESPONSE_TOO_LARGE]),
     truncated: true,
   };
+  // 端点全部丢弃时 Live 发现声明仍然很小，必须保留，避免把能力误降级为静态文档。
+  if (response.liveSdui !== undefined) fallback.liveSdui = response.liveSdui;
+  return fallback;
 }
 
 /** 读取 Typert 包反射模型；任何异常都按「未贡献反射」处理。 */
@@ -254,14 +401,19 @@ function createServiceClass({ Remote, TypertRemoteService }, registryOf) {
         registry = this.registryOf();
       } catch {
         // 注入未生效时不要抛错：Agent 侧需要一个可读诊断，而不是笼统的 gateway/internal。
-        return baseResponse(name, [], [], ["registry_unavailable"]);
+        // Host-only 适配器不依赖 Typert 反射，仍然可以独立声明 Live 能力。
+        return attachLiveSdui(this.ctx, name, baseResponse(name, [], [], ["registry_unavailable"]));
       }
       if (registry === undefined || typeof registry.getPackage !== "function") {
-        return baseResponse(name, [], [], ["registry_unavailable"]);
+        return attachLiveSdui(this.ctx, name, baseResponse(name, [], [], ["registry_unavailable"]));
       }
       const record = readPackageRecord(registry, name);
       if (record === undefined) {
-        return baseResponse(name, [], [], [DIAGNOSTIC_PACKAGE_NOT_INSTRUMENTED]);
+        return attachLiveSdui(
+          this.ctx,
+          name,
+          baseResponse(name, [], [], [DIAGNOSTIC_PACKAGE_NOT_INSTRUMENTED]),
+        );
       }
 
       const services = Array.isArray(record.model?.services) ? record.model.services : [];
@@ -312,7 +464,10 @@ function createServiceClass({ Remote, TypertRemoteService }, registryOf) {
           : DIAGNOSTIC_PACKAGE_UNAVAILABLE);
       }
 
-      return limitResponse(baseResponse(name, endpoints, activeKeys.sort(), diagnostics));
+      // Live 发现与端点数量无关：即使 SRC 缺少 endpoints 导致 endpoints 为空，
+      // 只要原生服务或适配器给出合法命名空间，也必须附带 liveSdui。
+      const response = baseResponse(name, endpoints, activeKeys.sort(), diagnostics);
+      return limitResponse(attachLiveSdui(this.ctx, name, response, owned, activeKeys));
     }
   }
 

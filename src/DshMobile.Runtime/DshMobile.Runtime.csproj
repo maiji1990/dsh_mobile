@@ -31,6 +31,9 @@
     <!-- ADR-0038 B2: Host-only sduiDescribe/describe Cordis plugin, installed into the web profile at runtime. -->
     <EmbeddedResource Include="../../runtime-bundle/plugins/dshmobile-sdui-describe/package.json" LogicalName="DshMobile.SduiDescribe.package.json" />
     <EmbeddedResource Include="../../runtime-bundle/plugins/dshmobile-sdui-describe/index.js" LogicalName="DshMobile.SduiDescribe.index.js" />
+    <!-- ADR-0047: Host-only Live SDUI adapters (dshmobileLiveSdui), installed into the web profile at runtime. -->
+    <EmbeddedResource Include="../../runtime-bundle/plugins/dshmobile-sdui-adapters/package.json" LogicalName="DshMobile.SduiAdapters.package.json" />
+    <EmbeddedResource Include="../../runtime-bundle/plugins/dshmobile-sdui-adapters/index.js" LogicalName="DshMobile.SduiAdapters.index.js" />
   </ItemGroup>
 
   <ItemGroup>

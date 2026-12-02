@@ -6,6 +6,7 @@ using Android.OS;
 using Android.Text;
 using Android.Views;
 using Android.Widget;
+using AndroidX.Activity;
 using AndroidX.AppCompat.App;
 using AndroidX.Core.View;
 using AndroidX.RecyclerView.Widget;
@@ -14,6 +15,7 @@ using DshMobile.Agent.Engines;
 using DshMobile.Agent.Sdui;
 using DshMobile.App.Bridge;
 using DshMobile.App.Ui;
+using DshMobile.Runtime.Hosting;
 using Google.Android.Material.AppBar;
 using Google.Android.Material.Chip;
 using Google.Android.Material.Dialog;
@@ -51,6 +53,9 @@ internal sealed class PluginSduiActivity : AppCompatActivity, IPluginSduiAdapter
     /// <summary>从后台/息屏返回时刷新自动数据源的最小间隔，避免频繁切换造成重复请求。</summary>
     private const long ResumeRefreshCooldownMs = 3000;
 
+    /// <summary>Live SDUI 优先级探测的短超时；超时后无缝回退静态清单/缓存。</summary>
+    private const int LiveProbeTimeoutMs = 3000;
+
     private readonly CancellationTokenSource _lifecycleCts = new();
 
     private BridgeHost _bridge = null!;
@@ -70,11 +75,12 @@ internal sealed class PluginSduiActivity : AppCompatActivity, IPluginSduiAdapter
     private string? _loadErrorText;
     private string? _requestedInitialTabId;
     private PendingSduiFormRequest? _shownFormRequest;
-    private IDisposable? _activeFormDialog;
+    private PluginSduiFormDialog? _activeFormDialog;
     private bool _isBindingTabs;
     private int _initialTabApplied;
     private int _renderScheduled;
     private int _destroyed;
+    private int _backNavigationInFlight;
     private long _lastFeedbackSequence;
     private bool _hasLoadedDocument;
     private bool _hasCompletedInitialResume;
@@ -132,6 +138,7 @@ internal sealed class PluginSduiActivity : AppCompatActivity, IPluginSduiAdapter
         _bridge = DshMobileApplication.Current.Bridge;
         _viewModel = _bridge.Agent.CreatePluginSduiViewModel();
         _viewModel.StateChanged += OnStateChanged;
+        OnBackPressedDispatcher.AddCallback(this, new BackCallback(this));
 
         _progress.Visibility = ViewStates.Visible;
         _ = Task.Run(() => LoadDocumentAsync(packageName, pluginVersion));
@@ -170,7 +177,10 @@ internal sealed class PluginSduiActivity : AppCompatActivity, IPluginSduiAdapter
         }
 
         _lastResumeRefreshElapsedMs = now;
-        _ = _viewModel.RefreshAutoLoadSourcesAsync(_lifecycleCts.Token);
+        // Live 模式必须重新 render 当前栈顶，不能假设数据源都能从静态文档独立刷新。
+        _ = _viewModel.State.IsLiveMode
+            ? _viewModel.RefreshAllAsync(_lifecycleCts.Token)
+            : _viewModel.RefreshAutoLoadSourcesAsync(_lifecycleCts.Token);
     }
 
     /// <inheritdoc />
@@ -446,7 +456,7 @@ internal sealed class PluginSduiActivity : AppCompatActivity, IPluginSduiAdapter
 
     private void ConfigureToolbar()
     {
-        _toolbar.NavigationClick += (_, _) => Finish();
+        _toolbar.NavigationClick += (_, _) => HandleBackNavigation();
         _toolbar.MenuItemClick += (_, args) =>
         {
             if (args.Item?.ItemId == Resource.Id.sdui_action_refresh)
@@ -468,6 +478,20 @@ internal sealed class PluginSduiActivity : AppCompatActivity, IPluginSduiAdapter
         var ct = _lifecycleCts.Token;
         try
         {
+            // 优先探测 Live SDUI：成功则完全跳过静态 PluginSduiStore；
+            // 未声明、宿主未就绪、探测超时或首屏 render 失败都无缝回退旧路径。
+            if (await TryInitializeLiveSduiAsync(packageName, ct).ConfigureAwait(false))
+            {
+                _loadErrorText = null;
+                Volatile.Write(ref _hasLoadedDocument, true);
+                return;
+            }
+
+            if (ct.IsCancellationRequested)
+            {
+                return;
+            }
+
             var loadResult = await _bridge.Agent.PluginSduiStore
                 .LoadAsync(packageName, pluginVersion, ct)
                 .ConfigureAwait(false);
@@ -509,6 +533,162 @@ internal sealed class PluginSduiActivity : AppCompatActivity, IPluginSduiAdapter
         }
     }
 
+    /// <summary>
+    /// 用短超时 describe 探测 Live 发现声明并初始化 Live 首屏。任何“不支持 / 未就绪 / 失败”
+    /// 都返回 <see langword="false"/>，由调用方回退静态清单或缓存，绝不伪造成功。
+    /// </summary>
+    private async Task<bool> TryInitializeLiveSduiAsync(string packageName, CancellationToken ct)
+    {
+        if (_bridge.Runtime.Host?.State != DshHostState.Ready)
+        {
+            // 诊断：宿主尚未就绪，直接回退静态路径。
+            _bridge.Note($"plugin_sdui.live pkg={packageName} stage=host_not_ready state={_bridge.Runtime.Host?.State}");
+            return false;
+        }
+
+        SduiLiveDiscoveryDescriptor discovery;
+        using (var probeCts = CancellationTokenSource.CreateLinkedTokenSource(ct))
+        {
+            probeCts.CancelAfter(LiveProbeTimeoutMs);
+            try
+            {
+                var describe = await _bridge.Agent
+                    .DescribePluginContractAsync(packageName, probeCts.Token)
+                    .ConfigureAwait(false);
+                if (ct.IsCancellationRequested)
+                {
+                    return false;
+                }
+
+                if (!describe.IsOk || describe.Value is not { } result)
+                {
+                    // 诊断：describe 通道失败，只记录稳定码，不含任何载荷。
+                    _bridge.Note($"plugin_sdui.live pkg={packageName} stage=describe_fail code={describe.Error?.Code} diag={describe.Error?.DiagnosticKey ?? "-"}");
+                    return false;
+                }
+
+                var contract = PluginContract.FromDescribe(result, packageName);
+                var live = contract.LiveSdui;
+                if (live is null)
+                {
+                    // 诊断：describe 成功但未声明 Live 能力。
+                    _bridge.Note($"plugin_sdui.live pkg={packageName} stage=no_live diag={string.Join(",", contract.Diagnostics)} endpoints={contract.Endpoints.Count}");
+                    return false;
+                }
+
+                if (!PluginSduiValidator.ValidateLiveDiscovery(live).IsValid)
+                {
+                    // 诊断：Live 声明存在但不合法。
+                    _bridge.Note($"plugin_sdui.live pkg={packageName} stage=live_invalid ns={live.Namespace} proto={live.ProtocolVersion} route={live.InitialRoute}");
+                    return false;
+                }
+
+                discovery = live;
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            {
+                // 3 秒探测超时：回退静态路径，不向用户暴露探测失败。
+                _bridge.Note($"plugin_sdui.live pkg={packageName} stage=probe_timeout");
+                return false;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // 诊断：探测阶段非预期异常，只记录异常类型名。
+                _bridge.Note($"plugin_sdui.live pkg={packageName} stage=probe_error ex={ex.GetType().Name}");
+                return false;
+            }
+        }
+
+        if (ct.IsCancellationRequested)
+        {
+            return false;
+        }
+
+        try
+        {
+            var initialized = await _viewModel.InitializeLiveAsync(
+                    packageName,
+                    discovery,
+                    locale: ResolvePreferredLanguage(),
+                    ct: ct)
+                .ConfigureAwait(false);
+            if (!initialized.IsOk)
+            {
+                // 诊断：首屏 render 失败，回退静态路径。
+                _bridge.Note($"plugin_sdui.live pkg={packageName} stage=render_fail ns={discovery.Namespace} code={initialized.Error?.Code} diag={initialized.Error?.DiagnosticKey ?? "-"}");
+                return false;
+            }
+
+            // 诊断：Live 首屏初始化成功。
+            _bridge.Note($"plugin_sdui.live pkg={packageName} stage=ok ns={discovery.Namespace} route={discovery.InitialRoute}");
+            return true;
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            _bridge.Note($"plugin_sdui.live pkg={packageName} stage=render_timeout");
+            return false;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // 首屏 render 失败（含非预期异常）：回退静态路径，稳定诊断由 ViewModel 发布。
+            _bridge.Note($"plugin_sdui.live pkg={packageName} stage=render_error ex={ex.GetType().Name}");
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// 统一返回逻辑：Live 路由栈可返回时出栈，否则关闭页面；加载/执行动作中不并发重入。
+    /// </summary>
+    private void HandleBackNavigation()
+    {
+        var state = _viewModel?.State;
+        if (state?.CanNavigateBack == true)
+        {
+            if (state.IsLoading ||
+                state.IsExecutingAction ||
+                Interlocked.CompareExchange(ref _backNavigationInFlight, 1, 0) != 0)
+            {
+                return;
+            }
+
+            _ = PopLiveRouteSafeAsync();
+            return;
+        }
+
+        Finish();
+    }
+
+    private async Task PopLiveRouteSafeAsync()
+    {
+        try
+        {
+            await _viewModel.PopLiveRouteAsync(_lifecycleCts.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            // 页面退出时取消返回，无需额外提示。
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // 返回失败由 ViewModel 的稳定诊断呈现，页面保持当前路由。
+            _ = ex;
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _backNavigationInFlight, 0);
+        }
+    }
+
+    private static string ResolvePreferredLanguage()
+    {
+        var tag = Java.Util.Locale.Default?.ToLanguageTag();
+        return string.IsNullOrWhiteSpace(tag) ? "zh-CN" : tag;
+    }
+
+    /// <summary>
+    /// 首次文档加载完成时应用 Intent 指定的初始页签：只有命中文档已声明的 <c>tab.Id</c> 才切换；
+    /// 用 <see cref="Interlocked"/> 保证整页生命周期内只尝试一次，之后完全以用户手动切换为准。
+    /// </summary>
     private void ApplyRequestedInitialTabOnce(PluginSduiDocument document)
     {
         if (Interlocked.Exchange(ref _initialTabApplied, 1) != 0)
@@ -754,7 +934,14 @@ internal sealed class PluginSduiActivity : AppCompatActivity, IPluginSduiAdapter
     private void SyncPendingForm(PluginSduiUiState state)
     {
         var pending = state.PendingFormRequest;
-        if (pending is null || ReferenceEquals(pending, _shownFormRequest))
+        if (pending is not null && ReferenceEquals(pending, _shownFormRequest))
+        {
+            // 同一个表单不重复弹出，但字段级错误变化必须回标到已打开的弹窗。
+            _activeFormDialog?.ApplyFieldErrors(state.FormFieldErrors);
+            return;
+        }
+
+        if (pending is null)
         {
             return;
         }
@@ -774,6 +961,7 @@ internal sealed class PluginSduiActivity : AppCompatActivity, IPluginSduiAdapter
             request,
             values => _viewModel.SubmitFormAsync(request, values, _lifecycleCts.Token),
             () => HandleFormDismissed(request));
+        _activeFormDialog.ApplyFieldErrors(state.FormFieldErrors);
     }
 
     private void HandleFormDismissed(PendingSduiFormRequest request)
@@ -797,6 +985,12 @@ internal sealed class PluginSduiActivity : AppCompatActivity, IPluginSduiAdapter
 
         _viewModel.ClearPendingExternalUrl();
         PluginBrowserDialogs.ConfirmAndOpenExternalHttpsUrl(this, _root, pendingUrl.Url);
+    }
+
+    /// <summary>系统返回键与工具栏返回共用同一逻辑：Live 可返回时出栈，否则关闭页面。</summary>
+    private sealed class BackCallback(PluginSduiActivity owner) : OnBackPressedCallback(true)
+    {
+        public override void HandleOnBackPressed() => owner.HandleBackNavigation();
     }
 
     /// <summary>弹窗关闭时执行清理回调，确保密钥输入与窗口安全标志不会残留。</summary>

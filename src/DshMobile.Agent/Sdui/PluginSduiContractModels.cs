@@ -10,6 +10,18 @@ namespace DshMobile.Agent.Sdui;
 public sealed record SduiDescribeRequest(string PackageName);
 
 /// <summary>
+/// Live SDUI 的发现声明：由插件原生服务或 <c>@dshmobile/sdui-adapters</c> 在
+/// <c>sduiDescribe/describe</c> 响应中可选提供。
+/// </summary>
+/// <param name="Namespace">插件自身的 Live 命名空间，必须通过扩展 RPC 白名单。</param>
+/// <param name="ProtocolVersion">Live 协议版本，当前只接受 1。</param>
+/// <param name="InitialRoute">打开面板时的初始路由，必须以 <c>/</c> 开头。</param>
+public sealed record SduiLiveDiscoveryDescriptor(
+    string Namespace,
+    int ProtocolVersion,
+    string InitialRoute);
+
+/// <summary>
 /// Host 侧 <c>sduiDescribe/describe</c> 的响应（契约协议 v1）。
 /// 字段与 <c>runtime-bundle/plugins/dshmobile-sdui-describe</c> 的 JSON 一一对应；
 /// 缺失 JSON Schema 的参数只带 <see cref="SduiParameterContract.JsonSchemaError"/> 并标记 <see cref="SduiParameterContract.Opaque"/>。
@@ -30,6 +42,11 @@ public sealed class SduiDescribeResult
 
     /// <summary>活动中的 Cordis service key，仅用于诊断。</summary>
     public IReadOnlyList<string>? Services { get; init; }
+
+    /// <summary>
+    /// 可选的 Live SDUI 发现声明；缺失或非法时视为不支持 Live。
+    /// </summary>
+    public SduiLiveDiscoveryDescriptor? LiveSdui { get; init; }
 
     /// <summary>稳定诊断码（如 <c>package_not_active</c>）；空表示契约完整。</summary>
     public IReadOnlyList<string>? Diagnostics { get; init; }
@@ -116,6 +133,9 @@ public sealed class PluginContract
     /// <summary>规整后的端点契约。</summary>
     public IReadOnlyList<PluginContractEndpoint> Endpoints { get; init; } = [];
 
+    /// <summary>规范化后的 Live SDUI 发现声明；缺失或非法时为 <see langword="null"/>。</summary>
+    public SduiLiveDiscoveryDescriptor? LiveSdui { get; init; }
+
     /// <summary>契约诊断码。</summary>
     public IReadOnlyList<string> Diagnostics { get; init; } = [];
 
@@ -146,6 +166,15 @@ public sealed class PluginContract
                 Diagnostics = ["package_not_instrumented"],
             };
         }
+
+        var liveSdui = describe.LiveSdui;
+        var normalizedLiveSdui = liveSdui is not null &&
+                                 PluginSduiValidator.ValidateLiveDiscovery(liveSdui).IsValid
+            ? new SduiLiveDiscoveryDescriptor(
+                liveSdui.Namespace.Trim(),
+                liveSdui.ProtocolVersion,
+                liveSdui.InitialRoute.Trim())
+            : null;
 
         var endpoints = new List<PluginContractEndpoint>();
         foreach (var endpoint in describe.Endpoints ?? [])
@@ -214,6 +243,7 @@ public sealed class PluginContract
             Package = packageName,
             Version = !string.IsNullOrWhiteSpace(describe.Version) ? describe.Version.Trim() : fallbackVersion,
             Endpoints = endpoints,
+            LiveSdui = normalizedLiveSdui,
             Diagnostics = (describe.Diagnostics ?? [])
                 .Where(diagnostic => !string.IsNullOrWhiteSpace(diagnostic))
                 .Select(diagnostic => diagnostic.Trim())

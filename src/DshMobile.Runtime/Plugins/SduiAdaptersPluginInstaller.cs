@@ -1,0 +1,117 @@
+namespace DshMobile.Runtime.Plugins;
+
+/// <summary>Host-only 适配器安装器的三态结果：已是最新、已安装（需重启 DSH 生效）、失败。</summary>
+public enum SduiAdaptersInstallStatus
+{
+    /// <summary>文件与 cordis 补丁都已是期望内容，无需重启。</summary>
+    UpToDate,
+
+    /// <summary>写入了文件或追加了补丁行：重启 DSH 后 <c>dshmobileLiveSdui</c> 才可用。</summary>
+    InstalledRestartRequired,
+
+    /// <summary>安装失败；<see cref="SduiAdaptersInstallResult.Diagnostic"/> 给出可读原因，绝不假装成功。</summary>
+    Failed,
+}
+
+/// <summary>安装器结果；<see cref="Code"/> 为稳定错误码（成功为 <see cref="RuntimeErrorCodes.Ok"/>）。</summary>
+public sealed record SduiAdaptersInstallResult(SduiAdaptersInstallStatus Status, string Code, string? Diagnostic)
+{
+    /// <summary>非失败即视为安装器完成（是否需要重启由 <see cref="Status"/> 表达）。</summary>
+    public bool Ok => Status != SduiAdaptersInstallStatus.Failed;
+}
+
+/// <summary>
+/// <c>@dshmobile/sdui-adapters</c> Host-only 插件的运行时安装器（ADR-0047）：
+/// 把内嵌的 <c>package.json</c> / <c>index.js</c> 原子写入 web profile 的 <c>node_modules</c>，
+/// 并在 <c>cordis.patch.yml</c> 缺少对应 <c>insert</c> 行时原子追加。
+/// <para>
+/// 边界：只写本插件自己的两个文件与一条补丁记录；不联网、不执行包管理器、不改动其它条目与注释。
+/// 目标文件不是 YAML 序列时拒绝改写（返回失败），避免破坏用户自定义的 profile 补丁。
+/// </para>
+/// </summary>
+public static class SduiAdaptersPluginInstaller
+{
+    /// <summary>Host 侧 Live SDUI 适配器包名（同时是 Cordis 插件名）。</summary>
+    public const string PackageName = "@dshmobile/sdui-adapters";
+
+    /// <summary><c>cordis.patch.yml</c> 中本插件的稳定 entry id。</summary>
+    public const string PatchEntryId = "dshmobile-sdui-adapters";
+
+    /// <summary>安装失败时的稳定错误码。</summary>
+    public const string InstallFailedCode = "SDUI_ADAPTERS_INSTALL_FAILED";
+
+    /// <summary>包在 profile 内的相对目录（POSIX 形式，便于诊断展示）。</summary>
+    public const string PackageRelativeDirectory = "node_modules/@dshmobile/sdui-adapters";
+
+    private const string PackageJsonResource = "DshMobile.SduiAdapters.package.json";
+    private const string IndexJsResource = "DshMobile.SduiAdapters.index.js";
+    private const string PackageJsonFileName = "package.json";
+    private const string IndexJsFileName = "index.js";
+
+    /// <summary>目标包在宿主文件系统上的绝对目录。</summary>
+    public static string PackageDirectory(RuntimeLayout layout)
+    {
+        ArgumentNullException.ThrowIfNull(layout);
+        return Path.Combine(
+            GuestPluginService.WebProfileHostDir(layout),
+            "node_modules",
+            "@dshmobile",
+            "sdui-adapters");
+    }
+
+    /// <summary>
+    /// 确保 Host-only Live SDUI 适配器已安装并已在 profile 补丁中启用。
+    /// 幂等：内容一致且补丁已存在时返回 <see cref="SduiAdaptersInstallStatus.UpToDate"/>。
+    /// </summary>
+    /// <param name="layout">运行层布局（使用 <c>user-data/.dsh/profiles/web</c>）。</param>
+    public static SduiAdaptersInstallResult EnsureInstalled(RuntimeLayout layout)
+    {
+        ArgumentNullException.ThrowIfNull(layout);
+
+        var assembly = typeof(SduiAdaptersPluginInstaller).Assembly;
+        var packageJson = SduiHostPluginInstallerCore.ReadEmbeddedResource(assembly, PackageJsonResource);
+        var indexJs = SduiHostPluginInstallerCore.ReadEmbeddedResource(assembly, IndexJsResource);
+        if (packageJson is null || indexJs is null)
+        {
+            return new SduiAdaptersInstallResult(
+                SduiAdaptersInstallStatus.Failed,
+                InstallFailedCode,
+                "内置的 sdui-adapters 插件资源缺失，无法安装。");
+        }
+
+        try
+        {
+            var directory = PackageDirectory(layout);
+            var changed = SduiHostPluginInstallerCore.WriteIfChanged(
+                Path.Combine(directory, PackageJsonFileName),
+                packageJson);
+            changed |= SduiHostPluginInstallerCore.WriteIfChanged(
+                Path.Combine(directory, IndexJsFileName),
+                indexJs);
+
+            var patchFile = GuestPluginService.WebProfilePatchFile(layout);
+            var patch = SduiHostPluginInstallerCore.EnsurePatchEntry(patchFile, PatchEntryId, PackageName);
+            if (!patch.Ok)
+            {
+                return new SduiAdaptersInstallResult(
+                    SduiAdaptersInstallStatus.Failed,
+                    InstallFailedCode,
+                    patch.Diagnostic);
+            }
+
+            return new SduiAdaptersInstallResult(
+                changed || patch.Changed
+                    ? SduiAdaptersInstallStatus.InstalledRestartRequired
+                    : SduiAdaptersInstallStatus.UpToDate,
+                RuntimeErrorCodes.Ok,
+                null);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            return new SduiAdaptersInstallResult(
+                SduiAdaptersInstallStatus.Failed,
+                InstallFailedCode,
+                $"写入 sdui-adapters 插件失败：{ex.GetType().Name}");
+        }
+    }
+}
