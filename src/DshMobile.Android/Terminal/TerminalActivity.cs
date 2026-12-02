@@ -60,7 +60,6 @@ public sealed class TerminalActivity : DshActivity
     private TextView _status = null!;
     private MaterialButton _statusAction = null!;
     private LinearLayout _statusBanner = null!;
-    private bool _syncingModifiers;
     private TerminalView _terminal = null!;
 
     protected override void OnCreate(Bundle? savedInstanceState)
@@ -591,10 +590,8 @@ public sealed class TerminalActivity : DshActivity
 
     private void SyncModifiers()
     {
-        _syncingModifiers = true;
         _terminal.CtrlActive = _ctrl;
         _terminal.AltActive = _alt;
-        _syncingModifiers = false;
     }
 
     private void ClearStickyIfUnlocked()

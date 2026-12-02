@@ -20,7 +20,7 @@ public sealed record ExperimentSuiteResult(bool Ran, string Code, string Message
 ///     production start/stop: it refuses while DSH runs or port 3080 is busy, uses only the variant table, binds isolated
 ///     directories for E3/E4, kills only its own process tree, and deletes the experiment tree on the way out.
 /// </summary>
-public sealed class StartupExperimentRunner
+public sealed class StartupExperimentRunner : IDisposable
 {
     public const string Busy = "EXPERIMENT_BUSY";
     public const string DshRunning = "EXPERIMENT_DSH_RUNNING";
@@ -57,6 +57,12 @@ public sealed class StartupExperimentRunner
         _builder = new ProotCommandBuilder(layout);
     }
 
+    /// <summary>Releases the run gate; the runner is normally owned for the lifetime of the diagnostics screen.</summary>
+    public void Dispose()
+    {
+        _gate.Dispose();
+    }
+
     /// <summary>Runs one suite and emits every record to <paramref name="sink" /> (the caller persists them).</summary>
     public async Task<ExperimentSuiteResult> RunAsync
         (string suite, int reps, Action<ExperimentRecord> sink, CancellationToken ct)
@@ -65,7 +71,7 @@ public sealed class StartupExperimentRunner
         ArgumentNullException.ThrowIfNull(sink);
         if (reps is < 1 or > 50)
             return new ExperimentSuiteResult(false, "EXPERIMENT_BAD_REPS", "reps must be 1..50", 0, 0);
-        if (!_gate.Wait(0)) return new ExperimentSuiteResult(false, Busy, "another experiment is running", 0, 0);
+        if (!_gate.Wait(0, ct)) return new ExperimentSuiteResult(false, Busy, "another experiment is running", 0, 0);
         try
         {
             if (_productionRunning())
@@ -484,7 +490,7 @@ public sealed class StartupExperimentRunner
 
     // ------------------------------------------------------------------ argv / process helpers
 
-    private IReadOnlyList<string> BuildExitArgv(StartupExperimentVariant variant, string? cacheHost)
+    private List<string> BuildExitArgv(StartupExperimentVariant variant, string? cacheHost)
     {
         var argv = new List<string>(_builder.DiagnosticPrefix(_layout.UserDataDir, cacheHost ?? _layout.GuestCacheDir))
         {

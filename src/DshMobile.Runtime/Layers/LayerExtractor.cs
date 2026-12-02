@@ -284,7 +284,7 @@ public static class LayerExtractor
                     Warnings.Add($"unresolved tar hard link: {Rel(path)} -> {Rel(linkTarget)}");
         }
 
-        public IReadOnlyList<LayerEntry> Manifest()
+        public List<LayerEntry> Manifest()
         {
             return _nodes.OrderBy(kv => kv.Key, StringComparer.Ordinal)
                          .Select

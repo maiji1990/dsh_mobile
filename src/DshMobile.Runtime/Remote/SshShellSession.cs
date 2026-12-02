@@ -13,6 +13,10 @@ namespace DshMobile.Runtime.Remote;
 ///     no private-key export. A dropped connection completes with <c>TerminalExit(null, null, Signaled: true)</c>; it is
 ///     never reported as exit code 0.
 /// </summary>
+[System.Diagnostics.CodeAnalysis.SuppressMessage(
+    "Design",
+    "CA1001:Types that own disposable fields should be disposable",
+    Justification = "The CancellationTokenSource is released at the end of DisposeAsync, which ITerminalPty requires.")]
 public sealed class SshShellSession : ITerminalPty
 {
     private readonly TaskCompletionSource<TerminalExit> _completion = new
@@ -94,6 +98,8 @@ public sealed class SshShellSession : ITerminalPty
         catch (OperationCanceledException)
         {
         }
+
+        _cts.Dispose();
     }
 
     /// <summary>Builds a shell session around a live SSH.NET shell channel (window-change is forwarded, not re-opened).</summary>

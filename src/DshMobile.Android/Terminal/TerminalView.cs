@@ -28,7 +28,9 @@ namespace DshMobile.App.Terminal;
 ///     transcript, maps hardware keys through <see cref="KeyHandler" /> and feeds IME text into the PTY.
 /// </summary>
 [Register("io.github.maiji1990.dshmobile.TerminalView")]
+#pragma warning disable CS0618 // Android's linker still honours Preserve; DynamicDependency cannot annotate a type.
 [Preserve(AllMembers = true)]
+#pragma warning restore CS0618
 public sealed class TerminalView : View
 {
     private const int ResizeDebounceMs = 120;
@@ -224,8 +226,8 @@ public sealed class TerminalView : View
 
     protected override void OnDraw(Canvas? canvas)
     {
-        base.OnDraw(canvas);
         if (canvas is null) return;
+        base.OnDraw(canvas);
 
         var session = Session;
         if (session is null || _renderer is null)

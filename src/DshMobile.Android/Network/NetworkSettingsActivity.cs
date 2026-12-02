@@ -291,7 +291,7 @@ public sealed class NetworkSettingsActivity : DshActivity, CustomSourceBottomShe
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
-            ShowToast(GetString(ResourceConstant.String.network_save_failed, e.GetType().Name));
+            ShowToast(GetString(ResourceConstant.String.network_save_failed, new Java.Lang.String(e.GetType().Name)));
         }
         finally
         {
@@ -302,21 +302,21 @@ public sealed class NetworkSettingsActivity : DshActivity, CustomSourceBottomShe
     private async Task SetAutoProbeAsync(bool enabled)
     {
         var code = await Network.SetAutoProbeAsync(enabled).ConfigureAwait(false);
-        if (code is not null) ShowToast(GetString(ResourceConstant.String.network_save_failed, code ?? "ERROR"));
+        if (code is not null) ShowToast(GetString(ResourceConstant.String.network_save_failed, new Java.Lang.String(code ?? "ERROR")));
         ScheduleRender();
     }
 
     private async Task SetEnabledAsync(string id, bool enabled)
     {
         var code = await Network.SetEndpointEnabledAsync(id, enabled).ConfigureAwait(false);
-        if (code is not null) ShowToast(GetString(ResourceConstant.String.network_save_failed, code ?? "ERROR"));
+        if (code is not null) ShowToast(GetString(ResourceConstant.String.network_save_failed, new Java.Lang.String(code ?? "ERROR")));
         ScheduleRender();
     }
 
     private async Task PinAsync(SourceKind kind, string id)
     {
         var code = await Network.SetPinnedSourceAsync(kind, id).ConfigureAwait(false);
-        if (code is not null) ShowToast(GetString(ResourceConstant.String.network_save_failed, code ?? "ERROR"));
+        if (code is not null) ShowToast(GetString(ResourceConstant.String.network_save_failed, new Java.Lang.String(code ?? "ERROR")));
         ScheduleRender();
     }
 
@@ -328,7 +328,7 @@ public sealed class NetworkSettingsActivity : DshActivity, CustomSourceBottomShe
     {
         var builder = new MaterialAlertDialogBuilder(this);
         builder.SetIcon(ResourceConstant.Drawable.ic_delete);
-        builder.SetTitle(GetString(ResourceConstant.String.network_delete_title, name));
+        builder.SetTitle(GetString(ResourceConstant.String.network_delete_title, new Java.Lang.String(name)));
         builder.SetMessage(GetString(ResourceConstant.String.network_delete_message));
         builder.SetPositiveButton(ResourceConstant.String.network_delete_action, (_, _) => _ = DeleteAsync(id, name));
         builder.SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { });
@@ -342,10 +342,10 @@ public sealed class NetworkSettingsActivity : DshActivity, CustomSourceBottomShe
             (
              code switch
              {
-                 null => GetString(ResourceConstant.String.network_deleted_fmt, name),
+                 null => GetString(ResourceConstant.String.network_deleted_fmt, new Java.Lang.String(name)),
                  NetworkCoordinatorCodes.OfficialProtected => GetString
                      (ResourceConstant.String.network_official_protected),
-                 _ => GetString(ResourceConstant.String.network_save_failed, code)
+                 _ => GetString(ResourceConstant.String.network_save_failed, new Java.Lang.String(code))
              }
             );
         ScheduleRender();
@@ -366,7 +366,7 @@ public sealed class NetworkSettingsActivity : DshActivity, CustomSourceBottomShe
             (
              code is null
                  ? GetString(ResourceConstant.String.network_proxy_saved)
-                 : GetString(ResourceConstant.String.network_save_failed, code ?? "ERROR")
+                 : GetString(ResourceConstant.String.network_save_failed, new Java.Lang.String(code ?? "ERROR"))
             );
         ScheduleRender();
     }

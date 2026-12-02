@@ -2,6 +2,7 @@
 
 using Android.Content;
 using Android.Graphics;
+using Android.Util;
 using DshMobile.Application.Terminal;
 using DshMobile.Core.Terminal;
 using DshMobile.Core.Terminal.Highlighting;
@@ -39,7 +40,8 @@ public sealed class TerminalRenderer : IDisposable
     public TerminalRenderer(Context context, float textSizeSp)
     {
         ArgumentNullException.ThrowIfNull(context);
-        var scaled = textSizeSp * context.Resources!.DisplayMetrics!.ScaledDensity;
+        var scaled = TypedValue.ApplyDimension
+            (ComplexUnitType.Sp, textSizeSp, context.Resources!.DisplayMetrics!);
         _text.TextSize = scaled;
         _text.SetTypeface(Typeface.Monospace);
         _text.Color = Color.White;
@@ -121,7 +123,8 @@ public sealed class TerminalRenderer : IDisposable
         return (Columns, Rows);
     }
 
-    /// <param name="selection">Selection in viewport coordinates, or null.</param>
+    /// <param name="selectionStart">Selection start in viewport coordinates, or null.</param>
+    /// <param name="selectionEnd">Selection end in viewport coordinates, or null.</param>
     /// <param name="overlay">
     ///     Read-only style overlay from <see cref="TerminalHighlightEngine" />; <c>null</c>, or a <c>null</c> row, draws the
     ///     emulator's own styles.

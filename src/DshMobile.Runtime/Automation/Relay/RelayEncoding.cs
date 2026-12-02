@@ -58,7 +58,7 @@ public static class RelayEncoding
     public static string EncodeData(JsonObject data)
     {
         ArgumentNullException.ThrowIfNull(data);
-        return LibcoreJson.Serialize(JsonSerializer.SerializeToElement(data));
+        return LibcoreJson.Serialize(JsonElement.Parse(data.ToJsonString()));
     }
 
     /// <summary>

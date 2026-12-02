@@ -249,7 +249,9 @@ internal sealed class AndroidOverlayApproval : IOverlayApprovalChannel
 #pragma warning restore CA1031
         {
             if (owner is not null) _main.Post(owner.Retire);
+#pragma warning disable IL2026 // best-effort diagnostic name; null is already handled when metadata is trimmed
             _logUnavailable(prompt.Capability, e.Message, e.TargetSite?.Name ?? "no-frame");
+#pragma warning restore IL2026
             return InterlockChoice.UnableToShow;
         }
     }
@@ -301,7 +303,7 @@ internal sealed class AndroidOverlayApproval : IOverlayApprovalChannel
         return tcs.Task;
     }
 
-    private Task OnMain(Action work)
+    private Task<bool> OnMain(Action work)
     {
         return OnMain
             (() =>

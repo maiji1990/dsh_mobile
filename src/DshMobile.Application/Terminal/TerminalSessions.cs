@@ -27,7 +27,7 @@ public readonly record struct TerminalOpenResult(TerminalSession? Session, strin
 ///     once every session is gone, one active session, a hard cap of four, and "close the active one → activate the first
 ///     survivor".
 /// </summary>
-public sealed class TerminalSessions : IAsyncDisposable
+public sealed partial class TerminalSessions : IAsyncDisposable
 {
     /// <summary>Upper bound of concurrent sessions (ADR-0041: four; each is a guest shell + PTY).</summary>
     public const int MaxSessions = 4;
@@ -108,7 +108,7 @@ public sealed class TerminalSessions : IAsyncDisposable
             session.Changed += OnSessionChanged;
             _sessions.Add(session);
             Active = session;
-            _log?.LogInformation("terminal session {Id} opened (pid {Pid})", session.Id, session.Pid);
+            if (_log is { } log) LogSessionOpened(log, session.Id, session.Pid);
         }
 
         Changed?.Invoke();
@@ -182,12 +182,14 @@ public sealed class TerminalSessions : IAsyncDisposable
     private void OnSessionChanged(TerminalSession session)
     {
         if (session.State == TerminalSessionState.Exited)
-            _log?.LogInformation
-                (
-                 "terminal session {Id} exited (code {Code}, signal {Signal})",
-                 session.Id, session.Exit?.ExitCode, session.Exit?.Signal
-                );
+            if (_log is { } log) LogSessionExited(log, session.Id, session.Exit?.ExitCode, session.Exit?.Signal);
 
         Changed?.Invoke();
     }
+
+    [LoggerMessage(EventId = 1, Level = LogLevel.Information, Message = "terminal session {Id} opened (pid {Pid})")]
+    private static partial void LogSessionOpened(ILogger logger, string id, int pid);
+
+    [LoggerMessage(EventId = 2, Level = LogLevel.Information, Message = "terminal session {Id} exited (code {Code}, signal {Signal})")]
+    private static partial void LogSessionExited(ILogger logger, string id, int? code, int? signal);
 }

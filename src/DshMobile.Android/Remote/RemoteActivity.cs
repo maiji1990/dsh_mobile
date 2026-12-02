@@ -242,9 +242,9 @@ public sealed class RemoteActivity : DshActivity
         _remove.Visibility = ViewStates.Visible;
         _label.Text = h.Label;
         _host.Text = h.Host;
-        _port.Text = h.Port.ToString();
+        _port.Text = h.Port.ToString(CultureInfo.InvariantCulture);
         _user.Text = h.User;
-        _dshPort.Text = h.DshPort.ToString();
+        _dshPort.Text = h.DshPort.ToString(CultureInfo.InvariantCulture);
     }
 
     private void Save()
@@ -490,7 +490,7 @@ public sealed class RemoteActivity : DshActivity
         if (s.LocalPort is { } lp)
             lines.Add
                 ($"{GetString(ResourceConstant.String.remote_forward)}：127.0.0.1:{lp} → remote 127.0.0.1:{s.DshPort}");
-        if (s.HttpUnauthenticated is { } http) lines.Add(Fmt(ResourceConstant.String.remote_http, http.ToString()));
+        if (s.HttpUnauthenticated is { } http) lines.Add(Fmt(ResourceConstant.String.remote_http, http.ToString(CultureInfo.InvariantCulture)));
         lines.Add
             (
              GetString

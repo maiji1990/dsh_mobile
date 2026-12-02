@@ -180,8 +180,8 @@ public sealed class DshLayerInstaller(RuntimeLayout layout, Func<string, bool>? 
         return File.Exists(bundlePath)
                    ? InstallCoreAsync
                        (
-                        () => File.OpenRead(bundlePath), expectedSha256, newVersion, allowDowngrade, ct, holdForProbe,
-                        verifyPackageVersion
+                        () => File.OpenRead(bundlePath), expectedSha256, newVersion, allowDowngrade, holdForProbe,
+                        verifyPackageVersion, ct
                        )
                    : Task.FromResult
                        (
@@ -211,7 +211,7 @@ public sealed class DshLayerInstaller(RuntimeLayout layout, Func<string, bool>? 
         bool holdForProbe = false
     )
     {
-        return InstallCoreAsync(open, expectedSha256, newVersion, allowDowngrade, ct, holdForProbe, false);
+        return InstallCoreAsync(open, expectedSha256, newVersion, allowDowngrade, holdForProbe, false, ct);
     }
 
     private async Task<DshLayerResult> InstallCoreAsync
@@ -220,9 +220,9 @@ public sealed class DshLayerInstaller(RuntimeLayout layout, Func<string, bool>? 
         string? expectedSha256,
         string? newVersion,
         bool allowDowngrade,
-        CancellationToken ct,
         bool holdForProbe,
-        bool verifyPackageVersion
+        bool verifyPackageVersion,
+        CancellationToken ct
     )
     {
         ArgumentNullException.ThrowIfNull(open);

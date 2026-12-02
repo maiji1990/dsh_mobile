@@ -22,7 +22,7 @@ namespace DshMobile.Runtime.Diagnostics;
 ///     raw
 ///     profile is copied to a caller-owned private directory.
 /// </summary>
-public sealed class WebProfileRunner
+public sealed class WebProfileRunner : IDisposable
 {
     public const string Busy = "EXPERIMENT_BUSY";
     public const string DshRunning = "EXPERIMENT_DSH_RUNNING";
@@ -31,6 +31,12 @@ public sealed class WebProfileRunner
     public const string NoPreload = "EXPERIMENT_NO_PRELOAD";
 
     private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(100);
+
+    /// <summary>Releases the run gate; the runner is normally owned for the lifetime of the diagnostics screen.</summary>
+    public void Dispose()
+    {
+        _gate.Dispose();
+    }
     private static readonly TimeSpan PortCloseWait = TimeSpan.FromSeconds(3);
     private readonly ProotCommandBuilder _builder;
     private readonly SemaphoreSlim _gate = new(1, 1);
@@ -470,9 +476,10 @@ public sealed class WebProfileRunner
             {
                 // The app's own files are 0600; make the copy group-readable so a developer can adb pull it from the
                 // app's external files dir (the same mode the JSONL records get). Never widens to world-readable.
-                File.SetUnixFileMode
-                    (
-                     destination,
+                if (!OperatingSystem.IsWindows())
+                    File.SetUnixFileMode
+                        (
+                         destination,
                      UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead | UnixFileMode.GroupWrite
                     );
             }

@@ -208,8 +208,8 @@ public static class Rows
                     resId, args.Select
                         (a => a switch
                               {
-                                  int i  => (Object)new Integer(i),
-                                  long l => new Long(l),
+                                  int i  => (Object)Integer.ValueOf(i),
+                                  long l => Long.ValueOf(l),
                                   _      => new String(a?.ToString() ?? "")
                               }
                         ).ToArray()

@@ -42,7 +42,7 @@ public readonly record struct TerminalWriteResult(bool Ok, string? ErrorCode)
 ///     no IO under the lock). Resizes are coalesced and applied by their own pump. When the shell exits the session keeps
 ///     the screen so the user can still read it.
 /// </remarks>
-public sealed class TerminalSession : IAsyncDisposable
+public sealed partial class TerminalSession : IAsyncDisposable
 {
     /// <summary>Inbound ring size between the PTY read pump and the emulator drain loop.</summary>
     public const int InboundCapacityBytes = 256 * 1024;
@@ -169,7 +169,7 @@ public sealed class TerminalSession : IAsyncDisposable
         }
         catch (Exception e) when (e is IOException or ObjectDisposedException)
         {
-            _log?.LogWarning("terminal write failed: {Error}", e.GetType().Name);
+            if (_log is { } log) LogWriteFailed(log, e.GetType().Name);
             return TerminalWriteResult.Fail(TerminalErrorCodes.WriteFailed);
         }
     }
@@ -252,7 +252,11 @@ public sealed class TerminalSession : IAsyncDisposable
         }
         catch (Exception e) when (e is IOException or ObjectDisposedException)
         {
-            _log?.LogDebug("terminal pty dispose: {Error}", e.GetType().Name);
+            if (_log is { } log && log.IsEnabled(LogLevel.Debug))
+            {
+                var error = e.GetType().Name;
+                LogPtyDisposeFailed(log, error);
+            }
         }
 
         await Task.WhenAll(_readPump, _drainPump, _resizePump, _exitWatcher).ConfigureAwait(false);
@@ -279,7 +283,11 @@ public sealed class TerminalSession : IAsyncDisposable
         }
         catch (Exception e) when (e is IOException or ObjectDisposedException)
         {
-            _log?.LogDebug("terminal read pump ended: {Error}", e.GetType().Name);
+            if (_log is { } log && log.IsEnabled(LogLevel.Debug))
+            {
+                var error = e.GetType().Name;
+                LogReadPumpEnded(log, error);
+            }
         }
         finally
         {
@@ -329,7 +337,11 @@ public sealed class TerminalSession : IAsyncDisposable
                 }
                 catch (Exception e) when (e is IOException or ObjectDisposedException or OperationCanceledException)
                 {
-                    _log?.LogDebug("terminal resize failed: {Error}", e.GetType().Name);
+                    if (_log is { } log && log.IsEnabled(LogLevel.Debug))
+            {
+                var error = e.GetType().Name;
+                LogResizeFailed(log, error);
+            }
                 }
 
                 Changed?.Invoke(this);
@@ -356,7 +368,26 @@ public sealed class TerminalSession : IAsyncDisposable
         }
         catch (Exception e) when (e is IOException or ObjectDisposedException)
         {
-            _log?.LogDebug("terminal exit watcher ended: {Error}", e.GetType().Name);
+            if (_log is { } log && log.IsEnabled(LogLevel.Debug))
+            {
+                var error = e.GetType().Name;
+                LogExitWatcherEnded(log, error);
+            }
         }
     }
+
+    [LoggerMessage(EventId = 1, Level = LogLevel.Warning, Message = "terminal write failed: {Error}")]
+    private static partial void LogWriteFailed(ILogger logger, string error);
+
+    [LoggerMessage(EventId = 2, Level = LogLevel.Debug, Message = "terminal pty dispose: {Error}")]
+    private static partial void LogPtyDisposeFailed(ILogger logger, string error);
+
+    [LoggerMessage(EventId = 3, Level = LogLevel.Debug, Message = "terminal read pump ended: {Error}")]
+    private static partial void LogReadPumpEnded(ILogger logger, string error);
+
+    [LoggerMessage(EventId = 4, Level = LogLevel.Debug, Message = "terminal resize failed: {Error}")]
+    private static partial void LogResizeFailed(ILogger logger, string error);
+
+    [LoggerMessage(EventId = 5, Level = LogLevel.Debug, Message = "terminal exit watcher ended: {Error}")]
+    private static partial void LogExitWatcherEnded(ILogger logger, string error);
 }

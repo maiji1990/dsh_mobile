@@ -183,7 +183,7 @@ internal sealed class PluginSduiFormDialog : IDisposable
         var code = failure?.Code.ToString() ?? nameof(DshFailureCode.Unavailable);
         var diagnostic = failure?.DiagnosticKey;
         var detail = string.IsNullOrWhiteSpace(diagnostic) ? code : code + " · " + diagnostic;
-        return _context.GetString(ResourceConstant.String.plugin_sdui_action_failed_detail, detail);
+        return _context.GetString(ResourceConstant.String.plugin_sdui_action_failed_detail, new Java.Lang.String(detail));
     }
 
     private bool TryValidate(out string? errorMessage)

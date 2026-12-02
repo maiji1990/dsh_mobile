@@ -17,6 +17,10 @@ public interface IPluginCatalogCache
     PluginCatalogDetailView? TryGet(string packageName);
 
     /// <summary>写入缓存；包名非法时忽略。</summary>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(
+        "Naming",
+        "CA1716:Identifiers should not match keywords",
+        Justification = "Set is the established cache verb in this C#-only codebase and mirrors the in-memory cache API.")]
     void Set(string packageName, PluginCatalogDetailView detail);
 
     /// <summary>读取未过期的超时负缓存；没有或已过期返回 <see langword="null" />。</summary>

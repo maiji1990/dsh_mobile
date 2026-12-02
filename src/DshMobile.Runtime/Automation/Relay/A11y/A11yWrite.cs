@@ -78,7 +78,7 @@ public sealed partial class NodeReader
         return Dispatch(args, A11yConstants.ActionDismiss, null, env);
     }
 
-    private BackendResult.Failed? ConsentRefusal(Target.One target, A11yWriteEnv env)
+    private static BackendResult.Failed? ConsentRefusal(Target.One target, A11yWriteEnv env)
     {
         return !env.ConsentTarget(target.Node)
                    ? null

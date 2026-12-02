@@ -11,6 +11,10 @@ namespace DshMobile.Runtime.Automation.Relay.Exec.Direct;
 /// <summary>A granted MediaProjection.</summary>
 public interface IProjectionToken
 {
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(
+        "Naming",
+        "CA1716:Identifiers should not match keywords",
+        Justification = "Stop is the MediaRecorder / MediaProjection verb this port wraps; there is no VB consumer.")]
     void Stop();
 }
 
@@ -33,6 +37,10 @@ public interface IScreenRecording
     string? RecorderError { get; }
 
     /// <summary>recorder.stop(); the exception's simple name when it threw, else null.</summary>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(
+        "Naming",
+        "CA1716:Identifiers should not match keywords",
+        Justification = "Stop is the MediaRecorder / MediaProjection verb this port wraps; there is no VB consumer.")]
     string? Stop();
 
     void Release();

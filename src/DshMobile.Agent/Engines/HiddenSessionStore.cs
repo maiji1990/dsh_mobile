@@ -21,7 +21,7 @@ public sealed record HiddenSessionsRecord
 ///     本机永久隐藏会话存储：记录用户在本应用“删除/移出列表”的会话 ID，避免服务端无物理删除 API 时反复重新出现。
 ///     通过 <see cref="AgentProtocolJsonContext" /> 进行 SourceGen 序列化，采用临时文件 + 原子覆盖落盘，线程安全。
 /// </summary>
-public sealed class HiddenSessionStore
+public sealed class HiddenSessionStore : IDisposable
 {
     public const int CurrentSchemaVersion = 1;
     public const string DefaultFileName = "hidden-sessions.json";
@@ -44,6 +44,12 @@ public sealed class HiddenSessionStore
     }
 
     public string FilePath { get; }
+
+    /// <summary>Releases the I/O gate; the store is normally a container-owned singleton.</summary>
+    public void Dispose()
+    {
+        _ioGate.Dispose();
+    }
 
     /// <summary>从磁盘加载已隐藏会话列表；文件不存在或内容损坏时安静容忍，不抛异常。</summary>
     public async Task LoadAsync(CancellationToken ct = default)

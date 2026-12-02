@@ -11,6 +11,10 @@ namespace DshMobile.Runtime.Automation.Relay.Exec.Direct;
 public interface IAudioRecording
 {
     /// <summary>recorder.stop(); false when it threw (the capture ended early).</summary>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(
+        "Naming",
+        "CA1716:Identifiers should not match keywords",
+        Justification = "Stop is the MediaRecorder / MediaProjection verb this port wraps; there is no VB consumer.")]
     bool Stop();
 
     void Release();

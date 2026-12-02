@@ -61,7 +61,7 @@ internal sealed class AndroidDirectPlatform(Context context, RelayPaths paths) :
         }
         catch (Throwable t)
         {
-            thrown = t.Class.SimpleName;
+            thrown = t.Class?.SimpleName ?? "Throwable";
             return LaunchStart.Threw;
         }
     }
@@ -95,9 +95,9 @@ internal sealed class AndroidDirectPlatform(Context context, RelayPaths paths) :
         }
     }
 
-    public string? ResolveTemplate(IntentTemplates.Params template, out string action)
+    public string? ResolveTemplate(IntentTemplates.Params parameters, out string action)
     {
-        var intent = IntentOf(template);
+        var intent = IntentOf(parameters);
         action = intent.Action ?? "";
 #pragma warning disable CA1422 // upstream calls the int-flags overload on every level
         return _app.PackageManager!.ResolveActivity
@@ -105,17 +105,17 @@ internal sealed class AndroidDirectPlatform(Context context, RelayPaths paths) :
 #pragma warning restore CA1422
     }
 
-    public string? StartTemplate(IntentTemplates.Params template)
+    public string? StartTemplate(IntentTemplates.Params parameters)
     {
         try
         {
-            _app.StartActivity(IntentOf(template));
+            _app.StartActivity(IntentOf(parameters));
             return null;
         }
         catch (Throwable t)
         {
             var message = t.Message is { } m ? (m.Length > 160 ? m[..160] : m).Replace('\n', ' ') : "null";
-            return t.Class.SimpleName + ":" + message;
+            return (t.Class?.SimpleName ?? "Throwable") + ":" + message;
         }
     }
 
@@ -179,10 +179,10 @@ internal sealed class AndroidDirectPlatform(Context context, RelayPaths paths) :
             (
              CalendarContract.Events.ContentUri!,
              [
-                 CalendarContract.EventsColumns.CalendarId, CalendarContract.EventsColumns.Title,
-                 CalendarContract.EventsColumns.Dtstart,
-                 CalendarContract.EventsColumns.Dtend
-             ], null, null, CalendarContract.EventsColumns.Dtstart + " ASC"
+                 CalendarContract.IEventsColumns.CalendarId, CalendarContract.IEventsColumns.Title,
+                 CalendarContract.IEventsColumns.Dtstart,
+                 CalendarContract.IEventsColumns.Dtend
+             ], null, null, CalendarContract.IEventsColumns.Dtstart + " ASC"
             );
         var rows = new List<(long, string?, long, long)>();
         while (cursor is not null && cursor.MoveToNext())
@@ -200,11 +200,11 @@ internal sealed class AndroidDirectPlatform(Context context, RelayPaths paths) :
     public long InsertEvent(long calendarId, string title, long startMs, long endMs)
     {
         using var values = new ContentValues();
-        values.Put(CalendarContract.EventsColumns.CalendarId, calendarId);
-        values.Put(CalendarContract.EventsColumns.Title, title);
-        values.Put(CalendarContract.EventsColumns.Dtstart, startMs);
-        values.Put(CalendarContract.EventsColumns.Dtend, endMs);
-        values.Put(CalendarContract.EventsColumns.EventTimezone, TimeZone.Default!.ID);
+        values.Put(CalendarContract.IEventsColumns.CalendarId, calendarId);
+        values.Put(CalendarContract.IEventsColumns.Title, title);
+        values.Put(CalendarContract.IEventsColumns.Dtstart, startMs);
+        values.Put(CalendarContract.IEventsColumns.Dtend, endMs);
+        values.Put(CalendarContract.IEventsColumns.EventTimezone, TimeZone.Default!.ID);
         var uri = Resolver.Insert(CalendarContract.Events.ContentUri!, values);
         return uri is null ? -1L : ContentUris.ParseId(uri);
     }

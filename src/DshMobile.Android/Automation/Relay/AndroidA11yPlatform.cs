@@ -103,7 +103,8 @@ internal sealed class AndroidA11yPlatform(Context context) : IA11yPlatform
         if (fromX != toX || fromY != toY) path.LineTo(toX, toY);
         var description = new GestureDescription.Builder()
                          .AddStroke(new GestureDescription.StrokeDescription(path, 0L, durationMs))
-                         .Build();
+                         ?.Build();
+        if (description is null) return Task.FromResult<string?>("rejected");
         var settled = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
         var callback = new StrokeCallback(settled);
         bool accepted;
@@ -158,7 +159,7 @@ internal sealed class AndroidA11yPlatform(Context context) : IA11yPlatform
             ).Unwrap();
     }
 
-    private static IA11yNode? RootNow(int displayId)
+    private static A11yNodeAdapter? RootNow(int displayId)
     {
         if (!OperatingSystem.IsAndroidVersionAtLeast(33) || Service is not { } service) return null;
         try
@@ -174,7 +175,7 @@ internal sealed class AndroidA11yPlatform(Context context) : IA11yPlatform
     }
 
     [SupportedOSPlatform("android33.0")]
-    private static IList<AccessibilityWindowInfo>? WindowsOn(AccessibilityService service, int displayId)
+    private static List<AccessibilityWindowInfo>? WindowsOn(AccessibilityService service, int displayId)
     {
         var all = service.WindowsOnAllDisplays;
         if (all?.Get(displayId) is not { } list) return null;
@@ -211,7 +212,7 @@ internal sealed class AndroidA11yPlatform(Context context) : IA11yPlatform
     private static string Describe(Throwable t)
     {
         var message = t.Message is { } m ? (m.Length > 120 ? m[..120] : m).Replace('\n', ' ') : "no-message";
-        return t.Class.SimpleName + ":" + message;
+        return (t.Class?.SimpleName ?? "Throwable") + ":" + message;
     }
 
     /// <summary>Upstream <c>mapScreenshotError</c>: retry later vs never possible.</summary>

@@ -44,7 +44,7 @@ internal sealed class AndroidAudioRecorder : IAudioRecorder
         }
         catch (Throwable t)
         {
-            failure = t.Class.SimpleName;
+            failure = t.Class?.SimpleName ?? "Throwable";
         }
 
         try
@@ -86,6 +86,10 @@ internal sealed class AndroidAudioRecorder : IAudioRecorder
     }
 }
 
+[System.Diagnostics.CodeAnalysis.SuppressMessage(
+    "Design",
+    "CA1001:Types that own disposable fields should be disposable",
+    Justification = "The main-looper handler lives for the process lifetime, like the projection platform singleton itself.")]
 internal sealed class AndroidProjectionPlatform(Context context, Func<bool> uiInForeground) : IProjectionPlatform
 {
     private const string DisplayName = "relay-projection";
@@ -158,7 +162,7 @@ internal sealed class AndroidProjectionPlatform(Context context, Func<bool> uiIn
         }
         catch (Throwable t)
         {
-            failure = t.Class.SimpleName + ": " + (t.Message ?? "no message");
+            failure = (t.Class?.SimpleName ?? "Throwable") + ": " + (t.Message ?? "no message");
             return null;
         }
 
@@ -286,7 +290,7 @@ internal sealed class AndroidProjectionPlatform(Context context, Func<bool> uiIn
         }
         catch (Throwable t)
         {
-            return (null, t.Class.SimpleName);
+            return (null, t.Class?.SimpleName ?? "Throwable");
         }
     }
 
@@ -349,7 +353,7 @@ internal sealed class AndroidProjectionPlatform(Context context, Func<bool> uiIn
             }
             catch (Throwable t)
             {
-                return t.Class.SimpleName;
+                return t.Class?.SimpleName ?? "Throwable";
             }
         }
 

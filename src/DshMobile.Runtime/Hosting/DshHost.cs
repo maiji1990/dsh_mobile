@@ -9,6 +9,7 @@ using DshMobile.Runtime.Supervision;
 using DshMobile.Runtime.Updates;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Globalization;
 
 #endregion
 
@@ -287,7 +288,7 @@ public sealed class DshHost : IDshTokenSource, IDshHost
                 return new DshHostResult
                     (
                      false, Conflict,
-                     $"a legacy-started PRoot tree is running (sandbox {running.SandboxRootPid?.ToString() ?? "-"}, dsh {running.DshRootPid?.ToString() ?? "-"}); stop it first"
+                     $"a legacy-started PRoot tree is running (sandbox {running.SandboxRootPid?.ToString(CultureInfo.InvariantCulture) ?? "-"}, dsh {running.DshRootPid?.ToString(CultureInfo.InvariantCulture) ?? "-"}); stop it first"
                     );
             var reapSpan = trace?.Measure("host.orphan_reap");
             ReapOrphanProotLoaders();
@@ -473,7 +474,7 @@ public sealed class DshHost : IDshTokenSource, IDshHost
                 return new DshHealthProbeResult
                     (
                      false, Conflict,
-                     $"a legacy-started PRoot tree is running (sandbox {running.SandboxRootPid?.ToString() ?? "-"}, dsh {running.DshRootPid?.ToString() ?? "-"}); stop it first"
+                     $"a legacy-started PRoot tree is running (sandbox {running.SandboxRootPid?.ToString(CultureInfo.InvariantCulture) ?? "-"}, dsh {running.DshRootPid?.ToString(CultureInfo.InvariantCulture) ?? "-"}); stop it first"
                     );
             ReapOrphanProotLoaders();
             SetState(DshHostState.Starting);

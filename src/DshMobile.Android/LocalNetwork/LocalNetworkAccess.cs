@@ -113,18 +113,16 @@ public static class LocalNetworkAccess
     private static Task<bool> ConfirmAsync(Activity activity, string? host)
     {
         var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var builder = new MaterialAlertDialogBuilder(activity)
-                     .SetTitle(ResourceConstant.String.lan_dialog_title)
-                     .SetMessage
-                          (
-                           host is null
-                               ? activity.GetString(ResourceConstant.String.lan_dialog_message)
-                               : activity.GetString(ResourceConstant.String.lan_dialog_message_host, host)
-                          )
-                     .SetPositiveButton
-                          (ResourceConstant.String.lan_dialog_allow, (_, _) => completion.TrySetResult(true))
-                     .SetNegativeButton
-                          (ResourceConstant.String.lan_dialog_later, (_, _) => completion.TrySetResult(false));
+        var builder = new MaterialAlertDialogBuilder(activity);
+        builder.SetTitle(ResourceConstant.String.lan_dialog_title);
+        builder.SetMessage
+            (
+             host is null
+                 ? activity.GetString(ResourceConstant.String.lan_dialog_message)
+                 : activity.GetString(ResourceConstant.String.lan_dialog_message_host, new Java.Lang.String(host))
+            );
+        builder.SetPositiveButton(ResourceConstant.String.lan_dialog_allow, (_, _) => completion.TrySetResult(true));
+        builder.SetNegativeButton(ResourceConstant.String.lan_dialog_later, (_, _) => completion.TrySetResult(false));
         var dialog = builder.Create();
         dialog.SetOnDismissListener(new DismissListener(() => completion.TrySetResult(false)));
         dialog.Show();

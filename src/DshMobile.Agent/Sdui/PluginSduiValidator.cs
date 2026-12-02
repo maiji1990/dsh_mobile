@@ -398,10 +398,11 @@ public static partial class PluginSduiValidator
             {
                 if (field is null) continue;
 
-                var fieldLocation = $"{location}.fields[{field.Key}]";
-                if (!FieldKeyRegex().IsMatch(field.Key ?? string.Empty))
+                var key = field.Key;
+                var fieldLocation = $"{location}.fields[{key}]";
+                if (key is null || !FieldKeyRegex().IsMatch(key))
                     errors.Add($"{fieldLocation}.key 必须是合法标识符。");
-                else if (!fieldKeys.Add(field.Key)) errors.Add($"{fieldLocation}.key 重复：{field.Key}。");
+                else if (!fieldKeys.Add(key)) errors.Add($"{fieldLocation}.key 重复：{key}。");
 
                 if (!string.Equals(field.Type, SduiFormFieldTypes.Select, StringComparison.Ordinal))
                 {

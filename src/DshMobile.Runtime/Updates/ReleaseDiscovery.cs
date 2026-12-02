@@ -111,19 +111,19 @@ public sealed class HttpReleaseSource : IReleaseSource
     {
         try
         {
-            return await SendOnceAsync(uri, ct, true, false).ConfigureAwait(false);
+            return await SendOnceAsync(uri, true, false, ct).ConfigureAwait(false);
         }
         catch (Exception e) when (e is HttpRequestException ||
                                   (e is OperationCanceledException && !ct.IsCancellationRequested))
         {
             var viaApi = await GitHubAssetResolver.ResolveAsync(_http, uri, ct).ConfigureAwait(false);
             if (viaApi is null) throw;
-            return await SendOnceAsync(viaApi, ct, false, true).ConfigureAwait(false);
+            return await SendOnceAsync(viaApi, false, true, ct).ConfigureAwait(false);
         }
     }
 
     private async Task<HttpResponseMessage> SendOnceAsync
-        (Uri uri, CancellationToken ct, bool direct, bool assetMediaType)
+        (Uri uri, bool direct, bool assetMediaType, CancellationToken ct)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, uri);
         request.Headers.CacheControl = new CacheControlHeaderValue { NoCache = true };

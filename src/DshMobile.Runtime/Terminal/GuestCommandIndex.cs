@@ -54,6 +54,8 @@ public static class GuestCommandIndex
 
     private static bool IsExecutable(string path)
     {
+        // Windows has no Unix mode; keep the name rather than hiding a command that may exist on another host.
+        if (OperatingSystem.IsWindows()) return true;
         try
         {
             var mode = File.GetUnixFileMode(path);

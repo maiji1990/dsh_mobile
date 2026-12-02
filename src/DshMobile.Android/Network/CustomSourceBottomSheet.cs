@@ -104,11 +104,11 @@ public sealed class CustomSourceBottomSheet : BottomSheetDialogFragment
                 return;
             }
 
-            ShowError(GetString(ResourceConstant.String.network_custom_probe_failed, error ?? "ERROR"));
+            ShowError(GetString(ResourceConstant.String.network_custom_probe_failed, new Java.Lang.String(error ?? "ERROR")));
         }
         catch (OperationCanceledException)
         {
-            ShowError(GetString(ResourceConstant.String.network_custom_probe_failed, ProbeCodes.Timeout));
+            ShowError(GetString(ResourceConstant.String.network_custom_probe_failed, new Java.Lang.String(ProbeCodes.Timeout)));
         }
         finally
         {

@@ -110,7 +110,7 @@ public sealed class RelayApprovalConfirmActivity : AppCompatActivity
                            request.GetStringExtra(ApprovalNotificationContent.ExtraToken)
                           );
         Finish();
-        OverridePendingTransition(0, 0);
+        OverrideActivityTransition(OverrideTransition.Close, 0, 0);
     }
 
     protected override void OnDestroy()

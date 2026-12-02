@@ -676,7 +676,7 @@ internal sealed class PluginSduiActivity : AppCompatActivity, IPluginSduiAdapter
                            ? nameof(DshFailureCode.Unavailable)
                            : state.FailureCode!;
             var detail = string.IsNullOrWhiteSpace(state.DiagnosticKey) ? code : code + " · " + state.DiagnosticKey;
-            message = GetString(ResourceConstant.String.plugin_sdui_action_failed_detail, detail);
+            message = GetString(ResourceConstant.String.plugin_sdui_action_failed_detail, new Java.Lang.String(detail));
         }
         else if (!string.IsNullOrWhiteSpace(state.StatusMessage))
         {

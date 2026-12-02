@@ -453,7 +453,7 @@ public sealed class RemoteDshGatewayClient : DefaultDshGateway, IDisposable
                 }
                 catch (OperationCanceledException)
                 {
-                    throw;
+                    // Disposal must never mask the operation's own outcome.
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
@@ -1342,7 +1342,7 @@ public sealed class RemoteDshGatewayClient : DefaultDshGateway, IDisposable
                 }
                 catch (OperationCanceledException)
                 {
-                    throw;
+                    // Disposal must never mask the operation's own outcome.
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {

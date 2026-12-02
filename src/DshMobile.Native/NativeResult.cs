@@ -21,11 +21,19 @@ public static class NativeErrorCodes
 
 public readonly record struct NativeResult<T>(bool Ok, T? Value, string Code, string? Message)
 {
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(
+        "Design",
+        "CA1000:Do not declare static members on generic types",
+        Justification = "The factories must be bound to T so callers get a typed result; C# has no non-generic home for them.")]
     public static NativeResult<T> Success(T value)
     {
         return new NativeResult<T>(true, value, "OK", null);
     }
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(
+        "Design",
+        "CA1000:Do not declare static members on generic types",
+        Justification = "The factories must be bound to T so callers get a typed result; C# has no non-generic home for them.")]
     public static NativeResult<T> Fail(string code, string message)
     {
         return new NativeResult<T>(false, default, code, message);

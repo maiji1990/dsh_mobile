@@ -15,7 +15,9 @@ namespace DshMobile.App.Terminal;
 ///     Release build with <c>TrimMode=full</c>. It draws nothing; the developer-options button inflates it and reports.
 /// </summary>
 [Register("io.github.maiji1990.dshmobile.TerminalSpikeView")]
+#pragma warning disable CS0618 // Android's linker still honours Preserve; DynamicDependency cannot annotate a type.
 [Preserve(AllMembers = true)]
+#pragma warning restore CS0618
 public sealed class TerminalSpikeView : View
 {
     public TerminalSpikeView(Context context)

@@ -395,7 +395,7 @@ internal sealed class ShellServiceClient(IBinder binder) : IShellService
 }
 
 /// <summary>Upstream <c>FrameEncoder</c>: an AVC encoder that takes NV12 (YUV420SemiPlanar) plus an MP4 muxer.</summary>
-internal sealed class AndroidVideoEncoder : IVideoEncoder
+internal sealed class AndroidVideoEncoder : IVideoEncoder, IDisposable
 {
     private const int IFrameSeconds = 2;
     private const long InputTimeoutUs = 10_000L;
@@ -623,6 +623,11 @@ internal sealed class AndroidVideoEncoder : IVideoEncoder
                 return false;
             }
         }
+    }
+
+    public void Dispose()
+    {
+        Release();
     }
 
     private void Release()

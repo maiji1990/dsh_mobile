@@ -66,10 +66,10 @@ public interface IDirectPlatform
     bool OverlayGranted();
 
     /// <summary>The Intent for a validated template; returns its action, and the resolving package (null: no receiver).</summary>
-    string? ResolveTemplate(IntentTemplates.Params template, out string action);
+    string? ResolveTemplate(IntentTemplates.Params parameters, out string action);
 
     /// <summary>startActivity for the template's Intent; null on success, else "SimpleName:message" as upstream prints it.</summary>
-    string? StartTemplate(IntentTemplates.Params template);
+    string? StartTemplate(IntentTemplates.Params parameters);
 
     IEnumerable<(string? Name, string? Number)> QueryPhones();
 
@@ -436,7 +436,7 @@ public sealed class DirectBackend : IRelayBackend
         foreach (var e in entries)
             items.Add
                 (
-                 new JsonObject
+                 (JsonNode)new JsonObject
                  {
                      ["package"] = e.PackageName, ["title"] = e.Title, ["text"] = e.Text, ["postedAtMs"] = e.PostedAtMs
                  }
@@ -444,7 +444,7 @@ public sealed class DirectBackend : IRelayBackend
         return Ok(new JsonObject { ["count"] = entries.Count, ["notifications"] = items });
     }
 
-    private BackendResult QueryLaunchableApps(JsonElement args)
+    private BackendResult.Ok QueryLaunchableApps(JsonElement args)
     {
         var keyword = OrgJson.KotlinTrim(OrgJson.OptString(args, "keyword"));
         var resolved = _platform.LaunchableApps();
@@ -454,7 +454,7 @@ public sealed class DirectBackend : IRelayBackend
             if (AppMatches(keyword, pkg, label))
             {
                 matched++;
-                items.Add(new JsonObject { ["package"] = pkg, ["name"] = label });
+                items.Add((JsonNode)new JsonObject { ["package"] = pkg, ["name"] = label });
             }
 
         var data = new JsonObject { ["count"] = matched, ["apps"] = items };
@@ -553,7 +553,7 @@ public sealed class DirectBackend : IRelayBackend
         return observed;
     }
 
-    private BackendResult ReadContacts(int limit)
+    private BackendResult.Ok ReadContacts(int limit)
     {
         var items = new JsonArray();
         foreach (var (name, number) in _platform.QueryPhones())
@@ -562,7 +562,7 @@ public sealed class DirectBackend : IRelayBackend
             var o = new JsonObject();
             PutString(o, "name", name);
             PutString(o, "number", number);
-            items.Add(o);
+            items.Add((JsonNode)o);
         }
 
         return Ok(new JsonObject { ["count"] = items.Count, ["contacts"] = items });
@@ -591,7 +591,7 @@ public sealed class DirectBackend : IRelayBackend
         }
     }
 
-    private BackendResult ReadCalendar(int limit)
+    private BackendResult.Ok ReadCalendar(int limit)
     {
         var items = new JsonArray();
         foreach (var (calendarId, title, start, end) in _platform.QueryEvents())
@@ -601,7 +601,7 @@ public sealed class DirectBackend : IRelayBackend
             PutString(o, "title", title);
             o["startMs"] = start;
             o["endMs"] = end;
-            items.Add(o);
+            items.Add((JsonNode)o);
         }
 
         return Ok(new JsonObject { ["count"] = items.Count, ["events"] = items });
@@ -828,7 +828,7 @@ public sealed class DirectBackend : IRelayBackend
             if (items.Count >= limit) break;
             var o = new JsonObject { ["uri"] = uri };
             PutString(o, "name", name);
-            items.Add(o);
+            items.Add((JsonNode)o);
         }
 
         return Ok(new JsonObject { ["count"] = items.Count, ["items"] = items });

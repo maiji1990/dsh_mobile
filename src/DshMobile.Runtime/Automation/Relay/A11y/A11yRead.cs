@@ -193,7 +193,7 @@ public static class A11ySnapshot
         if (node.IsClickable) o["clickable"] = true;
         if (node.IsEditable) o["editable"] = true;
         if (node.IsChecked) o["checked"] = true;
-        output.Add(o);
+        output.Add((JsonNode)o);
         for (var i = 0; i < node.ChildCount; i++) Collect(node.GetChild(i), output, depth + 1, screen);
     }
 
@@ -313,7 +313,7 @@ public sealed partial class NodeReader(A11yTree tree)
             if (args.ValueKind == JsonValueKind.Object && Last(args, key) is { } value)
                 target[key] = JsonNode.Parse(value.GetRawText());
 
-        var spec = NodeSelector.Parse(JsonSerializer.SerializeToElement(target));
+        var spec = NodeSelector.Parse(JsonElement.Parse(target.ToJsonString()));
         switch (spec)
         {
             case SelectorSpec.Invalid invalid:
