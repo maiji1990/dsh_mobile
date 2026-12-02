@@ -58,6 +58,10 @@ public static partial class ChromaOutputHighlighter
         new(MetricUnitRegex(), MetricColor, 0)
     ];
 
+    // SYSLIB1044: the generator cannot emit a NonBacktracking implementation and falls back to a cached runtime
+    // Regex that keeps the option. NonBacktracking is a deliberate DoS invariant (see the type remarks), so the
+    // fallback is accepted rather than dropping the guarantee for these simple patterns.
+#pragma warning disable SYSLIB1044
     [GeneratedRegex(@"https?://[A-Za-z0-9\-._~:/?#\[\]@!$&'()*+,;=%]+", RegexOptions.NonBacktracking)]
     private static partial Regex UrlRegex();
 
@@ -110,6 +114,7 @@ public static partial class ChromaOutputHighlighter
 
     [GeneratedRegex(@"\b\d+(?:\.\d+)?(?:ms|us|ns|KiB|MiB|GiB|TiB|KB|MB|GB|TB|%)", RegexOptions.NonBacktracking)]
     private static partial Regex MetricUnitRegex();
+#pragma warning restore SYSLIB1044
 
     /// <summary>
     ///     ChromaTerm's core gate: a cell may be painted only while it still has the default foreground, the default
