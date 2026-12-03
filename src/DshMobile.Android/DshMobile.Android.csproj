@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
     <!-- ApplicationId / ApplicationDisplayVersion / derived versionCode (ADR-0023). -->
     <Import Project="PackageIdentity.props"/>
+    <Import Project="ReleaseSigning.props"/>
     <PropertyGroup>
         <TargetFramework>net11.0-android</TargetFramework>
         <!-- Matches DSHBox / Interlock Relay minSdk 29 (plan section 0). -->

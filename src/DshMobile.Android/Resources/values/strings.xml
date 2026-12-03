@@ -183,8 +183,10 @@
     <string name="op_update_install">安装更新</string>
     <string name="update_section">在线更新</string>
     <string name="update_channel">更新通道</string>
-    <string name="update_channel_stable">稳定版（经本项目真机验收）</string>
-    <string name="update_channel_preview">预览版（上游候选版本，可能不稳定）</string>
+    <string name="update_channel_stable">稳定版（正式发布，含应用与运行环境的稳定更新）</string>
+    <string name="update_channel_preview">预览版（含应用预览版与运行环境预览更新，可能不稳定）</string>
+    <string name="update_channel_stable_label">稳定通道</string>
+    <string name="update_channel_preview_label">预览通道</string>
     <string name="update_check">检查更新</string>
     <string name="update_check_sub">下载并验证签名版本清单；不会自动安装任何东西</string>
     <string name="update_check_failed">检查更新未成功</string>
@@ -209,6 +211,15 @@
     <string name="update_confirm_running">将下载并安装 %1$s（约 %2$d MiB）。安装前会停止正在运行的 DSH，健康检查通过后会重新启动。工作区、会话记录和凭据会保留。</string>
     <string name="update_confirm_stopped">将下载并安装 %1$s（约 %2$d MiB）。安装后会自动核对文件树并做健康检查，不通过则自动恢复为原版本。工作区、会话记录与凭据不会被改动。</string>
     <string name="update_confirm_action">下载并安装</string>
+    <string name="update_app_install_summary">应用 %1$s · 约 %2$d MiB · SHA-256 %3$s；下载后由系统安装器确认安装，覆盖安装会重启应用并保留工作区与数据</string>
+    <string name="update_app_install_action">更新应用</string>
+    <string name="update_app_confirm_title">更新应用到 %1$s？</string>
+    <string name="update_app_confirm_msg">将下载应用 %1$s（约 %2$d MiB，SHA-256 %3$s）并调起系统安装确认页。覆盖安装会重启应用；工作区、会话记录与凭据都会保留。</string>
+    <string name="update_app_permission_title">允许安装应用更新</string>
+    <string name="update_app_permission_msg">系统要求你先允许本应用“安装来自此来源的应用”。授予后返回本页即可继续更新；本应用不会绕过系统的安装确认。</string>
+    <string name="update_app_permission_action">前往设置</string>
+    <string name="update_app_permission_unavailable">系统没有可打开该权限设置页的界面，请在系统设置中手动允许安装未知应用</string>
+    <string name="update_app_download_action">下载并安装</string>
     <string name="update_last">上次更新：%1$s %2$s · %3$s</string>
     <string name="update_copy">复制更新诊断</string>
 
@@ -235,6 +246,10 @@
     <string name="more_remote_sub">通过 SSH 连接你自己电脑或服务器上的 DSH</string>
     <string name="more_runtime">运行环境</string>
     <string name="more_runtime_sub">DSH 版本、导入运行环境包 / DSH 层与回滚</string>
+    <string name="more_updates">应用更新</string>
+    <string name="more_updates_sub_fmt">v%1$s · %2$s</string>
+    <string name="more_updates_target_fmt">可更新至 %1$s · %2$s</string>
+    <string name="more_updates_available">有更新</string>
     <string name="more_about">关于 DSH Mobile</string>
     <string name="more_about_sub">版本 %1$s</string>
     <string name="more_licenses">开源许可</string>

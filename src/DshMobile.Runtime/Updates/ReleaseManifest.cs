@@ -52,6 +52,13 @@ public static class ReleaseChannels
     public const string Preview = "preview";
 }
 
+/// <summary>发布清单 <c>abi</c> 字段的特殊取值（ADR-0049 决策 3）。</summary>
+public static class ReleaseAbis
+{
+    /// <summary>通用多 ABI 制品：仅 <c>app</c> 制品可声明，可同时匹配任意设备 ABI（精确 ABI 仍优先）。</summary>
+    public const string Universal = "universal";
+}
+
 /// <summary>One downloadable artifact of a release manifest (schema 1). Optional fields are null when absent.</summary>
 public sealed record ReleaseArtifact
 (
@@ -67,7 +74,8 @@ public sealed record ReleaseArtifact
     string? SourceRepo,
     string? SourceTag,
     string? SourceCommit,
-    string? ProvidesNode = null
+    string? ProvidesNode = null,
+    int? VersionCode = null
 );
 
 /// <summary>
@@ -218,8 +226,12 @@ public static partial class ReleaseManifestParser
         var commit = Optional(a, "sourceCommit", at, CommitHex());
         if (kind == ReleaseKinds.Dsh && (repo is null || tag is null || commit is null))
             throw new ReleaseManifestException($"{at}: a dsh layer must pin sourceRepo, sourceTag and sourceCommit");
+        var versionCode = OptionalPositiveInt(a, "versionCode", at);
+        if (versionCode is not null && kind != ReleaseKinds.App)
+            throw new ReleaseManifestException($"{at}.versionCode is only valid for app artifacts");
         return new ReleaseArtifact
-            (kind, version, abi, archive, url, sha, size, minApp, requiresNode, repo, tag, commit, providesNode);
+            (kind, version, abi, archive, url, sha, size, minApp, requiresNode, repo, tag, commit, providesNode,
+             versionCode);
     }
 
     /// <summary>Objects must not repeat a key: parsers disagree on which copy wins, and the signature covers both.</summary>
@@ -250,6 +262,14 @@ public static partial class ReleaseManifestParser
     {
         if (!e.TryGetProperty(name, out var v) || v.ValueKind == JsonValueKind.Null) return null;
         return Matching(e, name, at, rule);
+    }
+
+    /// <summary>可选的正整数字段：缺省或显式 null 返回 null；一旦出现就必须是 32 位正整数。</summary>
+    private static int? OptionalPositiveInt(JsonElement e, string name, string at)
+    {
+        if (!e.TryGetProperty(name, out var v) || v.ValueKind == JsonValueKind.Null) return null;
+        if (v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var value) && value > 0) return value;
+        throw new ReleaseManifestException($"{at}.{name} must be a positive integer");
     }
 
     private static DateTimeOffset RequiredTime(JsonElement e, string name)

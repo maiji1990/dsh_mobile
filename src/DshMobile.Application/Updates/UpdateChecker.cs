@@ -7,8 +7,11 @@ using DshMobile.Runtime.Updates;
 
 namespace DshMobile.Application.Updates;
 
-/// <summary>Platform facts the checker needs: the app's own version (PackageInfo.VersionName) and the device ABI.</summary>
-public sealed record UpdateCheckOptions(string AppVersion, string DeviceAbi);
+/// <summary>
+///     Platform facts the checker needs: the app's own version (PackageInfo.VersionName), the device ABI and, when the
+///     platform exposes it, the app's <c>versionCode</c> (ADR-0049) used to reject APK downgrades.
+/// </summary>
+public sealed record UpdateCheckOptions(string AppVersion, string DeviceAbi, long? AppVersionCode = null);
 
 /// <summary>
 ///     Read-only update check (vNext PR-02 on top of ADR-0022): installed versions → the channel's anti-replay floor →
@@ -66,7 +69,8 @@ public sealed class UpdateChecker : IDisposable
         {
             var floor = _store.Read(channel);
             if (!floor.Ok) return Fail(floor.Code, floor.Message);
-            var installed = InstalledVersionsReader.Read(_layout, _options.AppVersion);
+            var installed = InstalledVersionsReader.Read
+                (_layout, _options.AppVersion, _options.AppVersionCode);
             var r = await ReleaseDiscovery.CheckAsync
                                            (
                                             _sourceFor(channel), _trust, channel, installed, _options.DeviceAbi,

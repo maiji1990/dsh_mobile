@@ -9,6 +9,7 @@
 //   {"repository": "maiji1990/dsh_mobile",
 //    "artifacts": [{"kind": "runtime|node|dsh|app", "version": "...", "abi": "arm64", "file": "<name in --dir>",
 //                   "releaseTag": "<versioned release holding the file>", "minAppVersion"?, "requiresNode"?,
+//                   "versionCode"?（仅 app，正整数，ADR-0049）,
 //                   "sourceRepo"?, "sourceTag"?, "sourceCommit"? (all three required for dsh)}]}
 //
 // sha256 and size are computed from the files; the URL is always
@@ -54,6 +55,9 @@ export function buildManifest(spec, { channel, generatedAt, expiresDays, describ
     need(TAG.test(a.releaseTag ?? ''), `${at}.releaseTag is malformed`);
     for (const k of ['minAppVersion', 'providesNode']) need(a[k] === undefined || VERSION.test(a[k]), `${at}.${k} is malformed`);
     need(a.providesNode === undefined || a.kind === 'runtime', `${at}.providesNode is only valid for runtime artifacts`);
+    // versionCode 只允许出现在 app 制品中，与 App 端 ReleaseManifestParser 的校验保持一致（ADR-0049）。
+    need(a.versionCode === undefined || a.kind === 'app', `${at}.versionCode is only valid for app artifacts`);
+    need(a.versionCode === undefined || (Number.isInteger(a.versionCode) && a.versionCode >= 1 && a.versionCode <= 2147483647), `${at}.versionCode must be an integer 1..2147483647`);
     for (const k of ['requiresNode', 'sourceTag']) need(a[k] === undefined || TOKEN.test(a[k]), `${at}.${k} is malformed`);
     need(a.sourceRepo === undefined || REPO.test(a.sourceRepo), `${at}.sourceRepo is malformed`);
     need(a.sourceCommit === undefined || COMMIT.test(a.sourceCommit), `${at}.sourceCommit must be a full commit hash`);
@@ -72,7 +76,7 @@ export function buildManifest(spec, { channel, generatedAt, expiresDays, describ
       sha256,
       size,
     };
-    for (const k of ['minAppVersion', 'providesNode', 'requiresNode', 'sourceRepo', 'sourceTag', 'sourceCommit']) if (a[k] !== undefined) out[k] = a[k];
+    for (const k of ['minAppVersion', 'providesNode', 'requiresNode', 'sourceRepo', 'sourceTag', 'sourceCommit', 'versionCode']) if (a[k] !== undefined) out[k] = a[k];
     return out;
   });
   const expiresAt = new Date(Date.parse(generatedAt) + expiresDays * 86400_000).toISOString().replace('.000Z', 'Z');

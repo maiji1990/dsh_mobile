@@ -4,6 +4,7 @@ using _Microsoft.Android.Resource.Designer;
 using Android.Content;
 using Android.Graphics;
 using Android.Views;
+using AndroidX.Core.Widget;
 using DshMobile.App.Bridge;
 using DshMobile.App.Files;
 using DshMobile.App.Governance;
@@ -31,6 +32,9 @@ namespace DshMobile.App.RuntimeUi;
 [Activity(Label = "@string/more_runtime", Exported = false)]
 public sealed class RuntimeActivity : DshActivity
 {
+    /// <summary>从“更多 → 应用更新”或首页横幅进入时定位到在线更新卡片。</summary>
+    public const string ExtraFocusUpdates = "runtime.extra.focus_updates";
+
     private MaterialSwitch _autoCheckSwitch = null!;
     private BridgeHost _bridge = null!;
     private MaterialButton _cancelBtn = null!;
@@ -41,6 +45,7 @@ public sealed class RuntimeActivity : DshActivity
     private TextView _exitValue = null!;
 
     private RuntimeFacts? _facts;
+    private bool _focusUpdatesRequested;
     private TextView _heatValue = null!;
     private View _installBox = null!;
     private MaterialButton _installBtn = null!;
@@ -53,6 +58,11 @@ public sealed class RuntimeActivity : DshActivity
     private PhantomProcessReport? _phantomBudget;
     private TextView _phantomDesc = null!;
     private MaterialButton _phantomDevBtn = null!;
+    private TextView _appUpdateSummary = null!;
+    private MaterialButton _appUpdateBtn = null!;
+    private View _appUpdateBox = null!;
+    private NestedScrollView _scroll = null!;
+    private View _updatesSection = null!;
 
     private TextView _phantomRatio = null!;
     private TextView _phaseBadge = null!;
@@ -79,6 +89,9 @@ public sealed class RuntimeActivity : DshActivity
         base.OnCreate(savedInstanceState);
         SetScreen(ResourceConstant.Layout.activity_runtime, ResourceConstant.String.more_runtime);
         _bridge = DshMobileApplication.Current.Bridge;
+        _focusUpdatesRequested = Intent?.GetBooleanExtra(ExtraFocusUpdates, false) == true;
+        _scroll = FindViewById<NestedScrollView>(ResourceConstant.Id.runtime_scroll)!;
+        _updatesSection = FindViewById(ResourceConstant.Id.runtime_updates_section)!;
 
         _progress = FindViewById<LinearProgressIndicator>(ResourceConstant.Id.runtime_progress)!;
         _phaseBadge = FindViewById<TextView>(ResourceConstant.Id.runtime_phase_badge)!;
@@ -146,6 +159,9 @@ public sealed class RuntimeActivity : DshActivity
         _installBox = FindViewById(ResourceConstant.Id.runtime_update_install_box)!;
         _installSummary = FindViewById<TextView>(ResourceConstant.Id.runtime_update_install_summary)!;
         _installBtn = FindViewById<MaterialButton>(ResourceConstant.Id.runtime_update_install_btn)!;
+        _appUpdateBox = FindViewById(ResourceConstant.Id.runtime_app_update_box)!;
+        _appUpdateSummary = FindViewById<TextView>(ResourceConstant.Id.runtime_app_update_summary)!;
+        _appUpdateBtn = FindViewById<MaterialButton>(ResourceConstant.Id.runtime_app_update_btn)!;
         _cancelRow = FindViewById(ResourceConstant.Id.runtime_update_cancel_row)!;
         _cancelBtn = FindViewById<MaterialButton>(ResourceConstant.Id.runtime_update_cancel_btn)!;
         _cancelBtn.Click += (_, _) => _bridge.CancelUpdate();
@@ -180,6 +196,7 @@ public sealed class RuntimeActivity : DshActivity
         _bridge.Changed += OnBridgeChanged;
         _ = ReadFactsAsync();
         Render();
+        ScrollToUpdatesIfRequested();
     }
 
     protected override void OnStop()
@@ -458,7 +475,7 @@ public sealed class RuntimeActivity : DshActivity
                     _offersContainer.AddView(item);
                 }
 
-                if (plan.HasWork)
+                if (plan.HasLayerWork)
                 {
                     _installBox.Visibility = ViewStates.Visible;
                     var titleId = plan.Runtime is not null && plan.Dsh is not null
@@ -469,8 +486,8 @@ public sealed class RuntimeActivity : DshActivity
                     _installBtn.SetText(titleId);
                     _installSummary.Text = Rows.Fmt
                         (
-                         this, ResourceConstant.String.update_install_plan_sub, UpdateUi.DigestHint(plan),
-                         UpdateUi.TotalMiB(plan)
+                         this, ResourceConstant.String.update_install_plan_sub, UpdateUi.LayerDigestHint(plan),
+                         UpdateUi.LayerMiB(plan)
                         );
                     _installBtn.SetOnClickListener
                         (
@@ -486,11 +503,37 @@ public sealed class RuntimeActivity : DshActivity
                 {
                     _installBox.Visibility = ViewStates.Gone;
                 }
+
+                if (plan.App is { } appArtifact)
+                {
+                    _appUpdateBox.Visibility = ViewStates.Visible;
+                    _appUpdateSummary.Text = Rows.Fmt
+                        (
+                         this, ResourceConstant.String.update_app_install_summary, appArtifact.Version,
+                         UpdateUi.ArtifactMiB(appArtifact), UpdateUi.DigestPrefix(appArtifact.Sha256)
+                        );
+                    _appUpdateBtn.SetText(ResourceConstant.String.update_app_install_action);
+                    _appUpdateBtn.SetOnClickListener
+                        (
+                         new ActionClickListener
+                             (() =>
+                              {
+                                  if (!_bridge.IsBusy)
+                                      UpdateUi.ShowConfirmAppUpdateDialog(this, _bridge, appArtifact);
+                              }
+                             )
+                        );
+                }
+                else
+                {
+                    _appUpdateBox.Visibility = ViewStates.Gone;
+                }
             }
             else if (_bridge.LastCheck is { Ok: false } errCheck && _bridge.LastCheckChannel == channel)
             {
                 _offersContainer.Visibility = ViewStates.Visible;
                 _installBox.Visibility = ViewStates.Gone;
+                _appUpdateBox.Visibility = ViewStates.Gone;
                 var item = LayoutInflater.Inflate
                     (ResourceConstant.Layout.item_runtime_update_offer, _offersContainer, false)!;
                 item.FindViewById<ImageView>(ResourceConstant.Id.offer_icon)!.SetImageResource
@@ -505,10 +548,12 @@ public sealed class RuntimeActivity : DshActivity
             {
                 _offersContainer.Visibility = ViewStates.Gone;
                 _installBox.Visibility = ViewStates.Gone;
+                _appUpdateBox.Visibility = ViewStates.Gone;
             }
         }
 
         _installBtn.Enabled = !busy;
+        _appUpdateBtn.Enabled = !busy;
 
         if (_bridge.UpdateInstaller.LastState is { } lastUpdate)
         {
@@ -527,6 +572,21 @@ public sealed class RuntimeActivity : DshActivity
         {
             _updateStatusText.Visibility = ViewStates.Gone;
         }
+    }
+
+    /// <summary>“更多 → 应用更新”或首页横幅进入时，首次显示后平滑滚动到在线更新卡片。</summary>
+    private void ScrollToUpdatesIfRequested()
+    {
+        if (!_focusUpdatesRequested) return;
+        _focusUpdatesRequested = false;
+        var offset = (int)(8 * (Resources?.DisplayMetrics?.Density ?? 1f));
+        _scroll.Post
+            (() =>
+             {
+                 if (IsDestroyed) return;
+                 _scroll.SmoothScrollTo(0, Math.Max(0, _updatesSection.Top - offset));
+             }
+            );
     }
 
     private void RenderGovernance()

@@ -171,7 +171,9 @@ public static class ServiceCollectionExtensions
                   sp.GetRequiredService<RuntimeCoordinator>(),
                   sp.GetRequiredService<ArtifactDownloader>(),
                   new UpdateStateStore(sp.GetRequiredService<RuntimeLayout>()),
-                  sp.GetRequiredService<TimeProvider>()
+                  sp.GetRequiredService<TimeProvider>(),
+                  // ADR-0049：Android 平台注册 IAppPackageInstaller；桌面单测/未接入平台时允许缺省。
+                  sp.GetService<IAppPackageInstaller>()
                  )
             );
         return services;

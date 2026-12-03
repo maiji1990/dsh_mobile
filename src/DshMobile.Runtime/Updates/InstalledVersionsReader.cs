@@ -16,7 +16,10 @@ namespace DshMobile.Runtime.Updates;
 /// </summary>
 public static class InstalledVersionsReader
 {
-    public static InstalledVersions Read(RuntimeLayout layout, string appVersion)
+    /// <param name="layout">运行时目录布局。</param>
+    /// <param name="appVersion">当前 App 的显示版本（VersionName）。</param>
+    /// <param name="appVersionCode">当前 App 的 versionCode；未知时为 null（ADR-0049）。</param>
+    public static InstalledVersions Read(RuntimeLayout layout, string appVersion, long? appVersionCode = null)
     {
         ArgumentNullException.ThrowIfNull(layout);
         ArgumentException.ThrowIfNullOrEmpty(appVersion);
@@ -49,7 +52,8 @@ public static class InstalledVersionsReader
             }
 
         return new InstalledVersions
-            (appVersion, Blank(runtime), Blank(node), Blank(new DshLayerInstaller(layout).InstalledVersion()));
+            (appVersion, Blank(runtime), Blank(node), Blank(new DshLayerInstaller(layout).InstalledVersion()),
+             appVersionCode);
     }
 
     private static string? Blank(string? s)

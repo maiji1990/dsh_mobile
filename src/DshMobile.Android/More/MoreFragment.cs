@@ -23,6 +23,7 @@ using DshMobile.App.Terminal;
 using DshMobile.App.Ui;
 using DshMobile.Application.Ui;
 using DshMobile.Runtime.Automation.Relay;
+using DshMobile.Runtime.Updates;
 using Google.Android.Material.AppBar;
 using Google.Android.Material.Button;
 using Google.Android.Material.Dialog;
@@ -54,6 +55,7 @@ public sealed class MoreFragment : Fragment, ITabRoot, HostQuickControlBottomShe
     private View _rowDeveloper = null!;
     private View _rowRemote = null!;
     private View _rowRuntime = null!;
+    private View _rowUpdates = null!;
     private View _openWebUiDivider = null!;
     private View _rowOpenWebUi = null!;
     private View _rowWebUiCompat = null!;
@@ -208,6 +210,14 @@ public sealed class MoreFragment : Fragment, ITabRoot, HostQuickControlBottomShe
             (
              rowAbout, ResourceConstant.Drawable.ic_info, GetString(ResourceConstant.String.more_about),
              Rows.Fmt(ctx, ResourceConstant.String.more_about_sub, AppVersion(ctx)), OnVersionTapped
+            );
+
+        // ADR-0049：应用更新入口固定显示当前版本与通道；发现可安装更新时副标题给出目标版本并标出徽标。
+        _rowUpdates = view.FindViewById(ResourceConstant.Id.more_row_updates)!;
+        Rows.BindNavRow
+            (
+             _rowUpdates, ResourceConstant.Drawable.ic_download, GetString(ResourceConstant.String.more_updates),
+             null, OpenUpdates
             );
 
         // Polish-P3：外观入口实时显示当前模式，点击弹出清爽对话框选择主题与动态取色。
@@ -390,12 +400,58 @@ public sealed class MoreFragment : Fragment, ITabRoot, HostQuickControlBottomShe
              string.IsNullOrWhiteSpace(version) ? null : version
             );
 
+        RenderUpdatesEntry(ctx);
         RenderAppearance(ctx);
         RenderWebUiCompatSection(busy);
 
         var devVisible = UiPrefs.DeveloperEnabled(ctx) ? ViewStates.Visible : ViewStates.Gone;
         _developerDivider.Visibility = devVisible;
         _rowDeveloper.Visibility = devVisible;
+    }
+
+    /// <summary>
+    ///     ADR-0049：应用更新行显示“当前版本 · 通道”；若本次检查已有可安装的 App 或层更新，
+    ///     则改为“可更新至目标版本”并显示“有更新”徽标，点击跳转运行环境页的在线更新卡片。
+    /// </summary>
+    private void RenderUpdatesEntry(Context ctx)
+    {
+        var channel = UiPrefs.UpdateChannel(ctx);
+        var channelLabel = GetString
+            (
+             channel == "preview"
+                 ? ResourceConstant.String.update_channel_preview_label
+                 : ResourceConstant.String.update_channel_stable_label
+            );
+        var plan = _bridge.LastCheck is { Ok: true } check && _bridge.LastCheckChannel == channel
+                       ? UpdatePlanner.Plan(check.Choices)
+                       : null;
+
+        var subtitle = plan is { HasWork: true }
+                           ? Rows.Fmt
+                               (
+                                ctx, ResourceConstant.String.more_updates_target_fmt,
+                                plan.App is { } app ? app.Version : UpdateUi.DescribeLayerPlan(plan), channelLabel
+                               )
+                           : Rows.Fmt
+                               (
+                                ctx, ResourceConstant.String.more_updates_sub_fmt, AppVersion(ctx), channelLabel
+                               );
+
+        Rows.SetRowSubtitle(_rowUpdates, subtitle);
+        Rows.SetBadge
+            (
+             _rowUpdates.FindViewById<TextView>(ResourceConstant.Id.row_trailing_badge)!,
+             plan is { HasWork: true } ? GetString(ResourceConstant.String.more_updates_available) : null,
+             Rows.BadgeTone.Warning
+            );
+    }
+
+    /// <summary>打开运行环境页并定位到“在线更新”卡片。</summary>
+    private void OpenUpdates()
+    {
+        var intent = new Intent(RequireContext(), typeof(RuntimeActivity));
+        intent.PutExtra(RuntimeActivity.ExtraFocusUpdates, true);
+        StartActivity(intent);
     }
 
     /// <summary>Polish-P3：外观行右侧实时显示当前模式，纯淡灰文字、无胶囊底色。</summary>

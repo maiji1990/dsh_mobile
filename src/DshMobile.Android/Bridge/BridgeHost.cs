@@ -11,6 +11,7 @@ using DshMobile.App.Governance;
 using DshMobile.App.LocalNetwork;
 using DshMobile.App.Network;
 using DshMobile.App.Ui;
+using DshMobile.App.Updates;
 using DshMobile.Application;
 using DshMobile.Application.LocalNetwork;
 using DshMobile.Application.Network;
@@ -99,13 +100,16 @@ public sealed class BridgeHost : IDisposable, IDiagnosticsLog
              _context.ApplicationInfo!.NativeLibraryDir!
             );
         var runtimeOptions = new RuntimeOptions();
+        AppInstaller = new AndroidAppPackageInstaller(_context);
         _services = new ServiceCollection()
                    .AddSingleton<IForegroundServiceController>(new AndroidForegroundService(_context))
                    .AddSingleton<IBundledAssets>(new AndroidBundledAssets(_context.Assets!))
                    .AddSingleton<IDiagnosticsLog>(this)
+                   .AddSingleton<IAppPackageInstaller>(AppInstaller)
                    .AddDshMobileApplication(Layout, runtimeOptions)
                    .AddDshMobileNetwork(LanDenial)
-                   .AddDshMobileUpdateCheck(new UpdateCheckOptions(AppVersion(_context), DeviceAbi()), _http)
+                   .AddDshMobileUpdateCheck
+                       (new UpdateCheckOptions(AppVersion(_context), DeviceAbi(), AppVersionCode(_context)), _http)
                    .AddDshMobileUpdateInstall(_downloadHttp, lanDenial: LanDenial)
                    .BuildServiceProvider();
         Runtime = _services.GetRequiredService<RuntimeCoordinator>();
@@ -174,6 +178,9 @@ public sealed class BridgeHost : IDisposable, IDiagnosticsLog
 
     /// <summary>Online DSH layer update (vNext PR-05 / PR-06).</summary>
     public UpdateCoordinator UpdateInstaller { get; }
+
+    /// <summary>ADR-0049：Android PackageInstaller 安装器，同时以 <see cref="IAppPackageInstaller" /> 注册到 DI。</summary>
+    public AndroidAppPackageInstaller AppInstaller { get; }
 
     /// <summary>Application-scoped native agent connection &amp; ChatViewModel (PR-04, ADR-0033).</summary>
     public AgentConnectionScope Agent { get; }
@@ -922,7 +929,7 @@ public sealed class BridgeHost : IDisposable, IDiagnosticsLog
                      if (r.Ok && check.Ok && check.Manifest is { } manifest)
                      {
                          var installedNow = InstalledVersionsReader.Read
-                             (Layout, AppVersion(_context));
+                             (Layout, AppVersion(_context), AppVersionCode(_context));
                          var updatedChoices = ReleaseCatalog.Evaluate
                              (manifest, installedNow, DeviceAbi());
                          Volatile.Write
@@ -945,6 +952,52 @@ public sealed class BridgeHost : IDisposable, IDiagnosticsLog
         return RunUpdateInstallAsync(stopConfirmed);
     }
 
+    /// <summary>
+    ///     ADR-0049：按 <see cref="LastCheck" /> 下载、校验并移交 App APK 给 Android 系统安装器。
+    ///     只在下载阶段可取消（<see cref="CancelUpdate" />）；系统接管后本进程会被重启。
+    /// </summary>
+    public Task RunAppUpdateInstallAsync()
+    {
+        return RunExclusive
+            (
+             HomeStatus.UpdateInstallOperation, async () =>
+             {
+                 if (Volatile.Read(ref _lastCheck) is not { } snapshot)
+                 {
+                     Report(false, UpdateTransactionCodes.NothingToInstall, "check for updates first");
+                     return;
+                 }
+
+                 var (channel, check) = snapshot;
+                 using var cts = new CancellationTokenSource();
+                 Volatile.Write(ref _updateCts, cts);
+                 try
+                 {
+                     var progress = new Progress<UpdateProgress>
+                         (p =>
+                          {
+                              Volatile.Write(ref _progress, new RuntimeProgress(p.Phase, p.Received, p.Total));
+                              Changed?.Invoke(this, EventArgs.Empty);
+                          }
+                         );
+                     var r = await UpdateInstaller.InstallAppAsync(check, channel, progress, cts.Token).ConfigureAwait
+                                 (false);
+                     Report(r.Ok, r.Code, r.Message);
+                     Append
+                         (
+                          r.Ok
+                              ? $"app update: {r.Message} (handed off {r.InstalledVersion ?? "-"})"
+                              : $"app update FAILED {r.Code} at {r.Phase}: {r.Message}"
+                         );
+                 }
+                 finally
+                 {
+                     Volatile.Write(ref _updateCts, null);
+                 }
+             }
+            );
+    }
+
     /// <summary>Cancels a running update download (later phases are not cancellable and ignore this).</summary>
     public void CancelUpdate()
     {
@@ -961,7 +1014,10 @@ public sealed class BridgeHost : IDisposable, IDiagnosticsLog
     /// <summary>Copyable text: the last check, the planner's notes and the last update record (no secrets).</summary>
     public string UpdateDiagnostics()
     {
-        var lines = new List<string> { $"app {AppVersion(_context)} abi {DeviceAbi()}" };
+        var lines = new List<string>
+        {
+            $"app {AppVersion(_context)} ({AppVersionCode(_context)}) abi {DeviceAbi()}"
+        };
         if (LastCheck is { } c && LastCheckChannel is { } ch)
         {
             lines.AddRange(UpdateChecker.Describe(ch, c));
@@ -985,6 +1041,12 @@ public sealed class BridgeHost : IDisposable, IDiagnosticsLog
         return context.PackageManager?.GetPackageInfo(context.PackageName!, 0)?.VersionName is { Length: > 0 } v
                    ? v
                    : "0.0.0";
+    }
+
+    /// <summary>当前已安装 APK 的 versionCode（ADR-0049 拒绝降级用）；读取失败时返回 0。</summary>
+    private static long AppVersionCode(Context context)
+    {
+        return context.PackageManager?.GetPackageInfo(context.PackageName!, 0)?.LongVersionCode ?? 0;
     }
 
     /// <summary>The release-manifest ABI of this device: <c>arm64</c> for arm64-v8a, else the Android ABI name.</summary>

@@ -1,7 +1,11 @@
 namespace DshMobile.Runtime.Updates;
 
-/// <summary>What is installed now; null = not installed / unknown.</summary>
-public sealed record InstalledVersions(string App, string? Runtime, string? Node, string? Dsh)
+/// <summary>
+///     What is installed now; null = not installed / unknown. <see cref="AppVersionCode" /> is the installed APK's
+///     <c>versionCode</c> (ADR-0049), used to reject downgrades the display version alone cannot catch.
+/// </summary>
+public sealed record InstalledVersions
+    (string App, string? Runtime, string? Node, string? Dsh, long? AppVersionCode = null)
 {
     public string? Of(string kind)
     {
@@ -48,8 +52,15 @@ public static class ReleaseCatalog
         {
             var current = installed.Of(kind);
             var offers = manifest.Artifacts
-                                 .Where(a => a.Kind == kind && a.Abi == deviceAbi)
+                                 // ADR-0049：app 制品可为通用包（universal），runtime / node / dsh 仍严格按设备 ABI 匹配。
+                                 .Where
+                                      (a => a.Kind == kind && (kind == ReleaseKinds.App
+                                                                   ? a.Abi == deviceAbi ||
+                                                                     a.Abi == ReleaseAbis.Universal
+                                                                   : a.Abi == deviceAbi))
                                  .OrderByDescending(a => a.Version, Comparer<string>.Create(Versions.Compare))
+                                 // 同版本下精确 ABI 排在通用包之前；其他 kind 的次序保持稳定。
+                                 .ThenByDescending(a => kind == ReleaseKinds.App && a.Abi == deviceAbi)
                                  .Select
                                       (a => new ReleaseOffer
                                            (
@@ -73,6 +84,10 @@ public static class ReleaseCatalog
 
     private static string? BlockedBy(ReleaseArtifact a, InstalledVersions installed, string? pendingRuntimeNode = null)
     {
+        // ADR-0049：清单 versionCode 不得回退；同版本或更旧都不给出可升级候选。
+        if (a.Kind == ReleaseKinds.App && a.VersionCode is { } targetCode
+                                      && installed.AppVersionCode is { } currentCode && targetCode <= currentCode)
+            return $"versionCode {targetCode} is not newer than installed {currentCode}";
         if (a.MinAppVersion is { } min && Versions.Compare(installed.App, min) < 0)
             return $"needs app {min} or newer (installed {installed.App})";
         if (a.RequiresNode is { } node && !NodeMatches(node, installed.Node) && !NodeMatches(node, pendingRuntimeNode))
