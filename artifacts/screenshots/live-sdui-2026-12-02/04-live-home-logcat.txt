@@ -1,0 +1,2 @@
+﻿--------- beginning of main
+12-02 11:13:17.042  6197  8929 I DshMobile: 11:13:17.041 plugin_sdui.live pkg=dsh-opencode-go stage=ok ns=dshmobileLiveSdui route=/

@@ -1,0 +1,1046 @@
+﻿--------- beginning of main
+12-02 11:41:36.796  6963  6963 I adbd    : adbd service requested 'shell,v2,raw:input tap 892 737'
+--------- beginning of kernel
+12-02 11:41:36.785     0     0 I qcom_rpmh DRV: apps_rsc TCS Busy, retrying RPMH message send: addr=0x30080
+12-02 11:41:36.798     0     0 I qcom_rpmh DRV: apps_rsc TCS Busy, retrying RPMH message send: addr=0x30080
+12-02 11:41:36.815     0     0 I qcom_rpmh DRV: apps_rsc TCS Busy, retrying RPMH message send: addr=0x30080
+12-02 11:41:36.868     0     0 I QCOM-STEPCHG: handle_jeita: handle_jeita: temp:334, fcc_ua:12000000
+12-02 11:41:36.951  1774  4600 W InputChannel-JNI: Channel already disposed.
+12-02 11:41:36.963  8390  8390 D WindowOnBackDispatcher: setTopOnBackInvokedCallback (unwrapped): android.app.Dialog$$ExternalSyntheticLambda2@88fc6eb
+--------- beginning of system
+12-02 11:41:36.964  1774  4600 D CoreBackPreview: Window{be964b5 u0 io.github.maiji1990.dshmobile.perf/crc64bac4fa4a3c291014.PluginSduiActivity}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@3e79397, mPriority=-1, mIsAnimationCallback=false, mOverrideBehavior=0}
+12-02 11:41:37.014  1774  4600 D WindowManager: setClientSurface Surface(name=VRI-io.github.maiji1990.dshmobile.perf/crc64bac4fa4a3c291014.PluginSduiActivity#22323)/@0x65c0984 for be964b5 io.github.maiji1990.dshmobile.perf/crc64bac4fa4a3c291014.PluginSduiActivity
+12-02 11:41:37.020  8390  8390 I Surface : Creating surface for consumer unnamed-8390-4 with slotExpansion=1 for 64 slots
+12-02 11:41:37.020  8390  8390 I Surface : Creating surface for consumer VRI[PluginSduiActivity]#4(BLAST Consumer)4 with slotExpansion=1 for 64 slots
+12-02 11:41:37.887     0     0 I [bq27z561] bq_battery_soc_smooth_tracking: avg:38 ma:29, changed:0 update:1 smooth:0 optimiz:100 soc:99 system:99 last:99 time:0
+12-02 11:41:37.888     0     0 I [bq27z561] fg_update_status: SOC:100,Volt:8629,Cur:29,Temp:334,RM:1716,FC:1736, RAW_SOC:9884,SOH:73,FAST:0,DR1:10,Cell1:4080,Cell2:4094,Delta:14
+12-02 11:41:37.888     0     0 I [bq27z561] fg_check_full_status: term:200, full_volt:8870, usb_present:1, batt_sw_fc:0
+12-02 11:41:37.892     0     0 I QCOM-STEPCHG: handle_jeita: handle_jeita: temp:334, fcc_ua:12000000
+12-02 11:41:38.300  6963  6963 I adbd    : adbd service requested 'shell,v2,raw:timeout 10 uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; cat /sdcard/ui.xml'
+12-02 11:41:38.445 12530 12530 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+12-02 11:41:38.448 12530 12530 I app_process: MMAP_TRYLOCK is not supported in uffd addr:0x763e193000 page-size:4096
+12-02 11:41:38.449 12530 12530 I AndroidRuntime: Using default boot image
+12-02 11:41:38.449 12530 12530 I AndroidRuntime: Leaving lock profiling enabled
+12-02 11:41:38.452 12530 12530 I app_process: Using generational CollectorTypeCMC GC.
+12-02 11:41:38.510 12530 12530 D nativeloader: InitDefaultPublicLibraries for_preload=1: libandroid.so:libaaudio.so:libamidi.so:libbinder_ndk.so:libc.so:libcamera2ndk.so:libdl.so:libEGL.so:libGLESv1_CM.so:libGLESv2.so:libGLESv3.so:libicu.so:libicui18n.so:libicuuc.so:libjnigraphics.so:liblog.so:libmediandk.so:libm.so:libnativehelper.so:libnativewindow.so:libOpenMAXAL.so:libOpenSLES.so:libRS.so:libstdc++.so:libsync.so:libvulkan.so:libwebviewchromium_plat_support.so:libz.so
+12-02 11:41:38.526 12530 12530 D nativeloader: Load libicu_jni.so using APEX ns com_android_art for caller /apex/com.android.art/javalib/core-oj.jar: ok
+12-02 11:41:38.526 12530 12530 D app_process: u_setTimeZoneFilesDirectory("/apex/com.android.tzdata/etc/tz/versioned/10/icu") succeeded. 
+12-02 11:41:38.526 12530 12530 D app_process: I18n APEX ICU file found: /apex/com.android.i18n/etc/icu/icudt78l.dat
+12-02 11:41:38.527 12530 12530 D nativeloader: Load libjavacore.so using APEX ns com_android_art for caller /apex/com.android.art/javalib/core-oj.jar: ok
+12-02 11:41:38.528 12530 12530 D nativeloader: Load libopenjdk.so using APEX ns com_android_art for caller /apex/com.android.art/javalib/core-oj.jar: ok
+12-02 11:41:38.529 12530 12530 I app_process: Priority-to-niceness mapping: 19, 16, 13, 10, 0, -2, -4, -5, -6, -8
+12-02 11:41:38.533 12530 12530 W app_process: ClassLoaderContext shared library size mismatch. Expected=2, found=0 (PCL[]{PCL[/system/framework/android.test.base.jar*3420211821]#PCL[/system/framework/android.test.mock.jar*327857587]} | PCL[])
+12-02 11:41:38.535 12530 12530 W app_process: ClassLoaderContext classpath size mismatch. expected=0, found=1 (PCL[]{PCL[/system/framework/android.test.runner.jar*3776458899]{PCL[/system/framework/android.test.base.jar*3420211821]#PCL[/system/framework/android.test.mock.jar*327857587]}#PCL[/system/framework/android.test.base.jar*3420211821]} | PCL[/system/framework/android.test.runner.jar*3776458899])
+12-02 11:41:38.485     0     0 I qcom_rpmh DRV: apps_rsc TCS Busy, retrying RPMH message send: addr=0x30080
+12-02 11:41:38.572 12530 12530 D nativeloader: Load libframework-connectivity-tiramisu-jni.so using APEX ns com_android_tethering for caller /apex/com.android.tethering/javalib/framework-connectivity-t.jar: ok
+12-02 11:41:38.573 12530 12530 D AndroidRuntime: Calling main entry com.android.commands.uiautomator.Launcher
+12-02 11:41:38.578 12530 12530 I AconfigPackage: com.android.bluetooth.beta.flags is mapped to com.android.bt
+12-02 11:41:38.578 12530 12530 I AconfigPackage: com.android.bluetooth.flags is mapped to com.android.bt
+12-02 11:41:38.578 12530 12530 I AconfigPackage: com.android.healthfitness.flags is mapped to com.android.healthfitness
+12-02 11:41:38.578 12530 12530 I AconfigPackage: com.android.uwb.flags is mapped to com.android.uwb
+12-02 11:41:38.578 12530 12530 I AconfigPackage: com.android.ranging.flags is mapped to com.android.uwb
+12-02 11:41:38.579 12530 12530 I AconfigPackage: android.graphics.pdf.flags is mapped to com.android.mediaprovider
+12-02 11:41:38.579 12530 12530 I AconfigPackage: com.android.providers.media.flags is mapped to com.android.mediaprovider
+12-02 11:41:38.579 12530 12530 I AconfigPackage: android.graphics.pdf.flags.readonly is mapped to com.android.mediaprovider
+12-02 11:41:38.579 12530 12530 I AconfigPackage: com.android.os.statsd.flags is mapped to com.android.os.statsd
+12-02 11:41:38.579 12530 12530 I AconfigPackage: android.os.profiling is mapped to com.android.profiling
+12-02 11:41:38.579 12530 12530 I AconfigPackage: android.os.profiling.anomaly.flags is mapped to com.android.profiling
+12-02 11:41:38.579 12530 12530 I AconfigPackage: com.android.org.conscrypt.flags is mapped to com.android.conscrypt
+12-02 11:41:38.579 12530 12530 I AconfigPackage: com.android.org.conscrypt.net.flags is mapped to com.android.conscrypt
+12-02 11:41:38.579 12530 12530 I AconfigPackage: com.android.crashrecovery.flags is mapped to com.android.crashrecovery
+12-02 11:41:38.580 12530 12530 I AconfigPackage: com.android.tethering.mainline.beta is mapped to com.android.tethering
+12-02 11:41:38.580 12530 12530 I AconfigPackage: android.net.http is mapped to com.android.tethering
+12-02 11:41:38.580 12530 12530 I AconfigPackage: com.android.tethering.readonly.flags is mapped to com.android.tethering
+12-02 11:41:38.580 12530 12530 I AconfigPackage: android.net.vcn is mapped to com.android.tethering
+12-02 11:41:38.580 12530 12530 I AconfigPackage: com.android.net.flags is mapped to com.android.tethering
+12-02 11:41:38.580 12530 12530 I AconfigPackage: com.android.tethering.flags is mapped to com.android.tethering
+12-02 11:41:38.580 12530 12530 I AconfigPackage: com.android.tethering.beta.test is mapped to com.android.tethering
+12-02 11:41:38.580 12530 12530 I AconfigPackage: com.android.nearby.flags is mapped to com.android.tethering
+12-02 11:41:38.580 12530 12530 I AconfigPackage: com.android.net.thread.flags is mapped to com.android.tethering
+12-02 11:41:38.580 12530 12530 I AconfigPackage: com.android.net.ct.flags is mapped to com.android.tethering
+12-02 11:41:38.580 12530 12530 I AconfigPackage: android.provider.flags is mapped to com.android.configinfrastructure
+12-02 11:41:38.580 12530 12530 I AconfigPackage: com.android.server.deviceconfig is mapped to com.android.configinfrastructure
+12-02 11:41:38.580 12530 12530 I AconfigPackage: com.android.system.virtualmachine.flags is mapped to com.android.virt
+12-02 11:41:38.580 12530 12530 I AconfigPackage: com.android.adservices.ondevicepersonalization.flags is mapped to com.android.ondevicepersonalization
+12-02 11:41:38.581 12530 12530 I AconfigPackage: com.android.webapp.flags is mapped to com.android.webapp
+12-02 11:41:38.581 12530 12530 I AconfigPackage: com.android.permission.flags is mapped to com.android.permission
+12-02 11:41:38.581 12530 12530 I AconfigPackage: com.android.permissioncontroller.flags is mapped to com.android.permission
+12-02 11:41:38.581 12530 12530 I AconfigPackage: com.android.npumanager is mapped to com.android.npumanager
+12-02 11:41:38.581 12530 12530 I AconfigPackage: android.telecom.flags is mapped to com.android.telephonycore
+12-02 11:41:38.581 12530 12530 I AconfigPackage: com.android.internal.telecom.flags is mapped to com.android.telephonycore
+12-02 11:41:38.581 12530 12530 I AconfigPackage: com.android.telephony.flags is mapped to com.android.telephonycore
+12-02 11:41:38.581 12530 12530 I AconfigPackage: com.android.adservices.flags is mapped to com.android.adservices
+12-02 11:41:38.581 12530 12530 I AconfigPackage: com.android.sdksandbox.flags is mapped to com.android.adservices
+12-02 11:41:38.581 12530 12530 I AconfigPackage: android.app.sdksandbox.flags is mapped to com.android.adservices
+12-02 11:41:38.582 12530 12530 I AconfigPackage: android.media.swcodec.flags is mapped to com.android.media.swcodec
+12-02 11:41:38.582 12530 12530 I AconfigPackage: com.android.rkpd.flags is mapped to com.android.rkpd
+12-02 11:41:38.582 12530 12530 I AconfigPackage: com.android.cellbroadcastreceiver.flags is mapped to com.android.cellbroadcast
+12-02 11:41:38.582 12530 12530 I AconfigPackage: com.android.icu is mapped to com.android.i18n
+12-02 11:41:38.583 12530 12530 I AconfigPackage: com.android.media.extractor.flags is mapped to com.android.media
+12-02 11:41:38.583 12530 12530 I AconfigPackage: com.android.media.metrics.flags is mapped to com.android.media
+12-02 11:41:38.583 12530 12530 I AconfigPackage: com.android.media.mainline.flags is mapped to com.android.media
+12-02 11:41:38.583 12530 12530 I AconfigPackage: com.android.ipsec.flags is mapped to com.android.ipsec
+12-02 11:41:38.583 12530 12530 I AconfigPackage: com.android.adbd.flags is mapped to com.android.adbd
+12-02 11:41:38.583 12530 12530 I AconfigPackage: com.android.nfc.module.flags is mapped to com.android.nfcservices
+12-02 11:41:38.583 12530 12530 I AconfigPackage: com.android.nfc.module.nonexported.flags is mapped to com.android.nfcservices
+12-02 11:41:38.583 12530 12530 I AconfigPackage: com.android.art.flags is mapped to com.android.art
+12-02 11:41:38.583 12530 12530 I AconfigPackage: com.android.art.rw.flags is mapped to com.android.art
+12-02 11:41:38.583 12530 12530 I AconfigPackage: com.android.libcore is mapped to com.android.art
+12-02 11:41:38.584 12530 12530 I AconfigPackage: com.android.wifi.flags is mapped to com.android.wifi
+12-02 11:41:38.584 12530 12530 I AconfigPackage: com.android.appsearch.flags is mapped to com.android.appsearch
+12-02 11:41:38.584 12530 12530 I AconfigPackage: com.android.devicelock.flags is mapped to com.android.devicelock
+12-02 11:41:38.584 12530 12530 I AconfigPackage: com.android.uprobestats.flags is mapped to com.android.uprobestats
+12-02 11:41:38.584 12530 12530 I AconfigPackage: android.uprobestats.mainline.flags is mapped to com.android.uprobestats
+12-02 11:41:38.584 12530 12530 E FeatureFlagsImplExport: android.os.flagging.AconfigStorageReadException: ERROR_PACKAGE_NOT_FOUND: package android.xr cannot be found on the device
+12-02 11:41:38.587 12530 12530 D UiAutomationConnection: Created on user UserHandle{0}
+12-02 11:41:38.587 12530 12530 I UiAutomation: Initialized for user 0 on display 0
+12-02 11:41:38.587 12530 12530 W UiAutomation: Created with deprecatead constructor, assumes DEFAULT_DISPLAY
+12-02 11:41:38.588  1774  4600 D AccessibilityManagerService: changeCurrentUserForTestAutomationIfNeededLocked(0): ignoring because device doesn't support visible background users
+12-02 11:41:38.588  1774  4600 I UiAutomationManager: Registering UiTestAutomationService (id=com.android.server.accessibility/UiAutomation, flags=0x0) when called by user 0
+12-02 11:41:38.588  1774  4600 V AccessibilityManagerService: onUserStateChangedLocked for userId: 0, forceUpdate: false
+12-02 11:41:38.589  1774  4600 V AccessibilityUserState: updateShortcutTargets: type:accessibility_shortcut_target_service, current:{}, new:{}
+12-02 11:41:38.589  1774  4600 V AccessibilityUserState: updateShortcutTargets: type:accessibility_button_targets, current:{}, new:{}
+12-02 11:41:38.589  1774  4600 V AccessibilityUserState: updateShortcutTargets: type:accessibility_gesture_targets, current:{}, new:{}
+12-02 11:41:38.589  1774  4600 V AccessibilityUserState: updateShortcutTargets: type:accessibility_qs_targets, current:{}, new:{}
+12-02 11:41:38.589  1774  4600 V AccessibilityUserState: updateShortcutTargets: type:accessibility_key_gesture_targets, current:{}, new:{}
+12-02 11:41:38.589  1774  4600 V AccessibilityUserState: updateShortcutTargets: type:accessibility_top_row_key_targets, current:{}, new:{}
+12-02 11:41:38.589  1774  4600 V AccessibilityUserState: updateShortcutTargets: type:accessibility_quick_access_targets, current:{}, new:{}
+12-02 11:41:38.589  1774  4600 W MagnificationConnectionManager: requestConnection duplicated request: connect=false, mConnectionState=DISCONNECTED
+12-02 11:41:38.593  1774  1774 D BatterySaverPolicy: accessibility changed to true, updating policy.
+12-02 11:41:38.596  1774  4623 V AccessibilityManagerService: onUserStateChangedLocked for userId: 0, forceUpdate: false
+12-02 11:41:38.597  1774  4623 V AccessibilityUserState: updateShortcutTargets: type:accessibility_shortcut_target_service, current:{}, new:{}
+12-02 11:41:38.597  1774  4623 V AccessibilityUserState: updateShortcutTargets: type:accessibility_button_targets, current:{}, new:{}
+12-02 11:41:38.597  1774  4623 V AccessibilityUserState: updateShortcutTargets: type:accessibility_gesture_targets, current:{}, new:{}
+12-02 11:41:38.597  1774  4623 V AccessibilityUserState: updateShortcutTargets: type:accessibility_qs_targets, current:{}, new:{}
+12-02 11:41:38.597  1774  4623 V AccessibilityUserState: updateShortcutTargets: type:accessibility_key_gesture_targets, current:{}, new:{}
+12-02 11:41:38.597  1774  4623 V AccessibilityUserState: updateShortcutTargets: type:accessibility_top_row_key_targets, current:{}, new:{}
+12-02 11:41:38.597  1774  4623 V AccessibilityUserState: updateShortcutTargets: type:accessibility_quick_access_targets, current:{}, new:{}
+12-02 11:41:38.597  1774  4623 W MagnificationConnectionManager: requestConnection duplicated request: connect=false, mConnectionState=DISCONNECTED
+12-02 11:41:38.601  1774  6288 D AccessibilityManagerService: .getAccessibilityShortcutTargets {shortcutType=32, userId=0}
+12-02 11:41:38.704     0     0 D cnss    : Runtime resume start
+12-02 11:41:38.704     0     0 D cnss    : Resuming PCI link
+12-02 11:41:38.705     0     0 D cnss    : Set PCI link status to: 2
+12-02 11:41:38.705     0     0 D cnss    : Setting MHI state: RESUME(7)
+12-02 11:41:38.709     0     0 I [kworke][0x106b7451f2ea][03:41:38.790069] wlan: [2260:I:PMO] pmo_core_psoc_send_host_wakeup_ind_to_fw: 1225: Host wakeup indication sent to fw
+12-02 11:41:38.727     0     0 D cnss    : Runtime resume status: 0
+12-02 11:41:38.828  1774  3065 D WifiClientModeImpl[771687805:wlan0]: updateLinkLayerStatsRssiSpeedFrequencyCapabilities rssi=-57 TxLinkspeed=192 freq=5180 RxLinkSpeed=192
+12-02 11:41:38.828  1774  3065 D WifiDataStall: tx tput in kbps: 154720
+12-02 11:41:38.828  1774  3065 D WifiDataStall: rx tput in kbps: 162863
+12-02 11:41:38.828  1774  3065 V WifiConfigManager: Updating scan detail cache freq=5180 BSSID=ee:50:de:c8:7e:b9 RSSI=-56 for "DESKTOP-EPLNBE0 8364"WPA_PSK
+12-02 11:41:38.829  1774  3065 D WifiDataStall:  ccaLevel = 15
+12-02 11:41:38.829  1774  3065 D WifiDataStall: L2 txTputKbps: 154720, rxTputKbps: 162863, L3 txTputKbps: 0, rxTputKbps: 0, TxTrafficHigh: false, RxTrafficHigh: false, Throughput Sufficient: true
+12-02 11:41:38.829  1774  3065 D WifiThroughputPredictor:  utilization (LLS) 15 isBluetoothConnected: false final utilization: 15
+12-02 11:41:38.829  1774  3065 D WifiThroughputPredictor:  BW: 2 RSSI: -57 Nss: 2 Mode: 5 symDur: 3600 snrDb 17 bitPerTone: 5661 rate: 735 throughput: 691
+12-02 11:41:38.830  1774  3065 D WifiThroughputPredictor:  utilization (LLS) 15 isBluetoothConnected: false final utilization: 15
+12-02 11:41:38.830  1774  3065 D WifiThroughputPredictor:  BW: 2 RSSI: -57 Nss: 2 Mode: 5 symDur: 3600 snrDb 17 bitPerTone: 5661 rate: 735 throughput: 691
+12-02 11:41:38.834  1774  3065 D WifiScoreCard: BSSID update SIGNAL_POLL ID: 488249496 SSID: "DESKTOP-EPLNBE0 8364", BSSID: ee:50:de:c8:7e:b9, MAC: 72:76:4c:ad:cf:9d, IP: /192.168.137.61, Security type: 2, Supplicant state: COMPLETED, Wi-Fi standard: 11ac, RSSI: -57, Link speed: 173Mbps, Tx Link speed: 173Mbps, Max Supported Tx Link speed: 866Mbps, Calculated Tx : 154Mbps, Rx Link speed: 173Mbps, Max Supported Rx Link speed: 866Mbps, Calculated Rx : 162Mbps, Frequency: 5180MHz, Net ID: 1, Metered hint: false, score: 100, isUsable: true, CarrierMerged: false, SubscriptionId: -1, IsPrimary: 1, Trusted: true, Restricted: false, Ephemeral: false, OEM paid: false, OEM private: false, OSU AP: false, FQDN: <none>, Provider friendly name: <none>, Requesting package name: <none>"DESKTOP-EPLNBE0 8364"wpa2-pskMLO Information: , Is TID-To-Link negotiation supported by the AP: false, AP MLD Address: <none>, AP MLO Link Id: <none>, AP MLO Affiliated links: <none>, Vendor Data: <none>
+12-02 11:41:38.834  1774  3065 D WifiScoreCard: txRate: 1 txSpeed: 173
+12-02 11:41:38.834  1774  3065 D WifiScoreCard: network update SIGNAL_POLL "DESKTOP-EPLNBE0 8364" ID: 921364829 RSSI -57 txSpeed -1
+12-02 11:41:38.835  1774  3065 D WifiClientModeImpl[771687805:wlan0]:  ClientModeImpl$L2ConnectedState screen=on 16 0 "DESKTOP-EPLNBE0 8364" ee:50:de:c8:7e:b9 rssi=-57 f=5180 sc=100 link=173 tx=0.4, 0.0, 0.0 rx=0.5 bcn=683667 [on:142 tx:0 rx:1 period:3055] from screen [on:4345735 period:73732509] score=100
+12-02 11:41:38.916     0     0 I QCOM-STEPCHG: handle_jeita: handle_jeita: temp:334, fcc_ua:12000000
+12-02 11:41:39.643 12530 12530 W AccessibilityNodeInfoDumper: Fetch time: 7ms
+12-02 11:41:39.645  1774  6288 V AccessibilityManagerService: onUserStateChangedLocked for userId: 0, forceUpdate: false
+12-02 11:41:39.647  1774  6288 V AccessibilityUserState: updateShortcutTargets: type:accessibility_shortcut_target_service, current:{}, new:{}
+12-02 11:41:39.647  1774  6288 V AccessibilityUserState: updateShortcutTargets: type:accessibility_button_targets, current:{}, new:{}
+12-02 11:41:39.647  1774  6288 V AccessibilityUserState: updateShortcutTargets: type:accessibility_gesture_targets, current:{}, new:{}
+12-02 11:41:39.647  1774  6288 V AccessibilityUserState: updateShortcutTargets: type:accessibility_qs_targets, current:{}, new:{}
+12-02 11:41:39.647  1774  6288 V AccessibilityUserState: updateShortcutTargets: type:accessibility_key_gesture_targets, current:{}, new:{}
+12-02 11:41:39.647  1774  6288 V AccessibilityUserState: updateShortcutTargets: type:accessibility_top_row_key_targets, current:{}, new:{}
+12-02 11:41:39.647  1774  6288 V AccessibilityUserState: updateShortcutTargets: type:accessibility_quick_access_targets, current:{}, new:{}
+12-02 11:41:39.647  1774  6288 W MagnificationConnectionManager: requestConnection duplicated request: connect=false, mConnectionState=DISCONNECTED
+12-02 11:41:39.647  1774  6288 D AccessibilityManagerService: restoreCurrentUserForTestAutomationIfNeededLocked(): ignoring because device doesn't support visible background users
+12-02 11:41:39.649 12530 12539 W libbinder.IPCThreadState: call to talkWithDriver in joinThreadPool returned error: -9 (Bad file descriptor), FD: -1
+12-02 11:41:39.650 12530 12530 D AndroidRuntime: Shutting down VM
+12-02 11:41:39.651 12530 12542 W libbinder.IPCThreadState: call to talkWithDriver in joinThreadPool returned error: -9 (Bad file descriptor), FD: -1
+12-02 11:41:39.651 12530 12538 W libbinder.IPCThreadState: call to talkWithDriver in joinThreadPool returned error: -9 (Bad file descriptor), FD: -1
+12-02 11:41:39.653  1774  1774 D BatterySaverPolicy: accessibility changed to false, updating policy.
+12-02 11:41:39.942     0     0 I QCOM-STEPCHG: handle_jeita: handle_jeita: temp:334, fcc_ua:12000000
+12-02 11:41:40.579     0     0 D cnss    : Runtime suspend start
+12-02 11:41:40.583     0     0 I [kworke][0x106b7676d959][03:41:40.663649] wlan: [10749:I:PMO] pmo_core_is_wow_applicable: 319: lpass enabled, enabling wow
+12-02 11:41:40.583     0     0 I [kworke][0x106b7676dc5e][03:41:40.663689] wlan: [10749:I:PMO] pmo_core_enable_wow_in_fw: 807: drv wow is enabled
+12-02 11:41:40.583     0     0 I [kworke][0x106b7676dda5][03:41:40.663706] wlan: [10749:I:PMO] pmo_core_enable_wow_in_fw: 820: RTPM wow
+12-02 11:41:40.583     0     0 I [kworke][0x106b7676e1d6][03:41:40.663762] wlan: [10749:I:PMO] pmo_core_enable_wow_in_fw: 825: mod DTIM enabled
+12-02 11:41:40.583     0     0 I [kworke][0x106b7676e56e][03:41:40.663810] wlan: [10749:I:WMI] send_wow_enable_cmd_tlv: 1832: suspend type: WOW_IFACE_PAUSE_ENABLED flag is 0x50
+12-02 11:41:40.616     0     0 D cnss    : Setting MHI state: SUSPEND(6)
+12-02 11:41:40.616     0     0 D cnss    : Suspending PCI link
+12-02 11:41:40.616     0     0 D cnss    : Use PCIe DRV suspend
+12-02 11:41:40.620     0     0 D cnss    : Runtime suspend status: 0
+12-02 11:41:40.967     0     0 I QCOM-STEPCHG: handle_jeita: handle_jeita: temp:334, fcc_ua:12000000
+12-02 11:41:41.575  8390 12244 D DOTNET  : DetachThreadFromJNI: Detaching thread from JNI
+12-02 11:41:41.761     0     0 D cnss    : Runtime resume start
+12-02 11:41:41.761     0     0 D cnss    : Resuming PCI link
+12-02 11:41:41.763     0     0 D cnss    : Set PCI link status to: 2
+12-02 11:41:41.763     0     0 D cnss    : Setting MHI state: RESUME(7)
+12-02 11:41:41.768     0     0 I [kworke][0x106b77d1efe8][03:41:41.848376] wlan: [2260:I:PMO] pmo_core_psoc_send_host_wakeup_ind_to_fw: 1225: Host wakeup indication sent to fw
+12-02 11:41:41.786     0     0 D cnss    : Runtime resume status: 0
+12-02 11:41:41.886  1774  3065 D WifiClientModeImpl[771687805:wlan0]: updateLinkLayerStatsRssiSpeedFrequencyCapabilities rssi=-56 TxLinkspeed=192 freq=5180 RxLinkSpeed=192
+12-02 11:41:41.887  1774  3065 D WifiDataStall: tx tput in kbps: 154720
+12-02 11:41:41.887  1774  3065 D WifiDataStall: rx tput in kbps: 162863
+12-02 11:41:41.887  1774  3065 V WifiConfigManager: Updating scan detail cache freq=5180 BSSID=ee:50:de:c8:7e:b9 RSSI=-56 for "DESKTOP-EPLNBE0 8364"WPA_PSK
+12-02 11:41:41.888  1774  3065 D WifiDataStall:  ccaLevel = 15
+12-02 11:41:41.888  1774  3065 D WifiDataStall: L2 txTputKbps: 154720, rxTputKbps: 162863, L3 txTputKbps: 0, rxTputKbps: 0, TxTrafficHigh: false, RxTrafficHigh: false, Throughput Sufficient: true
+12-02 11:41:41.889  1774  3065 D WifiThroughputPredictor:  utilization (LLS) 15 isBluetoothConnected: false final utilization: 15
+12-02 11:41:41.889  1774  3065 D WifiThroughputPredictor:  BW: 2 RSSI: -56 Nss: 2 Mode: 5 symDur: 3600 snrDb 18 bitPerTone: 5994 rate: 779 throughput: 733
+12-02 11:41:41.889  1774  3065 D WifiThroughputPredictor:  utilization (LLS) 15 isBluetoothConnected: false final utilization: 15
+12-02 11:41:41.889  1774  3065 D WifiThroughputPredictor:  BW: 2 RSSI: -56 Nss: 2 Mode: 5 symDur: 3600 snrDb 18 bitPerTone: 5994 rate: 779 throughput: 733
+12-02 11:41:41.895  1774  3065 D WifiScoreCard: BSSID update SIGNAL_POLL ID: 488249496 SSID: "DESKTOP-EPLNBE0 8364", BSSID: ee:50:de:c8:7e:b9, MAC: 72:76:4c:ad:cf:9d, IP: /192.168.137.61, Security type: 2, Supplicant state: COMPLETED, Wi-Fi standard: 11ac, RSSI: -56, Link speed: 173Mbps, Tx Link speed: 173Mbps, Max Supported Tx Link speed: 866Mbps, Calculated Tx : 154Mbps, Rx Link speed: 173Mbps, Max Supported Rx Link speed: 866Mbps, Calculated Rx : 162Mbps, Frequency: 5180MHz, Net ID: 1, Metered hint: false, score: 100, isUsable: true, CarrierMerged: false, SubscriptionId: -1, IsPrimary: 1, Trusted: true, Restricted: false, Ephemeral: false, OEM paid: false, OEM private: false, OSU AP: false, FQDN: <none>, Provider friendly name: <none>, Requesting package name: <none>"DESKTOP-EPLNBE0 8364"wpa2-pskMLO Information: , Is TID-To-Link negotiation supported by the AP: false, AP MLD Address: <none>, AP MLO Link Id: <none>, AP MLO Affiliated links: <none>, Vendor Data: <none>
+12-02 11:41:41.895  1774  3065 D WifiScoreCard: txRate: 1 txSpeed: 173
+12-02 11:41:41.895  1774  3065 D WifiScoreCard: network update SIGNAL_POLL "DESKTOP-EPLNBE0 8364" ID: 921364829 RSSI -56 txSpeed -1
+12-02 11:41:41.896  1774  3065 D WifiClientModeImpl[771687805:wlan0]:  ClientModeImpl$L2ConnectedState screen=on 16 0 "DESKTOP-EPLNBE0 8364" ee:50:de:c8:7e:b9 rssi=-56 f=5180 sc=100 link=173 tx=0.1, 0.0, 0.0 rx=0.2 bcn=683690 [on:77 tx:0 rx:1 period:3060] from screen [on:4345812 period:73735569] score=100
+12-02 11:41:41.964     0     0 I [bq25790] bq25790_fv_check: vcell:8674000, fv:8900000, fv_max:8905000
+12-02 11:41:41.966     0     0 I [bq25790] bq25790_update_status: vbus:4868000,vbat:8716000, ibus:460000,ichg:-52000
+12-02 11:41:41.990     0     0 I QCOM-STEPCHG: handle_jeita: handle_jeita: temp:334, fcc_ua:12000000
+12-02 11:41:42.308     0     0 D cnss    : Runtime suspend start
+12-02 11:41:42.313     0     0 I [kworke][0x106b7871c002][03:41:42.393871] wlan: [2260:I:PMO] pmo_core_is_wow_applicable: 319: lpass enabled, enabling wow
+12-02 11:41:42.313     0     0 I [kworke][0x106b7871c35f][03:41:42.393915] wlan: [2260:I:PMO] pmo_core_enable_wow_in_fw: 807: drv wow is enabled
+12-02 11:41:42.313     0     0 I [kworke][0x106b7871c4b4][03:41:42.393933] wlan: [2260:I:PMO] pmo_core_enable_wow_in_fw: 820: RTPM wow
+12-02 11:41:42.313     0     0 I [kworke][0x106b7871c602][03:41:42.393951] wlan: [2260:I:PMO] pmo_core_enable_wow_in_fw: 825: mod DTIM enabled
+12-02 11:41:42.313     0     0 I [kworke][0x106b7871c8b9][03:41:42.393987] wlan: [2260:I:WMI] send_wow_enable_cmd_tlv: 1832: suspend type: WOW_IFACE_PAUSE_ENABLED flag is 0x50
+12-02 11:41:42.351     0     0 D cnss    : Setting MHI state: SUSPEND(6)
+12-02 11:41:42.351     0     0 D cnss    : Suspending PCI link
+12-02 11:41:42.351     0     0 D cnss    : Use PCIe DRV suspend
+12-02 11:41:42.354     0     0 D cnss    : Runtime suspend status: 0
+12-02 11:41:43.006     0     0 I [bq27z561] bq_battery_soc_smooth_tracking: avg:20 ma:-49, changed:0 update:1 smooth:0 optimiz:100 soc:99 system:99 last:99 time:0
+12-02 11:41:43.007     0     0 I [bq27z561] fg_update_status: SOC:100,Volt:8672,Cur:-49,Temp:335,RM:1716,FC:1736, RAW_SOC:9884,SOH:73,FAST:0,DR1:10,Cell1:4080,Cell2:4094,Delta:14
+12-02 11:41:43.007     0     0 I [bq27z561] fg_check_full_status: term:200, full_volt:8870, usb_present:1, batt_sw_fc:0
+12-02 11:41:43.013     0     0 I QCOM-STEPCHG: taper_fcc_step_chg: cur:4000000, target:6500000, rate:30, vol:8672000 cfg[index-1].value:8000000, low:8460000, high:8699000, hysteresis:30000
+12-02 11:41:43.017     0     0 I QCOM-BATT: pl_disable_vote_callback: parallel charging disabled
+12-02 11:41:43.023     0     0 I QCOM-STEPCHG: handle_jeita: handle_jeita: temp:335, fcc_ua:12000000
+12-02 11:41:43.023     0     0 E qcom,qpnp-smb5 c440000.qcom,spmi: qcom,pm8150b@2:qcom,qpnp-smb5: ignore a unright relax
+12-02 11:41:43.044     0     0 W healthd : battery l=100 v=8674 t=33.5 h=2 st=2 c=-49000 fc=3472000 cc=938 chg=u
+12-02 11:41:43.130  3201  7846 D PowerUI : can't show warning due to - plugged: true status unknown: false
+12-02 11:41:43.131  3423  3423 D QtiCarrierConfigHelper: WARNING, no carrier configs on phone Id: 0
+12-02 11:41:43.132  3423  3423 D QtiCarrierConfigHelper: WARNING, no carrier configs on phone Id: 1
+12-02 11:41:43.059     0     0 W healthd : battery l=100 v=8674 t=33.5 h=2 st=2 c=-49000 fc=3472000 cc=938 chg=u
+12-02 11:41:43.070     0     0 W healthd : battery l=100 v=8674 t=33.5 h=2 st=2 c=-49000 fc=3472000 cc=938 chg=u
+12-02 11:41:43.540  1774  2152 D ActivityManager: freezing 7297 org.lineageos.aperture
+12-02 11:41:43.549  1774  3072 D InetDiagMessage: Destroyed 0 sockets, proto=IPPROTO_TCP, family=AF_INET, states=14
+12-02 11:41:43.551  1774  3072 D InetDiagMessage: Destroyed 0 sockets, proto=IPPROTO_TCP, family=AF_INET6, states=14
+12-02 11:41:43.551  1774  3072 D InetDiagMessage: Destroyed live tcp sockets for uids={10122} in 6ms
+12-02 11:41:43.850  1233  1317 E android.hardware.sensors@1.0-service: ERROR: Fix ultrasound sensor so it does not return error from poll()
+12-02 11:41:44.040     0     0 I QCOM-STEPCHG: handle_jeita: handle_jeita: temp:335, fcc_ua:12000000
+12-02 11:41:44.715  8390 12544 D DOTNET  : GetJNIEnv: Registering JNI thread detach. env ptr 0xb4000079a589ef10. Key: -2147483618
+12-02 11:41:44.821     0     0 D cnss    : Runtime resume start
+12-02 11:41:44.821     0     0 D cnss    : Resuming PCI link
+12-02 11:41:44.823     0     0 D cnss    : Set PCI link status to: 2
+12-02 11:41:44.823     0     0 D cnss    : Setting MHI state: RESUME(7)
+12-02 11:41:44.828     0     0 I [kworke][0x106b7b528c7b][03:41:44.908810] wlan: [2260:I:PMO] pmo_core_psoc_send_host_wakeup_ind_to_fw: 1225: Host wakeup indication sent to fw
+12-02 11:41:44.845     0     0 D cnss    : Runtime resume status: 0
+12-02 11:41:44.845     0     0 D cnss    : Runtime idle
+12-02 11:41:44.945  1774  3065 D WifiClientModeImpl[771687805:wlan0]: updateLinkLayerStatsRssiSpeedFrequencyCapabilities rssi=-57 TxLinkspeed=192 freq=5180 RxLinkSpeed=192
+12-02 11:41:44.946  1774  3065 D WifiDataStall: tx tput in kbps: 154720
+12-02 11:41:44.946  1774  3065 D WifiDataStall: rx tput in kbps: 162863
+12-02 11:41:44.946  1774  3065 V WifiConfigManager: Updating scan detail cache freq=5180 BSSID=ee:50:de:c8:7e:b9 RSSI=-56 for "DESKTOP-EPLNBE0 8364"WPA_PSK
+12-02 11:41:44.946  1774  3065 D WifiDataStall:  ccaLevel = 15
+12-02 11:41:44.946  1774  3065 D WifiDataStall: L2 txTputKbps: 154720, rxTputKbps: 162863, L3 txTputKbps: 0, rxTputKbps: 0, TxTrafficHigh: false, RxTrafficHigh: false, Throughput Sufficient: true
+12-02 11:41:44.947  1774  3065 D WifiThroughputPredictor:  utilization (LLS) 15 isBluetoothConnected: false final utilization: 15
+12-02 11:41:44.947  1774  3065 D WifiThroughputPredictor:  BW: 2 RSSI: -57 Nss: 2 Mode: 5 symDur: 3600 snrDb 17 bitPerTone: 5661 rate: 735 throughput: 691
+12-02 11:41:44.947  1774  3065 D WifiThroughputPredictor:  utilization (LLS) 15 isBluetoothConnected: false final utilization: 15
+12-02 11:41:44.947  1774  3065 D WifiThroughputPredictor:  BW: 2 RSSI: -57 Nss: 2 Mode: 5 symDur: 3600 snrDb 17 bitPerTone: 5661 rate: 735 throughput: 691
+12-02 11:41:44.953  1774  3065 D WifiScoreCard: BSSID update SIGNAL_POLL ID: 488249496 SSID: "DESKTOP-EPLNBE0 8364", BSSID: ee:50:de:c8:7e:b9, MAC: 72:76:4c:ad:cf:9d, IP: /192.168.137.61, Security type: 2, Supplicant state: COMPLETED, Wi-Fi standard: 11ac, RSSI: -57, Link speed: 173Mbps, Tx Link speed: 173Mbps, Max Supported Tx Link speed: 866Mbps, Calculated Tx : 154Mbps, Rx Link speed: 173Mbps, Max Supported Rx Link speed: 866Mbps, Calculated Rx : 162Mbps, Frequency: 5180MHz, Net ID: 1, Metered hint: false, score: 100, isUsable: true, CarrierMerged: false, SubscriptionId: -1, IsPrimary: 1, Trusted: true, Restricted: false, Ephemeral: false, OEM paid: false, OEM private: false, OSU AP: false, FQDN: <none>, Provider friendly name: <none>, Requesting package name: <none>"DESKTOP-EPLNBE0 8364"wpa2-pskMLO Information: , Is TID-To-Link negotiation supported by the AP: false, AP MLD Address: <none>, AP MLO Link Id: <none>, AP MLO Affiliated links: <none>, Vendor Data: <none>
+12-02 11:41:44.953  1774  3065 D WifiScoreCard: txRate: 1 txSpeed: 173
+12-02 11:41:44.953  1774  3065 D WifiScoreCard: network update SIGNAL_POLL "DESKTOP-EPLNBE0 8364" ID: 921364829 RSSI -57 txSpeed -1
+12-02 11:41:44.954  1774  3065 D WifiClientModeImpl[771687805:wlan0]:  ClientModeImpl$L2ConnectedState screen=on 16 0 "DESKTOP-EPLNBE0 8364" ee:50:de:c8:7e:b9 rssi=-57 f=5180 sc=100 link=173 tx=0.0, 0.0, 0.0 rx=0.0 bcn=683704 [on:92 tx:0 rx:0 period:3058] from screen [on:4345904 period:73738628] score=100
+12-02 11:41:45.063     0     0 I QCOM-STEPCHG: handle_jeita: handle_jeita: temp:335, fcc_ua:12000000
+12-02 11:41:45.364     0     0 D cnss    : Runtime suspend start
+12-02 11:41:45.368     0     0 I [kworke][0x106b7bf0d92a][03:41:45.449145] wlan: [2260:I:PMO] pmo_core_is_wow_applicable: 319: lpass enabled, enabling wow
+12-02 11:41:45.368     0     0 I [kworke][0x106b7bf0dc7b][03:41:45.449184] wlan: [2260:I:PMO] pmo_core_enable_wow_in_fw: 807: drv wow is enabled
+12-02 11:41:45.368     0     0 I [kworke][0x106b7bf0ddb7][03:41:45.449200] wlan: [2260:I:PMO] pmo_core_enable_wow_in_fw: 820: RTPM wow
+12-02 11:41:45.368     0     0 I [kworke][0x106b7bf0def0][03:41:45.449216] wlan: [2260:I:PMO] pmo_core_enable_wow_in_fw: 825: mod DTIM enabled
+12-02 11:41:45.368     0     0 I [kworke][0x106b7bf0e175][03:41:45.449250] wlan: [2260:I:WMI] send_wow_enable_cmd_tlv: 1832: suspend type: WOW_IFACE_PAUSE_ENABLED flag is 0x50
+12-02 11:41:45.402     0     0 D cnss    : Setting MHI state: SUSPEND(6)
+12-02 11:41:45.402     0     0 D cnss    : Suspending PCI link
+12-02 11:41:45.402     0     0 D cnss    : Use PCIe DRV suspend
+12-02 11:41:45.404     0     0 D cnss    : Runtime suspend status: 0
+12-02 11:41:45.545  6963  6963 I adbd    : adbd service requested 'shell,v2,raw:input tap 540 970'
+12-02 11:41:45.541     0     0 I qcom_rpmh DRV: apps_rsc TCS Busy, retrying RPMH message send: addr=0x30080
+12-02 11:41:45.543     0     0 I qcom_rpmh DRV: apps_rsc TCS Busy, retrying RPMH message send: addr=0x30080
+12-02 11:41:45.627  8390  8390 I AutofillManager: showAutofillDialog() return false due to improve fill dialog
+12-02 11:41:45.627  8390  8390 I ImeTracker: io.github.maiji1990.dshmobile.perf:df306af2: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser true userId 0 displayId 0
+12-02 11:41:45.628  8390  8390 I ImeTracker: io.github.maiji1990.dshmobile.perf:df306af2: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-02 11:41:45.628  8390  8390 W InputMethodManager: Ignoring showSoftInput() as view=com.google.android.material.textfield.TextInputEditText{70ccd90 VFED..CL. .F.P..ID 0,0-784,159 #7f08047e app:id/sdui_form_input_edit aid=1073741833} is not served.
+12-02 11:41:46.085     0     0 I QCOM-STEPCHG: handle_jeita: handle_jeita: temp:335, fcc_ua:12000000
+12-02 11:41:46.375  6963  6963 I adbd    : adbd service requested 'shell,v2,raw:input text 123-bad'
+12-02 11:41:46.384     0     0 I qcom_rpmh DRV: apps_rsc TCS Busy, retrying RPMH message send: addr=0x30080
+12-02 11:41:46.393     0     0 I qcom_rpmh DRV: apps_rsc TCS Busy, retrying RPMH message send: addr=0x30080
+12-02 11:41:46.644     0     0 W healthd : battery l=100 v=8662 t=33.5 h=2 st=2 c=-49000 fc=3472000 cc=938 chg=u
+12-02 11:41:46.996  6963  6963 I adbd    : adbd service requested 'shell,v2,raw:input tap 540 1160'
+12-02 11:41:47.065  8390  8390 I AutofillManager: showAutofillDialog() return false due to improve fill dialog
+12-02 11:41:47.065  8390  8390 I ImeTracker: io.github.maiji1990.dshmobile.perf:9076f106: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser true userId 0 displayId 0
+12-02 11:41:47.065  8390  8390 I ImeTracker: io.github.maiji1990.dshmobile.perf:9076f106: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-02 11:41:47.065  8390  8390 W InputMethodManager: Ignoring showSoftInput() as view=com.google.android.material.textfield.TextInputEditText{c92014a VFED..CL. .F.P..ID 0,0-784,159 #7f08047e app:id/sdui_form_input_edit aid=1073741834} is not served.
+12-02 11:41:47.108     0     0 I QCOM-STEPCHG: handle_jeita: handle_jeita: temp:335, fcc_ua:12000000
+12-02 11:41:47.514     0     0 I qcom_rpmh DRV: apps_rsc TCS Busy, retrying RPMH message send: addr=0x30080
+12-02 11:41:47.683  6963  6963 I adbd    : adbd service requested 'shell,v2,raw:input text secret-live-0047'
+12-02 11:41:47.698     0     0 I qcom_rpmh DRV: apps_rsc TCS Busy, retrying RPMH message send: addr=0x30080
+12-02 11:41:47.876     0     0 D cnss    : Runtime resume start
+12-02 11:41:47.877     0     0 D cnss    : Resuming PCI link
+12-02 11:41:47.878     0     0 D cnss    : Set PCI link status to: 2
+12-02 11:41:47.878     0     0 D cnss    : Setting MHI state: RESUME(7)
+12-02 11:41:47.882     0     0 I [kworke][0x106b7ed14910][03:41:47.962845] wlan: [2260:I:PMO] pmo_core_psoc_send_host_wakeup_ind_to_fw: 1225: Host wakeup indication sent to fw
+12-02 11:41:47.899     0     0 D cnss    : Runtime resume status: 0
+12-02 11:41:47.899     0     0 D cnss    : Runtime idle
+12-02 11:41:48.007  1774  3065 D WifiClientModeImpl[771687805:wlan0]: updateLinkLayerStatsRssiSpeedFrequencyCapabilities rssi=-56 TxLinkspeed=192 freq=5180 RxLinkSpeed=192
+12-02 11:41:48.008  1774  3065 D WifiDataStall: tx tput in kbps: 154720
+12-02 11:41:48.008  1774  3065 D WifiDataStall: rx tput in kbps: 162863
+12-02 11:41:48.008  1774  3065 V WifiConfigManager: Updating scan detail cache freq=5180 BSSID=ee:50:de:c8:7e:b9 RSSI=-56 for "DESKTOP-EPLNBE0 8364"WPA_PSK
+12-02 11:41:48.008  1774  3065 D WifiDataStall:  ccaLevel = 15
+12-02 11:41:48.008  1774  3065 D WifiDataStall: L2 txTputKbps: 154720, rxTputKbps: 162863, L3 txTputKbps: 0, rxTputKbps: 0, TxTrafficHigh: false, RxTrafficHigh: false, Throughput Sufficient: true
+12-02 11:41:48.009  1774  3065 D WifiThroughputPredictor:  utilization (LLS) 15 isBluetoothConnected: false final utilization: 15
+12-02 11:41:48.009  1774  3065 D WifiThroughputPredictor:  BW: 2 RSSI: -56 Nss: 2 Mode: 5 symDur: 3600 snrDb 18 bitPerTone: 5994 rate: 779 throughput: 733
+12-02 11:41:48.009  1774  3065 D WifiThroughputPredictor:  utilization (LLS) 15 isBluetoothConnected: false final utilization: 15
+12-02 11:41:48.009  1774  3065 D WifiThroughputPredictor:  BW: 2 RSSI: -56 Nss: 2 Mode: 5 symDur: 3600 snrDb 18 bitPerTone: 5994 rate: 779 throughput: 733
+12-02 11:41:48.013  1774  3065 D WifiScoreCard: BSSID update SIGNAL_POLL ID: 488249496 SSID: "DESKTOP-EPLNBE0 8364", BSSID: ee:50:de:c8:7e:b9, MAC: 72:76:4c:ad:cf:9d, IP: /192.168.137.61, Security type: 2, Supplicant state: COMPLETED, Wi-Fi standard: 11ac, RSSI: -56, Link speed: 173Mbps, Tx Link speed: 173Mbps, Max Supported Tx Link speed: 866Mbps, Calculated Tx : 154Mbps, Rx Link speed: 173Mbps, Max Supported Rx Link speed: 866Mbps, Calculated Rx : 162Mbps, Frequency: 5180MHz, Net ID: 1, Metered hint: false, score: 100, isUsable: true, CarrierMerged: false, SubscriptionId: -1, IsPrimary: 1, Trusted: true, Restricted: false, Ephemeral: false, OEM paid: false, OEM private: false, OSU AP: false, FQDN: <none>, Provider friendly name: <none>, Requesting package name: <none>"DESKTOP-EPLNBE0 8364"wpa2-pskMLO Information: , Is TID-To-Link negotiation supported by the AP: false, AP MLD Address: <none>, AP MLO Link Id: <none>, AP MLO Affiliated links: <none>, Vendor Data: <none>
+12-02 11:41:48.014  1774  3065 D WifiScoreCard: txRate: 1 txSpeed: 173
+12-02 11:41:48.014  1774  3065 D WifiScoreCard: network update SIGNAL_POLL "DESKTOP-EPLNBE0 8364" ID: 921364829 RSSI -56 txSpeed -1
+12-02 11:41:48.014  1774  3065 D WifiClientModeImpl[771687805:wlan0]:  ClientModeImpl$L2ConnectedState screen=on 16 0 "DESKTOP-EPLNBE0 8364" ee:50:de:c8:7e:b9 rssi=-56 f=5180 sc=100 link=173 tx=0.0, 0.0, 0.0 rx=0.0 bcn=683719 [on:116 tx:0 rx:2 period:3060] from screen [on:4346020 period:73741688] score=100
+12-02 11:41:48.115     0     0 I [bq25790] bq25790_fv_check: vcell:8649000, fv:8900000, fv_max:8905000
+12-02 11:41:48.127     0     0 I [bq25790] bq25790_update_status: vbus:4872000,vbat:8710000, ibus:461000,ichg:-41000
+12-02 11:41:48.132     0     0 I QCOM-STEPCHG: handle_jeita: handle_jeita: temp:335, fcc_ua:12000000
+12-02 11:41:48.133     0     0 I [bq27z561] bq_battery_soc_smooth_tracking: avg:2 ma:-17, changed:0 update:1 smooth:0 optimiz:100 soc:99 system:99 last:99 time:0
+12-02 11:41:48.134     0     0 I [bq27z561] fg_update_status: SOC:100,Volt:8649,Cur:-17,Temp:335,RM:1716,FC:1736, RAW_SOC:9884,SOH:73,FAST:0,DR1:10,Cell1:4080,Cell2:4094,Delta:14
+12-02 11:41:48.342  6963  6963 I adbd    : adbd service requested 'shell,v2,raw:input keyevent 4'
+12-02 11:41:48.405  8390  8390 D WindowOnBackDispatcher: setTopOnBackInvokedCallback (unwrapped): null
+12-02 11:41:48.406  1774  4600 D CoreBackPreview: Window{be964b5 u0 io.github.maiji1990.dshmobile.perf/crc64bac4fa4a3c291014.PluginSduiActivity}: Setting back callback null
+12-02 11:41:48.419  8390  8390 W InputEventReceiver: Attempted to finish an input event but the input event receiver has already been disposed.
+12-02 11:41:48.428  1774  1891 V WindowManager: Unknown focus tokens, dropping reportFocusChanged
+12-02 11:41:48.448  1774  2516 I ImeTracker: io.github.maiji1990.dshmobile.perf:8a0f5e0f: onRequestHide at ORIGIN_SERVER reason HIDE_SAME_WINDOW_FOCUSED_WITHOUT_EDITOR fromUser false userId 0 displayId 0
+12-02 11:41:48.448  8390  8390 D InsetsController: hide(ime())
+12-02 11:41:48.448  8390  8390 I ImeTracker: io.github.maiji1990.dshmobile.perf:8a0f5e0f: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-02 11:41:48.449  1774  2516 W InputChannel-JNI: Channel already disposed.
+12-02 11:41:48.134     0     0 I [bq27z561] fg_check_full_status: term:200, full_volt:8870, usb_present:1, batt_sw_fc:0
+12-02 11:41:49.159     0     0 I QCOM-STEPCHG: handle_jeita: handle_jeita: temp:335, fcc_ua:12000000
+12-02 11:41:49.361  1774  2152 D ActivityManager: freezing 4123 android.process.acore
+12-02 11:41:49.369  1774  3072 D InetDiagMessage: Destroyed 0 sockets, proto=IPPROTO_TCP, family=AF_INET, states=14
+12-02 11:41:49.371  1774  3072 D InetDiagMessage: Destroyed 0 sockets, proto=IPPROTO_TCP, family=AF_INET6, states=14
+12-02 11:41:49.372  1774  3072 D InetDiagMessage: Destroyed live tcp sockets for uids={10067} in 6ms
+12-02 11:41:49.439  6963  6963 I adbd    : adbd service requested 'shell,v2,raw:timeout 10 uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; cat /sdcard/ui.xml'
+12-02 11:41:49.379     0     0 D cnss    : Runtime suspend start
+12-02 11:41:49.383     0     0 I [kworke][0x106b808902fb][03:41:49.463777] wlan: [2260:I:PMO] pmo_core_is_wow_applicable: 319: lpass enabled, enabling wow
+12-02 11:41:49.383     0     0 I [kworke][0x106b808905a4][03:41:49.463812] wlan: [2260:I:PMO] pmo_core_enable_wow_in_fw: 807: drv wow is enabled
+12-02 11:41:49.383     0     0 I [kworke][0x106b808906e3][03:41:49.463829] wlan: [2260:I:PMO] pmo_core_enable_wow_in_fw: 820: RTPM wow
+12-02 11:41:49.383     0     0 I [kworke][0x106b80890829][03:41:49.463846] wlan: [2260:I:PMO] pmo_core_enable_wow_in_fw: 825: mod DTIM enabled
+12-02 11:41:49.383     0     0 I [kworke][0x106b80890a69][03:41:49.463876] wlan: [2260:I:WMI] send_wow_enable_cmd_tlv: 1832: suspend type: WOW_IFACE_PAUSE_ENABLED flag is 0x50
+12-02 11:41:49.414     0     0 D cnss    : Setting MHI state: SUSPEND(6)
+12-02 11:41:49.414     0     0 D cnss    : Suspending PCI link
+12-02 11:41:49.414     0     0 D cnss    : Use PCIe DRV suspend
+12-02 11:41:49.416     0     0 D cnss    : Runtime suspend status: 0
+12-02 11:41:49.442     0     0 I qcom_rpmh DRV: apps_rsc TCS Busy, retrying RPMH message send: addr=0x30080
+12-02 11:41:49.585 12573 12573 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+12-02 11:41:49.588 12573 12573 I app_process: MMAP_TRYLOCK is not supported in uffd addr:0x7ee45a1000 page-size:4096
+12-02 11:41:49.589 12573 12573 I AndroidRuntime: Using default boot image
+12-02 11:41:49.589 12573 12573 I AndroidRuntime: Leaving lock profiling enabled
+12-02 11:41:49.591 12573 12573 I app_process: Using generational CollectorTypeCMC GC.
+12-02 11:41:49.649 12573 12573 D nativeloader: InitDefaultPublicLibraries for_preload=1: libandroid.so:libaaudio.so:libamidi.so:libbinder_ndk.so:libc.so:libcamera2ndk.so:libdl.so:libEGL.so:libGLESv1_CM.so:libGLESv2.so:libGLESv3.so:libicu.so:libicui18n.so:libicuuc.so:libjnigraphics.so:liblog.so:libmediandk.so:libm.so:libnativehelper.so:libnativewindow.so:libOpenMAXAL.so:libOpenSLES.so:libRS.so:libstdc++.so:libsync.so:libvulkan.so:libwebviewchromium_plat_support.so:libz.so
+12-02 11:41:49.662 12573 12573 D nativeloader: Load libicu_jni.so using APEX ns com_android_art for caller /apex/com.android.art/javalib/core-oj.jar: ok
+12-02 11:41:49.663 12573 12573 D app_process: u_setTimeZoneFilesDirectory("/apex/com.android.tzdata/etc/tz/versioned/10/icu") succeeded. 
+12-02 11:41:49.663 12573 12573 D app_process: I18n APEX ICU file found: /apex/com.android.i18n/etc/icu/icudt78l.dat
+12-02 11:41:49.663 12573 12573 D nativeloader: Load libjavacore.so using APEX ns com_android_art for caller /apex/com.android.art/javalib/core-oj.jar: ok
+12-02 11:41:49.664 12573 12573 D nativeloader: Load libopenjdk.so using APEX ns com_android_art for caller /apex/com.android.art/javalib/core-oj.jar: ok
+12-02 11:41:49.665 12573 12573 I app_process: Priority-to-niceness mapping: 19, 16, 13, 10, 0, -2, -4, -5, -6, -8
+12-02 11:41:49.673 12573 12573 W app_process: ClassLoaderContext shared library size mismatch. Expected=2, found=0 (PCL[]{PCL[/system/framework/android.test.base.jar*3420211821]#PCL[/system/framework/android.test.mock.jar*327857587]} | PCL[])
+12-02 11:41:49.674 12573 12573 W app_process: ClassLoaderContext classpath size mismatch. expected=0, found=1 (PCL[]{PCL[/system/framework/android.test.runner.jar*3776458899]{PCL[/system/framework/android.test.base.jar*3420211821]#PCL[/system/framework/android.test.mock.jar*327857587]}#PCL[/system/framework/android.test.base.jar*3420211821]} | PCL[/system/framework/android.test.runner.jar*3776458899])
+12-02 11:41:49.713 12573 12573 D nativeloader: Load libframework-connectivity-tiramisu-jni.so using APEX ns com_android_tethering for caller /apex/com.android.tethering/javalib/framework-connectivity-t.jar: ok
+12-02 11:41:49.713 12573 12573 D AndroidRuntime: Calling main entry com.android.commands.uiautomator.Launcher
+12-02 11:41:49.729 12573 12573 I AconfigPackage: com.android.bluetooth.beta.flags is mapped to com.android.bt
+12-02 11:41:49.729 12573 12573 I AconfigPackage: com.android.bluetooth.flags is mapped to com.android.bt
+12-02 11:41:49.730 12573 12573 I AconfigPackage: com.android.healthfitness.flags is mapped to com.android.healthfitness
+12-02 11:41:49.730 12573 12573 I AconfigPackage: com.android.uwb.flags is mapped to com.android.uwb
+12-02 11:41:49.730 12573 12573 I AconfigPackage: com.android.ranging.flags is mapped to com.android.uwb
+12-02 11:41:49.730 12573 12573 I AconfigPackage: android.graphics.pdf.flags is mapped to com.android.mediaprovider
+12-02 11:41:49.730 12573 12573 I AconfigPackage: com.android.providers.media.flags is mapped to com.android.mediaprovider
+12-02 11:41:49.730 12573 12573 I AconfigPackage: android.graphics.pdf.flags.readonly is mapped to com.android.mediaprovider
+12-02 11:41:49.730 12573 12573 I AconfigPackage: com.android.os.statsd.flags is mapped to com.android.os.statsd
+12-02 11:41:49.730 12573 12573 I AconfigPackage: android.os.profiling is mapped to com.android.profiling
+12-02 11:41:49.730 12573 12573 I AconfigPackage: android.os.profiling.anomaly.flags is mapped to com.android.profiling
+12-02 11:41:49.730 12573 12573 I AconfigPackage: com.android.org.conscrypt.flags is mapped to com.android.conscrypt
+12-02 11:41:49.730 12573 12573 I AconfigPackage: com.android.org.conscrypt.net.flags is mapped to com.android.conscrypt
+12-02 11:41:49.731 12573 12573 I AconfigPackage: com.android.crashrecovery.flags is mapped to com.android.crashrecovery
+12-02 11:41:49.731 12573 12573 I AconfigPackage: com.android.tethering.mainline.beta is mapped to com.android.tethering
+12-02 11:41:49.731 12573 12573 I AconfigPackage: android.net.http is mapped to com.android.tethering
+12-02 11:41:49.731 12573 12573 I AconfigPackage: com.android.tethering.readonly.flags is mapped to com.android.tethering
+12-02 11:41:49.731 12573 12573 I AconfigPackage: android.net.vcn is mapped to com.android.tethering
+12-02 11:41:49.731 12573 12573 I AconfigPackage: com.android.net.flags is mapped to com.android.tethering
+12-02 11:41:49.731 12573 12573 I AconfigPackage: com.android.tethering.flags is mapped to com.android.tethering
+12-02 11:41:49.731 12573 12573 I AconfigPackage: com.android.tethering.beta.test is mapped to com.android.tethering
+12-02 11:41:49.731 12573 12573 I AconfigPackage: com.android.nearby.flags is mapped to com.android.tethering
+12-02 11:41:49.731 12573 12573 I AconfigPackage: com.android.net.thread.flags is mapped to com.android.tethering
+12-02 11:41:49.731 12573 12573 I AconfigPackage: com.android.net.ct.flags is mapped to com.android.tethering
+12-02 11:41:49.731 12573 12573 I AconfigPackage: android.provider.flags is mapped to com.android.configinfrastructure
+12-02 11:41:49.731 12573 12573 I AconfigPackage: com.android.server.deviceconfig is mapped to com.android.configinfrastructure
+12-02 11:41:49.731 12573 12573 I AconfigPackage: com.android.system.virtualmachine.flags is mapped to com.android.virt
+12-02 11:41:49.731 12573 12573 I AconfigPackage: com.android.adservices.ondevicepersonalization.flags is mapped to com.android.ondevicepersonalization
+12-02 11:41:49.731 12573 12573 I AconfigPackage: com.android.webapp.flags is mapped to com.android.webapp
+12-02 11:41:49.732 12573 12573 I AconfigPackage: com.android.permission.flags is mapped to com.android.permission
+12-02 11:41:49.732 12573 12573 I AconfigPackage: com.android.permissioncontroller.flags is mapped to com.android.permission
+12-02 11:41:49.732 12573 12573 I AconfigPackage: com.android.npumanager is mapped to com.android.npumanager
+12-02 11:41:49.732 12573 12573 I AconfigPackage: android.telecom.flags is mapped to com.android.telephonycore
+12-02 11:41:49.732 12573 12573 I AconfigPackage: com.android.internal.telecom.flags is mapped to com.android.telephonycore
+12-02 11:41:49.732 12573 12573 I AconfigPackage: com.android.telephony.flags is mapped to com.android.telephonycore
+12-02 11:41:49.732 12573 12573 I AconfigPackage: com.android.adservices.flags is mapped to com.android.adservices
+12-02 11:41:49.732 12573 12573 I AconfigPackage: com.android.sdksandbox.flags is mapped to com.android.adservices
+12-02 11:41:49.732 12573 12573 I AconfigPackage: android.app.sdksandbox.flags is mapped to com.android.adservices
+12-02 11:41:49.732 12573 12573 I AconfigPackage: android.media.swcodec.flags is mapped to com.android.media.swcodec
+12-02 11:41:49.732 12573 12573 I AconfigPackage: com.android.rkpd.flags is mapped to com.android.rkpd
+12-02 11:41:49.733 12573 12573 I AconfigPackage: com.android.cellbroadcastreceiver.flags is mapped to com.android.cellbroadcast
+12-02 11:41:49.733 12573 12573 I AconfigPackage: com.android.icu is mapped to com.android.i18n
+12-02 11:41:49.733 12573 12573 I AconfigPackage: com.android.media.extractor.flags is mapped to com.android.media
+12-02 11:41:49.733 12573 12573 I AconfigPackage: com.android.media.metrics.flags is mapped to com.android.media
+12-02 11:41:49.733 12573 12573 I AconfigPackage: com.android.media.mainline.flags is mapped to com.android.media
+12-02 11:41:49.733 12573 12573 I AconfigPackage: com.android.ipsec.flags is mapped to com.android.ipsec
+12-02 11:41:49.733 12573 12573 I AconfigPackage: com.android.adbd.flags is mapped to com.android.adbd
+12-02 11:41:49.733 12573 12573 I AconfigPackage: com.android.nfc.module.flags is mapped to com.android.nfcservices
+12-02 11:41:49.733 12573 12573 I AconfigPackage: com.android.nfc.module.nonexported.flags is mapped to com.android.nfcservices
+12-02 11:41:49.734 12573 12573 I AconfigPackage: com.android.art.flags is mapped to com.android.art
+12-02 11:41:49.734 12573 12573 I AconfigPackage: com.android.art.rw.flags is mapped to com.android.art
+12-02 11:41:49.734 12573 12573 I AconfigPackage: com.android.libcore is mapped to com.android.art
+12-02 11:41:49.734 12573 12573 I AconfigPackage: com.android.wifi.flags is mapped to com.android.wifi
+12-02 11:41:49.734 12573 12573 I AconfigPackage: com.android.appsearch.flags is mapped to com.android.appsearch
+12-02 11:41:49.734 12573 12573 I AconfigPackage: com.android.devicelock.flags is mapped to com.android.devicelock
+12-02 11:41:49.734 12573 12573 I AconfigPackage: com.android.uprobestats.flags is mapped to com.android.uprobestats
+12-02 11:41:49.734 12573 12573 I AconfigPackage: android.uprobestats.mainline.flags is mapped to com.android.uprobestats
+12-02 11:41:49.734 12573 12573 E FeatureFlagsImplExport: android.os.flagging.AconfigStorageReadException: ERROR_PACKAGE_NOT_FOUND: package android.xr cannot be found on the device
+12-02 11:41:49.742 12573 12573 D UiAutomationConnection: Created on user UserHandle{0}
+12-02 11:41:49.742 12573 12573 I UiAutomation: Initialized for user 0 on display 0
+12-02 11:41:49.742 12573 12573 W UiAutomation: Created with deprecatead constructor, assumes DEFAULT_DISPLAY
+12-02 11:41:49.743  1774  3362 D AccessibilityManagerService: changeCurrentUserForTestAutomationIfNeededLocked(0): ignoring because device doesn't support visible background users
+12-02 11:41:49.743  1774  3362 I UiAutomationManager: Registering UiTestAutomationService (id=com.android.server.accessibility/UiAutomation, flags=0x0) when called by user 0
+12-02 11:41:49.743  1774  3362 V AccessibilityManagerService: onUserStateChangedLocked for userId: 0, forceUpdate: false
+12-02 11:41:49.744  1774  3362 V AccessibilityUserState: updateShortcutTargets: type:accessibility_shortcut_target_service, current:{}, new:{}
+12-02 11:41:49.744  1774  3362 V AccessibilityUserState: updateShortcutTargets: type:accessibility_button_targets, current:{}, new:{}
+12-02 11:41:49.744  1774  3362 V AccessibilityUserState: updateShortcutTargets: type:accessibility_gesture_targets, current:{}, new:{}
+12-02 11:41:49.744  1774  3362 V AccessibilityUserState: updateShortcutTargets: type:accessibility_qs_targets, current:{}, new:{}
+12-02 11:41:49.744  1774  3362 V AccessibilityUserState: updateShortcutTargets: type:accessibility_key_gesture_targets, current:{}, new:{}
+12-02 11:41:49.744  1774  3362 V AccessibilityUserState: updateShortcutTargets: type:accessibility_top_row_key_targets, current:{}, new:{}
+12-02 11:41:49.744  1774  3362 V AccessibilityUserState: updateShortcutTargets: type:accessibility_quick_access_targets, current:{}, new:{}
+12-02 11:41:49.744  1774  3362 W MagnificationConnectionManager: requestConnection duplicated request: connect=false, mConnectionState=DISCONNECTED
+12-02 11:41:49.750  1774  4600 V AccessibilityManagerService: onUserStateChangedLocked for userId: 0, forceUpdate: false
+12-02 11:41:49.750  1774  4600 V AccessibilityUserState: updateShortcutTargets: type:accessibility_shortcut_target_service, current:{}, new:{}
+12-02 11:41:49.750  1774  4600 V AccessibilityUserState: updateShortcutTargets: type:accessibility_button_targets, current:{}, new:{}
+12-02 11:41:49.750  1774  4600 V AccessibilityUserState: updateShortcutTargets: type:accessibility_gesture_targets, current:{}, new:{}
+12-02 11:41:49.750  1774  4600 V AccessibilityUserState: updateShortcutTargets: type:accessibility_qs_targets, current:{}, new:{}
+12-02 11:41:49.750  1774  4600 V AccessibilityUserState: updateShortcutTargets: type:accessibility_key_gesture_targets, current:{}, new:{}
+12-02 11:41:49.750  1774  4600 V AccessibilityUserState: updateShortcutTargets: type:accessibility_top_row_key_targets, current:{}, new:{}
+12-02 11:41:49.750  1774  4600 V AccessibilityUserState: updateShortcutTargets: type:accessibility_quick_access_targets, current:{}, new:{}
+12-02 11:41:49.750  1774  4600 W MagnificationConnectionManager: requestConnection duplicated request: connect=false, mConnectionState=DISCONNECTED
+12-02 11:41:49.756  1774  1774 D BatterySaverPolicy: accessibility changed to true, updating policy.
+12-02 11:41:49.765  1774  6296 D AccessibilityManagerService: .getAccessibilityShortcutTargets {shortcutType=32, userId=0}
+12-02 11:41:50.184     0     0 I QCOM-STEPCHG: handle_jeita: handle_jeita: temp:335, fcc_ua:12000000
+12-02 11:41:50.773 12573 12573 W AccessibilityNodeInfoDumper: Fetch time: 7ms
+12-02 11:41:50.775  1774  6296 V AccessibilityManagerService: onUserStateChangedLocked for userId: 0, forceUpdate: false
+12-02 11:41:50.777  1774  6296 V AccessibilityUserState: updateShortcutTargets: type:accessibility_shortcut_target_service, current:{}, new:{}
+12-02 11:41:50.777  1774  6296 V AccessibilityUserState: updateShortcutTargets: type:accessibility_button_targets, current:{}, new:{}
+12-02 11:41:50.777  1774  6296 V AccessibilityUserState: updateShortcutTargets: type:accessibility_gesture_targets, current:{}, new:{}
+12-02 11:41:50.777  1774  6296 V AccessibilityUserState: updateShortcutTargets: type:accessibility_qs_targets, current:{}, new:{}
+12-02 11:41:50.777  1774  6296 V AccessibilityUserState: updateShortcutTargets: type:accessibility_key_gesture_targets, current:{}, new:{}
+12-02 11:41:50.777  1774  6296 V AccessibilityUserState: updateShortcutTargets: type:accessibility_top_row_key_targets, current:{}, new:{}
+12-02 11:41:50.777  1774  6296 V AccessibilityUserState: updateShortcutTargets: type:accessibility_quick_access_targets, current:{}, new:{}
+12-02 11:41:50.778  1774  6296 W MagnificationConnectionManager: requestConnection duplicated request: connect=false, mConnectionState=DISCONNECTED
+12-02 11:41:50.778  1774  6296 D AccessibilityManagerService: restoreCurrentUserForTestAutomationIfNeededLocked(): ignoring because device doesn't support visible background users
+12-02 11:41:50.780 12573 12573 D AndroidRuntime: Shutting down VM
+12-02 11:41:50.780 12573 12583 W libbinder.IPCThreadState: call to talkWithDriver in joinThreadPool returned error: -9 (Bad file descriptor), FD: -1
+12-02 11:41:50.780 12573 12581 W libbinder.IPCThreadState: call to talkWithDriver in joinThreadPool returned error: -9 (Bad file descriptor), FD: -1
+12-02 11:41:50.783  1774  1774 D BatterySaverPolicy: accessibility changed to false, updating policy.
+12-02 11:41:50.915     0     0 D cnss    : Runtime resume start
+12-02 11:41:50.915     0     0 D cnss    : Resuming PCI link
+12-02 11:41:50.916     0     0 D cnss    : Set PCI link status to: 2
+12-02 11:41:50.916     0     0 D cnss    : Setting MHI state: RESUME(7)
+12-02 11:41:50.921     0     0 I [kworke][0x106b824b9f8c][03:41:51.001864] wlan: [2260:I:PMO] pmo_core_psoc_send_host_wakeup_ind_to_fw: 1225: Host wakeup indication sent to fw
+12-02 11:41:50.938     0     0 D cnss    : Runtime resume status: 0
+12-02 11:41:50.938     0     0 D cnss    : Runtime idle
+12-02 11:41:51.039  1774  3065 D WifiClientModeImpl[771687805:wlan0]: updateLinkLayerStatsRssiSpeedFrequencyCapabilities rssi=-56 TxLinkspeed=192 freq=5180 RxLinkSpeed=192
+12-02 11:41:51.039  1774  3065 D WifiDataStall: tx tput in kbps: 154720
+12-02 11:41:51.040  1774  3065 D WifiDataStall: rx tput in kbps: 162863
+12-02 11:41:51.040  1774  3065 V WifiConfigManager: Updating scan detail cache freq=5180 BSSID=ee:50:de:c8:7e:b9 RSSI=-56 for "DESKTOP-EPLNBE0 8364"WPA_PSK
+12-02 11:41:51.040  1774  3065 D WifiDataStall:  ccaLevel = 15
+12-02 11:41:51.040  1774  3065 D WifiDataStall: L2 txTputKbps: 154720, rxTputKbps: 162863, L3 txTputKbps: 0, rxTputKbps: 0, TxTrafficHigh: false, RxTrafficHigh: false, Throughput Sufficient: true
+12-02 11:41:51.041  1774  3065 D WifiThroughputPredictor:  utilization (LLS) 15 isBluetoothConnected: false final utilization: 15
+12-02 11:41:51.041  1774  3065 D WifiThroughputPredictor:  BW: 2 RSSI: -56 Nss: 2 Mode: 5 symDur: 3600 snrDb 18 bitPerTone: 5994 rate: 779 throughput: 733
+12-02 11:41:51.041  1774  3065 D WifiThroughputPredictor:  utilization (LLS) 15 isBluetoothConnected: false final utilization: 15
+12-02 11:41:51.041  1774  3065 D WifiThroughputPredictor:  BW: 2 RSSI: -56 Nss: 2 Mode: 5 symDur: 3600 snrDb 18 bitPerTone: 5994 rate: 779 throughput: 733
+12-02 11:41:51.046  1774  3065 D WifiScoreCard: BSSID update SIGNAL_POLL ID: 488249496 SSID: "DESKTOP-EPLNBE0 8364", BSSID: ee:50:de:c8:7e:b9, MAC: 72:76:4c:ad:cf:9d, IP: /192.168.137.61, Security type: 2, Supplicant state: COMPLETED, Wi-Fi standard: 11ac, RSSI: -56, Link speed: 173Mbps, Tx Link speed: 173Mbps, Max Supported Tx Link speed: 866Mbps, Calculated Tx : 154Mbps, Rx Link speed: 173Mbps, Max Supported Rx Link speed: 866Mbps, Calculated Rx : 162Mbps, Frequency: 5180MHz, Net ID: 1, Metered hint: false, score: 100, isUsable: true, CarrierMerged: false, SubscriptionId: -1, IsPrimary: 1, Trusted: true, Restricted: false, Ephemeral: false, OEM paid: false, OEM private: false, OSU AP: false, FQDN: <none>, Provider friendly name: <none>, Requesting package name: <none>"DESKTOP-EPLNBE0 8364"wpa2-pskMLO Information: , Is TID-To-Link negotiation supported by the AP: false, AP MLD Address: <none>, AP MLO Link Id: <none>, AP MLO Affiliated links: <none>, Vendor Data: <none>
+12-02 11:41:51.047  1774  3065 D WifiScoreCard: txRate: 1 txSpeed: 173
+12-02 11:41:51.047  1774  3065 D WifiScoreCard: network update SIGNAL_POLL "DESKTOP-EPLNBE0 8364" ID: 921364829 RSSI -56 txSpeed -1
+12-02 11:41:51.047  1774  3065 D WifiClientModeImpl[771687805:wlan0]:  ClientModeImpl$L2ConnectedState screen=on 16 0 "DESKTOP-EPLNBE0 8364" ee:50:de:c8:7e:b9 rssi=-56 f=5180 sc=100 link=173 tx=0.0, 0.0, 0.0 rx=0.0 bcn=683739 [on:42 tx:0 rx:0 period:3033] from screen [on:4346062 period:73744721] score=100
+12-02 11:41:51.207     0     0 I QCOM-STEPCHG: handle_jeita: handle_jeita: temp:335, fcc_ua:12000000
+12-02 11:41:51.461     0     0 D cnss    : Runtime suspend start
+12-02 11:41:51.465     0     0 I [kworke][0x106b82eb19e9][03:41:51.546216] wlan: [2260:I:PMO] pmo_core_is_wow_applicable: 319: lpass enabled, enabling wow
+12-02 11:41:51.465     0     0 I [kworke][0x106b82eb1cd3][03:41:51.546255] wlan: [2260:I:PMO] pmo_core_enable_wow_in_fw: 807: drv wow is enabled
+12-02 11:41:51.465     0     0 I [kworke][0x106b82eb1df1][03:41:51.546270] wlan: [2260:I:PMO] pmo_core_enable_wow_in_fw: 820: RTPM wow
+12-02 11:41:51.466     0     0 I [kworke][0x106b82eb1f1b][03:41:51.546285] wlan: [2260:I:PMO] pmo_core_enable_wow_in_fw: 825: mod DTIM enabled
+12-02 11:41:51.466     0     0 I [kworke][0x106b82eb43e6][03:41:51.546776] wlan: [2260:I:WMI] send_wow_enable_cmd_tlv: 1832: suspend type: WOW_IFACE_PAUSE_ENABLED flag is 0x50
+12-02 11:41:51.505     0     0 D cnss    : Setting MHI state: SUSPEND(6)
+12-02 11:41:51.505     0     0 D cnss    : Suspending PCI link
+12-02 11:41:51.505     0     0 D cnss    : Use PCIe DRV suspend
+12-02 11:41:51.509     0     0 D cnss    : Runtime suspend status: 0
+12-02 11:41:51.860  1233  1317 E android.hardware.sensors@1.0-service: ERROR: Fix ultrasound sensor so it does not return error from poll()
+12-02 11:41:52.230     0     0 I QCOM-STEPCHG: handle_jeita: handle_jeita: temp:335, fcc_ua:12000000
+12-02 11:41:53.241     0     0 I [bq27z561] bq_battery_soc_smooth_tracking: avg:9 ma:21, changed:0 update:1 smooth:0 optimiz:100 soc:99 system:99 last:99 time:0
+12-02 11:41:53.242     0     0 I [bq27z561] fg_update_status: SOC:100,Volt:8614,Cur:21,Temp:335,RM:1716,FC:1736, RAW_SOC:9884,SOH:73,FAST:0,DR1:10,Cell1:4080,Cell2:4094,Delta:14
+12-02 11:41:53.242     0     0 I [bq27z561] fg_check_full_status: term:200, full_volt:8870, usb_present:1, batt_sw_fc:0
+12-02 11:41:53.252     0     0 I QCOM-STEPCHG: handle_jeita: handle_jeita: temp:335, fcc_ua:12000000
+12-02 11:41:53.974     0     0 D cnss    : Runtime resume start
+12-02 11:41:53.974     0     0 D cnss    : Resuming PCI link
+12-02 11:41:53.976     0     0 D cnss    : Set PCI link status to: 2
+12-02 11:41:53.976     0     0 D cnss    : Setting MHI state: RESUME(7)
+12-02 11:41:53.981     0     0 I [kworke][0x106b85cbfa63][03:41:54.061422] wlan: [2260:I:PMO] pmo_core_psoc_send_host_wakeup_ind_to_fw: 1225: Host wakeup indication sent to fw
+12-02 11:41:53.999     0     0 D cnss    : Runtime resume status: 0
+12-02 11:41:54.100  1774  3065 D WifiClientModeImpl[771687805:wlan0]: updateLinkLayerStatsRssiSpeedFrequencyCapabilities rssi=-57 TxLinkspeed=192 freq=5180 RxLinkSpeed=192
+12-02 11:41:54.100  1774  3065 D WifiDataStall: tx tput in kbps: 154720
+12-02 11:41:54.100  1774  3065 D WifiDataStall: rx tput in kbps: 162863
+12-02 11:41:54.101  1774  3065 V WifiConfigManager: Updating scan detail cache freq=5180 BSSID=ee:50:de:c8:7e:b9 RSSI=-56 for "DESKTOP-EPLNBE0 8364"WPA_PSK
+12-02 11:41:54.101  1774  3065 D WifiDataStall:  ccaLevel = 15
+12-02 11:41:54.101  1774  3065 D WifiDataStall: L2 txTputKbps: 154720, rxTputKbps: 162863, L3 txTputKbps: 0, rxTputKbps: 0, TxTrafficHigh: false, RxTrafficHigh: false, Throughput Sufficient: true
+12-02 11:41:54.102  1774  3065 D WifiThroughputPredictor:  utilization (LLS) 15 isBluetoothConnected: false final utilization: 15
+12-02 11:41:54.102  1774  3065 D WifiThroughputPredictor:  BW: 2 RSSI: -57 Nss: 2 Mode: 5 symDur: 3600 snrDb 17 bitPerTone: 5661 rate: 735 throughput: 691
+12-02 11:41:54.102  1774  3065 D WifiThroughputPredictor:  utilization (LLS) 15 isBluetoothConnected: false final utilization: 15
+12-02 11:41:54.102  1774  3065 D WifiThroughputPredictor:  BW: 2 RSSI: -57 Nss: 2 Mode: 5 symDur: 3600 snrDb 17 bitPerTone: 5661 rate: 735 throughput: 691
+12-02 11:41:54.108  1774  3065 D WifiScoreCard: BSSID update SIGNAL_POLL ID: 488249496 SSID: "DESKTOP-EPLNBE0 8364", BSSID: ee:50:de:c8:7e:b9, MAC: 72:76:4c:ad:cf:9d, IP: /192.168.137.61, Security type: 2, Supplicant state: COMPLETED, Wi-Fi standard: 11ac, RSSI: -57, Link speed: 173Mbps, Tx Link speed: 173Mbps, Max Supported Tx Link speed: 866Mbps, Calculated Tx : 154Mbps, Rx Link speed: 173Mbps, Max Supported Rx Link speed: 866Mbps, Calculated Rx : 162Mbps, Frequency: 5180MHz, Net ID: 1, Metered hint: false, score: 100, isUsable: true, CarrierMerged: false, SubscriptionId: -1, IsPrimary: 1, Trusted: true, Restricted: false, Ephemeral: false, OEM paid: false, OEM private: false, OSU AP: false, FQDN: <none>, Provider friendly name: <none>, Requesting package name: <none>"DESKTOP-EPLNBE0 8364"wpa2-pskMLO Information: , Is TID-To-Link negotiation supported by the AP: false, AP MLD Address: <none>, AP MLO Link Id: <none>, AP MLO Affiliated links: <none>, Vendor Data: <none>
+12-02 11:41:54.108  1774  3065 D WifiScoreCard: txRate: 1 txSpeed: 173
+12-02 11:41:54.108  1774  3065 D WifiScoreCard: network update SIGNAL_POLL "DESKTOP-EPLNBE0 8364" ID: 921364829 RSSI -57 txSpeed -1
+12-02 11:41:54.109  1774  3065 D WifiClientModeImpl[771687805:wlan0]:  ClientModeImpl$L2ConnectedState screen=on 16 0 "DESKTOP-EPLNBE0 8364" ee:50:de:c8:7e:b9 rssi=-57 f=5180 sc=100 link=173 tx=0.0, 0.0, 0.0 rx=0.0 bcn=683754 [on:116 tx:0 rx:1 period:3062] from screen [on:4346178 period:73747783] score=100
+12-02 11:41:54.248     0     0 I [bq25790] bq25790_fv_check: vcell:8612000, fv:8900000, fv_max:8905000
+12-02 11:41:54.249     0     0 I [bq25790] bq25790_update_status: vbus:4862000,vbat:8660000, ibus:460000,ichg:-12000
+12-02 11:41:54.276     0     0 I QCOM-STEPCHG: handle_jeita: handle_jeita: temp:335, fcc_ua:12000000
+12-02 11:41:54.515     0     0 D cnss    : Runtime suspend start
+12-02 11:41:54.519     0     0 I [kworke][0x106b8669af63][03:41:54.599729] wlan: [2260:I:PMO] pmo_core_is_wow_applicable: 319: lpass enabled, enabling wow
+12-02 11:41:54.519     0     0 I [kworke][0x106b8669b2bd][03:41:54.599774] wlan: [2260:I:PMO] pmo_core_enable_wow_in_fw: 807: drv wow is enabled
+12-02 11:41:54.519     0     0 I [kworke][0x106b8669b40c][03:41:54.599791] wlan: [2260:I:PMO] pmo_core_enable_wow_in_fw: 820: RTPM wow
+12-02 11:41:54.519     0     0 I [kworke][0x106b8669b55d][03:41:54.599809] wlan: [2260:I:PMO] pmo_core_enable_wow_in_fw: 825: mod DTIM enabled
+12-02 11:41:54.519     0     0 I [kworke][0x106b8669bd24][03:41:54.599912] wlan: [2260:I:WMI] send_wow_enable_cmd_tlv: 1832: suspend type: WOW_IFACE_PAUSE_ENABLED flag is 0x50
+12-02 11:41:54.552     0     0 D cnss    : Setting MHI state: SUSPEND(6)
+12-02 11:41:54.552     0     0 D cnss    : Suspending PCI link
+12-02 11:41:54.552     0     0 D cnss    : Use PCIe DRV suspend
+12-02 11:41:54.555     0     0 D cnss    : Runtime suspend status: 0
+12-02 11:41:55.304     0     0 I QCOM-STEPCHG: handle_jeita: handle_jeita: temp:335, fcc_ua:12000000
+12-02 11:41:56.328     0     0 I QCOM-STEPCHG: handle_jeita: handle_jeita: temp:335, fcc_ua:12000000
+12-02 11:41:57.036     0     0 D cnss    : Runtime resume start
+12-02 11:41:57.036     0     0 D cnss    : Resuming PCI link
+12-02 11:41:57.038     0     0 D cnss    : Set PCI link status to: 2
+12-02 11:41:57.038     0     0 D cnss    : Setting MHI state: RESUME(7)
+12-02 11:41:57.043     0     0 I [kworke][0x106b894d04e9][03:41:57.123323] wlan: [2260:I:PMO] pmo_core_psoc_send_host_wakeup_ind_to_fw: 1225: Host wakeup indication sent to fw
+12-02 11:41:57.059     0     0 D cnss    : Runtime resume status: 0
+12-02 11:41:57.059     0     0 D cnss    : Runtime idle
+12-02 11:41:57.159  1774  3065 D WifiClientModeImpl[771687805:wlan0]: updateLinkLayerStatsRssiSpeedFrequencyCapabilities rssi=-56 TxLinkspeed=192 freq=5180 RxLinkSpeed=192
+12-02 11:41:57.160  1774  3065 D WifiDataStall: tx tput in kbps: 154720
+12-02 11:41:57.160  1774  3065 D WifiDataStall: rx tput in kbps: 162863
+12-02 11:41:57.160  1774  3065 V WifiConfigManager: Updating scan detail cache freq=5180 BSSID=ee:50:de:c8:7e:b9 RSSI=-56 for "DESKTOP-EPLNBE0 8364"WPA_PSK
+12-02 11:41:57.160  1774  3065 D WifiDataStall:  ccaLevel = 15
+12-02 11:41:57.160  1774  3065 D WifiDataStall: L2 txTputKbps: 154720, rxTputKbps: 162863, L3 txTputKbps: 0, rxTputKbps: 0, TxTrafficHigh: false, RxTrafficHigh: false, Throughput Sufficient: true
+12-02 11:41:57.161  1774  3065 D WifiThroughputPredictor:  utilization (LLS) 15 isBluetoothConnected: false final utilization: 15
+12-02 11:41:57.161  1774  3065 D WifiThroughputPredictor:  BW: 2 RSSI: -56 Nss: 2 Mode: 5 symDur: 3600 snrDb 18 bitPerTone: 5994 rate: 779 throughput: 733
+12-02 11:41:57.162  1774  3065 D WifiThroughputPredictor:  utilization (LLS) 15 isBluetoothConnected: false final utilization: 15
+12-02 11:41:57.162  1774  3065 D WifiThroughputPredictor:  BW: 2 RSSI: -56 Nss: 2 Mode: 5 symDur: 3600 snrDb 18 bitPerTone: 5994 rate: 779 throughput: 733
+12-02 11:41:57.168  1774  3065 D WifiScoreCard: BSSID update SIGNAL_POLL ID: 488249496 SSID: "DESKTOP-EPLNBE0 8364", BSSID: ee:50:de:c8:7e:b9, MAC: 72:76:4c:ad:cf:9d, IP: /192.168.137.61, Security type: 2, Supplicant state: COMPLETED, Wi-Fi standard: 11ac, RSSI: -56, Link speed: 173Mbps, Tx Link speed: 173Mbps, Max Supported Tx Link speed: 866Mbps, Calculated Tx : 154Mbps, Rx Link speed: 173Mbps, Max Supported Rx Link speed: 866Mbps, Calculated Rx : 162Mbps, Frequency: 5180MHz, Net ID: 1, Metered hint: false, score: 100, isUsable: true, CarrierMerged: false, SubscriptionId: -1, IsPrimary: 1, Trusted: true, Restricted: false, Ephemeral: false, OEM paid: false, OEM private: false, OSU AP: false, FQDN: <none>, Provider friendly name: <none>, Requesting package name: <none>"DESKTOP-EPLNBE0 8364"wpa2-pskMLO Information: , Is TID-To-Link negotiation supported by the AP: false, AP MLD Address: <none>, AP MLO Link Id: <none>, AP MLO Affiliated links: <none>, Vendor Data: <none>
+12-02 11:41:57.168  1774  3065 D WifiScoreCard: txRate: 1 txSpeed: 173
+12-02 11:41:57.168  1774  3065 D WifiScoreCard: network update SIGNAL_POLL "DESKTOP-EPLNBE0 8364" ID: 921364829 RSSI -56 txSpeed -1
+12-02 11:41:57.168  1774  3065 D WifiClientModeImpl[771687805:wlan0]:  ClientModeImpl$L2ConnectedState screen=on 16 0 "DESKTOP-EPLNBE0 8364" ee:50:de:c8:7e:b9 rssi=-56 f=5180 sc=100 link=173 tx=0.0, 0.0, 0.0 rx=0.0 bcn=683768 [on:151 tx:0 rx:1 period:3059] from screen [on:4346329 period:73750842] score=100
+12-02 11:41:57.350     0     0 I QCOM-STEPCHG: handle_jeita: handle_jeita: temp:335, fcc_ua:12000000
+12-02 11:41:57.575     0     0 D cnss    : Runtime suspend start
+12-02 11:41:57.579     0     0 I [kworke][0x106b89ea2a34][03:41:57.659713] wlan: [2260:I:PMO] pmo_core_is_wow_applicable: 319: lpass enabled, enabling wow
+12-02 11:41:57.579     0     0 I [kworke][0x106b89ea3026][03:41:57.659792] wlan: [2260:I:PMO] pmo_core_enable_wow_in_fw: 807: drv wow is enabled
+12-02 11:41:57.579     0     0 I [kworke][0x106b89ea316c][03:41:57.659809] wlan: [2260:I:PMO] pmo_core_enable_wow_in_fw: 820: RTPM wow
+12-02 11:41:57.579     0     0 I [kworke][0x106b89ea32ab][03:41:57.659826] wlan: [2260:I:PMO] pmo_core_enable_wow_in_fw: 825: mod DTIM enabled
+12-02 11:41:57.579     0     0 I [kworke][0x106b89ea3519][03:41:57.659858] wlan: [2260:I:WMI] send_wow_enable_cmd_tlv: 1832: suspend type: WOW_IFACE_PAUSE_ENABLED flag is 0x50
+12-02 11:41:57.612     0     0 D cnss    : Setting MHI state: SUSPEND(6)
+12-02 11:41:57.612     0     0 D cnss    : Suspending PCI link
+12-02 11:41:57.612     0     0 D cnss    : Use PCIe DRV suspend
+12-02 11:41:57.614     0     0 D cnss    : Runtime suspend status: 0
+12-02 11:41:58.368     0     0 I [bq27z561] bq_battery_soc_smooth_tracking: avg:14 ma:23, changed:0 update:1 smooth:0 optimiz:100 soc:99 system:99 last:99 time:0
+12-02 11:41:58.368     0     0 I [bq27z561] fg_update_status: SOC:100,Volt:8613,Cur:23,Temp:336,RM:1716,FC:1736, RAW_SOC:9884,SOH:73,FAST:0,DR1:10,Cell1:4080,Cell2:4094,Delta:14
+12-02 11:41:58.368     0     0 I [bq27z561] fg_check_full_status: term:200, full_volt:8870, usb_present:1, batt_sw_fc:0
+12-02 11:41:58.375     0     0 I QCOM-STEPCHG: taper_fcc_step_chg: cur:4000000, target:6500000, rate:30, vol:8613000 cfg[index-1].value:8000000, low:8460000, high:8699000, hysteresis:30000
+12-02 11:41:58.377     0     0 I QCOM-STEPCHG: handle_jeita: handle_jeita: temp:336, fcc_ua:12000000
+12-02 11:41:58.380     0     0 I QCOM-BATT: pl_disable_vote_callback: parallel charging disabled
+12-02 11:41:58.388     0     0 E qcom,qpnp-smb5 c440000.qcom,spmi: qcom,pm8150b@2:qcom,qpnp-smb5: ignore a unright relax
+12-02 11:41:58.398     0     0 W healthd : battery l=100 v=8613 t=33.6 h=2 st=2 c=23000 fc=3472000 cc=938 chg=u
+12-02 11:41:58.417     0     0 W healthd : battery l=100 v=8613 t=33.6 h=2 st=2 c=23000 fc=3472000 cc=938 chg=u
+12-02 11:41:58.432     0     0 W healthd : battery l=100 v=8613 t=33.6 h=2 st=2 c=23000 fc=3472000 cc=938 chg=u
+12-02 11:41:59.400     0     0 I QCOM-STEPCHG: handle_jeita: handle_jeita: temp:336, fcc_ua:12000000
+12-02 11:41:59.870  1233  1317 E android.hardware.sensors@1.0-service: ERROR: Fix ultrasound sensor so it does not return error from poll()
+12-02 11:41:59.981     0     0 I qcom_rpmh DRV: apps_rsc TCS Busy, retrying RPMH message send: addr=0x30080
+12-02 11:42:00.093     0     0 D cnss    : Runtime resume start
+12-02 11:42:00.093     0     0 D cnss    : Resuming PCI link
+12-02 11:42:00.094     0     0 D cnss    : Set PCI link status to: 2
+12-02 11:42:00.094     0     0 D cnss    : Setting MHI state: RESUME(7)
+12-02 11:42:00.099     0     0 I [kworke][0x106b8ccc77c2][03:42:00.179787] wlan: [2260:I:PMO] pmo_core_psoc_send_host_wakeup_ind_to_fw: 1225: Host wakeup indication sent to fw
+12-02 11:42:00.117     0     0 D cnss    : Runtime resume status: 0
+12-02 11:42:00.221  1774  3065 D WifiClientModeImpl[771687805:wlan0]: updateLinkLayerStatsRssiSpeedFrequencyCapabilities rssi=-55 TxLinkspeed=192 freq=5180 RxLinkSpeed=192
+12-02 11:42:00.225  1774  3065 D WifiClientModeImpl[771687805:wlan0]: reported txKbps 1697 rxKbps 73775
+12-02 11:42:00.226  1774  3065 D WifiDataStall: tx tput in kbps: 154720
+12-02 11:42:00.226  1774  3065 D WifiDataStall: rx tput in kbps: 162863
+12-02 11:42:00.226  1774  3065 V WifiConfigManager: Updating scan detail cache freq=5180 BSSID=ee:50:de:c8:7e:b9 RSSI=-55 for "DESKTOP-EPLNBE0 8364"WPA_PSK
+12-02 11:42:00.226  3466  4218 D QCNEJ/WlanStaInfoRelay: Received action: android.net.wifi.RSSI_CHANGED
+12-02 11:42:00.228  1774  3065 D WifiDataStall:  ccaLevel = 15
+12-02 11:42:00.228  1774  3065 D WifiDataStall: L2 txTputKbps: 154720, rxTputKbps: 162863, L3 txTputKbps: 0, rxTputKbps: 0, TxTrafficHigh: false, RxTrafficHigh: false, Throughput Sufficient: true
+12-02 11:42:00.229  1774  3065 D WifiThroughputPredictor:  utilization (LLS) 15 isBluetoothConnected: false final utilization: 15
+12-02 11:42:00.229  1774  3065 D WifiThroughputPredictor:  BW: 2 RSSI: -55 Nss: 2 Mode: 5 symDur: 3600 snrDb 19 bitPerTone: 6327 rate: 822 throughput: 773
+12-02 11:42:00.229  1774  3065 D WifiThroughputPredictor:  utilization (LLS) 15 isBluetoothConnected: false final utilization: 15
+12-02 11:42:00.229  1774  3065 D WifiThroughputPredictor:  BW: 2 RSSI: -55 Nss: 2 Mode: 5 symDur: 3600 snrDb 19 bitPerTone: 6327 rate: 822 throughput: 773
+12-02 11:42:00.230  1774  3100 I AdbWifiNetworkMonitor: Wi-Fi network available
+12-02 11:42:00.230  1774  3100 I AdbWifiNetworkMonitor: Received the same Wi-Fi SSID. Ignoring.
+12-02 11:42:00.234  1774  1832 I WifiService: getWifiEnabledState uid=10145 state=3
+12-02 11:42:00.234  1774  3065 D WifiScoreCard: BSSID update SIGNAL_POLL ID: 488249496 SSID: "DESKTOP-EPLNBE0 8364", BSSID: ee:50:de:c8:7e:b9, MAC: 72:76:4c:ad:cf:9d, IP: /192.168.137.61, Security type: 2, Supplicant state: COMPLETED, Wi-Fi standard: 11ac, RSSI: -55, Link speed: 173Mbps, Tx Link speed: 173Mbps, Max Supported Tx Link speed: 866Mbps, Calculated Tx : 154Mbps, Rx Link speed: 173Mbps, Max Supported Rx Link speed: 866Mbps, Calculated Rx : 162Mbps, Frequency: 5180MHz, Net ID: 1, Metered hint: false, score: 100, isUsable: true, CarrierMerged: false, SubscriptionId: -1, IsPrimary: 1, Trusted: true, Restricted: false, Ephemeral: false, OEM paid: false, OEM private: false, OSU AP: false, FQDN: <none>, Provider friendly name: <none>, Requesting package name: <none>"DESKTOP-EPLNBE0 8364"wpa2-pskMLO Information: , Is TID-To-Link negotiation supported by the AP: false, AP MLD Address: <none>, AP MLO Link Id: <none>, AP MLO Affiliated links: <none>, Vendor Data: <none>
+12-02 11:42:00.234  1774  3065 D WifiScoreCard: txRate: 1 txSpeed: 173
+12-02 11:42:00.234  1774  3065 D WifiScoreCard: network update SIGNAL_POLL "DESKTOP-EPLNBE0 8364" ID: 921364829 RSSI -55 txSpeed -1
+12-02 11:42:00.235  1774  3065 D WifiClientModeImpl[771687805:wlan0]:  ClientModeImpl$L2ConnectedState screen=on 16 0 "DESKTOP-EPLNBE0 8364" ee:50:de:c8:7e:b9 rssi=-55 f=5180 sc=100 link=173 tx=0.0, 0.0, 0.0 rx=0.0 bcn=683782 [on:75 tx:0 rx:1 period:3067] from screen [on:4346404 period:73753909] score=100
+12-02 11:42:00.248  1774  1832 I WifiService: getConnectionInfo uid=10180
+12-02 11:42:00.248  1774  1832 V WifiService: Clearing REDACT_FOR_LOCAL_MAC_ADDRESS for com.google.android.gms(uid=10180)
+12-02 11:42:00.249  1774  1832 V WifiPermissionsUtil: checkCallersLocationPermission(com.google.android.gms): ok because uid 10180 has app-op android:fine_location
+12-02 11:42:00.249  1774  1832 V WifiService: Clearing REDACT_FOR_ACCESS_FINE_LOCATION for com.google.android.gms(uid=10180)
+12-02 11:42:00.191     0     0 I qcom_rpmh DRV: apps_rsc TCS Busy, retrying RPMH message send: addr=0x30080
+12-02 11:42:00.396     0     0 I [bq25790] bq25790_fv_check: vcell:8610000, fv:8900000, fv_max:8905000
+12-02 11:42:00.398     0     0 I [bq25790] bq25790_update_status: vbus:4878000,vbat:8646000, ibus:459000,ichg:-2000
+12-02 11:42:00.422     0     0 I QCOM-STEPCHG: handle_jeita: handle_jeita: temp:336, fcc_ua:12000000
+12-02 11:42:00.784  6963  6963 I adbd    : adbd service requested 'shell,v2,raw:input tap 892 737'
+12-02 11:42:00.780     0     0 I qcom_rpmh DRV: apps_rsc TCS Busy, retrying RPMH message send: addr=0x30080
+12-02 11:42:00.798     0     0 I qcom_rpmh DRV: apps_rsc TCS Busy, retrying RPMH message send: addr=0x30080
+12-02 11:42:00.895  1774  3362 W InputChannel-JNI: Channel already disposed.
+12-02 11:42:00.907  8390  8390 D WindowOnBackDispatcher: setTopOnBackInvokedCallback (unwrapped): android.app.Dialog$$ExternalSyntheticLambda2@b9e43d0
+12-02 11:42:00.908  1774  3362 D CoreBackPreview: Window{74884ae u0 io.github.maiji1990.dshmobile.perf/crc64bac4fa4a3c291014.PluginSduiActivity}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@c474bc8, mPriority=-1, mIsAnimationCallback=false, mOverrideBehavior=0}
+12-02 11:42:00.949  1774  3362 D WindowManager: setClientSurface Surface(name=VRI-io.github.maiji1990.dshmobile.perf/crc64bac4fa4a3c291014.PluginSduiActivity#22334)/@0x8226461 for 74884ae io.github.maiji1990.dshmobile.perf/crc64bac4fa4a3c291014.PluginSduiActivity
+12-02 11:42:00.950  8390  8390 I Surface : Creating surface for consumer unnamed-8390-5 with slotExpansion=1 for 64 slots
+12-02 11:42:00.951  8390  8390 I Surface : Creating surface for consumer VRI[PluginSduiActivity]#5(BLAST Consumer)5 with slotExpansion=1 for 64 slots
+12-02 11:42:01.444     0     0 I QCOM-STEPCHG: handle_jeita: handle_jeita: temp:336, fcc_ua:12000000
+12-02 11:42:01.879  8390 12595 D DOTNET  : GetJNIEnv: Registering JNI thread detach. env ptr 0xb4000079a57ede50. Key: -2147483618
+12-02 11:42:01.941  8390 12604 D DOTNET  : GetJNIEnv: Registering JNI thread detach. env ptr 0xb4000079a57ed310. Key: -2147483618
+12-02 11:42:02.289  6963  6963 I adbd    : adbd service requested 'shell,v2,raw:input tap 540 970'
+12-02 11:42:02.356  8390  8390 I AutofillManager: showAutofillDialog() return false due to improve fill dialog
+12-02 11:42:02.357  8390  8390 I ImeTracker: io.github.maiji1990.dshmobile.perf:d148e312: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser true userId 0 displayId 0
+12-02 11:42:02.357  8390  8390 I ImeTracker: io.github.maiji1990.dshmobile.perf:d148e312: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-02 11:42:02.357  8390  8390 W InputMethodManager: Ignoring showSoftInput() as view=com.google.android.material.textfield.TextInputEditText{5eeda3d VFED..CL. .F.P..ID 0,0-784,159 #7f08047e app:id/sdui_form_input_edit aid=1073741837} is not served.
+12-02 11:42:02.282     0     0 I qcom_rpmh DRV: apps_rsc TCS Busy, retrying RPMH message send: addr=0x30080
+12-02 11:42:02.298     0     0 I qcom_rpmh DRV: apps_rsc TCS Busy, retrying RPMH message send: addr=0x30080
+12-02 11:42:02.468     0     0 I QCOM-STEPCHG: handle_jeita: handle_jeita: temp:336, fcc_ua:12000000
+12-02 11:42:02.872  6963  6963 I adbd    : adbd service requested 'shell,v2,raw:input text 123-bad'
+12-02 11:42:03.260  1774  3065 D WifiClientModeImpl[771687805:wlan0]: updateLinkLayerStatsRssiSpeedFrequencyCapabilities rssi=-56 TxLinkspeed=192 freq=5180 RxLinkSpeed=192
+12-02 11:42:03.263  1774  3065 D WifiClientModeImpl[771687805:wlan0]: reported txKbps 1697 rxKbps 59275
+12-02 11:42:03.264  1774  3065 D WifiDataStall: tx tput in kbps: 154720
+12-02 11:42:03.264  1774  3065 D WifiDataStall: rx tput in kbps: 162863
+12-02 11:42:03.264  1774  3065 V WifiConfigManager: Updating scan detail cache freq=5180 BSSID=ee:50:de:c8:7e:b9 RSSI=-55 for "DESKTOP-EPLNBE0 8364"WPA_PSK
+12-02 11:42:03.264  1774  3065 D WifiDataStall:  ccaLevel = 15
+12-02 11:42:03.264  1774  3065 D WifiDataStall: L2 txTputKbps: 135176, rxTputKbps: 162863, L3 txTputKbps: 25, rxTputKbps: 102, TxTrafficHigh: true, RxTrafficHigh: true, Throughput Sufficient: true
+12-02 11:42:03.264  1774  3065 D WifiThroughputPredictor:  utilization (LLS) 15 isBluetoothConnected: false final utilization: 15
+12-02 11:42:03.264  1774  3065 D WifiThroughputPredictor:  BW: 2 RSSI: -56 Nss: 2 Mode: 5 symDur: 3600 snrDb 18 bitPerTone: 5994 rate: 779 throughput: 733
+12-02 11:42:03.264  1774  3065 D WifiThroughputPredictor:  utilization (LLS) 15 isBluetoothConnected: false final utilization: 15
+12-02 11:42:03.265  3466  4218 D QCNEJ/WlanStaInfoRelay: Received action: android.net.wifi.RSSI_CHANGED
+12-02 11:42:03.265  1774  3065 D WifiThroughputPredictor:  BW: 2 RSSI: -56 Nss: 2 Mode: 5 symDur: 3600 snrDb 18 bitPerTone: 5994 rate: 779 throughput: 733
+12-02 11:42:03.267  1774  3100 I AdbWifiNetworkMonitor: Wi-Fi network available
+12-02 11:42:03.267  1774  3100 I AdbWifiNetworkMonitor: Received the same Wi-Fi SSID. Ignoring.
+12-02 11:42:03.270  1774  3362 I WifiService: getWifiEnabledState uid=10145 state=3
+12-02 11:42:03.270  1774  3065 D WifiScoreCard: BSSID update SIGNAL_POLL ID: 488249496 SSID: "DESKTOP-EPLNBE0 8364", BSSID: ee:50:de:c8:7e:b9, MAC: 72:76:4c:ad:cf:9d, IP: /192.168.137.61, Security type: 2, Supplicant state: COMPLETED, Wi-Fi standard: 11ac, RSSI: -56, Link speed: 173Mbps, Tx Link speed: 173Mbps, Max Supported Tx Link speed: 866Mbps, Calculated Tx : 135Mbps, Rx Link speed: 173Mbps, Max Supported Rx Link speed: 866Mbps, Calculated Rx : 162Mbps, Frequency: 5180MHz, Net ID: 1, Metered hint: false, score: 100, isUsable: true, CarrierMerged: false, SubscriptionId: -1, IsPrimary: 1, Trusted: true, Restricted: false, Ephemeral: false, OEM paid: false, OEM private: false, OSU AP: false, FQDN: <none>, Provider friendly name: <none>, Requesting package name: <none>"DESKTOP-EPLNBE0 8364"wpa2-pskMLO Information: , Is TID-To-Link negotiation supported by the AP: false, AP MLD Address: <none>, AP MLO Link Id: <none>, AP MLO Affiliated links: <none>, Vendor Data: <none>
+12-02 11:42:03.270  1774  3065 D WifiScoreCard: txRate: 18 txSpeed: 173
+12-02 11:42:03.271  1774  3065 D WifiScoreCard: network update SIGNAL_POLL "DESKTOP-EPLNBE0 8364" ID: 921364829 RSSI -56 txSpeed 173
+12-02 11:42:03.272  1774  3065 D WifiClientModeImpl[771687805:wlan0]:  ClientModeImpl$L2ConnectedState screen=on 16 0 "DESKTOP-EPLNBE0 8364" ee:50:de:c8:7e:b9 rssi=-56 f=5180 sc=100 link=173 tx=14.1, 2.9, 0.0 rx=15.8 bcn=683812 [on:1008 tx:12 rx:10 period:3037] from screen [on:4347412 period:73756946] score=100
+12-02 11:42:03.274  1774  4600 I WifiService: getConnectionInfo uid=10180
+12-02 11:42:03.274  1774  4600 V WifiService: Clearing REDACT_FOR_LOCAL_MAC_ADDRESS for com.google.android.gms(uid=10180)
+12-02 11:42:03.275  1774  4600 V WifiPermissionsUtil: checkCallersLocationPermission(com.google.android.gms): ok because uid 10180 has app-op android:fine_location
+12-02 11:42:03.276  1774  4600 V WifiService: Clearing REDACT_FOR_ACCESS_FINE_LOCATION for com.google.android.gms(uid=10180)
+12-02 11:42:03.481  6963  6963 I adbd    : adbd service requested 'shell,v2,raw:input tap 540 1160'
+12-02 11:42:03.546  1774  2006 I SharedLibrariesImpl: Start pruneUnusedStaticSharedLibraries for neededSpace: 9223372036854775807 maxCachePeriod: 604800000
+12-02 11:42:03.548  8390  8390 I AutofillManager: showAutofillDialog() return false due to improve fill dialog
+12-02 11:42:03.549  8390  8390 I ImeTracker: io.github.maiji1990.dshmobile.perf:1e5d420d: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser true userId 0 displayId 0
+12-02 11:42:03.549  8390  8390 I ImeTracker: io.github.maiji1990.dshmobile.perf:1e5d420d: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-02 11:42:03.549  8390  8390 W InputMethodManager: Ignoring showSoftInput() as view=com.google.android.material.textfield.TextInputEditText{a6c042e VFED..CL. .F.P..ID 0,0-784,159 #7f08047e app:id/sdui_form_input_edit aid=1073741838} is not served.
+12-02 11:42:03.470     0     0 I [bq27z561] bq_battery_soc_smooth_tracking: avg:178 ma:65, changed:0 update:1 smooth:0 optimiz:100 soc:99 system:99 last:99 time:0
+12-02 11:42:03.470     0     0 I [bq27z561] fg_update_status: SOC:100,Volt:8595,Cur:65,Temp:336,RM:1716,FC:1736, RAW_SOC:9884,SOH:73,FAST:0,DR1:10,Cell1:4080,Cell2:4094,Delta:14
+12-02 11:42:03.470     0     0 I [bq27z561] fg_check_full_status: term:200, full_volt:8870, usb_present:1, batt_sw_fc:0
+12-02 11:42:03.492     0     0 I QCOM-STEPCHG: handle_jeita: handle_jeita: temp:336, fcc_ua:12000000
+12-02 11:42:04.058  6963  6963 I adbd    : adbd service requested 'shell,v2,raw:input text secret-live-0047'
+12-02 11:42:04.481  8390 12227 I DshMobile: 11:42:04.481 source-probe trigger=network-change kind=npm winner=npm-npmmirror rtt_ms=519 reachable=4/4
+12-02 11:42:04.518     0     0 I QCOM-STEPCHG: handle_jeita: handle_jeita: temp:336, fcc_ua:12000000
+12-02 11:42:04.639     0     0 I qcom_rpmh DRV: apps_rsc TCS Busy, retrying RPMH message send: addr=0x30080
+12-02 11:42:04.910  6963  6963 I adbd    : adbd service requested 'shell,v2,raw:timeout 10 uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; cat /sdcard/ui.xml'
+12-02 11:42:05.064 12651 12651 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+12-02 11:42:05.067 12651 12651 I app_process: MMAP_TRYLOCK is not supported in uffd addr:0x7e00970000 page-size:4096
+12-02 11:42:05.068 12651 12651 I AndroidRuntime: Using default boot image
+12-02 11:42:05.068 12651 12651 I AndroidRuntime: Leaving lock profiling enabled
+12-02 11:42:05.070 12651 12651 I app_process: Using generational CollectorTypeCMC GC.
+12-02 11:42:05.128 12651 12651 D nativeloader: InitDefaultPublicLibraries for_preload=1: libandroid.so:libaaudio.so:libamidi.so:libbinder_ndk.so:libc.so:libcamera2ndk.so:libdl.so:libEGL.so:libGLESv1_CM.so:libGLESv2.so:libGLESv3.so:libicu.so:libicui18n.so:libicuuc.so:libjnigraphics.so:liblog.so:libmediandk.so:libm.so:libnativehelper.so:libnativewindow.so:libOpenMAXAL.so:libOpenSLES.so:libRS.so:libstdc++.so:libsync.so:libvulkan.so:libwebviewchromium_plat_support.so:libz.so
+12-02 11:42:05.140 12651 12651 D nativeloader: Load libicu_jni.so using APEX ns com_android_art for caller /apex/com.android.art/javalib/core-oj.jar: ok
+12-02 11:42:05.140 12651 12651 D app_process: u_setTimeZoneFilesDirectory("/apex/com.android.tzdata/etc/tz/versioned/10/icu") succeeded. 
+12-02 11:42:05.140 12651 12651 D app_process: I18n APEX ICU file found: /apex/com.android.i18n/etc/icu/icudt78l.dat
+12-02 11:42:05.141 12651 12651 D nativeloader: Load libjavacore.so using APEX ns com_android_art for caller /apex/com.android.art/javalib/core-oj.jar: ok
+12-02 11:42:05.142 12651 12651 D nativeloader: Load libopenjdk.so using APEX ns com_android_art for caller /apex/com.android.art/javalib/core-oj.jar: ok
+12-02 11:42:05.143 12651 12651 I app_process: Priority-to-niceness mapping: 19, 16, 13, 10, 0, -2, -4, -5, -6, -8
+12-02 11:42:05.153 12651 12651 W app_process: ClassLoaderContext shared library size mismatch. Expected=2, found=0 (PCL[]{PCL[/system/framework/android.test.base.jar*3420211821]#PCL[/system/framework/android.test.mock.jar*327857587]} | PCL[])
+12-02 11:42:05.154 12651 12651 W app_process: ClassLoaderContext classpath size mismatch. expected=0, found=1 (PCL[]{PCL[/system/framework/android.test.runner.jar*3776458899]{PCL[/system/framework/android.test.base.jar*3420211821]#PCL[/system/framework/android.test.mock.jar*327857587]}#PCL[/system/framework/android.test.base.jar*3420211821]} | PCL[/system/framework/android.test.runner.jar*3776458899])
+12-02 11:42:05.194 12651 12651 D nativeloader: Load libframework-connectivity-tiramisu-jni.so using APEX ns com_android_tethering for caller /apex/com.android.tethering/javalib/framework-connectivity-t.jar: ok
+12-02 11:42:05.194 12651 12651 D AndroidRuntime: Calling main entry com.android.commands.uiautomator.Launcher
+12-02 11:42:05.214 12651 12651 I AconfigPackage: com.android.bluetooth.beta.flags is mapped to com.android.bt
+12-02 11:42:05.214 12651 12651 I AconfigPackage: com.android.bluetooth.flags is mapped to com.android.bt
+12-02 11:42:05.214 12651 12651 I AconfigPackage: com.android.healthfitness.flags is mapped to com.android.healthfitness
+12-02 11:42:05.214 12651 12651 I AconfigPackage: com.android.uwb.flags is mapped to com.android.uwb
+12-02 11:42:05.214 12651 12651 I AconfigPackage: com.android.ranging.flags is mapped to com.android.uwb
+12-02 11:42:05.214 12651 12651 I AconfigPackage: android.graphics.pdf.flags is mapped to com.android.mediaprovider
+12-02 11:42:05.214 12651 12651 I AconfigPackage: com.android.providers.media.flags is mapped to com.android.mediaprovider
+12-02 11:42:05.214 12651 12651 I AconfigPackage: android.graphics.pdf.flags.readonly is mapped to com.android.mediaprovider
+12-02 11:42:05.214 12651 12651 I AconfigPackage: com.android.os.statsd.flags is mapped to com.android.os.statsd
+12-02 11:42:05.215 12651 12651 I AconfigPackage: android.os.profiling is mapped to com.android.profiling
+12-02 11:42:05.215 12651 12651 I AconfigPackage: android.os.profiling.anomaly.flags is mapped to com.android.profiling
+12-02 11:42:05.215 12651 12651 I AconfigPackage: com.android.org.conscrypt.flags is mapped to com.android.conscrypt
+12-02 11:42:05.215 12651 12651 I AconfigPackage: com.android.org.conscrypt.net.flags is mapped to com.android.conscrypt
+12-02 11:42:05.215 12651 12651 I AconfigPackage: com.android.crashrecovery.flags is mapped to com.android.crashrecovery
+12-02 11:42:05.215 12651 12651 I AconfigPackage: com.android.tethering.mainline.beta is mapped to com.android.tethering
+12-02 11:42:05.215 12651 12651 I AconfigPackage: android.net.http is mapped to com.android.tethering
+12-02 11:42:05.215 12651 12651 I AconfigPackage: com.android.tethering.readonly.flags is mapped to com.android.tethering
+12-02 11:42:05.215 12651 12651 I AconfigPackage: android.net.vcn is mapped to com.android.tethering
+12-02 11:42:05.215 12651 12651 I AconfigPackage: com.android.net.flags is mapped to com.android.tethering
+12-02 11:42:05.215 12651 12651 I AconfigPackage: com.android.tethering.flags is mapped to com.android.tethering
+12-02 11:42:05.215 12651 12651 I AconfigPackage: com.android.tethering.beta.test is mapped to com.android.tethering
+12-02 11:42:05.215 12651 12651 I AconfigPackage: com.android.nearby.flags is mapped to com.android.tethering
+12-02 11:42:05.215 12651 12651 I AconfigPackage: com.android.net.thread.flags is mapped to com.android.tethering
+12-02 11:42:05.215 12651 12651 I AconfigPackage: com.android.net.ct.flags is mapped to com.android.tethering
+12-02 11:42:05.215 12651 12651 I AconfigPackage: android.provider.flags is mapped to com.android.configinfrastructure
+12-02 11:42:05.215 12651 12651 I AconfigPackage: com.android.server.deviceconfig is mapped to com.android.configinfrastructure
+12-02 11:42:05.215 12651 12651 I AconfigPackage: com.android.system.virtualmachine.flags is mapped to com.android.virt
+12-02 11:42:05.216 12651 12651 I AconfigPackage: com.android.adservices.ondevicepersonalization.flags is mapped to com.android.ondevicepersonalization
+12-02 11:42:05.216 12651 12651 I AconfigPackage: com.android.webapp.flags is mapped to com.android.webapp
+12-02 11:42:05.216 12651 12651 I AconfigPackage: com.android.permission.flags is mapped to com.android.permission
+12-02 11:42:05.216 12651 12651 I AconfigPackage: com.android.permissioncontroller.flags is mapped to com.android.permission
+12-02 11:42:05.216 12651 12651 I AconfigPackage: com.android.npumanager is mapped to com.android.npumanager
+12-02 11:42:05.216 12651 12651 I AconfigPackage: android.telecom.flags is mapped to com.android.telephonycore
+12-02 11:42:05.216 12651 12651 I AconfigPackage: com.android.internal.telecom.flags is mapped to com.android.telephonycore
+12-02 11:42:05.216 12651 12651 I AconfigPackage: com.android.telephony.flags is mapped to com.android.telephonycore
+12-02 11:42:05.216 12651 12651 I AconfigPackage: com.android.adservices.flags is mapped to com.android.adservices
+12-02 11:42:05.216 12651 12651 I AconfigPackage: com.android.sdksandbox.flags is mapped to com.android.adservices
+12-02 11:42:05.216 12651 12651 I AconfigPackage: android.app.sdksandbox.flags is mapped to com.android.adservices
+12-02 11:42:05.217 12651 12651 I AconfigPackage: android.media.swcodec.flags is mapped to com.android.media.swcodec
+12-02 11:42:05.217 12651 12651 I AconfigPackage: com.android.rkpd.flags is mapped to com.android.rkpd
+12-02 11:42:05.217 12651 12651 I AconfigPackage: com.android.cellbroadcastreceiver.flags is mapped to com.android.cellbroadcast
+12-02 11:42:05.217 12651 12651 I AconfigPackage: com.android.icu is mapped to com.android.i18n
+12-02 11:42:05.217 12651 12651 I AconfigPackage: com.android.media.extractor.flags is mapped to com.android.media
+12-02 11:42:05.217 12651 12651 I AconfigPackage: com.android.media.metrics.flags is mapped to com.android.media
+12-02 11:42:05.217 12651 12651 I AconfigPackage: com.android.media.mainline.flags is mapped to com.android.media
+12-02 11:42:05.217 12651 12651 I AconfigPackage: com.android.ipsec.flags is mapped to com.android.ipsec
+12-02 11:42:05.217 12651 12651 I AconfigPackage: com.android.adbd.flags is mapped to com.android.adbd
+12-02 11:42:05.217 12651 12651 I AconfigPackage: com.android.nfc.module.flags is mapped to com.android.nfcservices
+12-02 11:42:05.218 12651 12651 I AconfigPackage: com.android.nfc.module.nonexported.flags is mapped to com.android.nfcservices
+12-02 11:42:05.218 12651 12651 I AconfigPackage: com.android.art.flags is mapped to com.android.art
+12-02 11:42:05.218 12651 12651 I AconfigPackage: com.android.art.rw.flags is mapped to com.android.art
+12-02 11:42:05.218 12651 12651 I AconfigPackage: com.android.libcore is mapped to com.android.art
+12-02 11:42:05.218 12651 12651 I AconfigPackage: com.android.wifi.flags is mapped to com.android.wifi
+12-02 11:42:05.218 12651 12651 I AconfigPackage: com.android.appsearch.flags is mapped to com.android.appsearch
+12-02 11:42:05.218 12651 12651 I AconfigPackage: com.android.devicelock.flags is mapped to com.android.devicelock
+12-02 11:42:05.218 12651 12651 I AconfigPackage: com.android.uprobestats.flags is mapped to com.android.uprobestats
+12-02 11:42:05.218 12651 12651 I AconfigPackage: android.uprobestats.mainline.flags is mapped to com.android.uprobestats
+12-02 11:42:05.218 12651 12651 E FeatureFlagsImplExport: android.os.flagging.AconfigStorageReadException: ERROR_PACKAGE_NOT_FOUND: package android.xr cannot be found on the device
+12-02 11:42:05.222 12651 12651 D UiAutomationConnection: Created on user UserHandle{0}
+12-02 11:42:05.222 12651 12651 I UiAutomation: Initialized for user 0 on display 0
+12-02 11:42:05.222 12651 12651 W UiAutomation: Created with deprecatead constructor, assumes DEFAULT_DISPLAY
+12-02 11:42:05.230  1774  3700 D AccessibilityManagerService: changeCurrentUserForTestAutomationIfNeededLocked(0): ignoring because device doesn't support visible background users
+12-02 11:42:05.230  1774  3700 I UiAutomationManager: Registering UiTestAutomationService (id=com.android.server.accessibility/UiAutomation, flags=0x0) when called by user 0
+12-02 11:42:05.230  1774  3700 V AccessibilityManagerService: onUserStateChangedLocked for userId: 0, forceUpdate: false
+12-02 11:42:05.230  1774  3700 V AccessibilityUserState: updateShortcutTargets: type:accessibility_shortcut_target_service, current:{}, new:{}
+12-02 11:42:05.230  1774  3700 V AccessibilityUserState: updateShortcutTargets: type:accessibility_button_targets, current:{}, new:{}
+12-02 11:42:05.230  1774  3700 V AccessibilityUserState: updateShortcutTargets: type:accessibility_gesture_targets, current:{}, new:{}
+12-02 11:42:05.230  1774  3700 V AccessibilityUserState: updateShortcutTargets: type:accessibility_qs_targets, current:{}, new:{}
+12-02 11:42:05.230  1774  3700 V AccessibilityUserState: updateShortcutTargets: type:accessibility_key_gesture_targets, current:{}, new:{}
+12-02 11:42:05.230  1774  3700 V AccessibilityUserState: updateShortcutTargets: type:accessibility_top_row_key_targets, current:{}, new:{}
+12-02 11:42:05.230  1774  3700 V AccessibilityUserState: updateShortcutTargets: type:accessibility_quick_access_targets, current:{}, new:{}
+12-02 11:42:05.231  1774  3700 W MagnificationConnectionManager: requestConnection duplicated request: connect=false, mConnectionState=DISCONNECTED
+12-02 11:42:05.237  1774  1832 V AccessibilityManagerService: onUserStateChangedLocked for userId: 0, forceUpdate: false
+12-02 11:42:05.237  1774  1832 V AccessibilityUserState: updateShortcutTargets: type:accessibility_shortcut_target_service, current:{}, new:{}
+12-02 11:42:05.237  1774  1832 V AccessibilityUserState: updateShortcutTargets: type:accessibility_button_targets, current:{}, new:{}
+12-02 11:42:05.237  1774  1832 V AccessibilityUserState: updateShortcutTargets: type:accessibility_gesture_targets, current:{}, new:{}
+12-02 11:42:05.237  1774  1832 V AccessibilityUserState: updateShortcutTargets: type:accessibility_qs_targets, current:{}, new:{}
+12-02 11:42:05.237  1774  1832 V AccessibilityUserState: updateShortcutTargets: type:accessibility_key_gesture_targets, current:{}, new:{}
+12-02 11:42:05.237  1774  1832 V AccessibilityUserState: updateShortcutTargets: type:accessibility_top_row_key_targets, current:{}, new:{}
+12-02 11:42:05.237  1774  1832 V AccessibilityUserState: updateShortcutTargets: type:accessibility_quick_access_targets, current:{}, new:{}
+12-02 11:42:05.237  1774  1832 W MagnificationConnectionManager: requestConnection duplicated request: connect=false, mConnectionState=DISCONNECTED
+12-02 11:42:05.243  1774  4460 D AccessibilityManagerService: .getAccessibilityShortcutTargets {shortcutType=32, userId=0}
+12-02 11:42:05.243  1774  1774 D BatterySaverPolicy: accessibility changed to true, updating policy.
+12-02 11:42:05.272  8390 12227 I DshMobile: 11:42:05.272 source-probe-failed kind=github source=gh-official code=PROBE_TIMEOUT
+12-02 11:42:05.273  8390 12227 I DshMobile: 11:42:05.272 source-probe trigger=network-change kind=github winner=custom-cc1526249fc44daba75094c7258e7c6b rtt_ms=1269 reachable=1/2
+12-02 11:42:05.543     0     0 I QCOM-STEPCHG: handle_jeita: handle_jeita: temp:336, fcc_ua:12000000
+12-02 11:42:06.168     0     0 I qcom_rpmh DRV: apps_rsc TCS Busy, retrying RPMH message send: addr=0x30080
+12-02 11:42:06.271 12651 12651 W AccessibilityNodeInfoDumper: Fetch time: 5ms
+12-02 11:42:06.273  1774  1832 V AccessibilityManagerService: onUserStateChangedLocked for userId: 0, forceUpdate: false
+12-02 11:42:06.274  1774  1832 V AccessibilityUserState: updateShortcutTargets: type:accessibility_shortcut_target_service, current:{}, new:{}
+12-02 11:42:06.275  1774  1832 V AccessibilityUserState: updateShortcutTargets: type:accessibility_button_targets, current:{}, new:{}
+12-02 11:42:06.275  1774  1832 V AccessibilityUserState: updateShortcutTargets: type:accessibility_gesture_targets, current:{}, new:{}
+12-02 11:42:06.275  1774  1832 V AccessibilityUserState: updateShortcutTargets: type:accessibility_qs_targets, current:{}, new:{}
+12-02 11:42:06.275  1774  1832 V AccessibilityUserState: updateShortcutTargets: type:accessibility_key_gesture_targets, current:{}, new:{}
+12-02 11:42:06.275  1774  1832 V AccessibilityUserState: updateShortcutTargets: type:accessibility_top_row_key_targets, current:{}, new:{}
+12-02 11:42:06.275  1774  1832 V AccessibilityUserState: updateShortcutTargets: type:accessibility_quick_access_targets, current:{}, new:{}
+12-02 11:42:06.275  1774  1832 W MagnificationConnectionManager: requestConnection duplicated request: connect=false, mConnectionState=DISCONNECTED
+12-02 11:42:06.275  1774  1832 D AccessibilityManagerService: restoreCurrentUserForTestAutomationIfNeededLocked(): ignoring because device doesn't support visible background users
+12-02 11:42:06.278 12651 12651 D AndroidRuntime: Shutting down VM
+12-02 11:42:06.278 12651 12659 W libbinder.IPCThreadState: call to talkWithDriver in joinThreadPool returned error: -9 (Bad file descriptor), FD: -1
+12-02 11:42:06.279  1774  1774 D BatterySaverPolicy: accessibility changed to false, updating policy.
+12-02 11:42:06.279 12651 12660 W libbinder.IPCThreadState: call to talkWithDriver in joinThreadPool returned error: -9 (Bad file descriptor), FD: -1
+12-02 11:42:06.291  1774  3065 D WifiClientModeImpl[771687805:wlan0]: updateLinkLayerStatsRssiSpeedFrequencyCapabilities rssi=-54 TxLinkspeed=192 freq=5180 RxLinkSpeed=192
+12-02 11:42:06.294  1774  3065 D WifiClientModeImpl[771687805:wlan0]: reported txKbps 1697 rxKbps 73775
+12-02 11:42:06.294  3466  4218 D QCNEJ/WlanStaInfoRelay: Received action: android.net.wifi.RSSI_CHANGED
+12-02 11:42:06.294  1774  3065 D WifiDataStall: tx tput in kbps: 135176
+12-02 11:42:06.294  1774  3065 D WifiDataStall: rx tput in kbps: 162863
+12-02 11:42:06.294  1774  3065 V WifiConfigManager: Updating scan detail cache freq=5180 BSSID=ee:50:de:c8:7e:b9 RSSI=-54 for "DESKTOP-EPLNBE0 8364"WPA_PSK
+12-02 11:42:06.294  1774  3065 D WifiDataStall:  ccaLevel = 15
+12-02 11:42:06.294  1774  3065 D WifiDataStall: L2 txTputKbps: 109118, rxTputKbps: 162863, L3 txTputKbps: 2, rxTputKbps: 3, TxTrafficHigh: true, RxTrafficHigh: false, Throughput Sufficient: true
+12-02 11:42:06.295  1774  3065 D WifiThroughputPredictor:  utilization (LLS) 15 isBluetoothConnected: false final utilization: 15
+12-02 11:42:06.295  1774  3065 D WifiThroughputPredictor:  BW: 2 RSSI: -54 Nss: 2 Mode: 5 symDur: 3600 snrDb 20 bitPerTone: 6660 rate: 865 throughput: 814
+12-02 11:42:06.295  1774  3065 D WifiThroughputPredictor:  utilization (LLS) 15 isBluetoothConnected: false final utilization: 15
+12-02 11:42:06.295  1774  3065 D WifiThroughputPredictor:  BW: 2 RSSI: -54 Nss: 2 Mode: 5 symDur: 3600 snrDb 20 bitPerTone: 6660 rate: 865 throughput: 814
+12-02 11:42:06.297  1774  3100 I AdbWifiNetworkMonitor: Wi-Fi network available
+12-02 11:42:06.298  1774  3100 I AdbWifiNetworkMonitor: Received the same Wi-Fi SSID. Ignoring.
+12-02 11:42:06.298  1774  3065 D WifiScoreCard: BSSID update SIGNAL_POLL ID: 488249496 SSID: "DESKTOP-EPLNBE0 8364", BSSID: ee:50:de:c8:7e:b9, MAC: 72:76:4c:ad:cf:9d, IP: /192.168.137.61, Security type: 2, Supplicant state: COMPLETED, Wi-Fi standard: 11ac, RSSI: -54, Link speed: 173Mbps, Tx Link speed: 173Mbps, Max Supported Tx Link speed: 866Mbps, Calculated Tx : 109Mbps, Rx Link speed: 173Mbps, Max Supported Rx Link speed: 866Mbps, Calculated Rx : 162Mbps, Frequency: 5180MHz, Net ID: 1, Metered hint: false, score: 100, isUsable: true, CarrierMerged: false, SubscriptionId: -1, IsPrimary: 1, Trusted: true, Restricted: false, Ephemeral: false, OEM paid: false, OEM private: false, OSU AP: false, FQDN: <none>, Provider friendly name: <none>, Requesting package name: <none>"DESKTOP-EPLNBE0 8364"wpa2-pskMLO Information: , Is TID-To-Link negotiation supported by the AP: false, AP MLD Address: <none>, AP MLO Link Id: <none>, AP MLO Affiliated links: <none>, Vendor Data: <none>
+12-02 11:42:06.299  1774  3065 D WifiScoreCard: txRate: 9 txSpeed: 173
+12-02 11:42:06.299  1774  3065 D WifiScoreCard: network update SIGNAL_POLL "DESKTOP-EPLNBE0 8364" ID: 921364829 RSSI -54 txSpeed 173
+12-02 11:42:06.299  1774  3065 D WifiClientModeImpl[771687805:wlan0]:  ClientModeImpl$L2ConnectedState screen=on 16 0 "DESKTOP-EPLNBE0 8364" ee:50:de:c8:7e:b9 rssi=-54 f=5180 sc=100 link=173 tx=6.8, 1.9, 0.0 rx=6.6 bcn=683840 [on:371 tx:3 rx:1 period:3026] from screen [on:4347783 period:73759973] score=100
+12-02 11:42:06.300  1774  4623 I WifiService: getWifiEnabledState uid=10145 state=3
+12-02 11:42:06.307  1774  6296 I WifiService: getConnectionInfo uid=10180
+12-02 11:42:06.307  1774  6296 V WifiService: Clearing REDACT_FOR_LOCAL_MAC_ADDRESS for com.google.android.gms(uid=10180)
+12-02 11:42:06.308  1774  6296 V WifiPermissionsUtil: checkCallersLocationPermission(com.google.android.gms): ok because uid 10180 has app-op android:fine_location
+12-02 11:42:06.308  1774  6296 V WifiService: Clearing REDACT_FOR_ACCESS_FINE_LOCATION for com.google.android.gms(uid=10180)
+12-02 11:42:06.534     0     0 I [bq25790] bq25790_fv_check: vcell:8659000, fv:8900000, fv_max:8905000
+12-02 11:42:06.536     0     0 I [bq25790] bq25790_update_status: vbus:4885000,vbat:8710000, ibus:456000,ichg:-36000
+12-02 11:42:06.564     0     0 I QCOM-STEPCHG: handle_jeita: handle_jeita: temp:336, fcc_ua:12000000
+12-02 11:42:06.873  3276 21954 D IpClient/wlan0: interfaceLinkStateChanged: ifindex 21 up
+12-02 11:42:07.018     0     0 I qcom_rpmh DRV: apps_rsc TCS Busy, retrying RPMH message send: addr=0x30080
+12-02 11:42:07.067     0     0 I qcom_rpmh DRV: apps_rsc TCS Busy, retrying RPMH message send: addr=0x30080
+12-02 11:42:07.173     0     0 I qcom_rpmh DRV: apps_rsc TCS Busy, retrying RPMH message send: addr=0x30080
+12-02 11:42:07.332  6963  6963 I adbd    : adbd service requested 'shell,v2,raw:dumpsys input_method'
+12-02 11:42:07.591     0     0 I QCOM-STEPCHG: handle_jeita: handle_jeita: temp:336, fcc_ua:12000000
+12-02 11:42:07.878  1233  1317 E android.hardware.sensors@1.0-service: ERROR: Fix ultrasound sensor so it does not return error from poll()
+12-02 11:42:08.606     0     0 I [bq27z561] bq_battery_soc_smooth_tracking: avg:-10 ma:135, changed:0 update:1 smooth:0 optimiz:100 soc:99 system:99 last:99 time:0
+12-02 11:42:08.607     0     0 I [bq27z561] fg_update_status: SOC:100,Volt:8540,Cur:135,Temp:336,RM:1716,FC:1736, RAW_SOC:9884,SOH:73,FAST:0,DR1:10,Cell1:4080,Cell2:4094,Delta:14
+12-02 11:42:08.607     0     0 I [bq27z561] fg_check_full_status: term:200, full_volt:8870, usb_present:1, batt_sw_fc:0
+12-02 11:42:08.612     0     0 I QCOM-STEPCHG: handle_jeita: handle_jeita: temp:336, fcc_ua:12000000
+12-02 11:42:08.659     0     0 I qcom_rpmh DRV: apps_rsc TCS Busy, retrying RPMH message send: addr=0x30080
+12-02 11:42:09.188  8390 12595 I DshMobile: 11:42:09.188 source-probe trigger=network-change kind=npm winner=npm-npmmirror rtt_ms=370 reachable=4/4
+12-02 11:42:09.155     0     0 I qcom_rpmh DRV: apps_rsc TCS Busy, retrying RPMH message send: addr=0x30080
+12-02 11:42:09.169     0     0 I qcom_rpmh DRV: apps_rsc TCS Busy, retrying RPMH message send: addr=0x30080
+12-02 11:42:09.311  1774  3065 D WifiClientModeImpl[771687805:wlan0]: updateLinkLayerStatsRssiSpeedFrequencyCapabilities rssi=-55 TxLinkspeed=192 freq=5180 RxLinkSpeed=192
+12-02 11:42:09.311  1774  3065 D WifiDataStall: tx tput in kbps: 109118
+12-02 11:42:09.312  1774  3065 D WifiDataStall: rx tput in kbps: 162863
+12-02 11:42:09.312  1774  3065 V WifiConfigManager: Updating scan detail cache freq=5180 BSSID=ee:50:de:c8:7e:b9 RSSI=-54 for "DESKTOP-EPLNBE0 8364"WPA_PSK
+12-02 11:42:09.312  1774  3065 D WifiDataStall:  ccaLevel = 15
+12-02 11:42:09.312  1774  3065 D WifiDataStall: L2 txTputKbps: 138433, rxTputKbps: 162863, L3 txTputKbps: 22, rxTputKbps: 97, TxTrafficHigh: true, RxTrafficHigh: true, Throughput Sufficient: true
+12-02 11:42:09.313  1774  3065 D WifiThroughputPredictor:  utilization (LLS) 15 isBluetoothConnected: false final utilization: 15
+12-02 11:42:09.313  1774  3065 D WifiThroughputPredictor:  BW: 2 RSSI: -55 Nss: 2 Mode: 5 symDur: 3600 snrDb 19 bitPerTone: 6327 rate: 822 throughput: 773
+12-02 11:42:09.313  1774  3065 D WifiThroughputPredictor:  utilization (LLS) 15 isBluetoothConnected: false final utilization: 15
+12-02 11:42:09.313  1774  3065 D WifiThroughputPredictor:  BW: 2 RSSI: -55 Nss: 2 Mode: 5 symDur: 3600 snrDb 19 bitPerTone: 6327 rate: 822 throughput: 773
+12-02 11:42:09.318  1774  3065 D WifiScoreCard: BSSID update SIGNAL_POLL ID: 488249496 SSID: "DESKTOP-EPLNBE0 8364", BSSID: ee:50:de:c8:7e:b9, MAC: 72:76:4c:ad:cf:9d, IP: /192.168.137.61, Security type: 2, Supplicant state: COMPLETED, Wi-Fi standard: 11ac, RSSI: -55, Link speed: 173Mbps, Tx Link speed: 173Mbps, Max Supported Tx Link speed: 866Mbps, Calculated Tx : 138Mbps, Rx Link speed: 173Mbps, Max Supported Rx Link speed: 866Mbps, Calculated Rx : 162Mbps, Frequency: 5180MHz, Net ID: 1, Metered hint: false, score: 100, isUsable: true, CarrierMerged: false, SubscriptionId: -1, IsPrimary: 1, Trusted: true, Restricted: false, Ephemeral: false, OEM paid: false, OEM private: false, OSU AP: false, FQDN: <none>, Provider friendly name: <none>, Requesting package name: <none>"DESKTOP-EPLNBE0 8364"wpa2-pskMLO Information: , Is TID-To-Link negotiation supported by the AP: false, AP MLD Address: <none>, AP MLO Link Id: <none>, AP MLO Affiliated links: <none>, Vendor Data: <none>
+12-02 11:42:09.318  1774  3065 D WifiScoreCard: txRate: 21 txSpeed: 173
+12-02 11:42:09.318  1774  3065 D WifiScoreCard: network update SIGNAL_POLL "DESKTOP-EPLNBE0 8364" ID: 921364829 RSSI -55 txSpeed 173
+12-02 11:42:09.319  1774  3065 D WifiClientModeImpl[771687805:wlan0]:  ClientModeImpl$L2ConnectedState screen=on 16 0 "DESKTOP-EPLNBE0 8364" ee:50:de:c8:7e:b9 rssi=-55 f=5180 sc=100 link=173 tx=17.3, 3.4, 0.0 rx=18.5 bcn=683869 [on:933 tx:10 rx:10 period:3018] from screen [on:4348716 period:73762992] score=100
+12-02 11:42:09.639     0     0 I QCOM-STEPCHG: handle_jeita: handle_jeita: temp:336, fcc_ua:12000000
+12-02 11:42:09.658     0     0 I qcom_rpmh DRV: apps_rsc TCS Busy, retrying RPMH message send: addr=0x30080
+12-02 11:42:10.661     0     0 I QCOM-STEPCHG: handle_jeita: handle_jeita: temp:336, fcc_ua:12000000
+12-02 11:42:10.832  8390 12595 I DshMobile: 11:42:10.832 source-probe-failed kind=github source=gh-official code=PROBE_TIMEOUT
+12-02 11:42:10.832  8390 12595 I DshMobile: 11:42:10.832 source-probe trigger=network-change kind=github winner=custom-cc1526249fc44daba75094c7258e7c6b rtt_ms=1067 reachable=1/2
+12-02 11:42:10.868  8390 12209 I .dshmobile.perf: Explicit concurrent mark compact GC freed 7696KB AllocSpace bytes, 33(660KB) LOS objects, 75% free, 10002KB/39MB, paused 202us,2.399ms total 36.588ms
+12-02 11:42:11.051  6963  6963 I adbd    : adbd service requested 'shell,v2,raw:input tap 833 1599'
+12-02 11:42:11.033     0     0 I qcom_rpmh DRV: apps_rsc TCS Busy, retrying RPMH message send: addr=0x30080
+12-02 11:42:11.684     0     0 I QCOM-STEPCHG: handle_jeita: handle_jeita: temp:336, fcc_ua:12000000
+12-02 11:42:12.160  1774  1947 I WifiService: isFeatureSupported uid=1000 returns [WIFI_FEATURE_INFRA, WIFI_FEATURE_PASSPOINT, WIFI_FEATURE_P2P, WIFI_FEATURE_MOBILE_HOTSPOT, WIFI_FEATURE_AWARE, WIFI_FEATURE_D2D_RTT, WIFI_FEATURE_D2AP_RTT, WIFI_FEATURE_PNO, WIFI_FEATURE_TDLS, WIFI_FEATURE_TDLS_OFFCHANNEL, WIFI_FEATURE_AP_STA, WIFI_FEATURE_LINK_LAYER_STATS, WIFI_FEATURE_RSSI_MONITOR, WIFI_FEATURE_CONFIG_NDO, WIFI_FEATURE_CONTROL_ROAMING, WIFI_FEATURE_TX_POWER_LIMIT, WIFI_FEATURE_WPA3_SAE, WIFI_FEATURE_WPA3_SUITE_B, WIFI_FEATURE_OWE, WIFI_FEATURE_LOW_LATENCY, WIFI_FEATURE_DPP, WIFI_FEATURE_CONNECTED_RAND_MAC, WIFI_FEATURE_AP_RAND_MAC, WIFI_FEATURE_MBO, WIFI_FEATURE_OCE, WIFI_FEATURE_FILS_SHA256, WIFI_FEATURE_FILS_SHA384, WIFI_FEATURE_SAE_PK, WIFI_FEATURE_DPP_ENROLLEE_RESPONDER, WIFI_FEATURE_PASSPOINT_TERMS_AND_CONDITIONS, WIFI_FEATURE_SAE_H2E, WIFI_FEATURE_WFD_R2, WIFI_FEATURE_DECORATED_IDENTITY, WIFI_FEATURE_TRUST_ON_FIRST_USE, WIFI_FEATURE_SET_TLS_MINIMUM_VERSION, WIFI_FEATURE_TLS_V1_3, WIFI_FEATURE_WEP, WIFI_FEATURE_WPA_PERSONAL]
+12-02 11:42:12.160  1774  1947 I WifiService: getWifiActivityEnergyInfoAsync uid=1000
+12-02 11:42:12.204     0     0 I qcom_rpmh DRV: apps_rsc TCS Busy, retrying RPMH message send: addr=0x30080
+12-02 11:42:12.333  1774  3065 D WifiClientModeImpl[771687805:wlan0]: updateLinkLayerStatsRssiSpeedFrequencyCapabilities rssi=-56 TxLinkspeed=192 freq=5180 RxLinkSpeed=192
+12-02 11:42:12.337  1774  3065 D WifiClientModeImpl[771687805:wlan0]: reported txKbps 1697 rxKbps 59275
+12-02 11:42:12.338  1774  3065 D WifiDataStall: tx tput in kbps: 138433
+12-02 11:42:12.338  1774  3065 D WifiDataStall: rx tput in kbps: 162863
+12-02 11:42:12.338  1774  3065 V WifiConfigManager: Updating scan detail cache freq=5180 BSSID=ee:50:de:c8:7e:b9 RSSI=-55 for "DESKTOP-EPLNBE0 8364"WPA_PSK
+12-02 11:42:12.338  1774  3065 D WifiDataStall:  ccaLevel = 15
+12-02 11:42:12.338  3466  4218 D QCNEJ/WlanStaInfoRelay: Received action: android.net.wifi.RSSI_CHANGED
+12-02 11:42:12.338  1774  3065 D WifiDataStall: L2 txTputKbps: 154720, rxTputKbps: 162863, L3 txTputKbps: 0, rxTputKbps: 0, TxTrafficHigh: false, RxTrafficHigh: false, Throughput Sufficient: true
+12-02 11:42:12.339  1774  3065 D WifiThroughputPredictor:  utilization (LLS) 15 isBluetoothConnected: false final utilization: 15
+12-02 11:42:12.339  1774  3065 D WifiThroughputPredictor:  BW: 2 RSSI: -56 Nss: 2 Mode: 5 symDur: 3600 snrDb 18 bitPerTone: 5994 rate: 779 throughput: 733
+12-02 11:42:12.339  1774  3065 D WifiThroughputPredictor:  utilization (LLS) 15 isBluetoothConnected: false final utilization: 15
+12-02 11:42:12.339  1774  3065 D WifiThroughputPredictor:  BW: 2 RSSI: -56 Nss: 2 Mode: 5 symDur: 3600 snrDb 18 bitPerTone: 5994 rate: 779 throughput: 733
+12-02 11:42:12.343  1774  3100 I AdbWifiNetworkMonitor: Wi-Fi network available
+12-02 11:42:12.343  1774  3100 I AdbWifiNetworkMonitor: Received the same Wi-Fi SSID. Ignoring.
+12-02 11:42:12.345  1774  3065 D WifiScoreCard: BSSID update SIGNAL_POLL ID: 488249496 SSID: "DESKTOP-EPLNBE0 8364", BSSID: ee:50:de:c8:7e:b9, MAC: 72:76:4c:ad:cf:9d, IP: /192.168.137.61, Security type: 2, Supplicant state: COMPLETED, Wi-Fi standard: 11ac, RSSI: -56, Link speed: 173Mbps, Tx Link speed: 173Mbps, Max Supported Tx Link speed: 866Mbps, Calculated Tx : 154Mbps, Rx Link speed: 173Mbps, Max Supported Rx Link speed: 866Mbps, Calculated Rx : 162Mbps, Frequency: 5180MHz, Net ID: 1, Metered hint: false, score: 100, isUsable: true, CarrierMerged: false, SubscriptionId: -1, IsPrimary: 1, Trusted: true, Restricted: false, Ephemeral: false, OEM paid: false, OEM private: false, OSU AP: false, FQDN: <none>, Provider friendly name: <none>, Requesting package name: <none>"DESKTOP-EPLNBE0 8364"wpa2-pskMLO Information: , Is TID-To-Link negotiation supported by the AP: false, AP MLD Address: <none>, AP MLO Link Id: <none>, AP MLO Affiliated links: <none>, Vendor Data: <none>
+12-02 11:42:12.345  1774  3065 D WifiScoreCard: txRate: 8 txSpeed: 173
+12-02 11:42:12.345  1774  3065 D WifiScoreCard: network update SIGNAL_POLL "DESKTOP-EPLNBE0 8364" ID: 921364829 RSSI -56 txSpeed 173
+12-02 11:42:12.346  1774  3065 D WifiClientModeImpl[771687805:wlan0]:  ClientModeImpl$L2ConnectedState screen=on 16 0 "DESKTOP-EPLNBE0 8364" ee:50:de:c8:7e:b9 rssi=-56 f=5180 sc=100 link=173 tx=6.5, 1.2, 0.0 rx=6.9 bcn=683898 [on:89 tx:2 rx:0 period:3027] from screen [on:4348805 period:73766020] score=100
+12-02 11:42:12.347  1774  4623 I WifiService: getWifiEnabledState uid=10145 state=3
+12-02 11:42:12.353  1774  4623 I WifiService: getConnectionInfo uid=10180
+12-02 11:42:12.353  1774  4623 V WifiService: Clearing REDACT_FOR_LOCAL_MAC_ADDRESS for com.google.android.gms(uid=10180)
+12-02 11:42:12.353  1774  4623 V WifiPermissionsUtil: checkCallersLocationPermission(com.google.android.gms): ok because uid 10180 has app-op android:fine_location
+12-02 11:42:12.353  1774  4623 V WifiService: Clearing REDACT_FOR_ACCESS_FINE_LOCATION for com.google.android.gms(uid=10180)
+12-02 11:42:12.678     0     0 I [bq25790] bq25790_fv_check: vcell:8644000, fv:8900000, fv_max:8905000
+12-02 11:42:12.679     0     0 I [bq25790] bq25790_update_status: vbus:4873000,vbat:8709000, ibus:457000,ichg:-37000
+12-02 11:42:12.704     0     0 I qcom_rpmh DRV: apps_rsc TCS Busy, retrying RPMH message send: addr=0x30080
+12-02 11:42:12.708     0     0 I QCOM-STEPCHG: handle_jeita: handle_jeita: temp:336, fcc_ua:12000000
+12-02 11:42:13.044     0     0 I qcom_rpmh DRV: apps_rsc TCS Busy, retrying RPMH message send: addr=0x30080
+12-02 11:42:13.044     0     0 I qcom_rpmh DRV: apps_rsc TCS Busy, retrying RPMH message send: addr=0x30080
+12-02 11:42:13.045     0     0 I qcom_rpmh DRV: apps_rsc TCS Busy, retrying RPMH message send: addr=0x30080
+12-02 11:42:13.045     0     0 I qcom_rpmh DRV: apps_rsc TCS Busy, retrying RPMH message send: addr=0x30080
+12-02 11:42:13.045     0     0 I qcom_rpmh DRV: apps_rsc TCS Busy, retrying RPMH message send: addr=0x30080
+12-02 11:42:13.045     0     0 I qcom_rpmh DRV: apps_rsc TCS Busy, retrying RPMH message send: addr=0x30080
+12-02 11:42:13.045     0     0 I qcom_rpmh DRV: apps_rsc TCS Busy, retrying RPMH message send: addr=0x30080
+12-02 11:42:13.045     0     0 I qcom_rpmh DRV: apps_rsc TCS Busy, retrying RPMH message send: addr=0x30080
+12-02 11:42:13.412  6963  6963 I adbd    : adbd service requested 'exec:screencap '-p''
+12-02 11:42:13.444     0     0 I smb     : 01:1000 47 08 00 64 00 40 00 00 44 00 ff ff c0 00 03 03 00 00 00 00 00 38 2c 3f 60 7f 00 01 01 03 00 00 00 00 00 00 00 01 1e 04 02 03 07 a0 fd 30 00 a3 0a 0b 0a 00 00 77
+12-02 11:42:13.444     0     0 I smb     : 01:1200 00 ff ff fe 00 3d 3d 00 00 00 00 00 00 00 00 01 06 00 01 00
+12-02 11:42:13.445     0     0 I smb     : 01:1300 01 11 01 01 00 00 00 00 00 00 10 ff 3f 00 df df 00 00 00 01 00 00 00 40 00 00 a3 00 00 00 00 07 00 5c 38 11 a0 03 00 00 7f 00 00 00 00 00 00 0a 40 00 00 00 00
+12-02 11:42:13.446     0     0 I smb     : 01:1500 08 00 00 23 19 29 00 06 ef 00 00 ff ff 4a 00 6d 6d 00 00 00 00 00 00 00 10 00 01 00 00 00 07 00 01 00 03 00 06 00 01 00 01 00 01 01 01 00 07 00 00 00 00 00 40 00 00 00 03 00 00 00 12 00 00 00 00 00 00 00 00 00 00 10
+12-02 11:42:13.446     0     0 I smb     : 01:1600 03 00 00 00 0f 02 01 05 00 00 00 5b 5b 00 00 00 00 00 42 00 f3 00 00 00 00 00 00 00 00 00 00 00 00 0c 01 00 80 00 00 00 00 00 00 20 b8 4c cc 18 02 00 03 32 05
+12-02 11:42:13.446     0     0 E pm8150b_charger: smblib_reg_work: ICL vote value is 500000 voted by SW_ICL_MAX_VOTER
+12-02 11:42:13.446     0     0 E pm8150b_charger: smblib_reg_work: FCC vote value is 4000000 voted by SOC_FCC_VOTER
+12-02 11:42:13.446     0     0 E pm8150b_charger: smblib_reg_work: FV vote value is 8900000 voted by NON_FFC_VFLOAT_VOTER
+12-02 11:42:13.446     0     0 E pm8150b_charger: smblib_reg_work: CP_DISABLE vote value is 1 voted by USER_VOTER
+12-02 11:42:13.447     0     0 E pm8150b_charger: smblib_reg_work: FFC_MODE_DIS vote value is 1 voted by CHG_STATE_VOTER
+12-02 11:42:13.447     0     0 E pm8150b_charger: smblib_reg_work: CHG_DIS vote value is 0 voted by FORCE_RECHARGE_VOTER
+12-02 11:42:13.447     0     0 E pm8150b_charger: smblib_reg_work: PASSTHROUGH_DIS vote value is 1 voted by SRC_VOTER
+12-02 11:42:13.447     0     0 E pm8150b_charger: smblib_reg_work: SMB_EN_OVERRIDE vote value is 1 voted by PL_SMB_EN_VOTER
+12-02 11:42:13.448     0     0 E pm8150b_charger: smblib_reg_work: ICL settle value[500000], usbin adc current[459000], vbusin adc vol[4879000]
+12-02 11:42:13.448     0     0 E pm8150b_charger: smblib_reg_work: AICL_STS[500000]
+12-02 11:42:13.448     0     0 E pm8150b_charger: smblib_reg_work: Type-C orientation[1], Type-C mode[6], Real Charger Type[4]
+12-02 11:42:13.545 12709 12709 W libbinder.BackendUnifiedServiceManager: Thread Pool max thread count is 0. Cannot cache binder as linkToDeath cannot be implemented. serviceName: SurfaceFlingerAIDL
+12-02 11:42:13.547 12709 12709 W libbinder.BpBinder: Linking to death on android.gui.ISurfaceComposer but there are no threads (yet?) listening to incoming transactions. See ProcessState::startThreadPool and ProcessState::setThreadPoolMaxThreadCount. Generally you should setup the binder threadpool before other initialization steps.
+12-02 11:42:13.548 12709 12709 W libbinder.ProcessState: Extra binder thread started, but 0 threads requested. Do not use *startThreadPool when zero threads are requested.
+12-02 11:42:13.482     0     0 I servicemanager: Caller(pid=12709,uid=0,sid=u:r:su:s0) Could not find android.hardware.graphics.allocator.IAllocator/default in the VINTF manifest. No alternative instances declared in VINTF.
+12-02 11:42:13.603 12709 12710 I Gralloc4: Adding additional valid usage bits: 0x546c08202000
+12-02 11:42:13.524     0     0 I servicemanager: Caller(pid=12709,uid=0,sid=u:r:su:s0) Could not find android.hardware.graphics.allocator.IAllocator/default in the VINTF manifest. No alternative instances declared in VINTF.
+12-02 11:42:13.710     0     0 I [bq27z561] bq_battery_soc_smooth_tracking: avg:-35 ma:-35, changed:0 update:1 smooth:0 optimiz:100 soc:99 system:99 last:99 time:0
+12-02 11:42:13.711     0     0 I [bq27z561] fg_update_status: SOC:100,Volt:8665,Cur:-35,Temp:336,RM:1716,FC:1736, RAW_SOC:9884,SOH:73,FAST:0,DR1:10,Cell1:4080,Cell2:4094,Delta:14
+12-02 11:42:13.711     0     0 I [bq27z561] fg_check_full_status: term:200, full_volt:8870, usb_present:1, batt_sw_fc:0
+12-02 11:42:13.732     0     0 I QCOM-STEPCHG: handle_jeita: handle_jeita: temp:336, fcc_ua:12000000
+12-02 11:42:13.867  6963  6963 I adbd    : adbd service requested 'shell,v2,raw:timeout 10 uiautomator dump /sdcard/e3b.xml >/dev/null 2>&1; echo done'
+12-02 11:42:13.970  8390 12674 D DOTNET  : GetJNIEnv: Registering JNI thread detach. env ptr 0xb4000079a5835310. Key: -2147483618
+12-02 11:42:14.003 12738 12738 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+12-02 11:42:14.006 12738 12738 I app_process: MMAP_TRYLOCK is not supported in uffd addr:0x7cde81d000 page-size:4096
+12-02 11:42:14.007 12738 12738 I AndroidRuntime: Using default boot image
+12-02 11:42:14.007 12738 12738 I AndroidRuntime: Leaving lock profiling enabled
+12-02 11:42:14.009 12738 12738 I app_process: Using generational CollectorTypeCMC GC.
+12-02 11:42:14.069 12738 12738 D nativeloader: InitDefaultPublicLibraries for_preload=1: libandroid.so:libaaudio.so:libamidi.so:libbinder_ndk.so:libc.so:libcamera2ndk.so:libdl.so:libEGL.so:libGLESv1_CM.so:libGLESv2.so:libGLESv3.so:libicu.so:libicui18n.so:libicuuc.so:libjnigraphics.so:liblog.so:libmediandk.so:libm.so:libnativehelper.so:libnativewindow.so:libOpenMAXAL.so:libOpenSLES.so:libRS.so:libstdc++.so:libsync.so:libvulkan.so:libwebviewchromium_plat_support.so:libz.so
+12-02 11:42:14.082 12738 12738 D nativeloader: Load libicu_jni.so using APEX ns com_android_art for caller /apex/com.android.art/javalib/core-oj.jar: ok
+12-02 11:42:14.082 12738 12738 D app_process: u_setTimeZoneFilesDirectory("/apex/com.android.tzdata/etc/tz/versioned/10/icu") succeeded. 
+12-02 11:42:14.082 12738 12738 D app_process: I18n APEX ICU file found: /apex/com.android.i18n/etc/icu/icudt78l.dat
+12-02 11:42:14.083 12738 12738 D nativeloader: Load libjavacore.so using APEX ns com_android_art for caller /apex/com.android.art/javalib/core-oj.jar: ok
+12-02 11:42:14.084 12738 12738 D nativeloader: Load libopenjdk.so using APEX ns com_android_art for caller /apex/com.android.art/javalib/core-oj.jar: ok
+12-02 11:42:14.085 12738 12738 I app_process: Priority-to-niceness mapping: 19, 16, 13, 10, 0, -2, -4, -5, -6, -8
+12-02 11:42:14.088 12738 12738 W app_process: ClassLoaderContext shared library size mismatch. Expected=2, found=0 (PCL[]{PCL[/system/framework/android.test.base.jar*3420211821]#PCL[/system/framework/android.test.mock.jar*327857587]} | PCL[])
+12-02 11:42:14.089 12738 12738 W app_process: ClassLoaderContext classpath size mismatch. expected=0, found=1 (PCL[]{PCL[/system/framework/android.test.runner.jar*3776458899]{PCL[/system/framework/android.test.base.jar*3420211821]#PCL[/system/framework/android.test.mock.jar*327857587]}#PCL[/system/framework/android.test.base.jar*3420211821]} | PCL[/system/framework/android.test.runner.jar*3776458899])
+12-02 11:42:14.113 12738 12738 D nativeloader: Load libframework-connectivity-tiramisu-jni.so using APEX ns com_android_tethering for caller /apex/com.android.tethering/javalib/framework-connectivity-t.jar: ok
+12-02 11:42:14.114 12738 12738 D AndroidRuntime: Calling main entry com.android.commands.uiautomator.Launcher
+12-02 11:42:14.119 12738 12738 I AconfigPackage: com.android.bluetooth.beta.flags is mapped to com.android.bt
+12-02 11:42:14.119 12738 12738 I AconfigPackage: com.android.bluetooth.flags is mapped to com.android.bt
+12-02 11:42:14.120 12738 12738 I AconfigPackage: com.android.healthfitness.flags is mapped to com.android.healthfitness
+12-02 11:42:14.120 12738 12738 I AconfigPackage: com.android.uwb.flags is mapped to com.android.uwb
+12-02 11:42:14.120 12738 12738 I AconfigPackage: com.android.ranging.flags is mapped to com.android.uwb
+12-02 11:42:14.120 12738 12738 I AconfigPackage: android.graphics.pdf.flags is mapped to com.android.mediaprovider
+12-02 11:42:14.120 12738 12738 I AconfigPackage: com.android.providers.media.flags is mapped to com.android.mediaprovider
+12-02 11:42:14.120 12738 12738 I AconfigPackage: android.graphics.pdf.flags.readonly is mapped to com.android.mediaprovider
+12-02 11:42:14.120 12738 12738 I AconfigPackage: com.android.os.statsd.flags is mapped to com.android.os.statsd
+12-02 11:42:14.120 12738 12738 I AconfigPackage: android.os.profiling is mapped to com.android.profiling
+12-02 11:42:14.120 12738 12738 I AconfigPackage: android.os.profiling.anomaly.flags is mapped to com.android.profiling
+12-02 11:42:14.120 12738 12738 I AconfigPackage: com.android.org.conscrypt.flags is mapped to com.android.conscrypt
+12-02 11:42:14.120 12738 12738 I AconfigPackage: com.android.org.conscrypt.net.flags is mapped to com.android.conscrypt
+12-02 11:42:14.120 12738 12738 I AconfigPackage: com.android.crashrecovery.flags is mapped to com.android.crashrecovery
+12-02 11:42:14.120 12738 12738 I AconfigPackage: com.android.tethering.mainline.beta is mapped to com.android.tethering
+12-02 11:42:14.120 12738 12738 I AconfigPackage: android.net.http is mapped to com.android.tethering
+12-02 11:42:14.120 12738 12738 I AconfigPackage: com.android.tethering.readonly.flags is mapped to com.android.tethering
+12-02 11:42:14.121 12738 12738 I AconfigPackage: android.net.vcn is mapped to com.android.tethering
+12-02 11:42:14.121 12738 12738 I AconfigPackage: com.android.net.flags is mapped to com.android.tethering
+12-02 11:42:14.121 12738 12738 I AconfigPackage: com.android.tethering.flags is mapped to com.android.tethering
+12-02 11:42:14.121 12738 12738 I AconfigPackage: com.android.tethering.beta.test is mapped to com.android.tethering
+12-02 11:42:14.121 12738 12738 I AconfigPackage: com.android.nearby.flags is mapped to com.android.tethering
+12-02 11:42:14.121 12738 12738 I AconfigPackage: com.android.net.thread.flags is mapped to com.android.tethering
+12-02 11:42:14.121 12738 12738 I AconfigPackage: com.android.net.ct.flags is mapped to com.android.tethering
+12-02 11:42:14.121 12738 12738 I AconfigPackage: android.provider.flags is mapped to com.android.configinfrastructure
+12-02 11:42:14.121 12738 12738 I AconfigPackage: com.android.server.deviceconfig is mapped to com.android.configinfrastructure
+12-02 11:42:14.121 12738 12738 I AconfigPackage: com.android.system.virtualmachine.flags is mapped to com.android.virt
+12-02 11:42:14.121 12738 12738 I AconfigPackage: com.android.adservices.ondevicepersonalization.flags is mapped to com.android.ondevicepersonalization
+12-02 11:42:14.121 12738 12738 I AconfigPackage: com.android.webapp.flags is mapped to com.android.webapp
+12-02 11:42:14.121 12738 12738 I AconfigPackage: com.android.permission.flags is mapped to com.android.permission
+12-02 11:42:14.121 12738 12738 I AconfigPackage: com.android.permissioncontroller.flags is mapped to com.android.permission
+12-02 11:42:14.121 12738 12738 I AconfigPackage: com.android.npumanager is mapped to com.android.npumanager
+12-02 11:42:14.121 12738 12738 I AconfigPackage: android.telecom.flags is mapped to com.android.telephonycore
+12-02 11:42:14.121 12738 12738 I AconfigPackage: com.android.internal.telecom.flags is mapped to com.android.telephonycore
+12-02 11:42:14.121 12738 12738 I AconfigPackage: com.android.telephony.flags is mapped to com.android.telephonycore
+12-02 11:42:14.122 12738 12738 I AconfigPackage: com.android.adservices.flags is mapped to com.android.adservices
+12-02 11:42:14.122 12738 12738 I AconfigPackage: com.android.sdksandbox.flags is mapped to com.android.adservices
+12-02 11:42:14.122 12738 12738 I AconfigPackage: android.app.sdksandbox.flags is mapped to com.android.adservices
+12-02 11:42:14.122 12738 12738 I AconfigPackage: android.media.swcodec.flags is mapped to com.android.media.swcodec
+12-02 11:42:14.122 12738 12738 I AconfigPackage: com.android.rkpd.flags is mapped to com.android.rkpd
+12-02 11:42:14.122 12738 12738 I AconfigPackage: com.android.cellbroadcastreceiver.flags is mapped to com.android.cellbroadcast
+12-02 11:42:14.122 12738 12738 I AconfigPackage: com.android.icu is mapped to com.android.i18n
+12-02 11:42:14.122 12738 12738 I AconfigPackage: com.android.media.extractor.flags is mapped to com.android.media
+12-02 11:42:14.122 12738 12738 I AconfigPackage: com.android.media.metrics.flags is mapped to com.android.media
+12-02 11:42:14.122 12738 12738 I AconfigPackage: com.android.media.mainline.flags is mapped to com.android.media
+12-02 11:42:14.122 12738 12738 I AconfigPackage: com.android.ipsec.flags is mapped to com.android.ipsec
+12-02 11:42:14.122 12738 12738 I AconfigPackage: com.android.adbd.flags is mapped to com.android.adbd
+12-02 11:42:14.122 12738 12738 I AconfigPackage: com.android.nfc.module.flags is mapped to com.android.nfcservices
+12-02 11:42:14.123 12738 12738 I AconfigPackage: com.android.nfc.module.nonexported.flags is mapped to com.android.nfcservices
+12-02 11:42:14.123 12738 12738 I AconfigPackage: com.android.art.flags is mapped to com.android.art
+12-02 11:42:14.123 12738 12738 I AconfigPackage: com.android.art.rw.flags is mapped to com.android.art
+12-02 11:42:14.123 12738 12738 I AconfigPackage: com.android.libcore is mapped to com.android.art
+12-02 11:42:14.123 12738 12738 I AconfigPackage: com.android.wifi.flags is mapped to com.android.wifi
+12-02 11:42:14.123 12738 12738 I AconfigPackage: com.android.appsearch.flags is mapped to com.android.appsearch
+12-02 11:42:14.123 12738 12738 I AconfigPackage: com.android.devicelock.flags is mapped to com.android.devicelock
+12-02 11:42:14.123 12738 12738 I AconfigPackage: com.android.uprobestats.flags is mapped to com.android.uprobestats
+12-02 11:42:14.123 12738 12738 I AconfigPackage: android.uprobestats.mainline.flags is mapped to com.android.uprobestats
+12-02 11:42:14.123 12738 12738 E FeatureFlagsImplExport: android.os.flagging.AconfigStorageReadException: ERROR_PACKAGE_NOT_FOUND: package android.xr cannot be found on the device
+12-02 11:42:14.125 12738 12738 D UiAutomationConnection: Created on user UserHandle{0}
+12-02 11:42:14.125 12738 12738 I UiAutomation: Initialized for user 0 on display 0
+12-02 11:42:14.125 12738 12738 W UiAutomation: Created with deprecatead constructor, assumes DEFAULT_DISPLAY
+12-02 11:42:14.127  1774  4623 D AccessibilityManagerService: changeCurrentUserForTestAutomationIfNeededLocked(0): ignoring because device doesn't support visible background users
+12-02 11:42:14.127  1774  4623 I UiAutomationManager: Registering UiTestAutomationService (id=com.android.server.accessibility/UiAutomation, flags=0x0) when called by user 0
+12-02 11:42:14.127  1774  4623 V AccessibilityManagerService: onUserStateChangedLocked for userId: 0, forceUpdate: false
+12-02 11:42:14.127  1774  4623 V AccessibilityUserState: updateShortcutTargets: type:accessibility_shortcut_target_service, current:{}, new:{}
+12-02 11:42:14.128  1774  4623 V AccessibilityUserState: updateShortcutTargets: type:accessibility_button_targets, current:{}, new:{}
+12-02 11:42:14.128  1774  4623 V AccessibilityUserState: updateShortcutTargets: type:accessibility_gesture_targets, current:{}, new:{}
+12-02 11:42:14.128  1774  4623 V AccessibilityUserState: updateShortcutTargets: type:accessibility_qs_targets, current:{}, new:{}
+12-02 11:42:14.128  1774  4623 V AccessibilityUserState: updateShortcutTargets: type:accessibility_key_gesture_targets, current:{}, new:{}
+12-02 11:42:14.128  1774  4623 V AccessibilityUserState: updateShortcutTargets: type:accessibility_top_row_key_targets, current:{}, new:{}
+12-02 11:42:14.128  1774  4623 V AccessibilityUserState: updateShortcutTargets: type:accessibility_quick_access_targets, current:{}, new:{}
+12-02 11:42:14.128  1774  4623 W MagnificationConnectionManager: requestConnection duplicated request: connect=false, mConnectionState=DISCONNECTED
+12-02 11:42:14.132  1774  4600 V AccessibilityManagerService: onUserStateChangedLocked for userId: 0, forceUpdate: false
+12-02 11:42:14.132  1774  1774 D BatterySaverPolicy: accessibility changed to true, updating policy.
+12-02 11:42:14.133  1774  4600 V AccessibilityUserState: updateShortcutTargets: type:accessibility_shortcut_target_service, current:{}, new:{}
+12-02 11:42:14.133  1774  4600 V AccessibilityUserState: updateShortcutTargets: type:accessibility_button_targets, current:{}, new:{}
+12-02 11:42:14.133  1774  4600 V AccessibilityUserState: updateShortcutTargets: type:accessibility_gesture_targets, current:{}, new:{}
+12-02 11:42:14.133  1774  4600 V AccessibilityUserState: updateShortcutTargets: type:accessibility_qs_targets, current:{}, new:{}
+12-02 11:42:14.133  1774  4600 V AccessibilityUserState: updateShortcutTargets: type:accessibility_key_gesture_targets, current:{}, new:{}
+12-02 11:42:14.133  1774  4600 V AccessibilityUserState: updateShortcutTargets: type:accessibility_top_row_key_targets, current:{}, new:{}
+12-02 11:42:14.133  1774  4600 V AccessibilityUserState: updateShortcutTargets: type:accessibility_quick_access_targets, current:{}, new:{}
+12-02 11:42:14.133  1774  4600 W MagnificationConnectionManager: requestConnection duplicated request: connect=false, mConnectionState=DISCONNECTED
+12-02 11:42:14.143  1774  4623 D AccessibilityManagerService: .getAccessibilityShortcutTargets {shortcutType=32, userId=0}
+12-02 11:42:14.757     0     0 I QCOM-STEPCHG: handle_jeita: handle_jeita: temp:336, fcc_ua:12000000
+12-02 11:42:15.156 12738 12738 W AccessibilityNodeInfoDumper: Fetch time: 11ms
+12-02 11:42:15.158  1774  4460 V AccessibilityManagerService: onUserStateChangedLocked for userId: 0, forceUpdate: false
+12-02 11:42:15.159  1774  4460 V AccessibilityUserState: updateShortcutTargets: type:accessibility_shortcut_target_service, current:{}, new:{}
+12-02 11:42:15.159  1774  4460 V AccessibilityUserState: updateShortcutTargets: type:accessibility_button_targets, current:{}, new:{}
+12-02 11:42:15.159  1774  4460 V AccessibilityUserState: updateShortcutTargets: type:accessibility_gesture_targets, current:{}, new:{}
+12-02 11:42:15.159  1774  4460 V AccessibilityUserState: updateShortcutTargets: type:accessibility_qs_targets, current:{}, new:{}
+12-02 11:42:15.159  1774  4460 V AccessibilityUserState: updateShortcutTargets: type:accessibility_key_gesture_targets, current:{}, new:{}
+12-02 11:42:15.159  1774  4460 V AccessibilityUserState: updateShortcutTargets: type:accessibility_top_row_key_targets, current:{}, new:{}
+12-02 11:42:15.159  1774  4460 V AccessibilityUserState: updateShortcutTargets: type:accessibility_quick_access_targets, current:{}, new:{}
+12-02 11:42:15.160  1774  4460 W MagnificationConnectionManager: requestConnection duplicated request: connect=false, mConnectionState=DISCONNECTED
+12-02 11:42:15.160  1774  4460 D AccessibilityManagerService: restoreCurrentUserForTestAutomationIfNeededLocked(): ignoring because device doesn't support visible background users
+12-02 11:42:15.161 12738 12754 W libbinder.IPCThreadState: call to talkWithDriver in joinThreadPool returned error: -9 (Bad file descriptor), FD: -1
+12-02 11:42:15.161 12738 12750 W libbinder.IPCThreadState: call to talkWithDriver in joinThreadPool returned error: -9 (Bad file descriptor), FD: -1
+12-02 11:42:15.161 12738 12738 D AndroidRuntime: Shutting down VM
+12-02 11:42:15.161 12738 12751 W libbinder.IPCThreadState: call to talkWithDriver in joinThreadPool returned error: -9 (Bad file descriptor), FD: -1
+12-02 11:42:15.164  1774  1774 D BatterySaverPolicy: accessibility changed to false, updating policy.
+12-02 11:42:15.370  1774  3065 D WifiClientModeImpl[771687805:wlan0]: updateLinkLayerStatsRssiSpeedFrequencyCapabilities rssi=-55 TxLinkspeed=192 freq=5180 RxLinkSpeed=192
+12-02 11:42:15.372  1774  3065 D WifiClientModeImpl[771687805:wlan0]: reported txKbps 1697 rxKbps 73775
+12-02 11:42:15.372  3466  4218 D QCNEJ/WlanStaInfoRelay: Received action: android.net.wifi.RSSI_CHANGED
+12-02 11:42:15.374  1774  3065 D WifiDataStall: tx tput in kbps: 154720
+12-02 11:42:15.374  1774  3065 D WifiDataStall: rx tput in kbps: 162863
+12-02 11:42:15.374  1774  3065 V WifiConfigManager: Updating scan detail cache freq=5180 BSSID=ee:50:de:c8:7e:b9 RSSI=-55 for "DESKTOP-EPLNBE0 8364"WPA_PSK
+12-02 11:42:15.374  1774  3065 D WifiDataStall:  ccaLevel = 15
+12-02 11:42:15.374  1774  3065 D WifiDataStall: L2 txTputKbps: 117261, rxTputKbps: 162863, L3 txTputKbps: 18, rxTputKbps: 77, TxTrafficHigh: true, RxTrafficHigh: true, Throughput Sufficient: true
+12-02 11:42:15.375  1774  3065 D WifiThroughputPredictor:  utilization (LLS) 15 isBluetoothConnected: false final utilization: 15
+12-02 11:42:15.375  1774  3065 D WifiThroughputPredictor:  BW: 2 RSSI: -55 Nss: 2 Mode: 5 symDur: 3600 snrDb 19 bitPerTone: 6327 rate: 822 throughput: 773
+12-02 11:42:15.375  1774  3065 D WifiThroughputPredictor:  utilization (LLS) 15 isBluetoothConnected: false final utilization: 15
+12-02 11:42:15.375  1774  3065 D WifiThroughputPredictor:  BW: 2 RSSI: -55 Nss: 2 Mode: 5 symDur: 3600 snrDb 19 bitPerTone: 6327 rate: 822 throughput: 773
+12-02 11:42:15.379  1774  3100 I AdbWifiNetworkMonitor: Wi-Fi network available
+12-02 11:42:15.379  1774  3100 I AdbWifiNetworkMonitor: Received the same Wi-Fi SSID. Ignoring.
+12-02 11:42:15.380  1774  3065 D WifiScoreCard: BSSID update SIGNAL_POLL ID: 488249496 SSID: "DESKTOP-EPLNBE0 8364", BSSID: ee:50:de:c8:7e:b9, MAC: 72:76:4c:ad:cf:9d, IP: /192.168.137.61, Security type: 2, Supplicant state: COMPLETED, Wi-Fi standard: 11ac, RSSI: -55, Link speed: 173Mbps, Tx Link speed: 173Mbps, Max Supported Tx Link speed: 866Mbps, Calculated Tx : 117Mbps, Rx Link speed: 173Mbps, Max Supported Rx Link speed: 866Mbps, Calculated Rx : 162Mbps, Frequency: 5180MHz, Net ID: 1, Metered hint: false, score: 100, isUsable: true, CarrierMerged: false, SubscriptionId: -1, IsPrimary: 1, Trusted: true, Restricted: false, Ephemeral: false, OEM paid: false, OEM private: false, OSU AP: false, FQDN: <none>, Provider friendly name: <none>, Requesting package name: <none>"DESKTOP-EPLNBE0 8364"wpa2-pskMLO Information: , Is TID-To-Link negotiation supported by the AP: false, AP MLD Address: <none>, AP MLO Link Id: <none>, AP MLO Affiliated links: <none>, Vendor Data: <none>
+12-02 11:42:15.380  1774  3065 D WifiScoreCard: txRate: 20 txSpeed: 173
+12-02 11:42:15.380  1774  3065 D WifiScoreCard: network update SIGNAL_POLL "DESKTOP-EPLNBE0 8364" ID: 921364829 RSSI -55 txSpeed 173
+12-02 11:42:15.380  1774  3065 D WifiClientModeImpl[771687805:wlan0]:  ClientModeImpl$L2ConnectedState screen=on 16 0 "DESKTOP-EPLNBE0 8364" ee:50:de:c8:7e:b9 rssi=-55 f=5180 sc=100 link=173 tx=13.9, 5.0, 0.0 rx=16.6 bcn=683927 [on:744 tx:11 rx:8 period:3034] from screen [on:4349549 period:73769054] score=100
+12-02 11:42:15.382  1774  6288 I WifiService: getWifiEnabledState uid=10145 state=3
+12-02 11:42:15.387  1774  4600 I WifiService: getConnectionInfo uid=10180
+12-02 11:42:15.387  1774  4600 V WifiService: Clearing REDACT_FOR_LOCAL_MAC_ADDRESS for com.google.android.gms(uid=10180)
+12-02 11:42:15.387  1774  4600 V WifiPermissionsUtil: checkCallersLocationPermission(com.google.android.gms): ok because uid 10180 has app-op android:fine_location
+12-02 11:42:15.388  1774  4600 V WifiService: Clearing REDACT_FOR_ACCESS_FINE_LOCATION for com.google.android.gms(uid=10180)
+12-02 11:42:15.780     0     0 I QCOM-STEPCHG: handle_jeita: handle_jeita: temp:336, fcc_ua:12000000
+12-02 11:42:15.887  1233  1317 E android.hardware.sensors@1.0-service: ERROR: Fix ultrasound sensor so it does not return error from poll()
+12-02 11:42:16.163  6963  6963 I adbd    : adbd service requested 'sync:'
+12-02 11:42:16.270  6963  6963 I adbd    : adbd service requested 'shell,v2:export ANDROID_LOG_TAGS=''; exec logcat '-d''
+12-02 11:42:16.243     0     0 I logd    : logdr: UID=0 GID=0 PID=12756 n tail=0 logMask=99 pid=0 start=0ns deadline=0ns

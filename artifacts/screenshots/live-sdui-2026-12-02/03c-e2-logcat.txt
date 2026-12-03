@@ -1,0 +1,49 @@
+﻿--------- beginning of main
+12-02 11:11:30.054  6197  6197 I DshMobile: 11:11:30.030 runtime coordinator: impl=csharp journal=Failed/Stopped gen=42 last error RUNTIME_INTERRUPTED
+12-02 11:11:30.118  6197  7861 I DshMobile: 11:11:30.118 runtime (C#): journal=Ready/Stopped
+12-02 11:11:30.489  6197  6197 I DshMobile: 11:11:30.489 warmup: starting DSH in the background (ADR-0031)
+12-02 11:11:30.497  6197  6197 I DshMobile: startup-perf {"schema":1,"runId":"e7929970e36e","stage":"ui.click_to_bridge","elapsedMs":3.518,"sinceStartMs":3.58,"result":"ok","details":{}}
+12-02 11:11:32.008  6197  7858 I DshMobile: startup-perf {"schema":1,"runId":"e7929970e36e","stage":"coordinator.lock_wait","elapsedMs":0.14,"sinceStartMs":1515.357,"result":"ok","details":{}}
+12-02 11:11:32.011  6197  7861 I DshMobile: startup-perf {"schema":1,"runId":"e7929970e36e","stage":"coordinator.sync","elapsedMs":1.755,"sinceStartMs":1518.796,"result":"ok","details":{}}
+12-02 11:11:32.022  6197  7861 I DshMobile: startup-perf {"schema":1,"runId":"e7929970e36e","stage":"coordinator.journal","elapsedMs":7.27,"sinceStartMs":1530.04,"result":"ok","details":{}}
+12-02 11:11:32.044  6197  7861 I DshMobile: startup-perf {"schema":1,"runId":"e7929970e36e","stage":"guest_assets.shim","elapsedMs":7.391,"sinceStartMs":1550.751,"result":"ok","details":{"written":0}}
+12-02 11:11:32.052  6197  7861 I DshMobile: startup-perf {"schema":1,"runId":"e7929970e36e","stage":"guest_assets.scripts","elapsedMs":7.66,"sinceStartMs":1559.579,"result":"ok","details":{"written":0}}
+12-02 11:11:32.064  6197  7873 I DshMobile: startup-perf {"schema":1,"runId":"e7929970e36e","stage":"guest_assets.corepack","elapsedMs":10.818,"sinceStartMs":1571.872,"result":"ok","details":{"cacheHit":true,"extracted":false}}
+12-02 11:11:32.071  6197  7873 I DshMobile: startup-perf {"schema":1,"runId":"e7929970e36e","stage":"guest_assets.wrappers","elapsedMs":5.962,"sinceStartMs":1578.442,"result":"ok","details":{"written":0}}
+12-02 11:11:32.072  6197  7873 I DshMobile: startup-perf {"schema":1,"runId":"e7929970e36e","stage":"guest_assets.total","elapsedMs":39.041,"sinceStartMs":1579.624,"result":"ok","details":{"written":0}}
+12-02 11:11:32.072  6197  7873 I DshMobile: 11:11:32.072 start: DshHost
+12-02 11:11:32.081  6197  7873 I DshMobile: startup-perf {"schema":1,"runId":"e7929970e36e","stage":"host.preconditions","elapsedMs":1.536,"sinceStartMs":1588.693,"result":"ok","details":{}}
+12-02 11:11:32.093  6197  7873 I DshMobile: startup-perf {"schema":1,"runId":"e7929970e36e","stage":"host.proc_scan","elapsedMs":11.894,"sinceStartMs":1600.899,"result":"ok","details":{}}
+12-02 11:11:32.101  6197  7873 I DshMobile: startup-perf {"schema":1,"runId":"e7929970e36e","stage":"host.orphan_reap","elapsedMs":7.631,"sinceStartMs":1608.816,"result":"ok","details":{}}
+12-02 11:11:32.181  6197  7873 I DshMobile: 11:11:32.181 host: started sandbox PRoot pid 7934
+12-02 11:11:32.182  6197  7873 I DshMobile: startup-perf {"schema":1,"runId":"e7929970e36e","stage":"sandbox.spawn","elapsedMs":79.557,"sinceStartMs":1689.75,"result":"ok","details":{"pid":7934}}
+12-02 11:11:32.217  6197  7864 I DshMobile: startup-perf {"schema":1,"runId":"e7929970e36e","stage":"sandbox.fixed_delay","elapsedMs":34.103,"sinceStartMs":1724.496,"result":"ok","details":{}}
+12-02 11:11:32.228  6197  7874 I DshMobile: 11:11:32.228 proc-sandbox: dshapp-sandbox-keepalive
+12-02 11:11:32.266  6197  7876 I DshMobile: startup-perf {"schema":1,"runId":"e7929970e36e","stage":"host.cleanup_processes","elapsedMs":48.606,"sinceStartMs":1773.947,"result":"ok","details":{}}
+12-02 11:11:32.266  6197  7876 I DshMobile: startup-perf {"schema":1,"runId":"e7929970e36e","stage":"host.lock_sweep","elapsedMs":48.911,"sinceStartMs":1774.254,"result":"ok","details":{"scanned":1,"removed":0}}
+12-02 11:11:32.275  6197  7876 I DshMobile: startup-perf {"schema":1,"runId":"e7929970e36e","stage":"dsh.command_env","elapsedMs":7.314,"sinceStartMs":1783.053,"result":"ok","details":{}}
+12-02 11:11:32.322  6197  7876 I DshMobile: 11:11:32.322 host: started dsh PRoot pid 7944
+12-02 11:11:32.322  6197  7876 I DshMobile: startup-perf {"schema":1,"runId":"e7929970e36e","stage":"dsh.spawn","elapsedMs":46.8,"sinceStartMs":1830.376,"result":"ok","details":{"pid":7944}}
+12-02 11:11:32.470  6197  7876 I DshMobile: 11:11:32.470 source-probe trigger=cold-start kind=npm winner=npm-npmmirror rtt_ms=612 reachable=4/4
+12-02 11:11:32.614  6197  7876 I DshMobile: 11:11:32.614 source-probe trigger=cold-start kind=github winner=custom-cc1526249fc44daba75094c7258e7c6b rtt_ms=1071 reachable=2/2
+12-02 11:11:39.290  6197  7861 I DshMobile: 11:11:39.290 auto-update check (stable) skipped/failed MANIFEST_FETCH_FAILED: all sources failed: [custom-cc1526249fc44daba75094c7258e7c6b: MANIFEST_FETCH_FAILED, gh-official: MANIFEST_FETCH_FAILED]
+12-02 11:11:44.743  6197  7861 I DshMobile: startup-perf {"schema":1,"runId":"e7929970e36e","stage":"http.first_port_open","elapsedMs":12467.185,"sinceStartMs":14250.762,"result":"ok","details":{"attempt":82}}
+12-02 11:11:44.743  6197  7861 I DshMobile: startup-perf {"schema":1,"runId":"e7929970e36e","stage":"http.first_response","elapsedMs":12467.547,"sinceStartMs":14251.124,"result":"ok","details":{"status":404,"attempt":82}}
+12-02 11:11:44.744  6197  7861 I DshMobile: startup-perf {"schema":1,"runId":"e7929970e36e","stage":"host.ready","elapsedMs":12468.72,"sinceStartMs":14252.296,"result":"ok","details":{"probes":82}}
+12-02 11:11:44.745  6197  7861 I DshMobile: 11:11:44.744 host: dsh ready (HTTP 404) in 12476 ms
+12-02 11:11:44.863  6197  7861 I DshMobile: startup-perf {"schema":1,"runId":"e7929970e36e","stage":"dsh.first_output","elapsedMs":12586.071,"sinceStartMs":14370.412,"result":"ok","details":{"stream":"stdout"}}
+12-02 11:11:44.868  6197  7861 I DshMobile: startup-perf {"schema":1,"runId":"e7929970e36e","stage":"dsh.token_available","elapsedMs":12592.127,"sinceStartMs":14375.705,"result":"ok","details":{}}
+12-02 11:11:44.869  6197  7861 I DshMobile: 11:11:44.869 host: dsh web launch token refreshed
+12-02 11:11:44.892  6197  7861 I DshMobile: 11:11:44.892 proc-dsh: dsh web: http://127.0.0.1:3080/?token=***
+12-02 11:11:44.918  6197  7861 I DshMobile: startup-perf {"schema":1,"runId":"e7929970e36e","stage":"protocol.connected","elapsedMs":15.186,"sinceStartMs":14425.901,"result":"ok","details":{}}
+12-02 11:11:44.975  6197  7861 I DshMobile: startup-perf {"schema":1,"runId":"e7929970e36e","stage":"protocol.initialized","elapsedMs":54.715,"sinceStartMs":14482.806,"result":"ok","details":{}}
+12-02 11:11:45.025  6197  7860 I DshMobile: 11:11:45.025 host: ready in 13.0 s
+12-02 11:11:45.028  6197  7860 I DshMobile: 11:11:45.028 start: ok sandbox=Running dsh=Ready version=0.2.2-rc.5 gen=43
+12-02 11:11:45.028  6197  7860 I DshMobile: startup-perf {"schema":1,"runId":"e7929970e36e","stage":"bridge.complete","elapsedMs":14535.805,"sinceStartMs":14535.867,"result":"ok","details":{}}
+12-02 11:11:50.393  6197  7861 I DshMobile: 11:11:50.393 perf plugin_inventory.gateway ms=201 total=201
+12-02 11:11:50.669  6197  7861 I DshMobile: 11:11:50.669 perf plugin_inventory.bundles ms=276 total=477
+12-02 11:11:52.716  6197  7858 I DshMobile: 11:11:52.716 plugins list: 1 packages (gate 0 ms, exec 2045 ms)
+12-02 11:11:52.718  6197  7858 I DshMobile: 11:11:52.718 perf plugin_inventory.cli ms=2049 total=2526
+12-02 11:11:52.796  6197  7858 I DshMobile: 11:11:52.796 perf plugin_inventory.settings ms=78 total=2604
+12-02 11:11:52.943  6197  7876 I DshMobile: 11:11:52.943 chat_plugin_slots.descriptors plugins=106 pills=0 actions=0 renderers=0
+12-02 11:11:52.959  6197  7876 I DshMobile: 11:11:52.959 chat_plugin_slots.descriptors plugins=106 pills=0 actions=0 renderers=0

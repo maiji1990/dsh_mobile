@@ -1,0 +1,24 @@
+﻿12-02 07:36:28.276 26285 28117 I DshMobile: 07:36:28.276 chat_plugin_slots.descriptors plugins=105 pills=1 actions=2 renderers=1
+12-02 07:39:04.121 26285 28318 I DshMobile: 07:39:04.121 chat_plugin_slots.descriptors plugins=105 pills=1 actions=2 renderers=1
+12-02 07:39:57.781 26285 28210 I DshMobile: 07:39:57.780 chat_plugin_slots.descriptors plugins=105 pills=1 actions=2 renderers=1
+12-02 07:41:15.019 26285 28318 I DshMobile: 07:41:15.019 chat_plugin_slots.descriptors plugins=105 pills=1 actions=2 renderers=1
+12-02 07:41:18.004 26285 28318 I DshMobile: 07:41:18.004 chat_plugin_slots.descriptors plugins=105 pills=1 actions=2 renderers=1
+12-02 07:41:22.710 26285 28739 I DshMobile: 07:41:22.710 chat_plugin_slots.descriptors plugins=105 pills=1 actions=2 renderers=1
+12-02 07:41:22.741 26285 28318 I DshMobile: 07:41:22.741 chat_plugin_slots.descriptors plugins=105 pills=1 actions=2 renderers=1
+12-02 07:41:22.780 26285 28739 I DshMobile: 07:41:22.780 chat_plugin_slots.descriptors plugins=105 pills=1 actions=2 renderers=1
+12-02 07:41:22.834 26285 28318 I DshMobile: 07:41:22.834 chat_plugin_slots.descriptors plugins=105 pills=1 actions=2 renderers=1
+12-02 07:41:22.855 26285 28318 I DshMobile: 07:41:22.854 chat_plugin_slots.descriptors plugins=105 pills=1 actions=2 renderers=1
+12-02 07:41:22.875 26285 28739 I DshMobile: 07:41:22.875 chat_plugin_slots.descriptors plugins=105 pills=1 actions=2 renderers=1
+12-02 07:41:22.897 26285 28318 I DshMobile: 07:41:22.897 chat_plugin_slots.descriptors plugins=105 pills=1 actions=2 renderers=1
+12-02 07:41:22.917 26285 28739 I DshMobile: 07:41:22.917 chat_plugin_slots.descriptors plugins=105 pills=1 actions=2 renderers=1
+12-02 07:41:22.939 26285 28318 I DshMobile: 07:41:22.939 chat_plugin_slots.descriptors plugins=105 pills=1 actions=2 renderers=1
+12-02 07:41:22.969 26285 28739 I DshMobile: 07:41:22.969 chat_plugin_slots.descriptors plugins=105 pills=1 actions=2 renderers=1
+12-02 07:41:23.016 26285 26285 I DshMobile: 07:41:23.015 chat_plugin_slots.descriptors plugins=105 pills=1 actions=2 renderers=1
+12-02 07:41:23.049 26285 28318 I DshMobile: 07:41:23.049 chat_plugin_slots.descriptors plugins=105 pills=1 actions=2 renderers=1
+12-02 07:41:23.071 26285 28739 I DshMobile: 07:41:23.071 chat_plugin_slots.descriptors plugins=105 pills=1 actions=2 renderers=1
+12-02 07:41:23.091 26285 28739 I DshMobile: 07:41:23.091 chat_plugin_slots.descriptors plugins=105 pills=1 actions=2 renderers=1
+12-02 07:41:23.137 26285 28739 I DshMobile: 07:41:23.137 chat_plugin_slots.descriptors plugins=105 pills=1 actions=2 renderers=1
+12-02 07:41:37.861 26285 28957 I DshMobile: 07:41:37.860 chat_plugin_slots.descriptors plugins=105 pills=1 actions=2 renderers=1
+12-02 07:42:08.968  6963  6963 I adbd    : adbd service requested 'shell,v2,raw:run-as io.github.maiji1990.dshmobile.perf grep -rl exp_plugin_sdui_enabled files/ 2>/dev/null'
+12-02 07:43:05.122 26285 26285 I DshMobile: 07:43:05.122 warmup: skipped (RuntimeNotReady, heat=Nominal)
+12-02 07:43:12.594 26285 28957 I DshMobile: 07:43:12.594 auto-update check (stable) skipped/failed MANIFEST_FETCH_FAILED: all sources failed: [custom-cc1526249fc44daba75094c7258e7c6b: MANIFEST_FETCH_FAILED, gh-official: MANIFEST_FETCH_FAILED]
