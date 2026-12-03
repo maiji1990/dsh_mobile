@@ -197,6 +197,11 @@ public sealed class DshLayerInstaller(RuntimeLayout layout, Func<string, bool>? 
     ///     Installs from a re-openable source (an APK asset or a file): read once for the checksum, once for extraction
     ///     (hashed again while extracting, so a source that changed in between is refused).
     /// </summary>
+    /// <param name="open">重新打开安装源的委托。</param>
+    /// <param name="expectedSha256">期望的 SHA-256；为 null 时跳过校验。</param>
+    /// <param name="newVersion">新版本号。</param>
+    /// <param name="allowDowngrade">是否允许降级。</param>
+    /// <param name="ct">取消令牌。</param>
     /// <param name="holdForProbe">
     ///     vNext PR-05: stop at <c>probing</c> (old layer kept aside) instead of committing; the caller
     ///     runs a health check and then calls <see cref="CommitProbed" /> or <see cref="AbortProbed" />.

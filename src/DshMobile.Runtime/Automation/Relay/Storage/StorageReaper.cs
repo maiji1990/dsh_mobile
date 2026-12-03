@@ -42,6 +42,11 @@ public sealed class StorageReaper
     private int _inFlight;
     private bool _sweeping;
 
+    /// <param name="paths">Relay 存储路径。</param>
+    /// <param name="ledger">配额账本。</param>
+    /// <param name="runLog">运行日志。</param>
+    /// <param name="now">单调时钟；默认 <see cref="RelayClock.MonotonicNow" />。</param>
+    /// <param name="wallNow">墙钟；默认 <see cref="RelayClock.WallNow" />。</param>
     /// <param name="availableBytes">Free bytes on the volume holding a directory (upstream <c>StatFs</c>); throwing = no room.</param>
     public StorageReaper
     (

@@ -27,6 +27,10 @@ public sealed class UpdateChecker : IDisposable
     private readonly TimeProvider _time;
     private readonly ReleaseTrust _trust;
 
+    /// <param name="layout">运行时目录布局。</param>
+    /// <param name="trust">发布信任配置。</param>
+    /// <param name="options">更新检查选项。</param>
+    /// <param name="time">时间源（可测试）。</param>
     /// <param name="sourceFor">
     ///     The source of a channel's manifest; production: <see cref="HttpReleaseSource" /> on
     ///     <see cref="ReleaseEndpoints.ManifestUrl" />.

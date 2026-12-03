@@ -12,6 +12,8 @@ namespace DshMobile.Runtime.Layers;
 /// </summary>
 public static class LayerTreeScanner
 {
+    /// <param name="rootDir">层根目录。</param>
+    /// <param name="ct">取消令牌。</param>
     /// <param name="exclude">Root-relative paths to leave out (e.g. sentinels the installer adds after extraction).</param>
     public static async Task<IReadOnlyList<LayerEntry>> ScanAsync
         (string rootDir, IReadOnlySet<string>? exclude, CancellationToken ct)

@@ -64,6 +64,10 @@ public sealed class TerminalEmulator
     private bool _wrap = true;
     private bool _wrapPending;
 
+    /// <param name="output">终端输出接收器。</param>
+    /// <param name="columns">列数。</param>
+    /// <param name="rows">行数。</param>
+    /// <param name="scrollback">回滚缓冲区行数。</param>
     /// <param name="clipboardPolicy">
     ///     OSC 52 policy (ADR-0041 N-TERM2-05): enabled, 64 KiB bound and the foreground gate the host injects. Null uses
     ///     <see cref="TerminalClipboardPolicy.Default" />.

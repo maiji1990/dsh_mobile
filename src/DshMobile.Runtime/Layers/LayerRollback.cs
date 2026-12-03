@@ -68,6 +68,7 @@ public static class LayerRollback
         return Rollback(layout, LayerInstaller.TryRename);
     }
 
+    /// <param name="layout">运行时目录布局。</param>
     /// <param name="rename">
     ///     The move primitive (tests inject a failing one); production:
     ///     <see cref="LayerInstaller.TryRename" />.

@@ -91,6 +91,9 @@ public static class LayerExtractor
                    or "linkerconfig";
     };
 
+    /// <param name="archivePath">层归档路径。</param>
+    /// <param name="target">解包目标。</param>
+    /// <param name="ct">取消令牌。</param>
     /// <param name="hostPathExists">Existence probe for paths outside the layer root; default <see cref="RealHost" />.</param>
     public static async Task<LayerExtractResult> ExtractAsync
         (string archivePath, IExtractionTarget target, CancellationToken ct, Func<string, bool>? hostPathExists = null)

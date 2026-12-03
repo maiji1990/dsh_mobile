@@ -151,6 +151,10 @@ public static class ReleaseManifestVerifier
     /// <summary>A generatedAt this far in the future is accepted (device clocks drift).</summary>
     public static readonly TimeSpan ClockSkew = TimeSpan.FromMinutes(10);
 
+    /// <param name="manifest">清单字节。</param>
+    /// <param name="envelope">签名信封字节。</param>
+    /// <param name="trust">发布信任配置。</param>
+    /// <param name="now">当前时间（用于时钟偏移与过期判断）。</param>
     /// <param name="expectedChannel">
     ///     The channel the user follows; a manifest for another channel is refused (no swapping
     ///     preview in for stable).

@@ -86,6 +86,10 @@ public sealed record CompileCacheRecord
     }
 
     /// <summary>冷启动：就绪后由 preload 主动 flush；文件数为 0、flush 缺失或失败都不得算成功。</summary>
+    /// <param name="run">Web profile 记录。</param>
+    /// <param name="inventory">编译缓存清单。</param>
+    /// <param name="flush">flush 摘要；为 null 表示未执行。</param>
+    /// <param name="startedAt">开始时间。</param>
     /// <param name="iteration">冷启动轮次（从 1 开始）；默认 null 表示未标注。</param>
     public static CompileCacheRecord ForCold
     (
@@ -145,6 +149,10 @@ public sealed record CompileCacheRecord
     }
 
     /// <summary>热缓存命中率采样：只有确实读到 COMPILE_CACHE 日志才算成功；命中率为 0 是数据，不是伪造的成功。</summary>
+    /// <param name="run">Web profile 记录。</param>
+    /// <param name="inventory">编译缓存清单。</param>
+    /// <param name="debug">COMPILE_CACHE 调试计数。</param>
+    /// <param name="startedAt">开始时间。</param>
     /// <param name="iteration">采样轮次；默认 null 表示未标注。</param>
     public static CompileCacheRecord ForProbe
     (

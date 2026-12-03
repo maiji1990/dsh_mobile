@@ -43,6 +43,10 @@ public sealed class SourceSelectionService : ISourceChainProvider, IDisposable
     {
     }
 
+    /// <param name="prober">源探测端口。</param>
+    /// <param name="store">源配置存储。</param>
+    /// <param name="time">时间源。</param>
+    /// <param name="log">日志接收器；可为 null。</param>
     /// <param name="delay">
     ///     Test seam for the 1.5 s budget; production uses
     ///     <see cref="Task.Delay(TimeSpan, CancellationToken)" />.

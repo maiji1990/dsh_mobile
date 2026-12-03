@@ -130,6 +130,7 @@ public interface IDshHost : IAsyncDisposable
 
     event EventHandler? StateChanged;
 
+    /// <param name="ct">取消令牌。</param>
     /// <param name="trace">Startup timing for the observability slice (docs/STARTUP_PERF.md); null records nothing.</param>
     Task<DshHostResult> StartAsync(CancellationToken ct, StartupTrace? trace = null);
 
@@ -203,6 +204,9 @@ public sealed class DshHost : IDshTokenSource, IDshHost
     {
     }
 
+    /// <param name="layout">运行时目录布局。</param>
+    /// <param name="log">日志接收器。</param>
+    /// <param name="time">时间源；为空使用系统时钟。</param>
     /// <param name="terminator">
     ///     SIGTERM sender for the graceful stop (ADR-0031); null uses <see cref="PosixGuestTerminator.Instance" />, which is a
     ///     no-op on Windows and on kernels that refuse the signal.
@@ -220,6 +224,11 @@ public sealed class DshHost : IDshTokenSource, IDshHost
     {
     }
 
+    /// <param name="layout">运行时目录布局。</param>
+    /// <param name="log">日志接收器。</param>
+    /// <param name="time">时间源；为空使用系统时钟。</param>
+    /// <param name="terminator">SIGTERM 发送器；为空使用 <see cref="PosixGuestTerminator.Instance" />。</param>
+    /// <param name="gracefulStopTimeout">等待 SIGTERM 生效的超时；默认 1.8 秒。</param>
     /// <param name="options">Optional Route B trimmed-web / protocol-handshake configuration (PR-01, ADR-0033).</param>
     public DshHost
     (

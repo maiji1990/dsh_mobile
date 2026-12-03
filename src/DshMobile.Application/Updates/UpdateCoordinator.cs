@@ -80,6 +80,10 @@ public sealed class UpdateCoordinator : IDisposable
         return _state.SettleInterrupted(_time.GetUtcNow());
     }
 
+    /// <param name="check">发布发现结果；必须为 <see cref="ReleaseDiscoveryResult.Ok" />。</param>
+    /// <param name="channel">更新通道。</param>
+    /// <param name="progress">进度回调；可为 null。</param>
+    /// <param name="ct">取消令牌。</param>
     /// <param name="stopConfirmed">The user agreed to stop DSH for the update.</param>
     public Task<UpdateResult> InstallDshAsync
     (

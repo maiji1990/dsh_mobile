@@ -32,6 +32,9 @@ public sealed class GuestAssets
     private readonly RunLog _runLog;
     private readonly TimeProvider _time;
 
+    /// <param name="paths">Relay 路径。</param>
+    /// <param name="runLog">运行日志。</param>
+    /// <param name="time">时间源；默认系统时钟。</param>
     /// <param name="assetLoader">
     ///     Bytes of a packaged asset by name (<see cref="RelayPathPolicy.AssetClient" />); null when
     ///     it cannot be read. Defaults to the copies embedded in this assembly.

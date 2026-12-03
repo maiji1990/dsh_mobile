@@ -61,6 +61,7 @@ public static class ServiceCollectionExtensions
     ///     <see cref="AddDshMobileApplication" /> (it needs <see cref="RuntimeLayout" />, <see cref="TimeProvider" /> and the
     ///     log).
     /// </summary>
+    /// <param name="services">服务集合。</param>
     /// <param name="lanDenial">
     ///     Optional LAN gate (ADR-0032): hosts pass a delegate that returns <c>LAN_PERMISSION_DENIED</c> when the process may
     ///     not reach a private address, so probes report the cause instead of timing out.

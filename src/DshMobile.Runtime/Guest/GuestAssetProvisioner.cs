@@ -137,6 +137,8 @@ public static class GuestAssetProvisioner
         return buffer.ToArray();
     }
 
+    /// <param name="layout">运行时目录布局。</param>
+    /// <param name="ct">取消令牌。</param>
     /// <param name="assets">
     ///     The APK assets (link shim, corepack cache); null on hosts without them (the two steps then fail
     ///     visibly).

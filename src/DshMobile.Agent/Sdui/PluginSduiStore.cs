@@ -284,6 +284,8 @@ public sealed class PluginSduiStore
     /// </summary>
     /// <param name="document">待保存的 SDUI 文档。</param>
     /// <param name="expectedPackageName">期望的 npm 包名，必须与文档中的 <c>pluginPackage</c> 完全一致。</param>
+    /// <param name="expectedVersion">目标版本；为空时使用文档自身的 <c>pluginVersion</c>。</param>
+    /// <param name="ct">取消令牌。</param>
     public Task<PluginSduiLoadResult> SaveGeneratedAsync
     (
         PluginSduiDocument document,
@@ -302,6 +304,8 @@ public sealed class PluginSduiStore
     /// <summary>
     ///     保存并持久化 ADR-0038 决策 5 的来源元数据。元数据为空时不改写文档已有值。
     /// </summary>
+    /// <param name="document">待保存的 SDUI 文档。</param>
+    /// <param name="expectedPackageName">期望的 npm 包名，必须与文档中的 <c>pluginPackage</c> 完全一致。</param>
     /// <param name="expectedVersion">目标版本；为空时使用文档自身的 <c>pluginVersion</c>。</param>
     /// <param name="source">文档真实来源元数据；为空时不改动文档已有的 source。</param>
     /// <param name="deriverVersion">派生器版本元数据；为空时不改动文档已有的 deriverVersion。</param>

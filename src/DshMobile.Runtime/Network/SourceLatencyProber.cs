@@ -46,6 +46,8 @@ public sealed class SourceLatencyProber : ISourceProber, IDisposable
     private readonly Func<NetworkProxyConfig?> _proxyProvider;
     private readonly TimeProvider _time;
 
+    /// <param name="time">时间源；默认系统时钟。</param>
+    /// <param name="proxyProvider">动态代理提供器；优先于静态 proxy。</param>
     /// <param name="proxy">Optional user proxy; probes measure the route the user actually has.</param>
     /// <param name="handler">Test seam; production passes null so every probe gets a fresh handler.</param>
     /// <param name="lanDenial">

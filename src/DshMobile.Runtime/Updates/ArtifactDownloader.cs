@@ -106,6 +106,8 @@ public sealed class ArtifactDownloader : IDisposable
     private readonly ISourceChainProvider? _sources;
     private readonly ArtifactStore _store;
 
+    /// <param name="http">HTTP 客户端。</param>
+    /// <param name="store">制品存储。</param>
     /// <param name="freeBytes">
     ///     Free bytes on the file system of a path (-1 = unknown); production:
     ///     <see cref="RuntimeStatusReader.FreeBytes" />.
