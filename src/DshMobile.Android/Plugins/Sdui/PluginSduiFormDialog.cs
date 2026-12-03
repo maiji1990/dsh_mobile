@@ -29,9 +29,11 @@ internal sealed class PluginSduiFormDialog : IDisposable
     private readonly Func<IReadOnlyDictionary<string, string>, Task<Outcome<Unit>>> _onSubmitAsync;
     private readonly Action _onDismissed;
     private readonly Dictionary<string, string> _values = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> _fieldErrors = new(StringComparer.Ordinal);
     private readonly List<EditText> _trackedInputs = [];
     private readonly AndroidX.AppCompat.App.AlertDialog _dialog;
     private readonly TextView _errorView;
+    private readonly FormFieldsAdapter _fieldsAdapter;
 
     private int _isSubmitting;
     private int _dismissed;
@@ -55,7 +57,8 @@ internal sealed class PluginSduiFormDialog : IDisposable
 
         var list = content.FindViewById<RecyclerView>(Resource.Id.sdui_form_list)!;
         list.SetLayoutManager(new LinearLayoutManager(context));
-        list.SetAdapter(new FormFieldsAdapter(_request.Fields, _values, _trackedInputs));
+        _fieldsAdapter = new FormFieldsAdapter(_request.Fields, _values, _fieldErrors, _trackedInputs);
+        list.SetAdapter(_fieldsAdapter);
 
         var builder = new MaterialAlertDialogBuilder(context);
         builder.SetTitle(string.IsNullOrWhiteSpace(_request.Title)
@@ -73,7 +76,7 @@ internal sealed class PluginSduiFormDialog : IDisposable
     /// 弹出表单。调用方持有返回句柄，在页面销毁时释放即可关闭弹窗；
     /// <paramref name="onDismissed"/> 只在弹窗真正关闭时回调一次。
     /// </summary>
-    public static IDisposable Show(
+    public static PluginSduiFormDialog Show(
         Context context,
         PendingSduiFormRequest request,
         Func<IReadOnlyDictionary<string, string>, Task<Outcome<Unit>>> onSubmitAsync,
@@ -82,6 +85,64 @@ internal sealed class PluginSduiFormDialog : IDisposable
         var dialog = new PluginSduiFormDialog(context, request, onSubmitAsync, onDismissed);
         dialog.ShowCore();
         return dialog;
+    }
+
+    /// <summary>
+    /// 把服务端字段级错误回标到已打开的表单：文本字段绑定到对应 <see cref="TextInputLayout.Error"/>，
+    /// 非文本字段与未声明字段的摘要统一显示在弹窗底部错误区；传 <see langword="null"/> 清空全部回标。
+    /// </summary>
+    public void ApplyFieldErrors(IReadOnlyDictionary<string, string>? fieldErrors)
+    {
+        if (Volatile.Read(ref _disposed) != 0)
+        {
+            return;
+        }
+
+        _fieldErrors.Clear();
+        if (fieldErrors is not null)
+        {
+            foreach (var pair in fieldErrors)
+            {
+                if (!string.IsNullOrWhiteSpace(pair.Key))
+                {
+                    _fieldErrors[pair.Key] = pair.Value ?? string.Empty;
+                }
+            }
+        }
+
+        var summary = new List<string>();
+        var declaredKeys = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var field in _request.Fields)
+        {
+            declaredKeys.Add(field.Key);
+            if (GetViewType(field) == ViewTypeText ||
+                !_fieldErrors.TryGetValue(field.Key, out var message) ||
+                string.IsNullOrWhiteSpace(message))
+            {
+                continue;
+            }
+
+            summary.Add(string.Concat(
+                string.IsNullOrWhiteSpace(field.Label) ? field.Key : field.Label,
+                "：",
+                message.Trim()));
+        }
+
+        // 未命中任何声明字段的键视为通用服务端失败摘要（例如表单级错误码）。
+        foreach (var pair in _fieldErrors)
+        {
+            if (declaredKeys.Contains(pair.Key))
+            {
+                continue;
+            }
+
+            summary.Add(string.IsNullOrWhiteSpace(pair.Value) ? pair.Key : pair.Value.Trim());
+        }
+
+        // 字段错误只做 payload 局部刷新：TextHolder 仅更新 TextInputLayout.Error，
+        // 不重新绑定 _edit.Text，避免把用户刚输入的内容和光标一起清掉。
+        _fieldsAdapter.NotifyItemRangeChanged(0, _request.Fields.Count, ErrorChangePayload.Instance);
+        ShowError(summary.Count == 0 ? null : string.Join("\n", summary));
     }
 
     /// <summary>关闭弹窗并释放内存中的输入；重复调用无副作用。</summary>
@@ -127,7 +188,7 @@ internal sealed class PluginSduiFormDialog : IDisposable
             return;
         }
 
-        ShowError(null);
+        ApplyFieldErrors(null);
 
         if (!TryValidate(out var errorMessage))
         {
@@ -251,6 +312,7 @@ internal sealed class PluginSduiFormDialog : IDisposable
         }
 
         _values.Clear();
+        _fieldErrors.Clear();
     }
 
     private void EnsureDefaultValues()
@@ -337,10 +399,17 @@ internal sealed class PluginSduiFormDialog : IDisposable
         public void OnDismiss(IDialogInterface? dialog) => _owner.HandleDismissed();
     }
 
+    /// <summary>字段错误局部刷新载荷：命中后只更新错误提示，绝不重绑输入内容。</summary>
+    private sealed class ErrorChangePayload : Java.Lang.Object
+    {
+        public static readonly ErrorChangePayload Instance = new();
+    }
+
     /// <summary>按字段类型复用三种行视图；所有值变更直接写回弹窗持有的输入字典。</summary>
     private sealed class FormFieldsAdapter(
         IReadOnlyList<PendingSduiFormFieldView> fields,
         Dictionary<string, string> values,
+        Dictionary<string, string> fieldErrors,
         List<EditText> trackedInputs) : RecyclerView.Adapter
     {
         public override int ItemCount => fields.Count;
@@ -361,6 +430,7 @@ internal sealed class PluginSduiFormDialog : IDisposable
                 _ => new TextHolder(
                     inflater.Inflate(Resource.Layout.item_sdui_form_text, parent, false)!,
                     values,
+                    fieldErrors,
                     trackedInputs),
             };
         }
@@ -381,6 +451,21 @@ internal sealed class PluginSduiFormDialog : IDisposable
                     break;
             }
         }
+
+        public override void OnBindViewHolder(
+            RecyclerView.ViewHolder holder,
+            int position,
+            IList<Java.Lang.Object> payloads)
+        {
+            // 只有错误回标的 payload 命中时才走轻量刷新；其余仍走完整绑定。
+            if (payloads is { Count: > 0 } && holder is TextHolder text)
+            {
+                text.ApplyFieldError();
+                return;
+            }
+
+            OnBindViewHolder(holder, position);
+        }
     }
 
     private sealed class TextHolder : RecyclerView.ViewHolder
@@ -388,20 +473,37 @@ internal sealed class PluginSduiFormDialog : IDisposable
         private readonly TextInputLayout _layout;
         private readonly TextInputEditText _edit;
         private readonly Dictionary<string, string> _values;
+        private readonly Dictionary<string, string> _fieldErrors;
         private PendingSduiFormFieldView? _field;
+        private bool _binding;
 
-        public TextHolder(View itemView, Dictionary<string, string> values, List<EditText> trackedInputs) : base(itemView)
+        public TextHolder(
+            View itemView,
+            Dictionary<string, string> values,
+            Dictionary<string, string> fieldErrors,
+            List<EditText> trackedInputs) : base(itemView)
         {
             _layout = itemView.FindViewById<TextInputLayout>(Resource.Id.sdui_form_input_layout)!;
             _edit = itemView.FindViewById<TextInputEditText>(Resource.Id.sdui_form_input_edit)!;
             _values = values;
+            _fieldErrors = fieldErrors;
             trackedInputs.Add(_edit);
             _edit.TextChanged += (_, _) =>
             {
-                if (_field is { } field)
+                if (_field is not { } field)
                 {
-                    _values[field.Key] = _edit.Text ?? string.Empty;
+                    return;
                 }
+
+                _values[field.Key] = _edit.Text ?? string.Empty;
+                if (_binding)
+                {
+                    return;
+                }
+
+                // 用户重新编辑即清除该字段的旧服务端错误，避免旧提示一直挂着。
+                _fieldErrors.Remove(field.Key);
+                _layout.Error = null;
             };
         }
 
@@ -410,32 +512,61 @@ internal sealed class PluginSduiFormDialog : IDisposable
             _field = field;
             _layout.Hint = field.Label;
 
-            var type = NormalizeType(field);
-            if (IsSecretField(field))
+            _binding = true;
+            try
             {
-                // 密钥只接受即时输入：切换密码键盘类型，挂载无障碍掩码代理，且不预填回显。
-                _edit.InputType = InputTypes.ClassText | InputTypes.TextVariationPassword;
-                SecretInputProtection.AttachSecretInput(_edit);
-                _edit.Text = string.Empty;
-            }
-            else
-            {
-                // 复用行视图时必须解除密钥保护，恢复普通文本的自动填充与无障碍代理。
-                SecretInputProtection.DetachSecretInput(_edit);
-
-                if (string.Equals(type, "number", StringComparison.Ordinal))
+                var type = NormalizeType(field);
+                if (IsSecretField(field))
                 {
-                    _edit.InputType = InputTypes.ClassNumber | InputTypes.NumberFlagDecimal | InputTypes.NumberFlagSigned;
-                    _edit.Text = field.DefaultValue ?? string.Empty;
+                    // 密钥只接受即时输入：切换密码键盘类型，挂载无障碍掩码代理，且不预填回显。
+                    _edit.InputType = InputTypes.ClassText | InputTypes.TextVariationPassword;
+                    SecretInputProtection.AttachSecretInput(_edit);
+                    _edit.Text = string.Empty;
                 }
                 else
                 {
-                    _edit.InputType = InputTypes.ClassText;
-                    _edit.Text = field.DefaultValue ?? string.Empty;
+                    // 复用行视图时必须解除密钥保护，恢复普通文本的自动填充与无障碍代理。
+                    SecretInputProtection.DetachSecretInput(_edit);
+
+                    // 行视图滚动复用时优先恢复用户已输入的值；只有从未编辑过才回退到默认值，
+                    // 否则列表重绑会把用户输入覆盖成默认值。
+                    var current = _values.TryGetValue(field.Key, out var saved)
+                        ? saved
+                        : field.DefaultValue ?? string.Empty;
+
+                    if (string.Equals(type, "number", StringComparison.Ordinal))
+                    {
+                        _edit.InputType = InputTypes.ClassNumber | InputTypes.NumberFlagDecimal | InputTypes.NumberFlagSigned;
+                        _edit.Text = current;
+                    }
+                    else
+                    {
+                        _edit.InputType = InputTypes.ClassText;
+                        _edit.Text = current;
+                    }
                 }
+            }
+            finally
+            {
+                _binding = false;
             }
 
             _values[field.Key] = _edit.Text ?? string.Empty;
+            ApplyFieldError();
+        }
+
+        public void ApplyFieldError()
+        {
+            if (_field is { } field &&
+                _fieldErrors.TryGetValue(field.Key, out var error) &&
+                !string.IsNullOrWhiteSpace(error))
+            {
+                _layout.Error = error;
+            }
+            else
+            {
+                _layout.Error = null;
+            }
         }
     }
 

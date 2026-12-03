@@ -27,7 +27,8 @@ public sealed record SduiDerivationResult(
 /// namespace→tab（≤8）、只读动词→sources(autoLoad)、变更动词→action_bar+confirm、对象标量→key_value_list、
 /// 数值且名称含 percent/quota/limit/usage→quota_bar、数组→list_section、输入对象→open_form、
 /// 字段名含 key/token/secret/password→password、required+enum→select+首项默认值、
-/// 数值/时间/cents 命名→format；settingsNamespace 非空时挂 settings 数据源与 settings_bridge。
+/// 数值/时间/cents 命名→format；settingsNamespace 非空且已有可展示端点时挂 settings 数据源
+/// （不再自动向首 Tab 追加 settings_bridge 区块，官方实时配置统一收敛到独立配置页）。
 /// </para>
 /// <para>未知动词、无法安全写进绑定路径的字段、缺失的 JSON Schema 一律跳过，绝不猜造。</para>
 /// </summary>
@@ -37,8 +38,9 @@ public static class PluginSduiDeriver
     /// 派生规则版本；规则变更时递增，供缓存失效与黄金向量核对。
     /// v2（2026-11-29）：只读端点按「入参可确定性合成」分级，含无默认值必填参数的端点不再自动加载。
     /// v3（2026-11-30）：Tier 2 端点生成「手动源 + 查询表单 + 结果区块」。
+    /// v4（P0 收口）：不再自动向首 Tab 追加 settings_bridge 区块，避免与独立配置页形成双容器。
     /// </summary>
-    public const int DeriverVersion = 3;
+    public const int DeriverVersion = 4;
 
     private const int MaxKeyValueItems = 8;
     private const int MaxQuotaBarsPerEndpoint = 3;
@@ -63,7 +65,7 @@ public static class PluginSduiDeriver
     /// 派生并校验整份文档。返回的文档即使校验失败也会带上全部可展示错误，调用方据此 fail-closed。
     /// </summary>
     /// <param name="contract">契约输入。</param>
-    /// <param name="settingsNamespace">插件官方配置命名空间；非空时挂载 settings 数据源与 settings_bridge。</param>
+    /// <param name="settingsNamespace">插件官方配置命名空间；非空且已有可展示端点时挂载 settings 数据源。</param>
     public static SduiDerivationResult Derive(PluginContract? contract, string? settingsNamespace = null)
     {
         var builder = new Builder();
@@ -160,6 +162,7 @@ public static class PluginSduiDeriver
         var version = contract?.Version?.Trim() ?? string.Empty;
 
         // settings 仅在已有可展示端点时挂载：没有端点的插件应如实 derive_empty，而不是造一个纯设置页。
+        // P0 收口：只挂 settings 数据源，不再向首 Tab 追加 settings_bridge 区块（配置统一由独立配置页承载）。
         if (!string.IsNullOrWhiteSpace(settingsNamespace) &&
             builder.Tabs.Count > 0 &&
             builder.Sources.Count < PluginSduiValidator.MaxSources)
@@ -173,25 +176,6 @@ public static class PluginSduiDeriver
                 Namespace = namespaceValue,
                 AutoLoad = true,
             });
-
-            var firstTab = builder.Tabs[0];
-            var blocks = firstTab.Blocks.ToList();
-            if (builder.BlockCount < PluginSduiValidator.MaxBlocksPerDocument)
-            {
-                blocks.Add(new SduiBlockSpec
-                {
-                    Type = SduiBlockTypes.SettingsBridge,
-                    Title = "配置",
-                    Namespace = namespaceValue,
-                });
-                builder.BlockCount++;
-            }
-            builder.Tabs[0] = new SduiTabSpec
-            {
-                Id = firstTab.Id,
-                Label = firstTab.Label,
-                Blocks = blocks,
-            };
         }
 
         var document = new PluginSduiDocument

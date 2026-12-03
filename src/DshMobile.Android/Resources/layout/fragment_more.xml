@@ -156,6 +156,33 @@
                         app:dividerInsetEnd="16dp"
                         app:dividerInsetStart="56dp" />
 
+                    <!-- 完整 WebUI 与页面插件兼容模式：开关状态与 UiPrefs 同步，切换需二次确认并重启 DSH -->
+                    <include
+                        android:id="@+id/more_row_webui_compat"
+                        layout="@layout/view_setting_switch_row" />
+
+                    <com.google.android.material.divider.MaterialDivider
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        app:dividerColor="?attr/colorOutlineVariant"
+                        app:dividerInsetEnd="16dp"
+                        app:dividerInsetStart="56dp" />
+
+                    <!-- 仅在兼容模式已开启且宿主就绪时显示；分隔线与入口行同步显隐 -->
+                    <include
+                        android:id="@+id/more_row_open_webui"
+                        layout="@layout/view_setting_nav_row"
+                        android:visibility="gone" />
+
+                    <com.google.android.material.divider.MaterialDivider
+                        android:id="@+id/more_open_webui_divider"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:visibility="gone"
+                        app:dividerColor="?attr/colorOutlineVariant"
+                        app:dividerInsetEnd="16dp"
+                        app:dividerInsetStart="56dp" />
+
                     <include
                         android:id="@+id/more_row_automation"
                         layout="@layout/view_setting_nav_row" />

@@ -60,7 +60,7 @@ public sealed class PluginSduiDerivationService
     /// </summary>
     /// <param name="packageName">npm 包名。</param>
     /// <param name="pluginVersion">目标插件版本；用于缓存键与来源核对。</param>
-    /// <param name="settingsNamespace">插件官方配置命名空间；非空时挂载 settings 数据源与 settings_bridge。</param>
+    /// <param name="settingsNamespace">插件官方配置命名空间；非空且已有可展示端点时挂载 settings 数据源。</param>
     /// <param name="ct">取消令牌；外部取消异常原样透传。</param>
     public async Task<PluginSduiLoadResult> DeriveAsync(
         string packageName,

@@ -17,13 +17,4 @@
         android:icon="@drawable/ic_system_update"
         android:title="@string/plugins_action_check_updates"
         app:showAsAction="ifRoom" />
-    <item
-        android:id="@+id/plugins_action_webui_compat"
-        android:title="@string/plugins_menu_webui_compat_off"
-        app:showAsAction="never" />
-    <item
-        android:id="@+id/plugins_action_open_webui"
-        android:title="@string/plugins_menu_open_webui"
-        android:visible="false"
-        app:showAsAction="never" />
 </menu>

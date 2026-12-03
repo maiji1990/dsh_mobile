@@ -240,26 +240,6 @@ public sealed class PluginsFragment : Fragment
             {
                 _ = RefreshWhenReadyAsync();
             }
-            return;
-        }
-
-        if (itemId == Resource.Id.plugins_action_webui_compat)
-        {
-            var context = RequireContext();
-            var desiredEnabled = !UiPrefs.FullWebUiCompatEnabled(context);
-            PluginBrowserDialogs.ConfirmToggleFullWebUiCompat(
-                context,
-                View,
-                _bridge,
-                desiredEnabled,
-                restartHostAsync: () => _vm.RestartDshAsync(),
-                onPreferenceChanged: ScheduleRender);
-            return;
-        }
-
-        if (itemId == Resource.Id.plugins_action_open_webui)
-        {
-            PluginBrowserDialogs.ConfirmAndOpenLocalWebUi(Activity ?? RequireContext(), View, _bridge);
         }
     }
 
@@ -495,15 +475,6 @@ public sealed class PluginsFragment : Fragment
         refreshMenuItem?.SetEnabled(isDiscover ? (!state.IsSearchingCatalog && state.CanSearchCatalog) : (hostReady && !busy));
         var checkUpdatesMenuItem = _toolbar.Menu?.FindItem(Resource.Id.plugins_action_check_updates);
         checkUpdatesMenuItem?.SetEnabled(hostReady && !busy && state.CanCheckUpdates);
-        var webUiCompatMenuItem = _toolbar.Menu?.FindItem(Resource.Id.plugins_action_webui_compat);
-        webUiCompatMenuItem?.SetTitle(UiPrefs.FullWebUiCompatEnabled(context)
-            ? Resource.String.plugins_menu_webui_compat_on
-            : Resource.String.plugins_menu_webui_compat_off);
-        webUiCompatMenuItem?.SetEnabled(!busy);
-        var openWebUiMenuItem = _toolbar.Menu?.FindItem(Resource.Id.plugins_action_open_webui);
-        var webUiReady = _bridge.CanOpenLocalWebUiPortal;
-        openWebUiMenuItem?.SetVisible(webUiReady);
-        openWebUiMenuItem?.SetEnabled(webUiReady && !busy);
 
         // 同步分段切换器选中态与已安装总数标签
         _installedTabButton.Checked = !isDiscover;

@@ -189,7 +189,7 @@ public sealed class PluginSduiDerivationTests : IDisposable
         Assert.Equal(PackageName, document.Title);
         Assert.Equal("opencode-go", document.SettingsNamespace);
 
-        // namespace → tab（顺序稳定），settings 数据源 + settings_bridge 同时挂载。
+        // namespace → tab（顺序稳定），settings 数据源照旧挂载，但不再自动追加 settings_bridge 区块。
         Assert.Equal(
             new[] { "openCodeGoModels", "openCodeGoUsage", "openCodeGoAccounts" },
             document.Tabs.Select(tab => tab.Label).ToArray());
@@ -309,13 +309,14 @@ public sealed class PluginSduiDerivationTests : IDisposable
         var inputTemplate = submit.PayloadTemplate!.Value.GetProperty("input");
         Assert.Equal("form.apiKey", inputTemplate.GetProperty("apiKey").GetProperty("$bind").GetString());
 
-        // 表单动作与 rpc 动作都指向同一端点，且 settings_bridge 指向声明的命名空间。
+        // 表单动作与 rpc 动作都指向同一端点；P0 收口后常规派生 Tab 不再追加 settings_bridge。
         Assert.Contains(
             document.Actions,
             action => action.Kind == SduiActionKinds.Rpc &&
                       action.Endpoint == "openCodeGoAccounts/addAccount");
-        var bridge = Assert.Single(document.Tabs[0].Blocks.Where(block => block.Type == SduiBlockTypes.SettingsBridge));
-        Assert.Equal("opencode-go", bridge.Namespace);
+        Assert.DoesNotContain(
+            document.Tabs.SelectMany(tab => tab.Blocks),
+            block => block.Type == SduiBlockTypes.SettingsBridge);
 
         Assert.Equal(3, document.Tabs.Count);
         Assert.True(document.Sources.Count <= PluginSduiValidator.MaxSources);
@@ -734,10 +735,10 @@ public sealed class PluginSduiDerivationTests : IDisposable
     }
 
     [Fact]
-    public void Deriver_VersionIsPinnedToThree_ForCacheInvalidation()
+    public void Deriver_VersionIsPinnedToFour_ForCacheInvalidation()
     {
         // 缓存按 deriverVersion 失效；规则变更必须改这里并同步 ADR/黄金向量。
-        Assert.Equal(3, PluginSduiDeriver.DeriverVersion);
+        Assert.Equal(4, PluginSduiDeriver.DeriverVersion);
     }
 
     [Fact]

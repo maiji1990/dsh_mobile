@@ -96,6 +96,8 @@ public sealed class PluginSduiViewModelTests
         var apiBase = Assert.Single(bridgeFields, field => string.Join('.', field.Field.Path) == "apiBase");
         Assert.Equal(SettingsNamespace, apiBase.Namespace);
         Assert.Contains("https://api.example.com/v1", apiBase.Field.CurrentValueJson);
+        // describe 快照 Writable=true 时必须保持可编辑。
+        Assert.False(apiBase.Field.ReadOnly);
 
         Assert.Null(viewModel.State.FailureCode);
     }
@@ -598,56 +600,70 @@ public sealed class PluginSduiViewModelTests
     }
 
     [Fact]
-    public async Task InitializeAsync_AutoMountsSettingsBridgeTabWhenNamespaceHasFields()
+    public async Task InitializeAsync_DoesNotAutoMountSettingsBridge_ButRendersExplicitlyDeclaredBridge()
     {
+        // 1) 文档只声明 settingsNamespace、没有 settings_bridge：不再自动补“设置”页签。
         var gateway = new FakeSduiGateway();
-        await using var viewModel = new PluginSduiViewModel(gateway);
-        await viewModel.InitializeAsync(BuildSettingsOnlyDocument(), DocumentSource);
+        await using (var viewModel = new PluginSduiViewModel(gateway))
+        {
+            await viewModel.InitializeAsync(BuildSettingsNamespaceDocumentWithoutBridge(), DocumentSource);
 
-        // 自动挂载不改变原激活页签，也不打断原页签布局。
-        Assert.Equal("overview", viewModel.State.ActiveTabId);
-        Assert.Equal(2, viewModel.State.Tabs.Count);
-        var settingsTab = Assert.Single(viewModel.State.Tabs, tab => tab.Label == "设置");
-        Assert.StartsWith("auto_settings", settingsTab.Id, StringComparison.Ordinal);
+            Assert.Equal("overview", viewModel.State.ActiveTabId);
+            Assert.Single(viewModel.State.Tabs);
+            Assert.DoesNotContain(viewModel.State.Tabs, tab => tab.Label == "设置");
 
-        viewModel.SelectTab(settingsTab.Id);
+            // 强制重建当前页签，确认页面内也没有被悄悄塞入配置桥渲染项。
+            viewModel.SelectTab("overview");
+            Assert.DoesNotContain(
+                viewModel.State.RenderItems,
+                item => item is SduiSettingsBridgeHeaderRenderItem or SduiSettingsBridgeFieldRenderItem);
 
-        var header = Assert.Single(viewModel.State.RenderItems.OfType<SduiSettingsBridgeHeaderRenderItem>());
-        Assert.Equal(SettingsNamespace, header.Namespace);
-        var fields = viewModel.State.RenderItems.OfType<SduiSettingsBridgeFieldRenderItem>().ToArray();
-        Assert.NotEmpty(fields);
-        Assert.Contains(fields, field => string.Join('.', field.Field.Path) == "apiBase");
+            // 未声明 settings_bridge 时无需为配置桥额外描述一次命名空间。
+            Assert.Equal(0, gateway.DescribeCalls);
+        }
+
+        // 2) 文档显式声明 settings_bridge：仍按原布局正常加载并渲染字段。
+        var explicitGateway = new FakeSduiGateway();
+        await using (var viewModel = new PluginSduiViewModel(explicitGateway))
+        {
+            await viewModel.InitializeAsync(BuildBusinessStateDocument(), DocumentSource);
+            viewModel.SelectTab("settings");
+
+            var header = Assert.Single(viewModel.State.RenderItems.OfType<SduiSettingsBridgeHeaderRenderItem>());
+            Assert.Equal(SettingsNamespace, header.Namespace);
+            var fields = viewModel.State.RenderItems.OfType<SduiSettingsBridgeFieldRenderItem>().ToArray();
+            Assert.NotEmpty(fields);
+            Assert.Contains(fields, field => string.Join('.', field.Field.Path) == "apiBase");
+        }
     }
 
     [Fact]
-    public async Task InitializeAsync_SkipsAutoSettingsBridgeWhenNamespaceHasNoFieldsOrIsMissing()
+    public async Task InitializeAsync_ReadOnlySettingsNamespace_ParsesFieldsAsReadOnly()
     {
-        // 1) 命名空间存在，但 schema 没有任何可配置字段。
-        var emptySchemaGateway = new FakeSduiGateway
-        {
-            SettingsSchemaJson = """{"type":"object","dict":{}}""",
-        };
-        await using (var viewModel = new PluginSduiViewModel(emptySchemaGateway))
-        {
-            await viewModel.InitializeAsync(BuildSettingsOnlyDocument(), DocumentSource);
-            Assert.Single(viewModel.State.Tabs);
-            Assert.DoesNotContain(viewModel.State.Tabs, tab => tab.Label == "设置");
-            Assert.DoesNotContain(
-                viewModel.State.RenderItems,
-                item => item is SduiSettingsBridgeHeaderRenderItem or SduiSettingsBridgeFieldRenderItem);
-        }
+        // describe 快照 Writable=false：面板必须与详情页一致地渲染为只读，绝不硬编码 true。
+        var gateway = new FakeSduiGateway { SettingsWritable = false };
+        await using var viewModel = new PluginSduiViewModel(gateway);
+        await viewModel.InitializeAsync(BuildBusinessStateDocument(), DocumentSource);
+        viewModel.SelectTab("settings");
 
-        // 2) describe 快照里根本没有该命名空间。
-        var missingGateway = new FakeSduiGateway { SettingsNamespaceName = "other-namespace" };
-        await using (var viewModel = new PluginSduiViewModel(missingGateway))
-        {
-            await viewModel.InitializeAsync(BuildSettingsOnlyDocument(), DocumentSource);
-            Assert.Single(viewModel.State.Tabs);
-            Assert.DoesNotContain(viewModel.State.Tabs, tab => tab.Label == "设置");
-            Assert.DoesNotContain(
-                viewModel.State.RenderItems,
-                item => item is SduiSettingsBridgeHeaderRenderItem or SduiSettingsBridgeFieldRenderItem);
-        }
+        var fields = viewModel.State.RenderItems
+            .OfType<SduiSettingsBridgeFieldRenderItem>()
+            .Select(item => item.Field)
+            .ToArray();
+        Assert.NotEmpty(fields);
+        Assert.All(fields, field => Assert.True(field.ReadOnly));
+
+        var apiBase = Assert.Single(fields, field => string.Join('.', field.Path) == "apiBase");
+        Assert.True(apiBase.ReadOnly);
+
+        // 只读字段不得通过面板写入（TryEncodeFieldValue 必须稳定拒绝）。
+        var outcome = await viewModel.SaveSettingsBridgeFieldAsync(
+            SettingsNamespace,
+            apiBase,
+            "https://should-not-save.example/v1");
+        Assert.False(outcome.IsOk);
+        Assert.Equal("settings.field_readonly", outcome.Error!.DiagnosticKey);
+        Assert.Empty(gateway.Mutations);
     }
 
     [Fact]
@@ -806,7 +822,7 @@ public sealed class PluginSduiViewModelTests
         ToastResultBind = toastResultBind,
     };
 
-    private static PluginSduiDocument BuildSettingsOnlyDocument() => new()
+    private static PluginSduiDocument BuildSettingsNamespaceDocumentWithoutBridge() => new()
     {
         SchemaVersion = PluginSduiValidator.CurrentSchemaVersion,
         PluginPackage = "dsh-opencode-go",
@@ -1241,11 +1257,14 @@ public sealed class PluginSduiViewModelTests
         /// <summary>按端点指定失败码，用于验证业务/空态与协议错误的区分。</summary>
         public IReadOnlyDictionary<string, DshFailure>? FailuresByEndpoint { get; init; }
 
-        /// <summary>覆盖 describe 返回的 Schemastery schema；用于“无可配置字段则跳过自动挂载”。</summary>
+        /// <summary>覆盖 describe 返回的 Schemastery schema。</summary>
         public string? SettingsSchemaJson { get; init; }
 
-        /// <summary>覆盖 describe 返回的命名空间名；用于“命名空间不存在则跳过自动挂载”。</summary>
+        /// <summary>覆盖 describe 返回的命名空间名。</summary>
         public string? SettingsNamespaceName { get; init; }
+
+        /// <summary>覆盖 describe 快照的全局可写标志；用于验证只读命名空间不被硬编码为可写。</summary>
+        public bool SettingsWritable { get; init; } = true;
 
         /// <summary>非空时后续 RPC 调用会阻塞直到测试释放，用于验证在途并发守卫。</summary>
         public TaskCompletionSource? RpcGate { get; set; }
@@ -1371,7 +1390,7 @@ public sealed class PluginSduiViewModelTests
             }
 
             return Outcome<SettingsDescribeSnapshotView>.Ok(
-                new SettingsDescribeSnapshotView(Writable: true, HasDocument: true, Namespaces: [view]));
+                new SettingsDescribeSnapshotView(Writable: SettingsWritable, HasDocument: true, Namespaces: [view]));
         }
 
         public override Task<Outcome<SettingsNamespaceView>> MutateSettingsAsync(

@@ -1,10 +1,8 @@
 using Android.Content;
 using Android.Graphics;
 using Android.OS;
-using Android.Text;
 using Android.Views;
 using Android.Widget;
-using AndroidX.RecyclerView.Widget;
 using DshMobile.Agent.Domain;
 using DshMobile.Agent.Engines;
 using DshMobile.Agent.Presentation;
@@ -21,7 +19,6 @@ using Google.Android.Material.Button;
 using Google.Android.Material.Dialog;
 using Google.Android.Material.ProgressIndicator;
 using Google.Android.Material.Snackbar;
-using Google.Android.Material.TextField;
 using Fragment = AndroidX.Fragment.App.Fragment;
 using OperationCanceledException = System.OperationCanceledException;
 
@@ -39,7 +36,6 @@ public sealed class PluginDetailFragment : Fragment
 
     private BridgeHost _bridge = null!;
     private PluginDetailViewModel _viewModel = null!;
-    private PluginConfigAdapter _configAdapter = null!;
 
     private MaterialToolbar _toolbar = null!;
     private LinearProgressIndicator _progress = null!;
@@ -78,7 +74,7 @@ public sealed class PluginDetailFragment : Fragment
     private TextView _feedbackView = null!;
 
     private View _webUiCard = null!;
-    private MaterialButton _webUiActionButton = null!;
+    private TextView _webUiCardText = null!;
 
     private View _sduiCard = null!;
     private TextView _sduiBodyView = null!;
@@ -93,11 +89,9 @@ public sealed class PluginDetailFragment : Fragment
     private bool _sduiDeriving;
 
     private View _configCard = null!;
-    private View _configLiveBadge = null!;
-    private MaterialButton _configResetAllButton = null!;
-    private View _configReadOnlyBanner = null!;
-    private View _configEmptyView = null!;
-    private RecyclerView _configList = null!;
+    private TextView _configSummaryView = null!;
+    private View _configOpenRow = null!;
+    private TextView _configEmptyView = null!;
 
     private TextView _docOriginView = null!;
     private TextView _docEmptyView = null!;
@@ -112,6 +106,7 @@ public sealed class PluginDetailFragment : Fragment
     private string? _lastRenderedMarkdown;
     private string? _lastShownStatusKey;
     private string? _lastShownFailure;
+    private bool _returnedFromConfig;
 
     public static PluginDetailFragment Create(string mode, string target, string? displayTitle)
     {
@@ -188,7 +183,7 @@ public sealed class PluginDetailFragment : Fragment
         _feedbackView = view.FindViewById<TextView>(Resource.Id.plugin_detail_feedback)!;
 
         _webUiCard = view.FindViewById(Resource.Id.plugin_detail_webui_card)!;
-        _webUiActionButton = view.FindViewById<MaterialButton>(Resource.Id.plugin_detail_webui_action_btn)!;
+        _webUiCardText = view.FindViewById<TextView>(Resource.Id.plugin_detail_webui_body)!;
 
         _sduiCard = view.FindViewById(Resource.Id.plugin_detail_sdui_card)!;
         _sduiBodyView = view.FindViewById<TextView>(Resource.Id.plugin_detail_sdui_body)!;
@@ -198,19 +193,9 @@ public sealed class PluginDetailFragment : Fragment
         _sduiClearButton = view.FindViewById<MaterialButton>(Resource.Id.plugin_detail_sdui_clear_btn)!;
 
         _configCard = view.FindViewById(Resource.Id.plugin_detail_config_card)!;
-        _configLiveBadge = view.FindViewById(Resource.Id.plugin_detail_config_live_badge)!;
-        _configResetAllButton = view.FindViewById<MaterialButton>(Resource.Id.plugin_detail_config_reset_all_btn)!;
-        _configReadOnlyBanner = view.FindViewById(Resource.Id.plugin_detail_config_readonly_banner)!;
-        _configEmptyView = view.FindViewById(Resource.Id.plugin_detail_config_empty)!;
-        _configList = view.FindViewById<RecyclerView>(Resource.Id.plugin_detail_config_list)!;
-        _configList.NestedScrollingEnabled = false;
-        _configList.SetLayoutManager(new LinearLayoutManager(RequireContext()));
-        _configAdapter = new PluginConfigAdapter(
-            OnConfigBooleanToggled,
-            OnConfigEditFieldRequested,
-            OnConfigSelectOptionRequested,
-            OnConfigResetFieldRequested);
-        _configList.SetAdapter(_configAdapter);
+        _configSummaryView = view.FindViewById<TextView>(Resource.Id.plugin_detail_config_summary)!;
+        _configOpenRow = view.FindViewById(Resource.Id.plugin_detail_config_open_row)!;
+        _configEmptyView = view.FindViewById<TextView>(Resource.Id.plugin_detail_config_empty)!;
 
         _docOriginView = view.FindViewById<TextView>(Resource.Id.plugin_detail_doc_origin)!;
         _docEmptyView = view.FindViewById<TextView>(Resource.Id.plugin_detail_doc_empty)!;
@@ -224,11 +209,11 @@ public sealed class PluginDetailFragment : Fragment
         _toggleButton.Click += (_, _) => ConfirmToggleCurrentPlugin();
         _uninstallButton.Click += (_, _) => ConfirmUninstallCurrentPlugin();
         _upgradeButton.Click += (_, _) => ConfirmUpgradeCurrentPlugin();
-        _webUiActionButton.Click += (_, _) => HandleWebUiGuideAction();
+        _webUiCard.Click += (_, _) => HandleWebUiGuideAction();
         _sduiPrimaryButton.Click += (_, _) => HandleSduiPrimaryAction();
         _sduiRegenerateButton.Click += (_, _) => _ = DeriveSduiAsync();
         _sduiClearButton.Click += (_, _) => _ = ClearSduiCacheAsync();
-        _configResetAllButton.Click += (_, _) => ConfirmResetAllSettings();
+        _configCard.Click += (_, _) => OpenConfigActivity();
 
         Edges.ClampMaxWidth(_scrollContent);
         return view;
@@ -240,7 +225,11 @@ public sealed class PluginDetailFragment : Fragment
         _viewModel.StateChanged += OnStateChanged;
         _bridge.Changed += OnBridgeChanged;
         Render(_viewModel.State);
-        _ = LoadDetailAsync();
+        // 从独立配置页返回时由 OnResume 统一刷新一次，避免 OnStart/OnResume 重复拉取。
+        if (!_returnedFromConfig)
+        {
+            _ = LoadDetailAsync();
+        }
     }
 
     public override void OnResume()
@@ -248,6 +237,14 @@ public sealed class PluginDetailFragment : Fragment
         base.OnResume();
         if (_viewModel is null)
         {
+            return;
+        }
+
+        // 从独立配置页返回时重新拉取一次详情，保证字段数量与读写状态同步；其余场景仅重绘本地状态。
+        if (_returnedFromConfig)
+        {
+            _returnedFromConfig = false;
+            _ = LoadDetailAsync();
             return;
         }
 
@@ -380,13 +377,13 @@ public sealed class PluginDetailFragment : Fragment
         RenderFeedbackBanner(context, state);
 
         // 3. 页面修改插件生效引导卡
-        RenderWebUiGuideCard(context, state, hostReady, busy);
+        RenderWebUiGuideCard(state);
 
         // 3.5 实验性原生 SDUI 面板卡（默认关闭，仅开发者选项开启后显示）
         RenderSduiCard(context, state);
 
-        // 4. 官方 settings/* 实时配置卡
-        RenderSettingsSection(state, busy);
+        // 4. 官方 settings/* 实时配置入口卡
+        RenderSettingsSection(context, state);
 
         // 5. 详情文档卡
         RenderMarkdownSection(state);
@@ -595,7 +592,11 @@ public sealed class PluginDetailFragment : Fragment
         _feedbackView.Visibility = ViewStates.Gone;
     }
 
-    private void RenderWebUiGuideCard(Context context, PluginDetailUiState state, bool hostReady, bool busy)
+    /// <summary>
+    /// 渲染页面扩展单行入口：兼容设置已收敛到「更多」，这里只提示当前是否就绪并承担跳转；
+    /// 未开启兼容模式时引导用户前往「更多」设置，开启且就绪时点击直接安全打开完整 WebUI。
+    /// </summary>
+    private void RenderWebUiGuideCard(PluginDetailUiState state)
     {
         if (!state.HasCustomWebUi)
         {
@@ -604,29 +605,11 @@ public sealed class PluginDetailFragment : Fragment
         }
 
         _webUiCard.Visibility = ViewStates.Visible;
-        var prefEnabled = UiPrefs.FullWebUiCompatEnabled(context);
-        var activeAndReady = _bridge.CanOpenLocalWebUiPortal;
-
-        if (!prefEnabled)
-        {
-            _webUiActionButton.SetText(Resource.String.plugin_detail_webui_action_enable);
-            _webUiActionButton.Enabled = !busy;
-        }
-        else if (activeAndReady)
-        {
-            _webUiActionButton.SetText(Resource.String.plugin_detail_webui_action_open_browser);
-            _webUiActionButton.Enabled = !busy;
-        }
-        else if (hostReady || _bridge.Runtime.HostOwnsProcesses)
-        {
-            _webUiActionButton.SetText(Resource.String.plugin_detail_webui_action_restart);
-            _webUiActionButton.Enabled = !busy;
-        }
-        else
-        {
-            _webUiActionButton.SetText(Resource.String.plugin_detail_webui_action_start);
-            _webUiActionButton.Enabled = !busy;
-        }
+        var ready = _bridge.CanOpenLocalWebUiPortal;
+        _webUiCardText.SetText(ready
+            ? Resource.String.plugin_detail_webui_card_compact_active
+            : Resource.String.plugin_detail_webui_card_compact);
+        _webUiCard.ContentDescription = _webUiCardText.Text;
     }
 
     /// <summary>
@@ -879,10 +862,10 @@ public sealed class PluginDetailFragment : Fragment
         _sduiErrorText = null;
         ScheduleRender();
 
-        // 随包分发的接口描述插件是 describe 通道的前提：每次派生前先保证已安装（幂等、毫秒级）。
-        // 只有内容或补丁条目真的变化时才需要重启 DSH；此时如实提示，但本次仍按可用来源派生。
+        // 随包分发的契约插件与 Live 适配器是 describe / liveSdui 通道的前提：每次派生前先保证已安装（幂等、毫秒级）。
+        // 任一内容或补丁条目真的变化时才需要重启 DSH；此时如实提示，但本次仍按可用来源派生。
         // 文件 I/O 放到后台线程，不在 UI 线程等待 profile 读写。
-        var install = await Task.Run(_bridge.Runtime.EnsureSduiDescribeInstalled, CancellationToken.None)
+        var install = await Task.Run(_bridge.Runtime.EnsureSduiHostPluginsInstalled, CancellationToken.None)
             .ConfigureAwait(false);
         var describeRestartRequired = install.Status == SduiDescribeInstallStatus.InstalledRestartRequired;
 
@@ -967,7 +950,11 @@ public sealed class PluginDetailFragment : Fragment
         }
     }
 
-    private void RenderSettingsSection(PluginDetailUiState state, bool busy)
+    /// <summary>
+    /// 渲染详情页的紧凑配置入口卡：整卡只做摘要与导航，字段编辑全部交给独立配置页；
+    /// 无字段时展示空态并禁用入口，绝不伪造「可配置」状态。
+    /// </summary>
+    private void RenderSettingsSection(Context context, PluginDetailUiState state)
     {
         if (!state.IsInstalled)
         {
@@ -979,22 +966,64 @@ public sealed class PluginDetailFragment : Fragment
         var hasFields = state.HasSettings && state.ConfigFields.Count > 0;
         if (!hasFields)
         {
-            _configLiveBadge.Visibility = ViewStates.Gone;
-            _configResetAllButton.Visibility = ViewStates.Gone;
-            _configReadOnlyBanner.Visibility = ViewStates.Gone;
-            _configList.Visibility = ViewStates.Gone;
-            _configEmptyView.Visibility = state.IsLoading ? ViewStates.Gone : ViewStates.Visible;
+            var loading = state.IsLoading;
+            _configSummaryView.Visibility = loading ? ViewStates.Visible : ViewStates.Gone;
+            if (loading)
+            {
+                _configSummaryView.SetText(Resource.String.plugin_detail_config_summary_loading);
+            }
+
+            _configEmptyView.Visibility = loading ? ViewStates.Gone : ViewStates.Visible;
+            _configOpenRow.Visibility = ViewStates.Gone;
+            _configCard.Clickable = false;
+            _configCard.Focusable = false;
+            _configCard.ContentDescription = null;
             return;
         }
 
-        _configEmptyView.Visibility = ViewStates.Gone;
-        _configLiveBadge.Visibility = state.SettingsWritable ? ViewStates.Visible : ViewStates.Gone;
-        _configReadOnlyBanner.Visibility = state.SettingsWritable ? ViewStates.Gone : ViewStates.Visible;
-        _configResetAllButton.Visibility = state.SettingsWritable ? ViewStates.Visible : ViewStates.Gone;
-        _configResetAllButton.Enabled = state.SettingsWritable && !busy;
+        var fieldCount = state.ConfigFields.Count;
+        var summary = state.SettingsWritable
+            ? Rows.Fmt(context, Resource.String.plugin_detail_config_summary_live_fmt, fieldCount)
+            : Rows.Fmt(context, Resource.String.plugin_detail_config_summary_readonly_fmt, fieldCount);
 
-        _configList.Visibility = ViewStates.Visible;
-        _configAdapter.Submit(state.ConfigFields, state.SettingsWritable, busy);
+        _configEmptyView.Visibility = ViewStates.Gone;
+        _configSummaryView.Visibility = ViewStates.Visible;
+        _configSummaryView.Text = summary;
+        _configOpenRow.Visibility = ViewStates.Visible;
+        _configCard.Clickable = true;
+        _configCard.Focusable = true;
+        _configCard.ContentDescription = Rows.Fmt(
+            context,
+            Resource.String.plugin_detail_config_open_desc_fmt,
+            summary);
+    }
+
+    /// <summary>打开独立实时配置页；目标优先等价的 entryId，其次包名，最后回退详情页入参。</summary>
+    private void OpenConfigActivity()
+    {
+        var state = _viewModel.State;
+        if (!state.IsInstalled || !state.HasSettings || state.ConfigFields.Count == 0)
+        {
+            return;
+        }
+
+        var target = !string.IsNullOrWhiteSpace(state.EntryId)
+            ? state.EntryId
+            : (!string.IsNullOrWhiteSpace(state.PackageName) ? state.PackageName : _target);
+        if (string.IsNullOrWhiteSpace(target))
+        {
+            return;
+        }
+
+        var resolvedTitle = !string.IsNullOrWhiteSpace(state.Title)
+            ? state.Title
+            : (!string.IsNullOrWhiteSpace(_initialTitle)
+                ? _initialTitle
+                : (!string.IsNullOrWhiteSpace(state.PackageName) ? state.PackageName : _target));
+
+        // 标记本次跳转：返回 OnResume 时重新拉取详情，同步字段数与只读状态。
+        _returnedFromConfig = true;
+        StartActivity(PluginConfigActivity.CreateIntent(RequireContext(), target, resolvedTitle));
     }
 
     private void RenderMarkdownSection(PluginDetailUiState state)
@@ -1088,35 +1117,17 @@ public sealed class PluginDetailFragment : Fragment
     private void HandleWebUiGuideAction()
     {
         var context = RequireContext();
-        var prefEnabled = UiPrefs.FullWebUiCompatEnabled(context);
-        var activeAndReady = _bridge.CanOpenLocalWebUiPortal;
-
-        if (!prefEnabled)
+        if (_bridge.CanOpenLocalWebUiPortal)
         {
-            PluginBrowserDialogs.ConfirmToggleFullWebUiCompat(
-                context,
-                View,
-                _bridge,
-                targetEnabled: true,
-                restartHostAsync: () => _viewModel.RestartDshAsync(),
-                onPreferenceChanged: ScheduleRender);
+            PluginBrowserDialogs.ConfirmAndOpenLocalWebUi(Activity ?? context, View, _bridge);
             return;
         }
 
-        if (activeAndReady)
-        {
-            PluginBrowserDialogs.ConfirmAndOpenLocalWebUi(Activity ?? RequireContext(), View, _bridge);
-            return;
-        }
-
-        if (_bridge.Runtime.Host?.State == DshHostState.Ready || _bridge.Runtime.HostOwnsProcesses)
-        {
-            _ = _viewModel.RestartDshAsync();
-        }
-        else
-        {
-            _ = _bridge.RunStartAsync();
-        }
+        // 兼容模式未开启或宿主未就绪：跳回「更多」页的统一设置入口，形成清晰闭环。
+        var intent = new Intent(context, typeof(MainActivity))
+            .AddFlags(ActivityFlags.ClearTop | ActivityFlags.SingleTop)
+            .PutExtra(MainActivity.ExtraNavTab, Resource.Id.nav_more);
+        StartActivity(intent);
     }
 
     private void ConfirmInstallCurrentPlugin()
@@ -1230,175 +1241,6 @@ public sealed class PluginDetailFragment : Fragment
             .SetPositiveButton(Resource.String.plugins_uninstall_confirm_action, (_, _) =>
             {
                 _ = _viewModel.UninstallAsync();
-            })!
-            .Show();
-    }
-
-    private void OnConfigBooleanToggled(PluginConfigFieldView field, bool newValue)
-    {
-        var encoded = PluginSettingsSchemaParser.EncodeBoolean(newValue);
-        _ = _viewModel.SaveFieldAsync(field.Path, encoded);
-    }
-
-    private void OnConfigEditFieldRequested(PluginConfigFieldView field)
-    {
-        var context = RequireContext();
-        var content = LayoutInflater.From(context)!.Inflate(Resource.Layout.dialog_text_input, null)!;
-        var inputLayout = content.FindViewById<TextInputLayout>(Resource.Id.dialog_text_input_layout)!;
-        var input = content.FindViewById<TextInputEditText>(Resource.Id.dialog_text_input)!;
-
-        inputLayout.ErrorEnabled = true;
-
-        switch (field.Kind)
-        {
-            case PluginConfigFieldKind.Secret:
-                input.InputType = InputTypes.ClassText | InputTypes.TextVariationPassword;
-                input.SetSingleLine(true);
-                inputLayout.Hint = GetString(Resource.String.plugin_detail_config_secret_input_hint);
-                input.Text = string.Empty;
-                break;
-
-            case PluginConfigFieldKind.Number:
-                input.InputType = InputTypes.ClassNumber | InputTypes.NumberFlagDecimal | InputTypes.NumberFlagSigned;
-                input.SetSingleLine(true);
-                inputLayout.Hint = field.KeyDisplay;
-                input.Text = (field.CurrentValueJson ?? field.BaseValueJson)?.Trim() ?? string.Empty;
-                break;
-
-            case PluginConfigFieldKind.JsonFallback:
-                input.InputType = InputTypes.ClassText | InputTypes.TextFlagMultiLine;
-                input.SetSingleLine(false);
-                input.SetMinLines(4);
-                input.SetMaxLines(10);
-                input.Typeface = Typeface.Monospace;
-                inputLayout.Hint = field.KeyDisplay;
-                input.Text = field.CurrentValueJson ?? field.BaseValueJson ?? "{}";
-                break;
-
-            default:
-                input.InputType = InputTypes.ClassText;
-                input.SetSingleLine(true);
-                inputLayout.Hint = field.KeyDisplay;
-                input.Text = PluginConfigAdapter.UnquoteJsonDisplay(field.CurrentValueJson ?? field.BaseValueJson);
-                break;
-        }
-
-        if (!string.IsNullOrEmpty(input.Text))
-        {
-            input.SetSelection(input.Text.Length);
-        }
-
-        var dialog = new MaterialAlertDialogBuilder(context)
-            .SetTitle(field.Label)!
-            .SetView(content)!
-            .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })!
-            .SetPositiveButton(Resource.String.plugin_detail_config_save, (_, _) => { })!
-            .Create()!;
-
-        dialog.Show();
-
-        var saveButton = dialog.GetButton((int)DialogButtonType.Positive);
-        if (saveButton is not null)
-        {
-            saveButton.Click += (_, _) =>
-            {
-                var rawInput = input.Text ?? string.Empty;
-                if (!PluginSettingsSchemaParser.TryEncodeFieldValue(field, rawInput, out var encoded, out var errorKey))
-                {
-                    inputLayout.Error = MapDiagnosticMessage(context, errorKey)
-                        ?? GetString(Resource.String.plugin_detail_config_err_invalid_value);
-                    return;
-                }
-                inputLayout.Error = null;
-                dialog.Dismiss();
-                _ = _viewModel.SaveFieldAsync(field.Path, encoded);
-            };
-        }
-    }
-
-    private void OnConfigSelectOptionRequested(PluginConfigFieldView field)
-    {
-        if (field.Options.Count == 0)
-        {
-            return;
-        }
-
-        var context = RequireContext();
-        var effectiveJson = (field.CurrentValueJson ?? field.BaseValueJson)?.Trim();
-        var labels = new string[field.Options.Count];
-        var checkedIndex = -1;
-
-        for (var i = 0; i < field.Options.Count; i++)
-        {
-            var option = field.Options[i];
-            labels[i] = string.IsNullOrWhiteSpace(option.Description)
-                ? option.DisplayLabel
-                : $"{option.DisplayLabel} ({option.Description})";
-            if (checkedIndex < 0 &&
-                !string.IsNullOrEmpty(effectiveJson) &&
-                string.Equals(option.RawValueJson.Trim(), effectiveJson, StringComparison.Ordinal))
-            {
-                checkedIndex = i;
-            }
-        }
-
-        new MaterialAlertDialogBuilder(context)
-            .SetTitle(field.Label)!
-            .SetSingleChoiceItems(labels, checkedIndex, (sender, args) =>
-            {
-                var selectedIndex = args.Which;
-                if (sender is IDialogInterface dialogInterface)
-                {
-                    dialogInterface.Dismiss();
-                }
-                if (selectedIndex >= 0 && selectedIndex < field.Options.Count)
-                {
-                    var chosen = field.Options[selectedIndex];
-                    _ = _viewModel.SaveFieldInputAsync(field, chosen.RawValueJson);
-                }
-            })!
-            .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })!
-            .Show();
-    }
-
-    private void OnConfigResetFieldRequested(PluginConfigFieldView field)
-    {
-        if (field.Kind == PluginConfigFieldKind.Secret)
-        {
-            var context = RequireContext();
-            new MaterialAlertDialogBuilder(context)
-                .SetTitle(Resource.String.plugin_detail_config_secret_clear_title)!
-                .SetMessage(Rows.Fmt(context, Resource.String.plugin_detail_config_secret_clear_msg, field.Label))!
-                .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })!
-                .SetPositiveButton(Resource.String.plugin_detail_config_secret_clear_confirm, (_, _) =>
-                {
-                    _ = _viewModel.ResetFieldAsync(field.Path);
-                })!
-                .Show();
-            return;
-        }
-
-        _ = _viewModel.ResetFieldAsync(field.Path);
-    }
-
-    private void ConfirmResetAllSettings()
-    {
-        var context = RequireContext();
-        var state = _viewModel.State;
-        var hasSecrets = state.SecretSlots.Count > 0 ||
-                         state.ConfigFields.Any(static f => f.Kind == PluginConfigFieldKind.Secret);
-
-        var messageRes = hasSecrets
-            ? Resource.String.plugin_detail_config_reset_all_secret_msg
-            : Resource.String.plugin_detail_config_reset_all_msg;
-
-        new MaterialAlertDialogBuilder(context)
-            .SetTitle(Resource.String.plugin_detail_config_reset_all_title)!
-            .SetMessage(messageRes)!
-            .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })!
-            .SetPositiveButton(Resource.String.plugin_detail_config_reset_all_confirm, (_, _) =>
-            {
-                _ = _viewModel.ResetAllFieldsAsync();
             })!
             .Show();
     }

@@ -90,8 +90,6 @@ public static partial class PluginSduiValidator
     /// <summary>标签页 ID 最大长度（用于胶囊与快捷动作的跳转目标）。</summary>
     public const int MaxChatTabIdLength = 64;
 
-
-
     /// <summary>绑定路径根命名空间白名单。</summary>
     private static readonly HashSet<string> AllowedBindRoots = new(StringComparer.Ordinal)
     {
@@ -123,6 +121,24 @@ public static partial class PluginSduiValidator
         SduiActionKinds.OpenUrl,
         SduiActionKinds.RefreshSources,
         SduiActionKinds.SetUiState,
+        SduiActionKinds.LiveDispatch,
+    };
+
+    private static readonly HashSet<string> AllowedLiveOutcomes = new(StringComparer.Ordinal)
+    {
+        LiveSduiOutcomes.Ok,
+        LiveSduiOutcomes.ValidationError,
+        LiveSduiOutcomes.Conflict,
+        LiveSduiOutcomes.Error,
+    };
+
+    private static readonly HashSet<string> AllowedLiveEffectKinds = new(StringComparer.Ordinal)
+    {
+        LiveSduiEffectKinds.Replace,
+        LiveSduiEffectKinds.Push,
+        LiveSduiEffectKinds.Pop,
+        LiveSduiEffectKinds.PopAndRefresh,
+        LiveSduiEffectKinds.Noop,
     };
 
     private static readonly HashSet<string> AllowedFieldTypes = new(StringComparer.Ordinal)
@@ -140,12 +156,6 @@ public static partial class PluginSduiValidator
         "hex32",
         "uuid",
     };
-
-    [GeneratedRegex(@"^(sources|ui|item|form|result)(\.[A-Za-z0-9_-]+)+$", RegexOptions.CultureInvariant)]
-    private static partial Regex BindPathRegex();
-
-    [GeneratedRegex(@"^[A-Za-z_][A-Za-z0-9_]*$", RegexOptions.CultureInvariant)]
-    private static partial Regex FieldKeyRegex();
 
     private static readonly HashSet<string> AllowedValueFormats = new(StringComparer.Ordinal)
     {
@@ -170,13 +180,30 @@ public static partial class PluginSduiValidator
         SduiChatComposerActionKinds.SlashCommand,
     };
 
+    [GeneratedRegex(@"^(sources|ui|item|form|result)(\.[A-Za-z0-9_-]+)+$", RegexOptions.CultureInvariant)]
+    private static partial Regex BindPathRegex();
+
+    [GeneratedRegex(@"^[A-Za-z_][A-Za-z0-9_]*$", RegexOptions.CultureInvariant)]
+    private static partial Regex FieldKeyRegex();
+
     [GeneratedRegex(@"^[A-Za-z0-9][A-Za-z0-9_.-]*$", RegexOptions.CultureInvariant)]
     private static partial Regex ChatComposerActionIdRegex();
 
     /// <summary>
+    /// 校验整份静态 SDUI 文档。等价于 <c>Validate(document, allowLiveContext: false)</c>。
+    /// </summary>
+    public static SduiValidationResult Validate(PluginSduiDocument? document) =>
+        Validate(document, allowLiveContext: false);
+
+    /// <summary>
     /// 校验整份 SDUI 文档。返回全部失败原因，便于诊断页一次性展示；任何一条失败即 <see cref="SduiValidationResult.IsValid"/> = false。
     /// </summary>
-    public static SduiValidationResult Validate(PluginSduiDocument? document)
+    /// <param name="document">待校验文档。</param>
+    /// <param name="allowLiveContext">
+    /// 为 <see langword="true"/> 时允许 Live 专属的 <c>inline</c> 数据源与 <c>live_dispatch</c> 动作；
+    /// 静态清单、缓存与派生文档必须传 <see langword="false"/>。
+    /// </param>
+    public static SduiValidationResult Validate(PluginSduiDocument? document, bool allowLiveContext)
     {
         var errors = new List<string>();
         if (document is null)
@@ -217,10 +244,10 @@ public static partial class PluginSduiValidator
             errors.Add($"actions 数量不能超过 {MaxActions}，实际为 {actions.Count}。");
         }
 
-        ValidateSources(sources, errors);
-        ValidateActions(actions, errors);
+        ValidateSources(sources, allowLiveContext, errors);
+        ValidateActions(actions, allowLiveContext, errors);
         ValidateTabs(tabs, errors);
-        ValidateInteractiveSources(sources, actions, tabs, errors);
+        ValidateInteractiveSources(sources, actions, tabs, allowLiveContext, errors);
 
         // ADR-0046 C1–C8：只在文档显式声明 ChatSlots 时执行，旧文档与旧缓存完全不受影响。
         if (document.ChatSlots is { } chatSlots)
@@ -231,7 +258,255 @@ public static partial class PluginSduiValidator
         return errors.Count == 0 ? SduiValidationResult.Success : SduiValidationResult.Failure(errors);
     }
 
-    private static void ValidateSources(IReadOnlyList<SduiDataSource> sources, List<string> errors)
+    /// <summary>
+    /// L3：校验 Live 发现声明。命名空间必须能作为扩展 RPC 的一段，且
+    /// <c>&lt;namespace&gt;/render</c> 必须通过全部扩展端点白名单与保留命名空间过滤。
+    /// </summary>
+    public static SduiValidationResult ValidateLiveDiscovery(SduiLiveDiscoveryDescriptor? discovery)
+    {
+        if (discovery is null)
+        {
+            return SduiValidationResult.Failure(["Live 发现声明为空。"]);
+        }
+
+        var errors = new List<string>();
+        if (discovery.ProtocolVersion != LiveSduiDiagnostics.ProtocolVersion)
+        {
+            errors.Add(
+                $"liveSdui.protocolVersion 必须为 {LiveSduiDiagnostics.ProtocolVersion}，实际为 {discovery.ProtocolVersion}。");
+        }
+
+        var liveNamespace = discovery.Namespace?.Trim();
+        if (string.IsNullOrWhiteSpace(liveNamespace) || !IsSafeLiveNamespace(liveNamespace))
+        {
+            errors.Add("liveSdui.namespace 必须为非空的安全命名空间段。");
+        }
+        else if (!PluginRpcEndpointValidator.IsAllowedExtensionEndpoint(
+                     string.Concat(liveNamespace, "/render")))
+        {
+            errors.Add($"liveSdui.namespace 不是允许的插件扩展命名空间：{liveNamespace}。");
+        }
+
+        AppendErrors(errors, ValidateLiveRoute(discovery.InitialRoute));
+        return errors.Count == 0 ? SduiValidationResult.Success : SduiValidationResult.Failure(errors);
+    }
+
+    /// <summary>
+    /// L4：校验 Live 路由。必须以 <c>/</c> 开头，长度 1..128，仅允许
+    /// <c>[A-Za-z0-9/_.-]</c>，且不得包含 <c>..</c>、控制字符或空白。
+    /// </summary>
+    public static SduiValidationResult ValidateLiveRoute(string? route)
+    {
+        if (string.IsNullOrWhiteSpace(route))
+        {
+            return SduiValidationResult.Failure(["Live 路由不能为空。"]);
+        }
+
+        var errors = new List<string>();
+        if (!route.StartsWith('/'))
+        {
+            errors.Add("Live 路由必须以 / 开头。");
+        }
+        if (route.Length is < 1 or > LiveSduiDiagnostics.MaxRouteLength)
+        {
+            errors.Add(
+                $"Live 路由长度必须为 1..{LiveSduiDiagnostics.MaxRouteLength}，实际为 {route.Length}。");
+        }
+        if (route.Contains("..", StringComparison.Ordinal))
+        {
+            errors.Add("Live 路由不得包含 ..。");
+        }
+
+        for (var index = 1; index < route.Length; index++)
+        {
+            if (char.IsWhiteSpace(route[index]) && char.IsWhiteSpace(route[index - 1]))
+            {
+                errors.Add("Live 路由不得包含连续空白。");
+                break;
+            }
+        }
+
+        foreach (var character in route)
+        {
+            if (char.IsControl(character))
+            {
+                errors.Add("Live 路由不得包含控制字符。");
+                break;
+            }
+
+            if (char.IsWhiteSpace(character))
+            {
+                errors.Add("Live 路由不得包含空白。");
+                break;
+            }
+
+            if (!char.IsAsciiLetterOrDigit(character) && character is not ('/' or '_' or '.' or '-'))
+            {
+                errors.Add($"Live 路由包含非法字符：{character}。");
+                break;
+            }
+        }
+
+        return errors.Count == 0 ? SduiValidationResult.Success : SduiValidationResult.Failure(errors);
+    }
+
+    /// <summary>
+    /// L5：校验 Live 一屏响应。文档必须完整、包名一致，并以 Live 上下文通过全量 SDUI 校验。
+    /// </summary>
+    public static SduiValidationResult ValidateLiveScreen(
+        LiveSduiScreenResponse? screen,
+        string expectedPackage)
+    {
+        if (screen is null)
+        {
+            return SduiValidationResult.Failure(["Live screen 响应为空。"]);
+        }
+
+        var errors = new List<string>();
+        if (screen.ProtocolVersion != LiveSduiDiagnostics.ProtocolVersion)
+        {
+            errors.Add(
+                $"Live screen.protocolVersion 必须为 {LiveSduiDiagnostics.ProtocolVersion}，实际为 {screen.ProtocolVersion}。");
+        }
+
+        AppendErrors(errors, ValidateLiveRoute(screen.Route));
+
+        if (string.IsNullOrWhiteSpace(screen.Title))
+        {
+            errors.Add("Live screen.title 不能为空。");
+        }
+
+        if (string.IsNullOrWhiteSpace(screen.StateToken))
+        {
+            errors.Add("Live screen.stateToken 不能为空。");
+        }
+        else
+        {
+            if (screen.StateToken.Length is < 1 or > LiveSduiDiagnostics.MaxStateTokenLength)
+            {
+                errors.Add(
+                    $"Live screen.stateToken 长度必须为 1..{LiveSduiDiagnostics.MaxStateTokenLength}，实际为 {screen.StateToken.Length}。");
+            }
+            if (ContainsControlCharacter(screen.StateToken))
+            {
+                errors.Add("Live screen.stateToken 不得包含控制字符。");
+            }
+        }
+
+        if (screen.Document is null)
+        {
+            errors.Add("Live screen.document 不能为空。");
+        }
+        else
+        {
+            if (!string.Equals(
+                    screen.Document.PluginPackage?.Trim(),
+                    expectedPackage?.Trim(),
+                    StringComparison.Ordinal))
+            {
+                errors.Add("Live screen.document.pluginPackage 与发现包名不一致。");
+            }
+
+            AppendErrors(errors, Validate(screen.Document, allowLiveContext: true));
+        }
+
+        return errors.Count == 0 ? SduiValidationResult.Success : SduiValidationResult.Failure(errors);
+    }
+
+    /// <summary>
+    /// L6：校验 Live dispatch 响应、结果白名单、effect 枚举、路由与可选的下一屏。
+    /// </summary>
+    public static SduiValidationResult ValidateLiveDispatchResponse(
+        LiveSduiDispatchResponse? response,
+        string expectedPackage)
+    {
+        if (response is null)
+        {
+            return SduiValidationResult.Failure(["Live dispatch 响应为空。"]);
+        }
+
+        var errors = new List<string>();
+        if (!AllowedLiveOutcomes.Contains(response.Outcome))
+        {
+            errors.Add($"Live dispatch.outcome 非法：{response.Outcome}。");
+        }
+
+        if (response.Effect is { } effect)
+        {
+            if (!AllowedLiveEffectKinds.Contains(effect.Kind))
+            {
+                errors.Add($"Live dispatch.effect.kind 非法：{effect.Kind}。");
+            }
+
+            var hasRoute = !string.IsNullOrWhiteSpace(effect.Route);
+            if (hasRoute)
+            {
+                AppendErrors(errors, ValidateLiveRoute(effect.Route));
+            }
+
+            if (string.Equals(effect.Kind, LiveSduiEffectKinds.Push, StringComparison.Ordinal) && !hasRoute)
+            {
+                errors.Add("Live dispatch.effect 为 push 时必须提供 route。");
+            }
+
+            if (string.Equals(effect.Kind, LiveSduiEffectKinds.Replace, StringComparison.Ordinal) &&
+                !hasRoute &&
+                effect.Screen is null)
+            {
+                errors.Add("Live dispatch.effect 为 replace 且未携带 screen 时必须提供 route。");
+            }
+
+            if (effect.Screen is not null)
+            {
+                AppendErrors(errors, ValidateLiveScreen(effect.Screen, expectedPackage));
+            }
+        }
+
+        return errors.Count == 0 ? SduiValidationResult.Success : SduiValidationResult.Failure(errors);
+    }
+
+    /// <summary>
+    /// 判断一个 JSON 元素是否存在且不是 JSON null/undefined。
+    /// </summary>
+    private static bool HasJsonValue(JsonElement? element) =>
+        element is { } value &&
+        value.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined);
+
+    /// <summary>
+    /// 判断 Live 命名空间是否为安全的一段：字母或数字开头，仅含字母、数字、下划线、点和连字符。
+    /// 最终的保留命名空间过滤仍由 <see cref="PluginRpcEndpointValidator"/> 完成。
+    /// </summary>
+    private static bool IsSafeLiveNamespace(string value)
+    {
+        if (value.Length is < 1 or > PluginRpcEndpointValidator.MaxSegmentLength ||
+            !char.IsAsciiLetterOrDigit(value[0]))
+        {
+            return false;
+        }
+
+        foreach (var character in value)
+        {
+            if (!char.IsAsciiLetterOrDigit(character) && character is not ('_' or '.' or '-'))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static void AppendErrors(List<string> errors, SduiValidationResult result)
+    {
+        if (!result.IsValid)
+        {
+            errors.AddRange(result.Errors);
+        }
+    }
+
+    private static void ValidateSources(
+        IReadOnlyList<SduiDataSource> sources,
+        bool allowLiveContext,
+        List<string> errors)
     {
         var seenIds = new HashSet<string>(StringComparer.Ordinal);
         for (var index = 0; index < sources.Count; index++)
@@ -260,6 +535,10 @@ public static partial class PluginSduiValidator
                     {
                         errors.Add($"{location}.endpoint 不是允许的插件扩展 RPC 端点：{source.Endpoint}。");
                     }
+                    if (HasJsonValue(source.Data))
+                    {
+                        errors.Add($"{location}.data 只允许出现在 inline 数据源中。");
+                    }
                     break;
 
                 case SduiDataSourceKinds.Settings:
@@ -267,6 +546,14 @@ public static partial class PluginSduiValidator
                     {
                         errors.Add($"{location}.namespace 在 settings 数据源中不能为空。");
                     }
+                    if (HasJsonValue(source.Data))
+                    {
+                        errors.Add($"{location}.data 只允许出现在 inline 数据源中。");
+                    }
+                    break;
+
+                case SduiDataSourceKinds.Inline:
+                    ValidateInlineSource(source, location, allowLiveContext, errors);
                     break;
 
                 default:
@@ -283,7 +570,70 @@ public static partial class PluginSduiValidator
         }
     }
 
-    private static void ValidateActions(IReadOnlyList<SduiActionSpec> actions, List<string> errors)
+    /// <summary>
+    /// L1：<c>inline</c> 源只允许在 Live 上下文使用，数据必须非空且不超过 128 KiB；
+    /// 不得携带 RPC/设置/刷新字段，且必须是自动加载源。
+    /// </summary>
+    private static void ValidateInlineSource(
+        SduiDataSource source,
+        string location,
+        bool allowLiveContext,
+        List<string> errors)
+    {
+        if (!allowLiveContext)
+        {
+            errors.Add($"{location}.kind=inline 只允许在 Live 上下文中使用。");
+        }
+
+        if (!HasJsonValue(source.Data))
+        {
+            errors.Add($"{location}.data 在 inline 数据源中不能为空。");
+        }
+        else
+        {
+            try
+            {
+                var dataBytes = JsonSerializer.SerializeToUtf8Bytes(
+                    source.Data!.Value,
+                    PluginSduiJsonContext.Default.JsonElement);
+                if (dataBytes.Length > LiveSduiDiagnostics.MaxInlineDataBytes)
+                {
+                    errors.Add(
+                        $"{location}.data 超过 {LiveSduiDiagnostics.MaxInlineDataBytes} 字节上限，实际为 {dataBytes.Length} 字节。");
+                }
+            }
+            catch (JsonException)
+            {
+                errors.Add($"{location}.data 不是合法 JSON。");
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(source.Endpoint))
+        {
+            errors.Add($"{location}.endpoint 不允许出现在 inline 数据源中。");
+        }
+        if (!string.IsNullOrWhiteSpace(source.Namespace))
+        {
+            errors.Add($"{location}.namespace 不允许出现在 inline 数据源中。");
+        }
+        if (source.ArgsTemplate is not null)
+        {
+            errors.Add($"{location}.argsTemplate 不允许出现在 inline 数据源中。");
+        }
+        if (source.RefreshIntervalSec is not null)
+        {
+            errors.Add($"{location}.refreshIntervalSec 不允许出现在 inline 数据源中。");
+        }
+        if (!source.AutoLoad)
+        {
+            errors.Add($"{location}.autoLoad 在 inline 数据源中必须为 true。");
+        }
+    }
+
+    private static void ValidateActions(
+        IReadOnlyList<SduiActionSpec> actions,
+        bool allowLiveContext,
+        List<string> errors)
     {
         for (var index = 0; index < actions.Count; index++)
         {
@@ -304,6 +654,11 @@ public static partial class PluginSduiValidator
             {
                 errors.Add($"{location}.kind 非法：{action.Kind}。");
                 continue;
+            }
+
+            if (action.Kind == SduiActionKinds.LiveDispatch)
+            {
+                ValidateLiveDispatchAction(action, location, allowLiveContext, errors);
             }
 
             if (action.Kind == SduiActionKinds.Rpc &&
@@ -328,6 +683,47 @@ public static partial class PluginSduiValidator
             }
 
             ValidateTemplate(action.PayloadTemplate, $"{location}.payloadTemplate", errors);
+        }
+    }
+
+    /// <summary>
+    /// L2：<c>live_dispatch</c> 只允许在 Live 上下文中出现，且不得携带任何本地动作字段。
+    /// 动作目标固定为当前 Live 命名空间的 <c>dispatch</c>，因此不接受任意 endpoint/url。
+    /// </summary>
+    private static void ValidateLiveDispatchAction(
+        SduiActionSpec action,
+        string location,
+        bool allowLiveContext,
+        List<string> errors)
+    {
+        if (!allowLiveContext)
+        {
+            errors.Add($"{location}.kind=live_dispatch 只允许在 Live 上下文中使用。");
+        }
+
+        if (!string.IsNullOrWhiteSpace(action.Endpoint))
+        {
+            errors.Add($"{location}.endpoint 不允许出现在 live_dispatch 动作中。");
+        }
+        if (!string.IsNullOrWhiteSpace(action.Url))
+        {
+            errors.Add($"{location}.url 不允许出现在 live_dispatch 动作中。");
+        }
+        if (!string.IsNullOrWhiteSpace(action.StateKey))
+        {
+            errors.Add($"{location}.stateKey 不允许出现在 live_dispatch 动作中。");
+        }
+        if (action.Fields is not null)
+        {
+            errors.Add($"{location}.fields 不允许出现在 live_dispatch 动作中。");
+        }
+        if (!string.IsNullOrWhiteSpace(action.SubmitAction))
+        {
+            errors.Add($"{location}.submitAction 不允许出现在 live_dispatch 动作中。");
+        }
+        if (!string.IsNullOrWhiteSpace(action.SubmitSource))
+        {
+            errors.Add($"{location}.submitSource 不允许出现在 live_dispatch 动作中。");
         }
     }
 
@@ -381,6 +777,7 @@ public static partial class PluginSduiValidator
         IReadOnlyList<SduiDataSource> sources,
         IReadOnlyList<SduiActionSpec> actions,
         IReadOnlyList<SduiTabSpec> tabs,
+        bool allowLiveContext,
         List<string> errors)
     {
         var sourceById = new Dictionary<string, SduiDataSource>(StringComparer.Ordinal);
@@ -411,13 +808,25 @@ public static partial class PluginSduiValidator
             }
         }
 
+        var actionById = new Dictionary<string, SduiActionSpec>(StringComparer.Ordinal);
         var formActions = new List<(SduiActionSpec Action, string Location)>();
         for (var index = 0; index < actions.Count; index++)
         {
             var action = actions[index];
-            if (action is null || !string.Equals(action.Kind, SduiActionKinds.OpenForm, StringComparison.Ordinal))
+            if (action is null)
             {
-                if (action is not null && !string.IsNullOrWhiteSpace(action.SubmitSource))
+                continue;
+            }
+
+            var actionId = action.Id?.Trim();
+            if (!string.IsNullOrWhiteSpace(actionId) && !actionById.ContainsKey(actionId))
+            {
+                actionById[actionId] = action;
+            }
+
+            if (!string.Equals(action.Kind, SduiActionKinds.OpenForm, StringComparison.Ordinal))
+            {
+                if (!string.IsNullOrWhiteSpace(action.SubmitSource))
                 {
                     errors.Add($"actions[{index}].submitSource 只允许出现在 open_form 动作中。");
                 }
@@ -438,8 +847,36 @@ public static partial class PluginSduiValidator
                 continue;
             }
 
+            var fieldKeys = ValidateFormFieldSafety(action, location, errors);
             if (!hasSource)
             {
+                var targetActionId = action.SubmitAction!.Trim();
+                if (!actionById.TryGetValue(targetActionId, out var targetAction))
+                {
+                    errors.Add($"{location}.submitAction 指向不存在的动作：{targetActionId}。");
+                    continue;
+                }
+
+                if (string.Equals(targetAction.Kind, SduiActionKinds.OpenForm, StringComparison.Ordinal))
+                {
+                    errors.Add($"{location}.submitAction 不能指向另一个 open_form 动作：{targetActionId}。");
+                    continue;
+                }
+
+                if (string.Equals(targetAction.Kind, SduiActionKinds.LiveDispatch, StringComparison.Ordinal) &&
+                    !allowLiveContext)
+                {
+                    errors.Add($"{location}.submitAction 指向的 live_dispatch 动作只允许在 Live 上下文中使用：{targetActionId}。");
+                }
+
+                foreach (var formKey in EnumerateFormBinds(targetAction.PayloadTemplate))
+                {
+                    if (!fieldKeys.Contains(formKey))
+                    {
+                        errors.Add($"{location} 未声明参数 {formKey}，但动作模板引用了 form.{formKey}。");
+                    }
+                }
+
                 continue;
             }
 
@@ -462,49 +899,6 @@ public static partial class PluginSduiValidator
             if (fields.Count == 0)
             {
                 errors.Add($"{location}.fields 在 submitSource 表单中不能为空。");
-            }
-
-            var fieldKeys = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var field in fields)
-            {
-                if (field is null)
-                {
-                    continue;
-                }
-
-                var fieldLocation = $"{location}.fields[{field.Key}]";
-                if (!FieldKeyRegex().IsMatch(field.Key ?? string.Empty))
-                {
-                    errors.Add($"{fieldLocation}.key 必须是合法标识符。");
-                }
-                else if (!fieldKeys.Add(field.Key))
-                {
-                    errors.Add($"{fieldLocation}.key 重复：{field.Key}。");
-                }
-
-                if (!string.Equals(field.Type, SduiFormFieldTypes.Select, StringComparison.Ordinal))
-                {
-                    if (IsSecretFieldName(field.Key) &&
-                        field.Type is not (SduiFormFieldTypes.Password or SduiFormFieldTypes.SecretInput))
-                    {
-                        errors.Add($"{fieldLocation} 敏感字段必须使用 password/secret_input。");
-                    }
-                }
-                else if (field.Options is not { Count: > 0 })
-                {
-                    errors.Add($"{fieldLocation}.options 在 select 字段中不能为空。");
-                }
-                else if (field.DefaultValue is not null &&
-                         !field.Options.Any(option => string.Equals(option.Value, field.DefaultValue, StringComparison.Ordinal)))
-                {
-                    errors.Add($"{fieldLocation}.defaultValue 必须命中 options。");
-                }
-
-                if (field.Type is SduiFormFieldTypes.Password or SduiFormFieldTypes.SecretInput &&
-                    field.DefaultValue is not null)
-                {
-                    errors.Add($"{fieldLocation} 敏感字段禁止默认值。");
-                }
             }
 
             foreach (var formKey in EnumerateFormBinds(target.ArgsTemplate))
@@ -554,386 +948,61 @@ public static partial class PluginSduiValidator
         }
     }
 
-    private static IEnumerable<string> EnumerateFormBinds(JsonElement? template)
+    /// <summary>
+    /// 表单字段的通用安全规则：合法键、键唯一、敏感字段类型/默认值、select 选项与默认值一致性。
+    /// 返回已声明的字段键，供 <c>submitSource</c> / <c>submitAction</c> 模板引用检查复用。
+    /// </summary>
+    private static HashSet<string> ValidateFormFieldSafety(
+        SduiActionSpec action,
+        string location,
+        List<string> errors)
     {
-        foreach (var bind in EnumerateBinds(template))
+        var fieldKeys = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var field in action.Fields ?? [])
         {
-            if (bind.StartsWith("form.", StringComparison.Ordinal) &&
-                bind.Length > "form.".Length)
-            {
-                yield return bind["form.".Length..];
-            }
-        }
-    }
-
-    private static IEnumerable<string> EnumerateBinds(JsonElement? template)
-    {
-        if (template is not { ValueKind: JsonValueKind.Object or JsonValueKind.Array } root)
-        {
-            yield break;
-        }
-
-        foreach (var bind in EnumerateBinds(root))
-        {
-            yield return bind;
-        }
-    }
-
-    private static IEnumerable<string> EnumerateBinds(JsonElement node)
-    {
-        switch (node.ValueKind)
-        {
-            case JsonValueKind.Object:
-                if (node.TryGetProperty("$bind", out var bind) &&
-                    bind.ValueKind == JsonValueKind.String &&
-                    bind.GetString() is { Length: > 0 } path)
-                {
-                    yield return path;
-                }
-                foreach (var property in node.EnumerateObject())
-                {
-                    if (property.NameEquals("$bind"))
-                    {
-                        continue;
-                    }
-                    foreach (var nested in EnumerateBinds(property.Value))
-                    {
-                        yield return nested;
-                    }
-                }
-                break;
-
-            case JsonValueKind.Array:
-                foreach (var item in node.EnumerateArray())
-                {
-                    foreach (var nested in EnumerateBinds(item))
-                    {
-                        yield return nested;
-                    }
-                }
-                break;
-        }
-    }
-
-    private static bool TabBindsSource(IReadOnlyList<SduiTabSpec> tabs, string actionId, string sourceId)
-    {
-        foreach (var tab in tabs)
-        {
-            var hasButton = (tab.Blocks ?? []).Any(block =>
-                block is not null &&
-                block.Actions is { } buttons &&
-                buttons.Any(button => button is not null &&
-                    string.Equals(button.ActionId, actionId, StringComparison.Ordinal)));
-            if (!hasButton)
+            if (field is null)
             {
                 continue;
             }
 
-            if ((tab.Blocks ?? []).Any(block => block is not null && BlockBindsSource(block, sourceId)))
+            var fieldLocation = $"{location}.fields[{field.Key}]";
+            if (!FieldKeyRegex().IsMatch(field.Key ?? string.Empty))
             {
-                return true;
+                errors.Add($"{fieldLocation}.key 必须是合法标识符。");
             }
-        }
-
-        return false;
-    }
-
-    private static bool BlockBindsSource(SduiBlockSpec block, string sourceId)
-    {
-        static bool Matches(string? bind, string id) =>
-            !string.IsNullOrWhiteSpace(bind) &&
-            (string.Equals(bind, string.Concat("sources.", id), StringComparison.Ordinal) ||
-             bind.StartsWith(string.Concat("sources.", id, "."), StringComparison.Ordinal));
-
-        if (Matches(block.ItemsBind, sourceId) ||
-            Matches(block.TitleBind, sourceId) ||
-            Matches(block.SubtitleBind, sourceId) ||
-            Matches(block.PercentBind, sourceId) ||
-            Matches(block.StatusBind, sourceId) ||
-            Matches(block.ResetAtBind, sourceId) ||
-            Matches(block.VisibleWhen?.Bind, sourceId))
-        {
-            return true;
-        }
-
-        return (block.Items ?? []).Any(item => item is not null && Matches(item.ValueBind, sourceId));
-    }
-
-    private static bool IsSecretFieldName(string? name)
-    {
-        if (string.IsNullOrWhiteSpace(name))
-        {
-            return false;
-        }
-
-        var normalized = name.Trim().ToLowerInvariant();
-        return normalized.Contains("password", StringComparison.Ordinal) ||
-               normalized.Contains("passwd", StringComparison.Ordinal) ||
-               normalized.Contains("secret", StringComparison.Ordinal) ||
-               normalized.Contains("token", StringComparison.Ordinal) ||
-               normalized.Contains("apikey", StringComparison.Ordinal) ||
-               normalized.Contains("privatekey", StringComparison.Ordinal);
-    }
-
-    private static void ValidateTabs(IReadOnlyList<SduiTabSpec> tabs, List<string> errors)
-    {
-        var seenTabIds = new HashSet<string>(StringComparer.Ordinal);
-        var totalBlocks = 0;
-        for (var tabIndex = 0; tabIndex < tabs.Count; tabIndex++)
-        {
-            var tab = tabs[tabIndex];
-            var location = $"tabs[{tabIndex}]";
-            if (tab is null)
+            else if (!fieldKeys.Add(field.Key))
             {
-                errors.Add($"{location} 为空。");
-                continue;
+                errors.Add($"{fieldLocation}.key 重复：{field.Key}。");
             }
 
-            if (string.IsNullOrWhiteSpace(tab.Id))
+            if (!string.Equals(field.Type, SduiFormFieldTypes.Select, StringComparison.Ordinal))
             {
-                errors.Add($"{location}.id 不能为空。");
-            }
-            else if (!seenTabIds.Add(tab.Id))
-            {
-                errors.Add($"{location}.id 重复：{tab.Id}。");
-            }
-
-            if (string.IsNullOrWhiteSpace(tab.Label))
-            {
-                errors.Add($"{location}.label 不能为空。");
-            }
-
-            var blocks = tab.Blocks ?? [];
-            totalBlocks += blocks.Count;
-            for (var blockIndex = 0; blockIndex < blocks.Count; blockIndex++)
-            {
-                ValidateBlock(blocks[blockIndex], $"{location}.blocks[{blockIndex}]", errors);
-            }
-        }
-
-        if (totalBlocks > MaxBlocksPerDocument)
-        {
-            errors.Add($"区块总数不能超过 {MaxBlocksPerDocument}，实际为 {totalBlocks}。");
-        }
-    }
-
-    private static void ValidateBlock(SduiBlockSpec? block, string location, List<string> errors)
-    {
-        if (block is null)
-        {
-            errors.Add($"{location} 为空。");
-            return;
-        }
-
-        if (!AllowedBlockTypes.Contains(block.Type))
-        {
-            errors.Add($"{location}.type 非法：{block.Type}。");
-            return;
-        }
-
-        ValidateOptionalBind(block.TitleBind, $"{location}.titleBind", errors);
-        ValidateOptionalBind(block.SubtitleBind, $"{location}.subtitleBind", errors);
-        ValidateOptionalBind(block.PercentBind, $"{location}.percentBind", errors);
-        ValidateOptionalBind(block.StatusBind, $"{location}.statusBind", errors);
-        ValidateOptionalBind(block.ResetAtBind, $"{location}.resetAtBind", errors);
-        ValidateOptionalBind(block.ItemsBind, $"{location}.itemsBind", errors);
-        ValidateOptionalBind(block.ItemTitleBind, $"{location}.itemTitleBind", errors);
-        ValidateOptionalBind(block.ItemSubtitleBind, $"{location}.itemSubtitleBind", errors);
-        ValidateOptionalBind(block.ItemBadgeBind, $"{location}.itemBadgeBind", errors);
-        ValidateOptionalBind(block.ItemProgressBind, $"{location}.itemProgressBind", errors);
-
-        var items = block.Items ?? [];
-        for (var index = 0; index < items.Count; index++)
-        {
-            var item = items[index];
-            var itemLocation = $"{location}.items[{index}]";
-            if (item is null)
-            {
-                errors.Add($"{itemLocation} 为空。");
-                continue;
-            }
-            if (string.IsNullOrWhiteSpace(item.Label))
-            {
-                errors.Add($"{itemLocation}.label 不能为空。");
-            }
-            ValidateBindPath(item.ValueBind, $"{itemLocation}.valueBind", errors);
-        }
-
-        switch (block.Type)
-        {
-            case SduiBlockTypes.MetricGrid:
-            case SduiBlockTypes.KeyValueList:
-                if (items.Count == 0)
+                if (IsSecretFieldName(field.Key) &&
+                    field.Type is not (SduiFormFieldTypes.Password or SduiFormFieldTypes.SecretInput))
                 {
-                    errors.Add($"{location}.items 在 {block.Type} 区块中不能为空。");
+                    errors.Add($"{fieldLocation} 敏感字段必须使用 password/secret_input。");
                 }
-                break;
-
-            case SduiBlockTypes.ListSection:
-                ValidateBindPath(block.ItemsBind, $"{location}.itemsBind", errors);
-                break;
-
-            case SduiBlockTypes.SegmentedSwitch:
-                if (string.IsNullOrWhiteSpace(block.StateKey))
-                {
-                    errors.Add($"{location}.stateKey 在 segmented_switch 区块中不能为空。");
-                }
-                if (block.Options is not { Count: >= 2 })
-                {
-                    errors.Add($"{location}.options 在 segmented_switch 区块中至少需要 2 项。");
-                }
-                break;
-
-            case SduiBlockTypes.ExternalLink:
-                if (!IsAllowedHttpsUrl(block.Url))
-                {
-                    errors.Add($"{location}.url 必须为合法的绝对 https:// URI。");
-                }
-                break;
-
-            case SduiBlockTypes.ActionBar:
-                if (block.Actions is not { Count: > 0 })
-                {
-                    errors.Add($"{location}.actions 在 action_bar 区块中不能为空。");
-                }
-                break;
-        }
-
-        ValidateButtons(block.Actions, $"{location}.actions", errors);
-        ValidateButtons(block.ItemActions, $"{location}.itemActions", errors);
-
-        if (block.VisibleWhen is { } condition)
-        {
-            ValidateBindPath(condition.Bind, $"{location}.visibleWhen.bind", errors);
-        }
-    }
-
-    private static void ValidateButtons(IReadOnlyList<SduiButtonItem>? buttons, string location, List<string> errors)
-    {
-        if (buttons is null)
-        {
-            return;
-        }
-
-        for (var index = 0; index < buttons.Count; index++)
-        {
-            var button = buttons[index];
-            var buttonLocation = $"{location}[{index}]";
-            if (button is null)
-            {
-                errors.Add($"{buttonLocation} 为空。");
-                continue;
             }
-            if (string.IsNullOrWhiteSpace(button.Label))
+            else if (field.Options is not { Count: > 0 })
             {
-                errors.Add($"{buttonLocation}.label 不能为空。");
+                errors.Add($"{fieldLocation}.options 在 select 字段中不能为空。");
             }
-            if (string.IsNullOrWhiteSpace(button.ActionId))
+            else if (field.DefaultValue is not null &&
+                     !field.Options.Any(option => string.Equals(option.Value, field.DefaultValue, StringComparison.Ordinal)))
             {
-                errors.Add($"{buttonLocation}.actionId 不能为空。");
+                errors.Add($"{fieldLocation}.defaultValue 必须命中 options。");
+            }
+
+            if (field.Type is SduiFormFieldTypes.Password or SduiFormFieldTypes.SecretInput &&
+                field.DefaultValue is not null)
+            {
+                errors.Add($"{fieldLocation} 敏感字段禁止默认值。");
             }
         }
+
+        return fieldKeys;
     }
 
-    private static void ValidateOptionalBind(string? bindPath, string location, List<string> errors)
-    {
-        if (!string.IsNullOrWhiteSpace(bindPath))
-        {
-            ValidateBindPath(bindPath, location, errors);
-        }
-    }
-
-    private static void ValidateBindPath(string? bindPath, string location, List<string> errors)
-    {
-        if (string.IsNullOrWhiteSpace(bindPath))
-        {
-            errors.Add($"{location} 绑定路径不能为空。");
-            return;
-        }
-
-        if (!BindPathRegex().IsMatch(bindPath) || !AllowedBindRoots.Contains(GetBindRoot(bindPath)))
-        {
-            errors.Add($"{location} 绑定路径非法：{bindPath}。");
-        }
-    }
-
-    private static string GetBindRoot(string bindPath)
-    {
-        var firstSeparator = bindPath.IndexOf('.', StringComparison.Ordinal);
-        return firstSeparator < 0 ? bindPath : bindPath[..firstSeparator];
-    }
-
-    private static void ValidateTemplate(JsonElement? template, string location, List<string> errors)
-    {
-        if (template is not { } element || element.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null)
-        {
-            return;
-        }
-
-        ValidateTemplateNode(element, location, errors);
-    }
-
-    private static void ValidateTemplateNode(JsonElement node, string location, List<string> errors)
-    {
-        switch (node.ValueKind)
-        {
-            case JsonValueKind.Object:
-                if (node.TryGetProperty("$bind", out var bindNode))
-                {
-                    if (bindNode.ValueKind != JsonValueKind.String ||
-                        !BindPathRegex().IsMatch(bindNode.GetString() ?? string.Empty))
-                    {
-                        errors.Add($"{location}.$bind 绑定路径非法。");
-                    }
-                }
-
-                if (node.TryGetProperty("$gen", out var generatorNode))
-                {
-                    var generator = generatorNode.ValueKind == JsonValueKind.String
-                        ? generatorNode.GetString()
-                        : null;
-                    if (generator is null || !AllowedGeneratorKinds.Contains(generator))
-                    {
-                        errors.Add($"{location}.$gen 只允许 hex32 或 uuid，实际为 {generatorNode.GetRawText()}。");
-                    }
-                }
-
-                foreach (var property in node.EnumerateObject())
-                {
-                    if (property.NameEquals("$bind") || property.NameEquals("$gen"))
-                    {
-                        continue;
-                    }
-                    ValidateTemplateNode(property.Value, $"{location}.{property.Name}", errors);
-                }
-                break;
-
-            case JsonValueKind.Array:
-                var itemIndex = 0;
-                foreach (var item in node.EnumerateArray())
-                {
-                    ValidateTemplateNode(item, $"{location}[{itemIndex}]", errors);
-                    itemIndex++;
-                }
-                break;
-
-            default:
-                break;
-        }
-    }
-
-    /// <summary>校验是否为不含用户信息、主机非空的绝对 https URI。</summary>
-    internal static bool IsAllowedHttpsUrl(string? candidate)
-    {
-        if (string.IsNullOrWhiteSpace(candidate))
-        {
-            return false;
-        }
-
-        return Uri.TryCreate(candidate, UriKind.Absolute, out var uri)
-            && uri.Scheme == Uri.UriSchemeHttps
-            && !string.IsNullOrEmpty(uri.Host);
-    }
     /// <summary>
     /// ADR-0046 C1–C8：对话插件槽的 fail-closed 校验。只在 <c>ChatSlots</c> 非空时执行；
     /// 任意一条不满足即整份文档拒绝，绝不渲染部分槽位。
@@ -1401,4 +1470,384 @@ public static partial class PluginSduiValidator
             && pattern.IndexOf('*', starIndex + 1) < 0;
     }
 
+    private static IEnumerable<string> EnumerateFormBinds(JsonElement? template)
+    {
+        foreach (var bind in EnumerateBinds(template))
+        {
+            if (bind.StartsWith("form.", StringComparison.Ordinal) &&
+                bind.Length > "form.".Length)
+            {
+                yield return bind["form.".Length..];
+            }
+        }
+    }
+
+    private static IEnumerable<string> EnumerateBinds(JsonElement? template)
+    {
+        if (template is not { ValueKind: JsonValueKind.Object or JsonValueKind.Array } root)
+        {
+            yield break;
+        }
+
+        foreach (var bind in EnumerateBinds(root))
+        {
+            yield return bind;
+        }
+    }
+
+    private static IEnumerable<string> EnumerateBinds(JsonElement node)
+    {
+        switch (node.ValueKind)
+        {
+            case JsonValueKind.Object:
+                if (node.TryGetProperty("$bind", out var bind) &&
+                    bind.ValueKind == JsonValueKind.String &&
+                    bind.GetString() is { Length: > 0 } path)
+                {
+                    yield return path;
+                }
+                foreach (var property in node.EnumerateObject())
+                {
+                    if (property.NameEquals("$bind"))
+                    {
+                        continue;
+                    }
+                    foreach (var nested in EnumerateBinds(property.Value))
+                    {
+                        yield return nested;
+                    }
+                }
+                break;
+
+            case JsonValueKind.Array:
+                foreach (var item in node.EnumerateArray())
+                {
+                    foreach (var nested in EnumerateBinds(item))
+                    {
+                        yield return nested;
+                    }
+                }
+                break;
+        }
+    }
+
+    private static bool TabBindsSource(IReadOnlyList<SduiTabSpec> tabs, string actionId, string sourceId)
+    {
+        foreach (var tab in tabs)
+        {
+            var hasButton = (tab.Blocks ?? []).Any(block =>
+                block is not null &&
+                block.Actions is { } buttons &&
+                buttons.Any(button => button is not null &&
+                    string.Equals(button.ActionId, actionId, StringComparison.Ordinal)));
+            if (!hasButton)
+            {
+                continue;
+            }
+
+            if ((tab.Blocks ?? []).Any(block => block is not null && BlockBindsSource(block, sourceId)))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool BlockBindsSource(SduiBlockSpec block, string sourceId)
+    {
+        static bool Matches(string? bind, string id) =>
+            !string.IsNullOrWhiteSpace(bind) &&
+            (string.Equals(bind, string.Concat("sources.", id), StringComparison.Ordinal) ||
+             bind.StartsWith(string.Concat("sources.", id, "."), StringComparison.Ordinal));
+
+        if (Matches(block.ItemsBind, sourceId) ||
+            Matches(block.TitleBind, sourceId) ||
+            Matches(block.SubtitleBind, sourceId) ||
+            Matches(block.PercentBind, sourceId) ||
+            Matches(block.StatusBind, sourceId) ||
+            Matches(block.ResetAtBind, sourceId) ||
+            Matches(block.VisibleWhen?.Bind, sourceId))
+        {
+            return true;
+        }
+
+        return (block.Items ?? []).Any(item => item is not null && Matches(item.ValueBind, sourceId));
+    }
+
+    private static bool IsSecretFieldName(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return false;
+        }
+
+        var normalized = name.Trim().ToLowerInvariant();
+        return normalized.Contains("password", StringComparison.Ordinal) ||
+               normalized.Contains("passwd", StringComparison.Ordinal) ||
+               normalized.Contains("secret", StringComparison.Ordinal) ||
+               normalized.Contains("token", StringComparison.Ordinal) ||
+               normalized.Contains("apikey", StringComparison.Ordinal) ||
+               normalized.Contains("privatekey", StringComparison.Ordinal);
+    }
+
+    private static void ValidateTabs(IReadOnlyList<SduiTabSpec> tabs, List<string> errors)
+    {
+        var seenTabIds = new HashSet<string>(StringComparer.Ordinal);
+        var totalBlocks = 0;
+        for (var tabIndex = 0; tabIndex < tabs.Count; tabIndex++)
+        {
+            var tab = tabs[tabIndex];
+            var location = $"tabs[{tabIndex}]";
+            if (tab is null)
+            {
+                errors.Add($"{location} 为空。");
+                continue;
+            }
+
+            if (string.IsNullOrWhiteSpace(tab.Id))
+            {
+                errors.Add($"{location}.id 不能为空。");
+            }
+            else if (!seenTabIds.Add(tab.Id))
+            {
+                errors.Add($"{location}.id 重复：{tab.Id}。");
+            }
+
+            if (string.IsNullOrWhiteSpace(tab.Label))
+            {
+                errors.Add($"{location}.label 不能为空。");
+            }
+
+            var blocks = tab.Blocks ?? [];
+            totalBlocks += blocks.Count;
+            for (var blockIndex = 0; blockIndex < blocks.Count; blockIndex++)
+            {
+                ValidateBlock(blocks[blockIndex], $"{location}.blocks[{blockIndex}]", errors);
+            }
+        }
+
+        if (totalBlocks > MaxBlocksPerDocument)
+        {
+            errors.Add($"区块总数不能超过 {MaxBlocksPerDocument}，实际为 {totalBlocks}。");
+        }
+    }
+
+    private static void ValidateBlock(SduiBlockSpec? block, string location, List<string> errors)
+    {
+        if (block is null)
+        {
+            errors.Add($"{location} 为空。");
+            return;
+        }
+
+        if (!AllowedBlockTypes.Contains(block.Type))
+        {
+            errors.Add($"{location}.type 非法：{block.Type}。");
+            return;
+        }
+
+        ValidateOptionalBind(block.TitleBind, $"{location}.titleBind", errors);
+        ValidateOptionalBind(block.SubtitleBind, $"{location}.subtitleBind", errors);
+        ValidateOptionalBind(block.PercentBind, $"{location}.percentBind", errors);
+        ValidateOptionalBind(block.StatusBind, $"{location}.statusBind", errors);
+        ValidateOptionalBind(block.ResetAtBind, $"{location}.resetAtBind", errors);
+        ValidateOptionalBind(block.ItemsBind, $"{location}.itemsBind", errors);
+        ValidateOptionalBind(block.ItemTitleBind, $"{location}.itemTitleBind", errors);
+        ValidateOptionalBind(block.ItemSubtitleBind, $"{location}.itemSubtitleBind", errors);
+        ValidateOptionalBind(block.ItemBadgeBind, $"{location}.itemBadgeBind", errors);
+        ValidateOptionalBind(block.ItemProgressBind, $"{location}.itemProgressBind", errors);
+
+        var items = block.Items ?? [];
+        for (var index = 0; index < items.Count; index++)
+        {
+            var item = items[index];
+            var itemLocation = $"{location}.items[{index}]";
+            if (item is null)
+            {
+                errors.Add($"{itemLocation} 为空。");
+                continue;
+            }
+            if (string.IsNullOrWhiteSpace(item.Label))
+            {
+                errors.Add($"{itemLocation}.label 不能为空。");
+            }
+            ValidateBindPath(item.ValueBind, $"{itemLocation}.valueBind", errors);
+        }
+
+        switch (block.Type)
+        {
+            case SduiBlockTypes.MetricGrid:
+            case SduiBlockTypes.KeyValueList:
+                if (items.Count == 0)
+                {
+                    errors.Add($"{location}.items 在 {block.Type} 区块中不能为空。");
+                }
+                break;
+
+            case SduiBlockTypes.ListSection:
+                ValidateBindPath(block.ItemsBind, $"{location}.itemsBind", errors);
+                break;
+
+            case SduiBlockTypes.SegmentedSwitch:
+                if (string.IsNullOrWhiteSpace(block.StateKey))
+                {
+                    errors.Add($"{location}.stateKey 在 segmented_switch 区块中不能为空。");
+                }
+                if (block.Options is not { Count: >= 2 })
+                {
+                    errors.Add($"{location}.options 在 segmented_switch 区块中至少需要 2 项。");
+                }
+                break;
+
+            case SduiBlockTypes.ExternalLink:
+                if (!IsAllowedHttpsUrl(block.Url))
+                {
+                    errors.Add($"{location}.url 必须为合法的绝对 https:// URI。");
+                }
+                break;
+
+            case SduiBlockTypes.ActionBar:
+                if (block.Actions is not { Count: > 0 })
+                {
+                    errors.Add($"{location}.actions 在 action_bar 区块中不能为空。");
+                }
+                break;
+        }
+
+        ValidateButtons(block.Actions, $"{location}.actions", errors);
+        ValidateButtons(block.ItemActions, $"{location}.itemActions", errors);
+
+        if (block.VisibleWhen is { } condition)
+        {
+            ValidateBindPath(condition.Bind, $"{location}.visibleWhen.bind", errors);
+        }
+    }
+
+    private static void ValidateButtons(IReadOnlyList<SduiButtonItem>? buttons, string location, List<string> errors)
+    {
+        if (buttons is null)
+        {
+            return;
+        }
+
+        for (var index = 0; index < buttons.Count; index++)
+        {
+            var button = buttons[index];
+            var buttonLocation = $"{location}[{index}]";
+            if (button is null)
+            {
+                errors.Add($"{buttonLocation} 为空。");
+                continue;
+            }
+            if (string.IsNullOrWhiteSpace(button.Label))
+            {
+                errors.Add($"{buttonLocation}.label 不能为空。");
+            }
+            if (string.IsNullOrWhiteSpace(button.ActionId))
+            {
+                errors.Add($"{buttonLocation}.actionId 不能为空。");
+            }
+        }
+    }
+
+    private static void ValidateOptionalBind(string? bindPath, string location, List<string> errors)
+    {
+        if (!string.IsNullOrWhiteSpace(bindPath))
+        {
+            ValidateBindPath(bindPath, location, errors);
+        }
+    }
+
+    private static void ValidateBindPath(string? bindPath, string location, List<string> errors)
+    {
+        if (string.IsNullOrWhiteSpace(bindPath))
+        {
+            errors.Add($"{location} 绑定路径不能为空。");
+            return;
+        }
+
+        if (!BindPathRegex().IsMatch(bindPath) || !AllowedBindRoots.Contains(GetBindRoot(bindPath)))
+        {
+            errors.Add($"{location} 绑定路径非法：{bindPath}。");
+        }
+    }
+
+    private static string GetBindRoot(string bindPath)
+    {
+        var firstSeparator = bindPath.IndexOf('.', StringComparison.Ordinal);
+        return firstSeparator < 0 ? bindPath : bindPath[..firstSeparator];
+    }
+
+    private static void ValidateTemplate(JsonElement? template, string location, List<string> errors)
+    {
+        if (template is not { } element || element.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null)
+        {
+            return;
+        }
+
+        ValidateTemplateNode(element, location, errors);
+    }
+
+    private static void ValidateTemplateNode(JsonElement node, string location, List<string> errors)
+    {
+        switch (node.ValueKind)
+        {
+            case JsonValueKind.Object:
+                if (node.TryGetProperty("$bind", out var bindNode))
+                {
+                    if (bindNode.ValueKind != JsonValueKind.String ||
+                        !BindPathRegex().IsMatch(bindNode.GetString() ?? string.Empty))
+                    {
+                        errors.Add($"{location}.$bind 绑定路径非法。");
+                    }
+                }
+
+                if (node.TryGetProperty("$gen", out var generatorNode))
+                {
+                    var generator = generatorNode.ValueKind == JsonValueKind.String
+                        ? generatorNode.GetString()
+                        : null;
+                    if (generator is null || !AllowedGeneratorKinds.Contains(generator))
+                    {
+                        errors.Add($"{location}.$gen 只允许 hex32 或 uuid，实际为 {generatorNode.GetRawText()}。");
+                    }
+                }
+
+                foreach (var property in node.EnumerateObject())
+                {
+                    if (property.NameEquals("$bind") || property.NameEquals("$gen"))
+                    {
+                        continue;
+                    }
+                    ValidateTemplateNode(property.Value, $"{location}.{property.Name}", errors);
+                }
+                break;
+
+            case JsonValueKind.Array:
+                var itemIndex = 0;
+                foreach (var item in node.EnumerateArray())
+                {
+                    ValidateTemplateNode(item, $"{location}[{itemIndex}]", errors);
+                    itemIndex++;
+                }
+                break;
+
+            default:
+                break;
+        }
+    }
+
+    /// <summary>校验是否为不含用户信息、主机非空的绝对 https URI。</summary>
+    internal static bool IsAllowedHttpsUrl(string? candidate)
+    {
+        if (string.IsNullOrWhiteSpace(candidate))
+        {
+            return false;
+        }
+
+        return Uri.TryCreate(candidate, UriKind.Absolute, out var uri)
+            && uri.Scheme == Uri.UriSchemeHttps
+            && !string.IsNullOrEmpty(uri.Host);
+    }
 }
