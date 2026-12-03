@@ -42,7 +42,10 @@ test('reviewed preview spec matches the App parser input schema', () => {
   const p=JSON.parse(readFileSync(new URL('../../release/preview.json',import.meta.url),'utf8'));
   const manifest=buildManifest(p,{channel:'preview',generatedAt:'2026-11-16T00:00:00Z',
     expiresDays:30,describe:()=>({sha256:'a'.repeat(64),size:100})});
-  assert.equal(manifest.artifacts.length,2);
+  // 预览规格会随新制品类型增长（ADR-0049 把 app APK 加进 preview 通道），
+  // 因此按清单逐条校验，而不是把条数钉死成 runtime + dsh 两项。
+  assert.equal(manifest.artifacts.length,p.artifacts.length);
+  assert.ok(manifest.artifacts.length>=2);
   // The preview spec intentionally lags a proposed runtime/DSH upgrade:
   // assets reconciliation happens only AFTER the corresponding Releases exist.
   // Validate internal consistency without requiring the spec to match build locks.
@@ -55,7 +58,15 @@ test('reviewed preview spec matches the App parser input schema', () => {
   }
   // providesNode 随 runtime 升级变化（26.13.1 -> 26.14.0 ...），而自动化上游升级 PR 只改 release/preview.json，
   // 因此这里校验 schema 与联合安装前提（ADR-0029），不钉死具体补丁号——钉死会让每个 runtime 升级提案必然报红。
-  const [runtime,dsh]=manifest.artifacts;
+  const runtime=manifest.artifacts.find((a)=>a.kind==='runtime');
+  const dsh=manifest.artifacts.find((a)=>a.kind==='dsh');
+  assert.ok(runtime,'preview 通道必须保留 runtime 制品');
+  assert.ok(dsh,'preview 通道必须保留 dsh 制品');
+  // app 制品（ADR-0049）：通用 ABI，且必须带由包身份规则推导的 versionCode。
+  for (const app of manifest.artifacts.filter((a)=>a.kind==='app')) {
+    assert.equal(app.abi,'universal');
+    assert.ok(Number.isInteger(app.versionCode)&&app.versionCode>0,'app 制品必须带 versionCode');
+  }
   assert.match(runtime.providesNode,/^\d+\.\d+\.\d+$/);
   assert.equal(dsh.providesNode,undefined);
   assert.match(dsh.requiresNode,/^\d+\.x$/);
