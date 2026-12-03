@@ -101,7 +101,7 @@ public static class LayerExtractShadowCheck
     }
 
     /// <summary>Legacy writes <c>.dshmobile/layer-&lt;name&gt;.sha256</c> (the recorded digest, no newline) after extracting.</summary>
-    internal static List<LayerEntry> WithSentinel(IReadOnlyList<LayerEntry> entries, LayerVerification layer)
+    private static List<LayerEntry> WithSentinel(IReadOnlyList<LayerEntry> entries, LayerVerification layer)
     {
         var list = entries.ToList();
         if (layer.ExpectedSha256 is not { } recorded) return list;

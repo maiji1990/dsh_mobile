@@ -45,10 +45,10 @@ public readonly record struct TerminalWriteResult(bool Ok, string? ErrorCode)
 public sealed partial class TerminalSession : IAsyncDisposable
 {
     /// <summary>Inbound ring size between the PTY read pump and the emulator drain loop.</summary>
-    public const int InboundCapacityBytes = 256 * 1024;
+    private const int InboundCapacityBytes = 256 * 1024;
 
     /// <summary>Bytes applied per drain iteration (bounds the lock hold time).</summary>
-    public const int DrainChunkBytes = 16 * 1024;
+    private const int DrainChunkBytes = 16 * 1024;
 
     private readonly CancellationTokenSource _cts = new();
     private readonly Task _drainPump;

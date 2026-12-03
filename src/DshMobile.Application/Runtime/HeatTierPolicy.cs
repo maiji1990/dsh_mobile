@@ -26,7 +26,7 @@ public sealed record HeatGovernanceSnapshot
 /// </summary>
 public sealed class ThermalHeadroomSampler
 {
-    public static readonly TimeSpan DefaultMinSampleInterval = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan DefaultMinSampleInterval = TimeSpan.FromSeconds(30);
     private readonly Lock _gate = new();
     private readonly TimeSpan _minInterval;
 

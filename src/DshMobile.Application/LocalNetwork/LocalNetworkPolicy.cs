@@ -35,7 +35,7 @@ public enum LocalNetworkDecision
 public static class LocalNetworkPolicy
 {
     /// <summary>First API level that enforces LNP for apps targeting it.</summary>
-    public const int MinimumApiLevel = 37;
+    private const int MinimumApiLevel = 37;
 
     /// <summary>
     ///     The single decision point. <paramref name="declared" /> is whether the merged manifest asks for
