@@ -27,8 +27,8 @@ public sealed record SearchResult(IReadOnlyList<WorkspaceEntry> Matches, bool Tr
 /// </summary>
 public static class FileListing
 {
-    public const int DefaultSearchLimit = 500;
-    public const int DefaultVisitLimit = 200_000;
+    private const int DefaultSearchLimit = 500;
+    private const int DefaultVisitLimit = 200_000;
 
     /// <summary>Directories first (always), then by <paramref name="sort" />; ties by natural name order.</summary>
     public static IReadOnlyList<WorkspaceEntry> Sort

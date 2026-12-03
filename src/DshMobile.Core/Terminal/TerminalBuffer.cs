@@ -28,9 +28,9 @@ public sealed class TerminalBuffer
 
     public int Columns { get; private set; }
 
-    public int ScreenRows { get; private set; }
+    private int ScreenRows { get; set; }
 
-    public int TotalRows { get; private set; }
+    private int TotalRows { get; set; }
 
     /// <summary>Rows scrolled out of the screen but still retained (bounded by <see cref="TotalRows" />).</summary>
     public int ActiveTranscriptRows => Math.Max(0, _lines.Count - ScreenRows);

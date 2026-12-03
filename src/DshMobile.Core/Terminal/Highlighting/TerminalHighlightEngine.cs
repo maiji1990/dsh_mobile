@@ -27,7 +27,7 @@ namespace DshMobile.Core.Terminal.Highlighting;
 public sealed class TerminalHighlightEngine
 {
     /// <summary>Rows kept in the per-row style cache (roughly two screens of scrollback).</summary>
-    public const int CacheCapacity = 128;
+    private const int CacheCapacity = 128;
 
     private readonly Dictionary<RowKey, long[]?> _cache = new();
     private readonly Queue<RowKey> _insertionOrder = new();

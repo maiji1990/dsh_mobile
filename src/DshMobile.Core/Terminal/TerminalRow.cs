@@ -22,7 +22,7 @@ namespace DshMobile.Core.Terminal;
 public sealed class TerminalRow
 {
     /// <summary>Max combining characters kept per column (UAX15-D3 stream-safe limit is 30).</summary>
-    public const int MaxCombiningCharacters = 30;
+    private const int MaxCombiningCharacters = 30;
 
     private static long s_nextRowId;
 

@@ -112,7 +112,7 @@ public sealed record TextDocument
     }
 
     /// <summary>"\r\n", "\r" or "\n" — whichever the file uses most ("\n" for a file without line breaks).</summary>
-    public static string DominantLineEnding(string text)
+    private static string DominantLineEnding(string text)
     {
         ArgumentNullException.ThrowIfNull(text);
         int crlf = 0, lf = 0, cr = 0;

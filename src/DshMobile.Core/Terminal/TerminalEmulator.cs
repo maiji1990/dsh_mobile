@@ -22,8 +22,8 @@ namespace DshMobile.Core.Terminal;
 /// </remarks>
 public sealed class TerminalEmulator
 {
-    public const int DefaultColumns = 80;
-    public const int DefaultRows = 24;
+    private const int DefaultColumns = 80;
+    private const int DefaultRows = 24;
 
     /// <summary>Scrollback retained beyond the screen (ADR-0041 decision: 5000 rows).</summary>
     public const int DefaultScrollback = 5000;
@@ -101,7 +101,7 @@ public sealed class TerminalEmulator
 
     public int Rows { get; private set; }
 
-    public int Scrollback { get; }
+    private int Scrollback { get; }
 
     public string Title { get; private set; } = string.Empty;
 
@@ -113,7 +113,7 @@ public sealed class TerminalEmulator
 
     public int CursorY { get; private set; }
 
-    public long CurrentStyle { get; private set; } = TextStyle.Normal;
+    private long CurrentStyle { get; set; } = TextStyle.Normal;
 
     public TerminalBuffer Buffer { get; private set; }
 

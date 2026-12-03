@@ -9,7 +9,7 @@ public sealed class CommandChroma
     private readonly HashSet<string> _dangerFlags;
     private readonly HashSet<string> _subcommands;
 
-    public CommandChroma(IEnumerable<string> subcommands, IEnumerable<string> dangerFlags)
+    private CommandChroma(IEnumerable<string> subcommands, IEnumerable<string> dangerFlags)
     {
         _subcommands = new HashSet<string>(subcommands, StringComparer.Ordinal);
         _dangerFlags = new HashSet<string>(dangerFlags, StringComparer.Ordinal);
@@ -96,7 +96,7 @@ public sealed class ModifierSpec
 {
     private readonly HashSet<string> _valueOptions;
 
-    public ModifierSpec(IEnumerable<string> valueOptions, int positionalArguments = 0)
+    private ModifierSpec(IEnumerable<string> valueOptions, int positionalArguments = 0)
     {
         _valueOptions = new HashSet<string>(valueOptions, StringComparer.Ordinal);
         PositionalArguments = positionalArguments;

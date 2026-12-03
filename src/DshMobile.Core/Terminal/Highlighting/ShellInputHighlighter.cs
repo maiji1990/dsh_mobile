@@ -22,7 +22,7 @@ public static class ShellInputHighlighter
     public const int ColorSubcommand = 6;
     public const int ColorDanger = 1;
     public const int ColorShortOption = 6;
-    public const int ColorLongOption = 14;
+    private const int ColorLongOption = 14;
     public const int ColorString = 3;
     public const int ColorUnclosedString = 1;
     public const int ColorVariable = 13;

@@ -61,7 +61,7 @@ public static class UnifiedDiffReview
     ];
 
     /// <summary>判断一行 git 元数据是否只是噪音（文件头 / index / 权限 / 重命名 / 二进制声明），应从审查视图隐藏。</summary>
-    public static bool IsGitMetadataNoise(string? content)
+    private static bool IsGitMetadataNoise(string? content)
     {
         if (string.IsNullOrEmpty(content)) return true;
         var text = content.TrimStart();

@@ -8,7 +8,7 @@ namespace DshMobile.Core.Network;
 public static class SourceRanking
 {
     /// <summary>Official-first hysteresis: an official source this close to the best mirror wins.</summary>
-    public static readonly TimeSpan OfficialHysteresis = TimeSpan.FromMilliseconds(30);
+    private static readonly TimeSpan OfficialHysteresis = TimeSpan.FromMilliseconds(30);
 
     /// <summary>Ranks <paramref name="results" /> deterministically (ties broken by source id).</summary>
     public static IReadOnlyList<ProbeResult> Rank(IEnumerable<ProbeResult> results, TimeSpan? hysteresis = null)

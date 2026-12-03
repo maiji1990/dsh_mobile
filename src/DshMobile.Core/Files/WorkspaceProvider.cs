@@ -568,7 +568,7 @@ public sealed partial class WorkspaceProvider : IFileProvider
     }
 
     /// <summary>"name.ext", then "name (1).ext", "name (2).ext", … whichever is free in <paramref name="dir" />.</summary>
-    public static string UniqueName(string dir, string name)
+    private static string UniqueName(string dir, string name)
     {
         if (!Exists(Path.Combine(dir, name))) return name;
         var dot = name.LastIndexOf('.');

@@ -34,10 +34,10 @@ public static partial class ChromaOutputHighlighter
     // ANSI 0-15 indices; the renderer maps them through the active theme (dark / light / OLED).
     public const int UrlColor = 6;
     public const int ErrorColor = 1;
-    public const int WarnColor = 3;
-    public const int OkColor = 2;
-    public const int DebugColor = 8;
-    public const int UuidColor = 5;
+    private const int WarnColor = 3;
+    private const int OkColor = 2;
+    private const int DebugColor = 8;
+    private const int UuidColor = 5;
     public const int IpColor = 14;
     public const int TimestampColor = 8;
     public const int PermissionColor = 4;

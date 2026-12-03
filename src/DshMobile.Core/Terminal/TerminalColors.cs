@@ -152,7 +152,7 @@ public sealed class TerminalColors
     }
 
     /// <summary>Perceived brightness (0..255), same weighted RMS as upstream; used to pick a visible cursor colour.</summary>
-    public static int PerceivedBrightness(int color)
+    private static int PerceivedBrightness(int color)
     {
         var r = (color >> 16) & 0xff;
         var g = (color >> 8) & 0xff;
