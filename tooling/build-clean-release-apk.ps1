@@ -5,6 +5,9 @@
     清理 src/DshMobile.Android 的 obj/<Configuration> 与 bin/<Configuration>，消除增量构建在
     classes*.dex 中残留已删除 Java 调用包装类型（F27）的风险；随后构建 APK 并通过
     NoBusinessWebViewGateTests（DSHM_VERIFY_APK_PATH）校验最终签名 APK 产物。
+
+    默认行为与旧版完全一致。发布构建可额外传 -DisplayVersion / -VersionBuild，
+    并用 -RequireReleaseSigning 启用正式签名门禁（ADR-0023、ADR-0049）；密码不会写入日志。
 #>
 [CmdletBinding()]
 param(
@@ -17,7 +20,26 @@ param(
 
     [switch]$VerifyOnly,
 
-    [string]$ApkPath = ""
+    [string]$ApkPath = "",
+
+    # 发布版本覆盖（对应 -p:ApplicationDisplayVersion / -p:DshVersionBuild）。
+    [string]$DisplayVersion = "",
+
+    [string]$VersionBuild = "",
+
+    # 正式签名门禁：缺任一签名输入时由 ReleaseSigning.props 报错，绝不回退调试签名。
+    [switch]$RequireReleaseSigning,
+
+    [string]$SigningKeyStore = "",
+
+    [string]$SigningKeyAlias = "",
+
+    [string]$SigningStorePass = "",
+
+    [string]$SigningKeyPass = "",
+
+    # 可选：把最终签名 APK 复制到指定路径（例如 CI 的上传文件名）。
+    [string]$OutputApkPath = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -26,6 +48,22 @@ Set-StrictMode -Version Latest
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $androidProject = Join-Path $repoRoot "src\DshMobile.Android"
 $agentTestsProject = Join-Path $repoRoot "tests\DshMobile.Agent.Tests"
+
+# 构建日志只显示参数名，绝不输出密码值。
+function Get-LogSafeBuildArguments {
+    param([string[]]$Arguments)
+
+    $safeArguments = foreach ($argumentText in $Arguments) {
+        if ($argumentText -match '^-p:(AndroidSigningStorePass|AndroidSigningKeyPass)=') {
+            $propertyName = ($argumentText -split '=', 2)[0]
+            "$propertyName=***"
+        }
+        else {
+            $argumentText
+        }
+    }
+    return @($safeArguments)
+}
 
 if (-not $VerifyOnly) {
     foreach ($sub in @("obj", "bin")) {
@@ -41,7 +79,41 @@ if (-not $VerifyOnly) {
         $buildArgs += "--no-restore"
     }
 
-    Write-Host "[build] dotnet $($buildArgs -join ' ')"
+    if (-not [string]::IsNullOrWhiteSpace($DisplayVersion)) {
+        $buildArgs += "-p:ApplicationDisplayVersion=$DisplayVersion"
+    }
+    if (-not [string]::IsNullOrWhiteSpace($VersionBuild)) {
+        $buildArgs += "-p:DshVersionBuild=$VersionBuild"
+    }
+
+    # 密码优先使用显式参数；未提供时回退到环境变量，且只在传参时使用，不落日志。
+    $effectiveStorePass = $SigningStorePass
+    if ([string]::IsNullOrEmpty($effectiveStorePass)) {
+        $effectiveStorePass = $env:DSHM_APK_STORE_PASS
+    }
+    $effectiveKeyPass = $SigningKeyPass
+    if ([string]::IsNullOrEmpty($effectiveKeyPass)) {
+        $effectiveKeyPass = $env:DSHM_APK_KEY_PASS
+    }
+
+    if ($RequireReleaseSigning) {
+        $buildArgs += "-p:DshRequireReleaseSigning=true"
+        if (-not [string]::IsNullOrWhiteSpace($SigningKeyStore)) {
+            $buildArgs += "-p:AndroidSigningKeyStore=$SigningKeyStore"
+        }
+        if (-not [string]::IsNullOrWhiteSpace($SigningKeyAlias)) {
+            $buildArgs += "-p:AndroidSigningKeyAlias=$SigningKeyAlias"
+        }
+        if (-not [string]::IsNullOrEmpty($effectiveStorePass)) {
+            $buildArgs += "-p:AndroidSigningStorePass=$effectiveStorePass"
+        }
+        if (-not [string]::IsNullOrEmpty($effectiveKeyPass)) {
+            $buildArgs += "-p:AndroidSigningKeyPass=$effectiveKeyPass"
+        }
+    }
+
+    $logSafeBuildArgs = Get-LogSafeBuildArguments -Arguments $buildArgs
+    Write-Host "[build] dotnet $($logSafeBuildArgs -join ' ')"
     & dotnet @buildArgs
     if ($LASTEXITCODE -ne 0) {
         throw "dotnet build failed with exit code $LASTEXITCODE"
@@ -99,6 +171,21 @@ finally {
     else {
         $env:DSHM_VERIFY_APK_PATH = $previousVerifyPath
     }
+}
+
+# 门禁通过后再复制产物，避免把未通过校验的 APK 当作发布候选。
+if (-not [string]::IsNullOrWhiteSpace($OutputApkPath)) {
+    $resolvedOutputPath = [System.IO.Path]::GetFullPath($OutputApkPath)
+    $resolvedSourcePath = [System.IO.Path]::GetFullPath($ApkPath)
+    if ($resolvedOutputPath -ne $resolvedSourcePath) {
+        $outputDirectory = Split-Path -Parent $resolvedOutputPath
+        if (-not [string]::IsNullOrWhiteSpace($outputDirectory) -and -not (Test-Path -LiteralPath $outputDirectory)) {
+            New-Item -ItemType Directory -Path $outputDirectory -Force | Out-Null
+        }
+        Copy-Item -LiteralPath $ApkPath -Destination $resolvedOutputPath -Force
+        Write-Host "[copy]  $resolvedOutputPath"
+    }
+    $ApkPath = $resolvedOutputPath
 }
 
 Write-Host "[ok]    Clean $Configuration APK verified (zero business WebView)."

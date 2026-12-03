@@ -19,6 +19,11 @@
     makes in system Settings ("display over other apps"); without it the question goes to the notification card.
   -->
   <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+  <!--
+    ADR-0049 应用在线自更新所需的特殊访问权限：仅由用户在系统设置中显式授予，本应用绝不自行绕过；
+    未授予时更新流程如实返回 APP_INSTALL_PERMISSION_REQUIRED 并引导用户前往设置。
+  -->
+  <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
   <!--
     C# Relay capabilities (ADR-0008 / ADR-0009). Until PR-10 these came merged from the DSHBox interlock-relay-core AAR;
@@ -79,6 +84,14 @@
       android:networkSecurityConfig="@xml/network_security_config"
       android:usesCleartextTraffic="false"
       android:supportsRtl="true">
+
+    <!--
+      ADR-0049：App 自更新的系统安装会话状态接收器。仅接收本应用显式 PendingIntent 的回调，
+      因此不导出；APK 通过 PackageInstaller.Session 流式写入，不引入 FileProvider、不暴露共享文件路径。
+    -->
+    <receiver
+        android:name="dshmobile.app.AppUpdateInstallReceiver"
+        android:exported="false" />
 
     <service
         android:name="dshmobile.app.HarnessForegroundService"

@@ -1,0 +1,25 @@
+<Project>
+  <!--
+    发布签名门禁（ADR-0023 决策 3、ADR-0049 决策 1）。
+    日常构建默认 DshRequireReleaseSigning=false，不改变调试签名行为；发布构建必须显式传
+    -p:DshRequireReleaseSigning=true 并提供 keystore、alias、store 密码与 key 密码。
+    任一缺失立即报错，绝不静默回退到调试签名。
+  -->
+  <PropertyGroup>
+    <DshRequireReleaseSigning Condition="'$(DshRequireReleaseSigning)' == ''">false</DshRequireReleaseSigning>
+    <AndroidKeyStore Condition="'$(DshRequireReleaseSigning)' == 'true'">true</AndroidKeyStore>
+  </PropertyGroup>
+
+  <Target Name="DshCheckReleaseSigning" BeforeTargets="PrepareForBuild" Condition="'$(DshRequireReleaseSigning)' == 'true'">
+    <Error Condition="'$(AndroidSigningKeyStore)' == ''"
+      Text="DshRequireReleaseSigning=true，但未提供 AndroidSigningKeyStore（-p:AndroidSigningKeyStore=...）；拒绝回退到调试签名（ADR-0023）。" />
+    <Error Condition="'$(AndroidSigningKeyStore)' != '' And !Exists('$(AndroidSigningKeyStore)')"
+      Text="AndroidSigningKeyStore 指向的文件不存在：'$(AndroidSigningKeyStore)'；拒绝回退到调试签名（ADR-0023）。" />
+    <Error Condition="'$(AndroidSigningKeyAlias)' == ''"
+      Text="DshRequireReleaseSigning=true，但未提供 AndroidSigningKeyAlias；拒绝回退到调试签名（ADR-0023）。" />
+    <Error Condition="'$(AndroidSigningStorePass)' == ''"
+      Text="DshRequireReleaseSigning=true，但未提供 AndroidSigningStorePass；拒绝回退到调试签名（ADR-0023）。" />
+    <Error Condition="'$(AndroidSigningKeyPass)' == ''"
+      Text="DshRequireReleaseSigning=true，但未提供 AndroidSigningKeyPass；拒绝回退到调试签名（ADR-0023）。" />
+  </Target>
+</Project>

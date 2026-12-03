@@ -193,6 +193,7 @@ public sealed class DshLayerProbeHoldTests : IDisposable
         var rt = A("runtime", "0.3.0");
         var dsh = A("dsh", "0.2.2");
         var blocked = A("dsh", "0.3.0");
+        var app = A("app", "0.2.0");
         var plan = UpdatePlanner.Plan
             (
              [
@@ -204,19 +205,22 @@ public sealed class DshLayerProbeHoldTests : IDisposable
                       [new ReleaseOffer(blocked, "needs Node 26.x (installed 24.19.0)"), new ReleaseOffer(dsh, null)],
                       dsh
                      ),
-                 new ReleaseChoice("app", "0.1.0", [new ReleaseOffer(A("app", "0.2.0"), null)], A("app", "0.2.0"))
+                 new ReleaseChoice("app", "0.1.0", [new ReleaseOffer(app, null)], app)
              ]
             );
         Assert.Equal(rt, plan.Runtime);
         Assert.Equal(dsh, plan.Dsh);
+        Assert.Equal(app, plan.App);
+        Assert.True(plan.HasLayerWork);
+        Assert.True(plan.HasAppUpdate);
         Assert.True(plan.HasWork);
-        Assert.Equal(2, plan.Notes.Count);
+        // 旧的 UPDATE_KIND_NOT_SUPPORTED 说明已移除，只剩 dsh 的阻塞说明。
+        Assert.Single(plan.Notes);
         Assert.Contains("dsh 0.3.0: needs Node 26.x (installed 24.19.0)", plan.Notes);
-        Assert.Contains
-            (plan.Notes, n => n.StartsWith("app 0.2.0: UPDATE_KIND_NOT_SUPPORTED", StringComparison.Ordinal));
         var nothing = UpdatePlanner.Plan([new ReleaseChoice("dsh", "0.2.2", [new ReleaseOffer(dsh, null)], null)]);
         Assert.Null(nothing.Dsh);
         Assert.Null(nothing.Runtime);
+        Assert.Null(nothing.App);
         Assert.False(nothing.HasWork);
     }
 }

@@ -51,19 +51,35 @@ public sealed record UpdateResult
 /// </summary>
 public sealed class UpdateCoordinator : IDisposable
 {
+    private readonly IAppPackageInstaller? _appInstaller;
     private readonly ArtifactDownloader _downloader;
     private readonly SemaphoreSlim _one = new(1, 1);
     private readonly RuntimeCoordinator _runtime;
     private readonly UpdateStateStore _state;
     private readonly TimeProvider _time;
 
+    /// <param name="runtime">运行时协调器。</param>
+    /// <param name="downloader">制品下载器。</param>
+    /// <param name="state">更新状态存储。</param>
+    /// <param name="time">时间源（可测试）。</param>
+    /// <param name="appInstaller">
+    ///     App APK 安装器（ADR-0049）；桌面单测或未接入平台的构建传 null，此时 App 更新如实返回
+    ///     <see cref="UpdateTransactionCodes.AppInstallerUnavailable" />。
+    /// </param>
     public UpdateCoordinator
-        (RuntimeCoordinator runtime, ArtifactDownloader downloader, UpdateStateStore state, TimeProvider time)
+    (
+        RuntimeCoordinator runtime,
+        ArtifactDownloader downloader,
+        UpdateStateStore state,
+        TimeProvider time,
+        IAppPackageInstaller? appInstaller = null
+    )
     {
         _runtime = runtime ?? throw new ArgumentNullException(nameof(runtime));
         _downloader = downloader ?? throw new ArgumentNullException(nameof(downloader));
         _state = state ?? throw new ArgumentNullException(nameof(state));
         _time = time ?? throw new ArgumentNullException(nameof(time));
+        _appInstaller = appInstaller;
     }
 
     /// <summary>The last recorded transaction (after a restart, an unfinished one reads as interrupted).</summary>
@@ -111,6 +127,130 @@ public sealed class UpdateCoordinator : IDisposable
     )
     {
         return InstallCoreAsync(check, channel, stopConfirmed, false, progress, ct);
+    }
+
+    /// <summary>
+    ///     ADR-0049：App 自身 APK 的在线更新，与层替换事务完全解耦：
+    ///     <list type="number">
+    ///         <item>先检查“安装未知应用”权限：未授权立即失败，不浪费流量下载；</item>
+    ///         <item><b>DOWNLOADING</b>：复用 <see cref="ArtifactDownloader" /> 的多源断点续传，唯一可取消阶段；</item>
+    ///         <item><b>VERIFIED</b>：整文件 SHA-256 已与签名清单一致；</item>
+    ///         <item><b>INSTALLING</b>：把 APK 移交给 <see cref="IAppPackageInstaller" />，之后不可取消；</item>
+    ///         <item>
+    ///             <b>HANDED_OFF</b>（终态）：系统安装器接管并会杀死本进程；下次启动不得把它误报为
+    ///             <see cref="UpdateTransactionCodes.Interrupted" />。
+    ///         </item>
+    ///     </list>
+    ///     任何失败都记录精确稳定错误码并返回 <see cref="UpdatePhases.Failed" />，绝不伪造成功。
+    /// </summary>
+    /// <param name="check">发布发现结果；必须为 <see cref="ReleaseDiscoveryResult.Ok" /> 且包含可安装的 App 制品。</param>
+    /// <param name="channel">更新通道。</param>
+    /// <param name="progress">进度回调；可为 null。</param>
+    /// <param name="ct">取消令牌，只在下载阶段生效。</param>
+    public async Task<UpdateResult> InstallAppAsync
+    (
+        ReleaseDiscoveryResult check,
+        string channel,
+        IProgress<UpdateProgress>? progress,
+        CancellationToken ct
+    )
+    {
+        ArgumentNullException.ThrowIfNull(check);
+        ArgumentException.ThrowIfNullOrEmpty(channel);
+        if (!await _one.WaitAsync(0, CancellationToken.None).ConfigureAwait(false))
+            return new UpdateResult(false, UpdateTransactionCodes.Busy, "an update is already running", "", null);
+        try
+        {
+            if (!check.Ok || check.Release is not { } release)
+                return new UpdateResult(false, check.Code, check.Message ?? "no verified release", "", null);
+
+            var plan = UpdatePlanner.Plan(check.Choices);
+            if (plan.App is not { } targetApp)
+                return new UpdateResult
+                    (false, UpdateTransactionCodes.NothingToInstall, "no applicable app update", "", null);
+
+            var appInstaller = _appInstaller;
+            if (appInstaller is null)
+                return new UpdateResult
+                (
+                 false, UpdateTransactionCodes.AppInstallerUnavailable,
+                 "this build has no app package installer", "", null
+                );
+
+            var started = _time.GetUtcNow();
+
+            void Record(string phase, string? code = null, string? message = null)
+            {
+                _state.Write
+                    (
+                     new UpdateState
+                         (
+                          phase, targetApp.Kind, targetApp.Version, targetApp.Sha256, channel, started,
+                          _time.GetUtcNow(), code, message
+                         )
+                    );
+                progress?.Report(new UpdateProgress(phase, message));
+            }
+
+            // 未授权时先失败：不下载，也不进入安装阶段（权限只能由用户在系统设置中授予）。
+            if (!appInstaller.CanRequestPackageInstalls())
+            {
+                const string permissionMessage =
+                    "grant permission to install unknown apps, then retry the app update";
+                Record(UpdatePhases.Failed, UpdateTransactionCodes.AppInstallPermissionRequired, permissionMessage);
+                return new UpdateResult
+                (
+                 false, UpdateTransactionCodes.AppInstallPermissionRequired, permissionMessage, UpdatePhases.Failed,
+                 null
+                );
+            }
+
+            Record(UpdatePhases.Downloading);
+            var download = await _downloader.DownloadAsync
+                               (
+                                release,
+                                targetApp,
+                                progress is null
+                                    ? null
+                                    : new Relay
+                                        (p => progress.Report
+                                             (
+                                              new UpdateProgress
+                                                  (
+                                                   UpdatePhases.Downloading, targetApp.Archive, p.Received,
+                                                   targetApp.Size
+                                                  )
+                                             )
+                                        ),
+                                ct
+                               ).ConfigureAwait(false);
+            if (!download.Ok)
+            {
+                Record(UpdatePhases.Failed, download.Code, download.Message);
+                return new UpdateResult(false, download.Code, download.Message, UpdatePhases.Failed, null);
+            }
+
+            Record(UpdatePhases.Verified, message: $"{targetApp.Archive} sha256 {targetApp.Sha256[..12]}…");
+
+            // 从移交开始不可取消：系统安装会话由平台接管。
+            Record(UpdatePhases.Installing);
+            var installResult = await appInstaller.InstallApkAsync
+                                    (download.File!.FilePath, targetApp, CancellationToken.None)
+                                .ConfigureAwait(false);
+            if (!installResult.Ok)
+            {
+                Record(UpdatePhases.Failed, installResult.Code, installResult.Message);
+                return new UpdateResult(false, installResult.Code, installResult.Message, UpdatePhases.Failed, null);
+            }
+
+            Record(UpdatePhases.HandedOff, message: installResult.Message);
+            return new UpdateResult
+                (true, RuntimeErrorCodes.Ok, installResult.Message, UpdatePhases.HandedOff, targetApp.Version);
+        }
+        finally
+        {
+            _one.Release();
+        }
     }
 
     private async Task<UpdateResult> InstallCoreAsync

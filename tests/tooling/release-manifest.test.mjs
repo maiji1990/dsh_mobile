@@ -55,6 +55,53 @@ test('spec errors are refused before anything is signed', () => {
   assert.throws(() => buildManifest(spec(), { ...options, generatedAt: '2026-11-16T00:00:00.123Z' }), SpecError);
 });
 
+function appSpec(versionCode = 10101) {
+  return {
+    repository: 'maiji1990/dsh_mobile',
+    artifacts: [
+      {
+        kind: 'app',
+        version: '0.1.1-preview.1',
+        abi: 'universal',
+        file: 'dshmobile-app-universal-0.1.1-preview.1.apk',
+        releaseTag: 'app-0.1.1-preview.1',
+        versionCode,
+      },
+    ],
+  };
+}
+
+const appOptions = { ...options, describe: () => ({ sha256: 'a'.repeat(64), size: 4096 }) };
+
+test('app artifacts may carry versionCode with abi universal', () => {
+  const manifest = buildManifest(appSpec(), appOptions);
+  assert.equal(manifest.artifacts[0].kind, 'app');
+  assert.equal(manifest.artifacts[0].abi, 'universal');
+  assert.equal(manifest.artifacts[0].versionCode, 10101);
+  assert.equal(manifest.artifacts[0].archive, 'dshmobile-app-universal-0.1.1-preview.1.apk');
+  assert.equal(manifest.artifacts[0].url, 'https://github.com/maiji1990/dsh_mobile/releases/download/app-0.1.1-preview.1/dshmobile-app-universal-0.1.1-preview.1.apk');
+});
+
+test('versionCode is refused outside app artifacts and outside the positive int32 range', () => {
+  const cases = [
+    [(s) => { s.artifacts[0].kind = 'runtime'; }, /versionCode is only valid for app/],
+    [(s) => { s.artifacts[0].versionCode = 0; }, /versionCode must be an integer 1\.\.2147483647/],
+    [(s) => { s.artifacts[0].versionCode = -1; }, /versionCode must be an integer 1\.\.2147483647/],
+    [(s) => { s.artifacts[0].versionCode = 1.5; }, /versionCode must be an integer 1\.\.2147483647/],
+    [(s) => { s.artifacts[0].versionCode = 2147483648; }, /versionCode must be an integer 1\.\.2147483647/],
+    [(s) => { s.artifacts[0].versionCode = '10101'; }, /versionCode must be an integer 1\.\.2147483647/],
+  ];
+  for (const [edit, message] of cases) {
+    const s = appSpec();
+    edit(s);
+    assert.throws(() => buildManifest(s, appOptions), (e) => e instanceof SpecError && message.test(e.message), message.source);
+  }
+
+  const withoutVersionCode = appSpec();
+  delete withoutVersionCode.artifacts[0].versionCode;
+  assert.equal(buildManifest(withoutVersionCode, appOptions).artifacts[0].versionCode, undefined);
+});
+
 test('sign then verify against a trusted-keys file; tampering, wrong channel and untrusted keys fail', () => {
   const dir = mkdtempSync(join(tmpdir(), 'dshm-sign-'));
   try {

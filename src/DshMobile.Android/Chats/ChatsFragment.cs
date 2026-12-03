@@ -206,10 +206,18 @@ public sealed class ChatsFragment : Fragment,
         _updateBannerTitle = view.FindViewById<TextView>(ResourceConstant.Id.chats_update_banner_title)!;
         _updateBannerDetail = view.FindViewById<TextView>(ResourceConstant.Id.chats_update_banner_detail)!;
         view.FindViewById<MaterialButton>(ResourceConstant.Id.chats_update_banner_details)!.Click += (_, _) =>
-            StartActivity(new Intent(RequireContext(), typeof(RuntimeActivity)));
+        {
+            var intent = new Intent(RequireContext(), typeof(RuntimeActivity));
+            intent.PutExtra(RuntimeActivity.ExtraFocusUpdates, true);
+            StartActivity(intent);
+        };
         view.FindViewById<MaterialButton>(ResourceConstant.Id.chats_update_banner_install)!.Click += (_, _) =>
         {
-            if (_bannerPlan is { HasWork: true } plan && !_bridge.IsBusy)
+            if (_bannerPlan is not { HasWork: true } plan || _bridge.IsBusy) return;
+            // ADR-0049：App 更新走系统安装确认与权限引导；只有纯层更新才进入层事务确认框。
+            if (plan.App is { } appArtifact)
+                UpdateUi.ShowConfirmAppUpdateDialog(RequireContext(), _bridge, appArtifact);
+            else
                 UpdateUi.ShowConfirmInstallDialog(RequireContext(), _bridge, plan);
         };
 

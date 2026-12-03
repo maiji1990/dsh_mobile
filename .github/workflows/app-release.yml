@@ -1,0 +1,524 @@
+name: app-release
+
+# ADR-0023 / ADR-0049：签名并发布不可变的通用 App APK Release。
+#
+# - push tag `app-v<version>`：版本取自 tag，DshVersionBuild 固定为 0；含 `-preview.N` / `-rc.N` 归入
+#   preview，其余归入 stable。preview tag 发布后还会自动提出规格 PR。
+# - workflow_dispatch：显式指定 version / channel / version_build / open_spec_pr。prepare 任务会拒绝
+#   通道与版本不一致、越界 build 槽位以及非法版本。
+#
+# APK 使用 Android 发布 keystore（DSHM_APK_*）签名，它与 Ed25519 清单密钥 DSHM_RELEASE_SIGNING_KEY 完全分离。
+# preview 与 stable 共用同一张证书，因此同包名的 preview 安装可被后续 stable 原地升级（ADR-0023）。
+#
+# 每个 `app-<version>` Release 都不可变：只要已存在，工作流就拒绝运行或发布。
+# preview 发布后会对 release/preview.json 开一个待审 PR；合并到 main 会触发 release-publish.yml，
+# 由它重新计算 APK 摘要并签发 channel-preview（ADR-0049）。
+on:
+  push:
+    tags: ['app-v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'major.minor.patch（stable）或 major.minor.patch-preview.N / -rc.N（preview）'
+        required: false
+        type: string
+      channel:
+        description: '发布通道'
+        required: true
+        type: choice
+        options: [preview, stable]
+        default: preview
+      version_build:
+        description: '正式版 build 槽位 0..9；preview / rc 必须为 0'
+        required: false
+        type: string
+        default: '0'
+      open_spec_pr:
+        description: '仅 preview：发布后自动更新 release/preview.json 并提 PR'
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: app-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # 在产生任何昂贵构建或 Release 之前先校验请求。
+  prepare:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      channel: ${{ steps.version.outputs.channel }}
+      version_build: ${{ steps.version.outputs.version_build }}
+      version_code: ${{ steps.version.outputs.version_code }}
+      release_tag: ${{ steps.version.outputs.release_tag }}
+      apk_file: ${{ steps.version.outputs.apk_file }}
+      open_spec_pr: ${{ steps.version.outputs.open_spec_pr }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.x'
+
+      - name: Determine and validate version, channel and versionCode
+        id: version
+        shell: bash
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_CHANNEL: ${{ inputs.channel }}
+          INPUT_VERSION_BUILD: ${{ inputs.version_build }}
+          INPUT_OPEN_SPEC_PR: ${{ inputs.open_spec_pr }}
+        run: |
+          set -euo pipefail
+          version=""
+          channel=""
+          version_build=""
+          open_spec_pr=""
+
+          if [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            case "$GITHUB_REF_NAME" in
+              app-v*) version="${GITHUB_REF_NAME#app-v}" ;;
+              *)
+                echo "::error::app-release tags must start with app-v, got $GITHUB_REF_NAME"
+                exit 1
+                ;;
+            esac
+            version_build="0"
+            case "$version" in
+              *-preview.*|*-rc.*) channel="preview" ;;
+              *) channel="stable" ;;
+            esac
+            if [ "$channel" = "preview" ]; then open_spec_pr="true"; else open_spec_pr="false"; fi
+          else
+            version="$INPUT_VERSION"
+            channel="$INPUT_CHANNEL"
+            version_build="${INPUT_VERSION_BUILD:-0}"
+            open_spec_pr="${INPUT_OPEN_SPEC_PR:-true}"
+            if [ -z "$version" ]; then
+              echo "::error::workflow_dispatch requires inputs.version"
+              exit 1
+            fi
+          fi
+
+          # 通道与版本必须一致：绝不把 preview 版本发到 stable，反之亦然。
+          case "$channel" in
+            preview)
+              case "$version" in
+                *-preview.*|*-rc.*) ;;
+                *)
+                  echo "::error::preview requires major.minor.patch-preview.N or major.minor.patch-rc.N, got $version"
+                  exit 1
+                  ;;
+              esac
+              if [ "$version_build" != "0" ]; then
+                echo "::error::preview/rc versions require version_build=0, got $version_build"
+                exit 1
+              fi
+              ;;
+            stable)
+              if ! [[ "$version" =~ ^[0-9]{1,3}\.[0-9]{1,2}\.[0-9]{1,2}$ ]]; then
+                echo "::error::stable requires a bare major.minor.patch, got $version"
+                exit 1
+              fi
+              case "$version_build" in
+                [0-9]) ;;
+                *)
+                  echo "::error::stable requires version_build 0..9, got $version_build"
+                  exit 1
+                  ;;
+              esac
+              ;;
+            *)
+              echo "::error::channel must be preview or stable, got $channel"
+              exit 1
+              ;;
+          esac
+
+          # 复用规格工具里的纯函数（与 PackageIdentity.props 同一套规则），拒绝非法版本与越界槽位，
+          # 不发布 App 会误读的 versionCode。
+          if ! version_code="$(node --input-type=module -e 'import { deriveVersionCode } from "./tooling/update-app-release-spec.mjs"; process.stdout.write(String(deriveVersionCode(process.argv[1], process.argv[2])));' "$version" "$version_build")"; then
+            echo "::error::deriveVersionCode rejected version=$version version_build=$version_build"
+            exit 1
+          fi
+
+          release_tag="app-$version"
+          apk_file="dshmobile-app-universal-$version.apk"
+
+          {
+            echo "version=$version"
+            echo "channel=$channel"
+            echo "version_build=$version_build"
+            echo "version_code=$version_code"
+            echo "release_tag=$release_tag"
+            echo "apk_file=$apk_file"
+            echo "open_spec_pr=$open_spec_pr"
+          } >> "$GITHUB_OUTPUT"
+          echo "version=$version channel=$channel build=$version_build versionCode=$version_code release=$release_tag"
+
+      - name: Refuse an existing immutable app release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.version.outputs.release_tag }}
+        run: |
+          set -euo pipefail
+          if gh release view "$RELEASE_TAG" > /dev/null 2>&1; then
+            echo "::error::release $RELEASE_TAG already exists; app releases are immutable, bump the version"
+            exit 1
+          fi
+          echo "release $RELEASE_TAG does not exist yet"
+
+      - name: Require UPDATE_PR_TOKEN for the preview spec PR
+        if: steps.version.outputs.channel == 'preview' && steps.version.outputs.open_spec_pr == 'true'
+        env:
+          PR_TOKEN: ${{ secrets.UPDATE_PR_TOKEN }}
+        run: |
+          if [ -z "$PR_TOKEN" ]; then
+            echo "::error::UPDATE_PR_TOKEN is not set; configure a repository secret with Contents and Pull requests write access, or dispatch with open_spec_pr=false"
+            exit 1
+          fi
+
+  # 签名、校验并发布。environment 与签名 secret 取决于通道；stable 映射到需要人工审批的受保护环境。
+  release:
+    needs: prepare
+    runs-on: windows-latest
+    environment: ${{ needs.prepare.outputs.channel == 'stable' && 'release-signing' || 'release-preview' }}
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      CHANNEL: ${{ needs.prepare.outputs.channel }}
+      VERSION_BUILD: ${{ needs.prepare.outputs.version_build }}
+      VERSION_CODE: ${{ needs.prepare.outputs.version_code }}
+      RELEASE_TAG: ${{ needs.prepare.outputs.release_tag }}
+      APK_FILE: ${{ needs.prepare.outputs.apk_file }}
+      PACKAGE_ID: io.github.maiji1990.dshmobile
+    steps:
+      # 第一步：任何签名输入缺失时绝不构建或发布。禁止回退到调试签名（ADR-0023）；
+      # 调试证书签出的 APK 永远无法覆盖已安装的正式版本。
+      - name: Require Android release signing secrets
+        shell: pwsh
+        env:
+          KEYSTORE_BASE64: ${{ secrets.DSHM_APK_KEYSTORE_BASE64 }}
+          KEY_ALIAS: ${{ secrets.DSHM_APK_KEY_ALIAS }}
+          STORE_PASS: ${{ secrets.DSHM_APK_STORE_PASS }}
+          KEY_PASS: ${{ secrets.DSHM_APK_KEY_PASS }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $missing = @()
+          if ([string]::IsNullOrWhiteSpace($env:KEYSTORE_BASE64)) { $missing += 'DSHM_APK_KEYSTORE_BASE64' }
+          if ([string]::IsNullOrWhiteSpace($env:KEY_ALIAS)) { $missing += 'DSHM_APK_KEY_ALIAS' }
+          if ([string]::IsNullOrWhiteSpace($env:STORE_PASS)) { $missing += 'DSHM_APK_STORE_PASS' }
+          if ([string]::IsNullOrWhiteSpace($env:KEY_PASS)) { $missing += 'DSHM_APK_KEY_PASS' }
+          if ($missing.Count -gt 0) {
+            Write-Host "::error::environment '$env:CHANNEL' is missing release signing secrets: $($missing -join ', '); refusing to fall back to debug signing (ADR-0023)"
+            exit 1
+          }
+          Write-Host "release signing secrets are present for channel '$env:CHANNEL'"
+
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.x'
+
+      - name: Install android workload (pinned by global.json workloadVersion)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          dotnet workload install android
+          if ($LASTEXITCODE -ne 0) { throw "dotnet workload install android failed with exit code $LASTEXITCODE" }
+
+      # 与 android-dotnet.yml 相同的缓存：上游主机抖动不会让已缓存归档重复下载；
+      # native/build.ps1 仍会按 native/proot/sources.lock 校验每个归档的 SHA-256。
+      - uses: actions/cache@v4
+        with:
+          path: native/.generated/proot/src-cache
+          key: proot-sources-${{ hashFiles('native/proot/sources.lock') }}
+
+      - name: Native layer (libdshmobile_native + PRoot)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & "$env:ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager.bat" --install "ndk;27.0.12077973" | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "sdkmanager failed with exit code $LASTEXITCODE" }
+          "sdk.dir=$($env:ANDROID_HOME -replace '\\','/')" | Set-Content native/local.properties
+          ./native/build-native.ps1
+          if ($LASTEXITCODE -ne 0) { throw "native/build-native.ps1 failed with exit code $LASTEXITCODE" }
+
+      - name: Contract tests (Core)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          dotnet test tests/DshMobile.Core.Tests -c Release
+          if ($LASTEXITCODE -ne 0) { throw "Core tests failed with exit code $LASTEXITCODE" }
+
+      - name: Runtime tests (C# port vs. shared vectors and pinned upstream values)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          dotnet test tests/DshMobile.Runtime.Tests -c Release
+          if ($LASTEXITCODE -ne 0) { throw "Runtime tests failed with exit code $LASTEXITCODE" }
+
+      - name: Application tests (coordinator)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          dotnet test tests/DshMobile.Application.Tests -c Release
+          if ($LASTEXITCODE -ne 0) { throw "Application tests failed with exit code $LASTEXITCODE" }
+
+      - name: Agent tests (pure managed domain, engines, and quality ratchet gates)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          dotnet test tests/DshMobile.Agent.Tests -c Release
+          if ($LASTEXITCODE -ne 0) { throw "Agent tests failed with exit code $LASTEXITCODE" }
+
+      - name: Guest facade tests
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          node tooling/run-node-tests.mjs tests/guest
+          if ($LASTEXITCODE -ne 0) { throw "guest tests failed with exit code $LASTEXITCODE" }
+
+      - name: Release tooling tests
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          node tooling/run-node-tests.mjs tests/tooling
+          if ($LASTEXITCODE -ne 0) { throw "release tooling tests failed with exit code $LASTEXITCODE" }
+
+      # android-side 会打进 APK；base / node / dsh 保持独立下载（ADR-0027）。
+      - name: Stage pinned runtime assets (android-side)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          ./runtime-bundle/fetch-runtime.ps1
+          if ($LASTEXITCODE -ne 0) { throw "fetch-runtime.ps1 failed with exit code $LASTEXITCODE" }
+
+      # 只有 RUNNER_TEMP 下的临时文件接触密钥材料；base64 与 store/key 密码都不写入日志。
+      - name: Decode the release keystore into RUNNER_TEMP
+        shell: pwsh
+        env:
+          KEYSTORE_BASE64: ${{ secrets.DSHM_APK_KEYSTORE_BASE64 }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $keystore = Join-Path $env:RUNNER_TEMP 'dshmobile-release.keystore'
+          try {
+            [System.IO.File]::WriteAllBytes($keystore, [Convert]::FromBase64String(($env:KEYSTORE_BASE64 -replace '\s', '')))
+          }
+          catch {
+            Write-Host "::error::DSHM_APK_KEYSTORE_BASE64 is not valid base64: $($_.Exception.Message)"
+            exit 1
+          }
+          if (-not (Test-Path -LiteralPath $keystore)) { throw "release keystore was not written" }
+          Write-Host "release keystore staged in RUNNER_TEMP"
+
+      # 净构建 + NoBusinessWebViewGateTests；-RequireReleaseSigning 让缺失签名输入成为硬错误。
+      # 密码只通过环境变量传递（脚本不会打印其值）。
+      - name: Clean-build and sign the release APK
+        shell: pwsh
+        env:
+          DSHM_APK_STORE_PASS: ${{ secrets.DSHM_APK_STORE_PASS }}
+          DSHM_APK_KEY_PASS: ${{ secrets.DSHM_APK_KEY_PASS }}
+          KEY_ALIAS: ${{ secrets.DSHM_APK_KEY_ALIAS }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $keystore = Join-Path $env:RUNNER_TEMP 'dshmobile-release.keystore'
+          $apk = Join-Path $env:RUNNER_TEMP $env:APK_FILE
+          ./tooling/build-clean-release-apk.ps1 `
+            -Configuration Release `
+            -NoBuildTests `
+            -DisplayVersion $env:VERSION `
+            -VersionBuild $env:VERSION_BUILD `
+            -RequireReleaseSigning `
+            -SigningKeyStore $keystore `
+            -SigningKeyAlias $env:KEY_ALIAS `
+            -OutputApkPath $apk
+          if ($LASTEXITCODE -ne 0) { throw "build-clean-release-apk.ps1 failed with exit code $LASTEXITCODE" }
+          if (-not (Test-Path -LiteralPath $apk)) { throw "expected APK not found: $apk" }
+
+      - name: Verify signer and package identity with apksigner / aapt2
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $apk = Join-Path $env:RUNNER_TEMP $env:APK_FILE
+
+          $buildToolsRoot = Join-Path $env:ANDROID_HOME 'build-tools'
+          $buildTools = Get-ChildItem -LiteralPath $buildToolsRoot -Directory |
+            Where-Object {
+              $_.Name -match '^\d+(\.\d+){1,3}$' -and
+              (Test-Path -LiteralPath (Join-Path $_.FullName 'apksigner.bat')) -and
+              (Test-Path -LiteralPath (Join-Path $_.FullName 'aapt2.exe'))
+            } |
+            Sort-Object { [version]$_.Name } -Descending |
+            Select-Object -First 1
+          if (-not $buildTools) { throw "no build-tools with apksigner and aapt2 under $buildToolsRoot" }
+          $apksigner = Join-Path $buildTools.FullName 'apksigner.bat'
+          $aapt2 = Join-Path $buildTools.FullName 'aapt2.exe'
+          Write-Host "using Android build-tools $($buildTools.Name)"
+
+          $signerOutput = & $apksigner verify --print-certs $apk 2>&1 | Out-String
+          if ($LASTEXITCODE -ne 0) { throw "apksigner verify failed with exit code $LASTEXITCODE`: $signerOutput" }
+          if ($signerOutput -match 'CN=Android Debug') {
+            throw "APK is debug-signed (CN=Android Debug); refusing to publish (ADR-0023)"
+          }
+          Write-Host $signerOutput
+
+          $badging = & $aapt2 dump badging $apk 2>&1 | Out-String
+          if ($LASTEXITCODE -ne 0) { throw "aapt2 dump badging failed with exit code $LASTEXITCODE`: $badging" }
+          $expected = "package: name='$($env:PACKAGE_ID)' versionCode='$($env:VERSION_CODE)' versionName='$($env:VERSION)'"
+          if (-not $badging.Contains($expected)) {
+            Write-Host $badging
+            throw "aapt2 badging does not match '$expected'"
+          }
+          Write-Host $expected
+
+          $sha = (Get-FileHash -LiteralPath $apk -Algorithm SHA256).Hash.ToLowerInvariant()
+          # 使用 LF 换行（而非 Set-Content 的 CRLF），下载后可直接 `sha256sum -c`。
+          [System.IO.File]::WriteAllText("$apk.sha256", "$sha  $($env:APK_FILE)`n")
+          Write-Host "sha256: $sha"
+
+      # 即使前面的步骤失败并跳过发布，也要销毁解码到临时目录的密钥材料。
+      - name: Remove the decoded release keystore
+        if: always()
+        shell: pwsh
+        run: |
+          $keystore = Join-Path $env:RUNNER_TEMP 'dshmobile-release.keystore'
+          if (Test-Path -LiteralPath $keystore) {
+            Remove-Item -LiteralPath $keystore -Force
+            Write-Host "removed the staged release keystore"
+          }
+
+      # 不可变发布：创建 tag/Release 前再检查一次，然后一次调用上传 APK 与校验文件。
+      # preview 是 prerelease 且永不成为 latest；stable 才是 latest release。
+      - name: Publish immutable app release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $apk = Join-Path $env:RUNNER_TEMP $env:APK_FILE
+          $shaPath = "$apk.sha256"
+          if (-not (Test-Path -LiteralPath $apk) -or -not (Test-Path -LiteralPath $shaPath)) {
+            throw "APK or checksum is missing from RUNNER_TEMP"
+          }
+
+          # `gh` 在 Release 不存在时会向 stderr 输出 "release not found"；在 $ErrorActionPreference = 'Stop' 下
+          # 部分 PowerShell 环境会把 stderr 转成终止错误，导致还没检查 $LASTEXITCODE 就失败。这里只为这次探测
+          # 临时放宽偏好，合并两个流并丢弃输出，检查完退出码后立即恢复 'Stop'。
+          $ErrorActionPreference = 'Continue'
+          gh release view $env:RELEASE_TAG 2>&1 | Out-Null
+          $releaseViewExitCode = $LASTEXITCODE
+          $ErrorActionPreference = 'Stop'
+          if ($releaseViewExitCode -eq 0) {
+            Write-Host "::error::release $env:RELEASE_TAG already exists; app releases are immutable"
+            exit 1
+          }
+
+          $notes = "Universal signed APK for $env:VERSION (versionCode $env:VERSION_CODE). This app release is immutable: the tag is never overwritten. Verify the download against the adjacent .sha256 file."
+          $arguments = @(
+            'release', 'create', $env:RELEASE_TAG,
+            '--target', $env:GITHUB_SHA,
+            '--title', "DSH Mobile App $env:VERSION",
+            '--notes', $notes
+          )
+          if ($env:CHANNEL -eq 'preview') { $arguments += @('--prerelease', '--latest=false') }
+          $arguments += @($apk, $shaPath)
+          gh @arguments
+          if ($LASTEXITCODE -ne 0) { throw "gh release create failed with exit code $LASTEXITCODE" }
+
+          $sha = (Get-FileHash -LiteralPath $apk -Algorithm SHA256).Hash.ToLowerInvariant()
+          # 在 pwsh 中 `{ ... }` 是 ScriptBlock 字面量，不会执行；必须显式构造字符串数组再写入摘要。
+          $summary = @(
+            "### $env:RELEASE_TAG"
+            "- channel: $env:CHANNEL"
+            "- versionCode: $env:VERSION_CODE"
+            "- APK: $env:APK_FILE"
+            "- SHA-256: $sha"
+          )
+          Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value $summary -Encoding utf8
+
+  # 单独的 Linux 任务：PR 更快，且仓库 secret 不进入签名环境。
+  open-preview-pr:
+    needs: [prepare, release]
+    if: needs.prepare.outputs.channel == 'preview' && needs.prepare.outputs.open_spec_pr == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      VERSION_BUILD: ${{ needs.prepare.outputs.version_build }}
+      VERSION_CODE: ${{ needs.prepare.outputs.version_code }}
+      RELEASE_TAG: ${{ needs.prepare.outputs.release_tag }}
+      APK_FILE: ${{ needs.prepare.outputs.apk_file }}
+    steps:
+      - name: Require UPDATE_PR_TOKEN
+        env:
+          PR_TOKEN: ${{ secrets.UPDATE_PR_TOKEN }}
+        run: |
+          if [ -z "$PR_TOKEN" ]; then
+            echo '::error::UPDATE_PR_TOKEN is not set; cannot open the release/preview.json PR. Configure the repository secret or dispatch with open_spec_pr=false.'
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.x'
+
+      # 只替换同 abi 的 app 条目；runtime / dsh 以及其它 app abi 条目保持不变。
+      # 工具还会拒绝会让已审阅 preview 规格降级的 versionCode。
+      - name: Add the published app to release/preview.json
+        run: |
+          node tooling/update-app-release-spec.mjs \
+            --spec release/preview.json \
+            --version "$VERSION" \
+            --version-code "$VERSION_CODE" \
+            --version-build "$VERSION_BUILD" \
+            --file "$APK_FILE" \
+            --release-tag "$RELEASE_TAG" \
+            --abi universal
+
+      - name: Open the preview spec PR
+        uses: peter-evans/create-pull-request@v7
+        with:
+          token: ${{ secrets.UPDATE_PR_TOKEN }}
+          branch: automation/app-preview-${{ needs.prepare.outputs.version }}
+          base: main
+          delete-branch: true
+          add-paths: release/preview.json
+          commit-message: "release(preview): add app ${{ needs.prepare.outputs.version }} (${{ needs.prepare.outputs.version_code }})"
+          title: "release(preview): publish app ${{ needs.prepare.outputs.version }} to channel-preview"
+          body: |
+            Published immutable app release `${{ needs.prepare.outputs.release_tag }}`.
+
+            This PR only adds/replaces the `kind: "app"`, `abi: "universal"` entry in `release/preview.json`; the
+            existing runtime / dsh entries and any other app abi entries are preserved. `versionCode`
+            `${{ needs.prepare.outputs.version_code }}` comes from `deriveVersionCode` and the same
+            `PackageIdentity.props` slot rules.
+
+            After review and merge to `main`, `release-publish.yml` runs automatically on the
+            `release/preview.json` change, re-hashes the already published APK, signs the manifest and publishes
+            `channel-preview`. The APK itself is immutable and is not reuploaded by that workflow.

@@ -276,6 +276,17 @@
                     android:orientation="vertical">
 
                     <include
+                        android:id="@+id/more_row_updates"
+                        layout="@layout/view_setting_nav_row" />
+
+                    <com.google.android.material.divider.MaterialDivider
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        app:dividerColor="?attr/colorOutlineVariant"
+                        app:dividerInsetEnd="16dp"
+                        app:dividerInsetStart="56dp" />
+
+                    <include
                         android:id="@+id/more_row_about"
                         layout="@layout/view_setting_action_row" />
 
