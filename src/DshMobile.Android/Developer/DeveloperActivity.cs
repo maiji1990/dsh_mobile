@@ -59,18 +59,19 @@ public sealed class DeveloperActivity : DshActivity
              ResourceConstant.String.dev_pty_sub, ConfirmPtyProbe
             );
 
-        // 实验功能开关：第三方插件原生面板（SDUI）。只写入 UI 偏好，不触碰权限或安全门禁。
-        var sduiRow = FindViewById(ResourceConstant.Id.dev_row_exp_sdui)!;
+        // 实验开关：对话页插件槽（ADR-0046）。原生面板已转正（ADR-0048），不再有面板开关。
+        // 只写入 UI 偏好，不触碰权限或安全门禁。
+        var chatSlotsRow = FindViewById(ResourceConstant.Id.dev_row_exp_chat_slots)!;
         Rows.BindSwitchRow
             (
-             sduiRow,
+             chatSlotsRow,
              ResourceConstant.Drawable.ic_extension,
-             GetString(ResourceConstant.String.dev_exp_sdui),
-             GetString(ResourceConstant.String.dev_exp_sdui_sub),
-             UiPrefs.ExperimentalPluginSduiEnabled(this),
-             enabled => UiPrefs.SetExperimentalPluginSduiEnabled(this, enabled)
+             GetString(ResourceConstant.String.dev_exp_chat_slots),
+             GetString(ResourceConstant.String.dev_exp_chat_slots_sub),
+             UiPrefs.ChatPluginSlotsEnabled(this),
+             enabled => UiPrefs.SetChatPluginSlotsEnabled(this, enabled)
             );
-        _tools.Add(sduiRow);
+        _tools.Add(chatSlotsRow);
 
         #if DSH_DIAGNOSTICS
         var expRow = FindViewById(Resource.Id.dev_row_experiments)!;

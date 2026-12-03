@@ -1,6 +1,6 @@
 # ADR-0037：实验性第三方插件原生面板（SDUI）
 
-- **状态**：已接受，实验性、默认关闭（2026-11-28）
+- **状态**：已接受，实验性、默认关闭（2026-11-28）；**2026-12-03 由 [ADR-0048](0048-native-plugin-panel-general-availability.md) 转正：默认可用、移除实验开关与页面扩展提示**
 - **关联**：[ADR-0034](0034-plugin-detail-settings-and-webui-compat.md)（插件详情、官方 `settings/*` 实时配置与完整 WebUI 兼容模式）、[ADR-0036](0036-in-app-custom-tabs-and-loopback-portal-proxy.md)（Custom Tabs 与回环门户代理，本特性的“方案 A”替代路径）、[ADR-0033](0033-native-agent-client.md)（纯原生 Agent 客户端、全仓零业务 WebView）、[ADR-0028](0028-remove-native-terminal-and-plugin-pages.md)（移除原生插件页）、[ADR-0021](0021-product-ui-material3.md)（Material 3）
 - **依据**：`DshMobile.Agent.Sdui`（`PluginSduiValidator` / `PluginSduiEvaluator` / `PluginSduiStore` / `PluginSduiGeneratorService` / `PluginSduiViewModel`）、`PluginRpcEndpointValidator` 与 `RemoteDshGatewayClient.InvokePluginRpcAsync`、`GuestPluginService.ReadLocalSduiManifest`、`PluginSduiActivity` / `PluginSduiAdapter` 与 `activity_plugin_sdui.xml`、`PluginDetailFragment.RenderSduiCard`、`UiPrefs.ExperimentalPluginSduiEnabled`
 

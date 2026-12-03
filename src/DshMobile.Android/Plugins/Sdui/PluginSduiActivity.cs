@@ -125,7 +125,7 @@ internal sealed class PluginSduiActivity : AppCompatActivity, IPluginSduiAdapter
         base.OnCreate(savedInstanceState);
 
         var packageName = Intent?.GetStringExtra(ExtraPackage)?.Trim();
-        if (!UiPrefs.ExperimentalPluginSduiEnabled(this) || string.IsNullOrWhiteSpace(packageName))
+        if (string.IsNullOrWhiteSpace(packageName))
         {
             Finish();
             return;

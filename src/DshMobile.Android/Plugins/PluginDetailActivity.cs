@@ -13,7 +13,7 @@ using DshMobile.App.Ui;
 namespace DshMobile.App.Plugins;
 
 /// <summary>
-///     原生插件详情、官方 <c>settings/*</c> 实时配置与页面扩展兼容引导 Activity（ADR-0034）：
+///     原生插件详情、官方 <c>settings/*</c> 实时配置与原生面板入口 Activity（ADR-0034 / ADR-0048）：
 ///     承载 <see cref="PluginDetailFragment" />，遵循全 XML 布局与边到边 Insets 约定。
 /// </summary>
 [Activity

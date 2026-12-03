@@ -130,7 +130,7 @@ public sealed class ChatPluginSlotService : IDisposable
     private ToolRendererEntry[] _toolRenderers = [];
 
     /// <summary>
-    ///     创建协调器。<paramref name="isFeatureEnabled" /> 复用 <c>UiPrefs.ExperimentalPluginSduiEnabled</c> 的读取委托；
+    ///     创建协调器。<paramref name="isFeatureEnabled" /> 复用 <c>UiPrefs.ChatPluginSlotsEnabled</c> 的读取委托；
     ///     <paramref name="timeProvider" /> 用于冷却与相对时间格式化（测试可注入 <c>FakeTimeProvider</c>）。
     /// </summary>
     public ChatPluginSlotService

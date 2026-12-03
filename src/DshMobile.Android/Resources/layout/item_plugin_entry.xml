@@ -157,22 +157,6 @@
             android:textColor="?attr/colorOnTertiaryContainer"
             android:visibility="gone" />
 
-        <!-- 携带 Web 页面扩展的插件提示（引导进入详情启用兼容模式） -->
-        <TextView
-            android:id="@+id/plugin_item_webui_notice"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:background="?attr/colorSurfaceContainerHigh"
-            android:paddingStart="10dp"
-            android:paddingTop="6dp"
-            android:paddingEnd="10dp"
-            android:paddingBottom="6dp"
-            android:text="@string/plugins_custom_webui_compat_hint"
-            android:textAppearance="?attr/textAppearanceBodySmall"
-            android:textColor="?attr/colorOnSurfaceVariant"
-            android:visibility="gone" />
-
         <TextView
             android:id="@+id/plugin_item_diagnostic"
             android:layout_width="match_parent"

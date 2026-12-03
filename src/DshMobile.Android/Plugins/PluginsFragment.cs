@@ -497,7 +497,7 @@ public sealed class PluginsFragment : Fragment
     private void RenderInstalledSection(Context context, PluginsUiState state, bool hostReady, bool busy)
     {
         SyncFilterChipSelection(state.FilterMode);
-        _installedAdapter.Submit(state.Entries, busy, _bridge.IsFullWebUiCompatActive);
+        _installedAdapter.Submit(state.Entries, busy);
 
         _retrySearchButton.Visibility = ViewStates.Gone;
         if (state.TotalInstalledCount > 0)

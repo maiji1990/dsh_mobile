@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 原生插件详情、官方 settings/* 实时配置与页面扩展兼容引导工作台（ADR-0034，全 XML 零悬浮） -->
+<!-- 原生插件详情、官方 settings/* 实时配置与原生面板入口工作台（ADR-0034 / ADR-0048，全 XML 零悬浮） -->
 <androidx.coordinatorlayout.widget.CoordinatorLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/plugin_detail_root"
@@ -401,7 +401,7 @@
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
-            <!-- 3. 实验性原生 SDUI 面板卡（默认隐藏，仅在开发者选项开启实验开关后显示） -->
+            <!-- 3. 原生插件面板卡（ADR-0048 转正：已安装插件默认展示，无实验开关） -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/plugin_detail_sdui_card"
                 style="@style/Widget.DshMobile.Card.Group"
@@ -503,56 +503,7 @@
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
-            <!-- 4. 页面扩展单行入口（仅 HasCustomWebUi == true 时显示）：兼容设置统一收敛到「更多」 -->
-            <com.google.android.material.card.MaterialCardView
-                android:id="@+id/plugin_detail_webui_card"
-                style="@style/Widget.DshMobile.Card.Group"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginBottom="12dp"
-                android:clickable="true"
-                android:focusable="true"
-                android:foreground="?attr/selectableItemBackground"
-                android:visibility="gone">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:paddingStart="16dp"
-                    android:paddingTop="12dp"
-                    android:paddingEnd="12dp"
-                    android:paddingBottom="12dp">
-
-                    <ImageView
-                        android:layout_width="18dp"
-                        android:layout_height="18dp"
-                        android:importantForAccessibility="no"
-                        android:src="@drawable/ic_extension"
-                        app:tint="?attr/colorPrimary" />
-
-                    <TextView
-                        android:id="@+id/plugin_detail_webui_body"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="10dp"
-                        android:layout_weight="1"
-                        android:text="@string/plugin_detail_webui_card_compact"
-                        android:textAppearance="?attr/textAppearanceBodySmall"
-                        android:textColor="?attr/colorOnSurfaceVariant" />
-
-                    <ImageView
-                        android:layout_width="20dp"
-                        android:layout_height="20dp"
-                        android:layout_marginStart="8dp"
-                        android:importantForAccessibility="no"
-                        android:src="@drawable/ic_chevron_right"
-                        app:tint="?attr/colorOnSurfaceVariant" />
-                </LinearLayout>
-            </com.google.android.material.card.MaterialCardView>
-
-            <!-- 5. 官方 settings/* 实时配置入口卡（已安装插件展示）：紧凑摘要导航，整卡点击进入独立配置页 -->
+            <!-- 4. 官方 settings/* 实时配置入口卡（已安装插件展示）：紧凑摘要导航，整卡点击进入独立配置页 -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/plugin_detail_config_card"
                 style="@style/Widget.DshMobile.Card.Group"
@@ -636,7 +587,7 @@
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
-            <!-- 6. 详情文档卡（纯托管 Markdown 原生渲染） -->
+            <!-- 5. 详情文档卡（纯托管 Markdown 原生渲染） -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/plugin_detail_doc_card"
                 style="@style/Widget.DshMobile.Card.Group"

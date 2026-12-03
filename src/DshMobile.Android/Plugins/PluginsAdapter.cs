@@ -16,7 +16,7 @@ namespace DshMobile.App.Plugins;
 
 /// <summary>
 ///     原生插件目录列表适配器（PR-07 / N-07-02 / ADR-0034）：
-///     渲染运行状态标签、核心保护与可配置胶囊、精简裁剪/非 Bundle/页面扩展提示条，支持点击卡片直达详情页。
+///     渲染运行状态标签、核心保护与可配置胶囊、精简裁剪/非 Bundle 提示条，支持点击卡片直达详情页。
 /// </summary>
 internal sealed class PluginsAdapter
 (
@@ -27,16 +27,14 @@ internal sealed class PluginsAdapter
 ) : RecyclerView.Adapter
 {
     private bool _isBusy;
-    private bool _isFullWebUiCompatActive;
     private IReadOnlyList<PluginEntryView> _items = [];
 
     public override int ItemCount => _items.Count;
 
-    public void Submit(IReadOnlyList<PluginEntryView> items, bool isBusy, bool isFullWebUiCompatActive = false)
+    public void Submit(IReadOnlyList<PluginEntryView> items, bool isBusy)
     {
         _items = items;
         _isBusy = isBusy;
-        _isFullWebUiCompatActive = isFullWebUiCompatActive;
         NotifyDataSetChanged();
     }
 
@@ -49,7 +47,7 @@ internal sealed class PluginsAdapter
 
     public override void OnBindViewHolder(RecyclerView.ViewHolder holder, int position)
     {
-        ((Holder)holder).Bind(_items[position], _isBusy, _isFullWebUiCompatActive);
+        ((Holder)holder).Bind(_items[position], _isBusy);
     }
 
     private sealed class Holder : RecyclerView.ViewHolder
@@ -69,7 +67,6 @@ internal sealed class PluginsAdapter
         private readonly TextView _updateBadge;
         private readonly MaterialButton _upgradeBtn;
         private readonly TextView _version;
-        private readonly TextView _webUiNotice;
         private PluginEntryView? _bound;
         private bool _isBusy;
 
@@ -92,7 +89,6 @@ internal sealed class PluginsAdapter
             _module = itemView.FindViewById<TextView>(ResourceConstant.Id.plugin_item_module)!;
             _trimmedNotice = itemView.FindViewById<TextView>(ResourceConstant.Id.plugin_item_trimmed_notice)!;
             _nonBundleNotice = itemView.FindViewById<TextView>(ResourceConstant.Id.plugin_item_non_bundle_notice)!;
-            _webUiNotice = itemView.FindViewById<TextView>(ResourceConstant.Id.plugin_item_webui_notice)!;
             _diagnostic = itemView.FindViewById<TextView>(ResourceConstant.Id.plugin_item_diagnostic)!;
             _actionsRow = itemView.FindViewById(ResourceConstant.Id.plugin_item_actions)!;
             _uninstallBtn = itemView.FindViewById<MaterialButton>(ResourceConstant.Id.plugin_item_uninstall)!;
@@ -129,7 +125,7 @@ internal sealed class PluginsAdapter
             };
         }
 
-        public void Bind(PluginEntryView entry, bool isBusy, bool isFullWebUiCompatActive)
+        public void Bind(PluginEntryView entry, bool isBusy)
         {
             _bound = entry;
             _isBusy = isBusy;
@@ -187,14 +183,6 @@ internal sealed class PluginsAdapter
             _nonBundleNotice.Visibility = entry.IsInstalledInProfile && !entry.HasBundleManifest
                                               ? ViewStates.Visible
                                               : ViewStates.Gone;
-            _webUiNotice.Visibility = entry.HasCustomWebUi ? ViewStates.Visible : ViewStates.Gone;
-            if (entry.HasCustomWebUi)
-                _webUiNotice.SetText
-                    (
-                     isFullWebUiCompatActive
-                         ? ResourceConstant.String.plugins_custom_webui_compat_active_hint
-                         : ResourceConstant.String.plugins_custom_webui_compat_hint
-                    );
 
             if (!string.IsNullOrWhiteSpace(entry.DiagnosticSummary))
             {

@@ -13,7 +13,7 @@
 2. `adb install -r …-Signed.apk`；
 3. 首次启动允许在线更新完成（Runtime 0.2.1 + DSH 0.2.2-rc.5，约 7 分钟）；
 4. 安装 `dsh-opencode-go@0.5.2`，并保持「运行中」；
-5. 打开开发者选项中的「实验功能：第三方插件原生面板（SDUI）」。
+5. 原生面板已转正（ADR-0048）：已装插件详情页直接出现「原生插件面板」卡，无需开发者选项；对话页插件槽仍需开发者选项里的独立开关（默认关闭）。
 
 每次测量前 `adb logcat -c`；测量后 `adb logcat -d | grep -E 'perf |plugins list:'`。
 

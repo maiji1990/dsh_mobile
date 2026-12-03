@@ -110,7 +110,7 @@ public sealed class AgentConnectionScope : IDisposable
         PluginSduiStore = new PluginSduiStore(Path.Combine(layout.UserDataDir, ".dsh", "dshmobile"), _pluginOperations);
         // ADR-0046 阶段 2：对话页插件槽协调器，只消费本地宿主已落盘的 SDUI 文档；
         // 远程 SSH 会话有自己的独立网关与清单栈，不在此处共享。
-        _chatPluginSlotsEnabled = () => UiPrefs.ExperimentalPluginSduiEnabled(appContext);
+        _chatPluginSlotsEnabled = () => UiPrefs.ChatPluginSlotsEnabled(appContext);
         ChatPluginSlots = new ChatPluginSlotService
             (
              PluginSduiStore,

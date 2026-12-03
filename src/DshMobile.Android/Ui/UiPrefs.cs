@@ -66,7 +66,11 @@ public static class UiPrefs
     /// </summary>
     private const string FullWebUiCompatKey = "full_webui_compat_enabled";
 
-    private const string ExperimentalPluginSduiKey = "exp_plugin_sdui_enabled";
+    /// <summary>对话页插件槽（ADR-0046）的显式开关；原生面板转正（ADR-0048）后不再共用该偏好。</summary>
+    private const string ChatPluginSlotsKey = "chat_plugin_slots_enabled";
+
+    /// <summary>ADR-0048 前「原生面板（SDUI）」实验开关的旧键，仅用于一次性迁移到 <see cref="ChatPluginSlotsKey"/>。</summary>
+    private const string LegacyExperimentalSduiKey = "exp_plugin_sdui_enabled";
 
     /// <summary>ADR-0029: 自动检查通道清单的最小节流间隔（6 小时）。</summary>
     public static readonly TimeSpan AutoCheckInterval = TimeSpan.FromHours(6);
@@ -339,20 +343,31 @@ public static class UiPrefs
     }
 
     /// <summary>
-    ///     实验开关：是否允许在插件详情页为支持扩展 RPC 的第三方插件提取并原生渲染 SDUI 面板（默认关闭）。
-    ///     仅影响界面展示与按需生成，不改变任何权限审批、写操作门禁或宿主安全策略。
+    ///     实验开关：对话页是否显示第三方插件槽（状态胶囊 / 快捷托盘 / 工具富卡片，ADR-0046，默认关闭）。
+    ///     原生面板已转正（ADR-0048），不再由该开关控制；首次读取会把旧实验键的值迁移过来，
+    ///     使升级前已开启该实验的用户保持原有对话页行为。
+    ///     仅影响界面展示与只读消费，不改变任何权限审批、写操作门禁或宿主安全策略。
     /// </summary>
-    public static bool ExperimentalPluginSduiEnabled(Context context)
+    public static bool ChatPluginSlotsEnabled(Context context)
     {
-        return context.GetSharedPreferences(File, FileCreationMode.Private)!.GetBoolean
-            (ExperimentalPluginSduiKey, false);
+        var prefs = context.GetSharedPreferences(File, FileCreationMode.Private)!;
+        if (prefs.Contains(ChatPluginSlotsKey)) return prefs.GetBoolean(ChatPluginSlotsKey, false);
+
+        if (!prefs.Contains(LegacyExperimentalSduiKey)) return false;
+
+        var legacy = prefs.GetBoolean(LegacyExperimentalSduiKey, false);
+        var migrate = prefs.Edit()!;
+        migrate.PutBoolean(ChatPluginSlotsKey, legacy);
+        migrate.Remove(LegacyExperimentalSduiKey);
+        migrate.Apply();
+        return legacy;
     }
 
-    /// <summary>写入实验开关偏好；关闭后插件详情页会立即隐藏 SDUI 卡片，已生成的缓存保留。</summary>
-    public static void SetExperimentalPluginSduiEnabled(Context context, bool enabled)
+    /// <summary>写入对话页插件槽开关偏好；关闭后聊天页立即隐藏全部插件槽。</summary>
+    public static void SetChatPluginSlotsEnabled(Context context, bool enabled)
     {
         var editor = context.GetSharedPreferences(File, FileCreationMode.Private)!.Edit()!;
-        editor.PutBoolean(ExperimentalPluginSduiKey, enabled);
+        editor.PutBoolean(ChatPluginSlotsKey, enabled);
         editor.Apply();
     }
 

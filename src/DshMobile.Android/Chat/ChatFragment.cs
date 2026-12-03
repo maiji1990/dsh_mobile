@@ -577,7 +577,7 @@ public sealed class ChatFragment : Fragment
 
         var enabled = !IsRemote
                    && snapshot.Enabled
-                   && UiPrefs.ExperimentalPluginSduiEnabled(context);
+                   && UiPrefs.ChatPluginSlotsEnabled(context);
         _pluginSlotsRenderedRevision = snapshot.Revision;
         _pluginSlotsRenderedEnabled = enabled;
 
@@ -924,10 +924,10 @@ public sealed class ChatFragment : Fragment
         }
 
         // 工具分组、Turn Footer 与流式 Live 行由投影器生成；审批 / 问答卡固定在 RequestSlot，不进入列表。
-        // 第三方插件工具富卡片只在本地会话且实验开关开启时参与投影；关闭时传 null，投影结果与改动前完全一致。
+        // 第三方插件工具富卡片只在本地会话且对话页插件槽开关开启时参与投影；关闭时传 null，投影结果与改动前完全一致。
         Func<string, string?, ChatPluginToolCardData?>? tryRenderToolCard = null;
         Func<string, ChatPluginPanelEntry?>? tryResolveToolPlugin = null;
-        if (!IsRemote && UiPrefs.ExperimentalPluginSduiEnabled(ctx))
+        if (!IsRemote && UiPrefs.ChatPluginSlotsEnabled(ctx))
         {
             tryRenderToolCard = _bridge.Agent.ChatPluginSlots.TryRenderToolCard;
             tryResolveToolPlugin = _bridge.Agent.ChatPluginSlots.TryResolvePluginForTool;

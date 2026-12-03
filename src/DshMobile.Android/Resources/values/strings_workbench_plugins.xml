@@ -49,8 +49,6 @@
     <string name="plugins_status_not_bundle">非 Bundle 依赖</string>
     <string name="plugins_trimmed_notice">精简模式已裁剪（点击进入详情开启完整 WebUI 兼容模式后可用）</string>
     <string name="plugins_non_bundle_notice">非 DSH Bundle（未自动挂载到 Cordis，作为普通 npm 依赖安装）</string>
-    <string name="plugins_custom_webui_compat_hint">含 Web 页面扩展（点进详情开启兼容模式）</string>
-    <string name="plugins_custom_webui_compat_active_hint">含 Web 页面扩展（兼容模式已就绪，点进详情打开）</string>
 
     <!-- 插件页顶栏完整 WebUI 兼容模式菜单 -->
     <string name="plugins_menu_webui_compat_on">完整 WebUI 兼容模式：已开启</string>
@@ -86,20 +84,10 @@
     <string name="plugin_detail_link_repo">代码仓库</string>
     <string name="plugin_detail_link_npm">npm</string>
     <string name="plugin_detail_host_needed_install">需先启动 DSH 后才能安装此插件</string>
-    <string name="plugin_detail_webui_card_title">浏览器页面扩展说明</string>
-    <string name="plugin_detail_webui_card_body">该插件包含 dsh.client 浏览器前端页面扩展，纯原生界面下不会修改原生布局；如需让其页面修改生效，请启用「完整 WebUI 兼容模式」，再通过应用内浏览器（Custom Tabs）经一次性票据安全回环代理打开本机官方 WebUI（启动令牌不经 URL 暴露）。</string>
-    <string name="plugin_detail_webui_action_enable">开启完整 WebUI 兼容模式并重启 DSH</string>
-    <string name="plugin_detail_webui_action_restart">重启 DSH 使完整 WebUI 生效</string>
-    <string name="plugin_detail_webui_action_start">启动 DSH 使完整 WebUI 生效</string>
-    <string name="plugin_detail_webui_action_open_browser">在应用内浏览器（Custom Tabs）中打开完整 WebUI</string>
 
-    <!-- 详情页页面扩展单行入口（切片 1 / 任务 1.3）：兼容设置统一收敛到「更多」 -->
-    <string name="plugin_detail_webui_card_compact">页面扩展需要完整 WebUI 兼容模式 → 前往「更多」设置</string>
-    <string name="plugin_detail_webui_card_compact_active">页面扩展已就绪 · 点击在浏览器中打开完整 WebUI</string>
-
-    <!-- 实验性原生插件面板（SDUI，ADR-0038 契约派生；零模型依赖，默认关闭，仅开发者选项显式开启后展示） -->
-    <string name="plugin_detail_sdui_title">原生插件面板（实验）</string>
-    <string name="plugin_detail_sdui_body">开启实验开关后，可从插件公开接口契约派生并原生渲染 SDUI 面板；尚未读取缓存。</string>
+    <!-- 原生插件面板（SDUI，ADR-0038 契约派生；零模型依赖；ADR-0048 转正，已装插件默认展示） -->
+    <string name="plugin_detail_sdui_title">原生插件面板</string>
+    <string name="plugin_detail_sdui_body">可从插件公开接口契约派生并原生渲染 SDUI 面板；尚未读取缓存。</string>
     <string name="plugin_detail_sdui_loading">正在读取 SDUI 缓存…</string>
     <string name="plugin_detail_sdui_not_generated">尚未生成原生面板。可从插件接口契约派生；派生只读调用插件接口，不会修改插件文件。</string>
     <string name="plugin_detail_sdui_cached_fmt">已生成原生面板缓存（插件 v%1$s，来源：%2$s）。</string>
@@ -132,7 +120,7 @@
     <string name="plugin_detail_sdui_err_invalid_document">SDUI 文档未通过安全校验，已拒绝渲染。</string>
 
     <!-- SDUI 原生面板页（Slice 2B-1：全静态 XML 布局，原生渲染零动态拼装） -->
-    <string name="plugin_sdui_title">原生面板（实验）</string>
+    <string name="plugin_sdui_title">原生面板</string>
     <string name="plugin_sdui_refresh">刷新</string>
     <string name="plugin_sdui_loading">正在加载原生面板…</string>
     <string name="plugin_sdui_source_cache">来源：本地缓存</string>

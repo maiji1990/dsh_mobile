@@ -28,7 +28,7 @@
 |---|---|---|
 | L0 / L1 / L2 | 只读清单 / 启停装卸 / 官方 `settings/*` 在线配置 | [ADR-0033](ADR/0033-native-agent-client.md)、[ADR-0034](ADR/0034-plugin-detail-settings-and-webui-compat.md) |
 | 页面扩展（`dsh.client`） | 插件在浏览器端向官方 WebApp 注入 React/DOM/Slot 扩展 | [ADR-0034](ADR/0034-plugin-detail-settings-and-webui-compat.md) 背景 3 |
-| 原生面板（SDUI） | 由契约派生的声明式文档，用原生 Material 3 控件渲染 | [ADR-0037](ADR/0037-experimental-native-plugin-sdui.md)、[ADR-0038](ADR/0038-llm-free-sdui-derivation.md) |
+| 原生面板（SDUI） | 由契约派生的声明式文档，用原生 Material 3 控件渲染 | [ADR-0037](ADR/0037-experimental-native-plugin-sdui.md)、[ADR-0038](ADR/0038-llm-free-sdui-derivation.md)、[ADR-0048](ADR/0048-native-plugin-panel-general-availability.md)（转正） |
 | 完整 WebUI 兼容模式 | 以 `TrimmedWeb: false` 重启 DSH，释放 `modules`/`ui-*`，使页面扩展在浏览器生效 | [ADR-0034](ADR/0034-plugin-detail-settings-and-webui-compat.md) 决策 3、[ADR-0036](ADR/0036-in-app-custom-tabs-and-loopback-portal-proxy.md) |
 | 作者清单 | 插件包内 `dshmobile.sdui.json`，优先级最高的面板来源 | [ADR-0037](ADR/0037-experimental-native-plugin-sdui.md) 决策 2 |
 | 对话插件槽（Chat Slots） | 插件在聊天页声明的只读状态胶囊、快捷托盘动作与时间线工具富卡片，由宿主静态渲染 | [ADR-0046](ADR/0046-chat-third-party-plugin-slots.md) |
@@ -43,10 +43,10 @@
 |---|---|---|---|---|
 | **清单 / 详情（L0/L1）** | 更多 → 插件 → 列表 / 详情 | 宿主 Ready；CLI 与 `pluginManager/*` | 可用 | [PluginsFragment.cs](../src/DshMobile.Android/Plugins/PluginsFragment.cs)、[PluginDetailFragment.cs](../src/DshMobile.Android/Plugins/PluginDetailFragment.cs) |
 | **官方 `settings/*` 实时配置（L2）** | 详情页「实时配置」卡 | 宿主 Ready + 插件暴露命名空间 | 可用 | [PluginDetailViewModel.cs](../src/DshMobile.Agent/Presentation/PluginDetailViewModel.cs)、[PluginConfigAdapter.cs](../src/DshMobile.Android/Plugins/PluginConfigAdapter.cs) |
-| **原生 SDUI 面板（实验）** | 详情页实验卡 → 面板页 | 开发者开关 + 派生成功（缓存/清单/describe/`.d.ts`） | **关闭** | [PluginSduiActivity.cs](../src/DshMobile.Android/Plugins/Sdui/PluginSduiActivity.cs)、[PluginSduiViewModel.cs](../src/DshMobile.Agent/Sdui/PluginSduiViewModel.cs) |
-| **浏览器完整 WebUI** | 插件页菜单 / 详情页引导卡 | 用户开启兼容模式 + 重启 DSH + Custom Tabs 浏览器 | **关闭** | [PluginBrowserDialogs.cs](../src/DshMobile.Android/Plugins/PluginBrowserDialogs.cs)、[CustomTabsPortalLauncher.cs](../src/DshMobile.Android/Plugins/CustomTabsPortalLauncher.cs) |
+| **原生面板（SDUI）** | 详情页「原生插件面板」卡 → 面板页 | 插件已安装 + 派生成功（缓存/清单/describe/`.d.ts`） | **默认可用**（[ADR-0048](ADR/0048-native-plugin-panel-general-availability.md)） | [PluginSduiActivity.cs](../src/DshMobile.Android/Plugins/Sdui/PluginSduiActivity.cs)、[PluginSduiViewModel.cs](../src/DshMobile.Agent/Sdui/PluginSduiViewModel.cs) |
+| **浏览器完整 WebUI** | 插件页菜单 / 更多页「打开完整 WebUI」 | 用户开启兼容模式 + 重启 DSH + Custom Tabs 浏览器 | **关闭** | [PluginBrowserDialogs.cs](../src/DshMobile.Android/Plugins/PluginBrowserDialogs.cs)、[CustomTabsPortalLauncher.cs](../src/DshMobile.Android/Plugins/CustomTabsPortalLauncher.cs) |
 
-两个实验通路默认值均为关闭：[UiPrefs.FullWebUiCompatEnabled](../src/DshMobile.Android/Ui/UiPrefs.cs#L286)、[UiPrefs.ExperimentalPluginSduiEnabled](../src/DshMobile.Android/Ui/UiPrefs.cs#L296)。
+实验通路默认值：完整 WebUI 兼容模式仍默认关闭（[UiPrefs.FullWebUiCompatEnabled](../src/DshMobile.Android/Ui/UiPrefs.cs)）；原生面板已转正默认可用（[ADR-0048](ADR/0048-native-plugin-panel-general-availability.md)）；对话页插件槽保留独立实验开关，默认关闭（[UiPrefs.ChatPluginSlotsEnabled](../src/DshMobile.Android/Ui/UiPrefs.cs)）。
 
 ### 2.1 共享底座
 

@@ -34,8 +34,8 @@ using OperationCanceledException = System.OperationCanceledException;
 namespace DshMobile.App.Plugins;
 
 /// <summary>
-///     原生插件详情、官方 <c>settings/*</c> 实时配置与页面扩展兼容引导 Fragment（ADR-0034）：
-///     100% 绑定 XML 布局，复用纯托管 Markdown 渲染器展示详情文档，提供受控官方配置表单与按需完整 WebUI 兼容入口。
+///     原生插件详情、官方 <c>settings/*</c> 实时配置与原生面板入口 Fragment（ADR-0034 / ADR-0048）：
+///     100% 绑定 XML 布局，复用纯托管 Markdown 渲染器展示详情文档，提供受控官方配置表单与按需派生的原生面板。
 /// </summary>
 public sealed class PluginDetailFragment : Fragment
 {
@@ -81,9 +81,6 @@ public sealed class PluginDetailFragment : Fragment
     private TextView _installHintView = null!;
     private TextView _updateHintView = null!;
     private TextView _feedbackView = null!;
-
-    private View _webUiCard = null!;
-    private TextView _webUiCardText = null!;
 
     private View _sduiCard = null!;
     private TextView _sduiBodyView = null!;
@@ -182,9 +179,6 @@ public sealed class PluginDetailFragment : Fragment
         _updateHintView = view.FindViewById<TextView>(ResourceConstant.Id.plugin_detail_update_hint)!;
         _feedbackView = view.FindViewById<TextView>(ResourceConstant.Id.plugin_detail_feedback)!;
 
-        _webUiCard = view.FindViewById(ResourceConstant.Id.plugin_detail_webui_card)!;
-        _webUiCardText = view.FindViewById<TextView>(ResourceConstant.Id.plugin_detail_webui_body)!;
-
         _sduiCard = view.FindViewById(ResourceConstant.Id.plugin_detail_sdui_card)!;
         _sduiBodyView = view.FindViewById<TextView>(ResourceConstant.Id.plugin_detail_sdui_body)!;
         _sduiErrorView = view.FindViewById<TextView>(ResourceConstant.Id.plugin_detail_sdui_error)!;
@@ -213,7 +207,6 @@ public sealed class PluginDetailFragment : Fragment
         _toggleButton.Click += (_, _) => ConfirmToggleCurrentPlugin();
         _uninstallButton.Click += (_, _) => ConfirmUninstallCurrentPlugin();
         _upgradeButton.Click += (_, _) => ConfirmUpgradeCurrentPlugin();
-        _webUiCard.Click += (_, _) => HandleWebUiGuideAction();
         _sduiPrimaryButton.Click += (_, _) => HandleSduiPrimaryAction();
         _sduiRegenerateButton.Click += (_, _) => _ = DeriveSduiAsync();
         _sduiClearButton.Click += (_, _) => _ = ClearSduiCacheAsync();
@@ -376,10 +369,7 @@ public sealed class PluginDetailFragment : Fragment
         RenderActionButtons(context, state, hostReady, busy);
         RenderFeedbackBanner(context, state);
 
-        // 3. 页面修改插件生效引导卡
-        RenderWebUiGuideCard(state);
-
-        // 3.5 实验性原生 SDUI 面板卡（默认关闭，仅开发者选项开启后显示）
+        // 3. 原生面板卡（已装插件默认提供，ADR-0048）
         RenderSduiCard(context, state);
 
         // 4. 官方 settings/* 实时配置入口卡
@@ -603,34 +593,12 @@ public sealed class PluginDetailFragment : Fragment
     }
 
     /// <summary>
-    /// 渲染页面扩展单行入口：兼容设置已收敛到「更多」，这里只提示当前是否就绪并承担跳转；
-    /// 未开启兼容模式时引导用户前往「更多」设置，开启且就绪时点击直接安全打开完整 WebUI。
-    /// </summary>
-    private void RenderWebUiGuideCard(PluginDetailUiState state)
-    {
-        if (!state.HasCustomWebUi)
-        {
-            _webUiCard.Visibility = ViewStates.Gone;
-            return;
-        }
-
-        _webUiCard.Visibility = ViewStates.Visible;
-        var ready = _bridge.CanOpenLocalWebUiPortal;
-        _webUiCardText.SetText
-            (ready
-                 ? ResourceConstant.String.plugin_detail_webui_card_compact_active
-                 : ResourceConstant.String.plugin_detail_webui_card_compact);
-        _webUiCard.ContentDescription = _webUiCardText.Text;
-    }
-
-    /// <summary>
-    ///     渲染实验性 SDUI 卡片：仅在开发者选项开启实验开关且插件已安装时显示。
+    ///     渲染原生面板卡片：插件已安装即展示（ADR-0048 转正，不再有实验开关）。
     ///     首次进入按「包名@版本」读取一次缓存（缓存优先、回退包内置清单），失败只展示稳定诊断键。
     /// </summary>
     private void RenderSduiCard(Context context, PluginDetailUiState state)
     {
-        if (!UiPrefs.ExperimentalPluginSduiEnabled(context) ||
-            !state.IsInstalled ||
+        if (!state.IsInstalled ||
             string.IsNullOrWhiteSpace(state.PackageName))
         {
             _sduiCard.Visibility = ViewStates.Gone;
@@ -1126,22 +1094,6 @@ public sealed class PluginDetailFragment : Fragment
         {
             _lastShownStatusKey = null;
         }
-    }
-
-    private void HandleWebUiGuideAction()
-    {
-        var context = RequireContext();
-        if (_bridge.CanOpenLocalWebUiPortal)
-        {
-            PluginBrowserDialogs.ConfirmAndOpenLocalWebUi(Activity ?? context, View, _bridge);
-            return;
-        }
-
-        // 兼容模式未开启或宿主未就绪：跳回「更多」页的统一设置入口，形成清晰闭环。
-        var intent = new Intent(context, typeof(MainActivity))
-            .AddFlags(ActivityFlags.ClearTop | ActivityFlags.SingleTop)
-            .PutExtra(MainActivity.ExtraNavTab, ResourceConstant.Id.nav_more);
-        StartActivity(intent);
     }
 
     private void ConfirmInstallCurrentPlugin()
