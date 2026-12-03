@@ -310,7 +310,7 @@
     <string name="dev_pty_confirm">用 C# + libdshmobile_native 打开一个 guest 登录 shell，自动执行 tty / stty / 调整窗口大小 / Ctrl-C / exit，并检查没有残留进程（用于验收）。</string>
     <string name="dev_pty_start">开始自检</string>
     <string name="dev_exp_chat_slots">实验功能：对话页插件槽（状态胶囊 / 快捷托盘）</string>
-    <string name="dev_exp_chat_slots_sub">开启后对话页显示第三方插件的只读状态胶囊、快捷动作与工具富卡片（默认关闭）</string>
+    <string name="dev_exp_chat_slots_sub">默认开启，关闭后对话页隐藏第三方插件的只读状态胶囊、快捷托盘动作与工具富卡片</string>
 
     <string name="files_empty">此文件夹为空</string>
     <string name="files_protected_short">受保护</string>

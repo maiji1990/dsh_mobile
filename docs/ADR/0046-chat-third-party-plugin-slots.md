@@ -1,6 +1,6 @@
 # ADR-0046：对话界面第三方插件受控原生扩展槽（Chat Plugin Slots）
 
-- **状态**：已接受，阶段 1–2（含溢出入口闭环与全仓 4 个托管测试套件）已完成（实验性、默认关闭开关）。**2026-12-03 [ADR-0048](0048-native-plugin-panel-general-availability.md) 把开关从共用的 `exp_plugin_sdui_enabled` 独立为 `chat_plugin_slots_enabled`（`UiPrefs.ChatPluginSlotsEnabled`，首次读取迁移旧键），语义与默认值不变。****部分已验（真机，Xiaomi M2007J1SC / LineageOS / Android 17）：T1 / T2a / T2b / T2c / T4 通过**——默认关闭零回归、冷启动直入对话页自动加载真实 `chatSlots`、胶囊显示真实 RPC 格式化值、`ExtraInitialTab` 落到非首 Tab、`slash_command` 只填充不发送、关闭开关回退且无崩溃。**T3（`+N 更多` 溢出弹窗）、时间线工具富卡片、远程 SSH 隔离、深色/横屏/大字体/断网陈旧态及 Honor PTP-AN10 未真机验收**（2026-12-02；报告：[2026-12-02-M2007J1SC-A17-chat-plugin-slots-0046.md](../migration/parity/2026-12-02-M2007J1SC-A17-chat-plugin-slots-0046.md)）
+- **状态**：已接受，阶段 1–2（含溢出入口闭环与全仓 4 个托管测试套件）已完成（实验性、默认开启，可由开发者选项手动关闭）。**2026-12-03 [ADR-0048](0048-native-plugin-panel-general-availability.md) 把开关从共用的 `exp_plugin_sdui_enabled` 独立为 `chat_plugin_slots_enabled`（`UiPrefs.ChatPluginSlotsEnabled`）。****部分已验（真机，Xiaomi M2007J1SC / LineageOS / Android 17）：T1 / T2a / T2b / T2c / T4 通过**——默认关闭零回归、冷启动直入对话页自动加载真实 `chatSlots`、胶囊显示真实 RPC 格式化值、`ExtraInitialTab` 落到非首 Tab、`slash_command` 只填充不发送、关闭开关回退且无崩溃。**T3（`+N 更多` 溢出弹窗）、时间线工具富卡片、远程 SSH 隔离、深色/横屏/大字体/断网陈旧态及 Honor PTP-AN10 未真机验收**（2026-12-02；报告：[2026-12-02-M2007J1SC-A17-chat-plugin-slots-0046.md](../migration/parity/2026-12-02-M2007J1SC-A17-chat-plugin-slots-0046.md)）。**2026-12-03 补充修订（默认开启 + 内置只读回退，Xiaomi M2007J1SC / Android 17 真机 R1–R4 已验）**：① `chat_plugin_slots_enabled` **默认改为开启**；`UiPrefs.ChatPluginSlotsEnabled` 读取时若发现旧键 `exp_plugin_sdui_enabled` 只做删除清理、**不再迁移其旧关闭态**，避免升级用户被历史关闭状态长期压制。开发者选项仍保留手动关闭，关闭后清空快照、行为与 T1/T4 一致。② 新增 `BuiltinPluginSduiCatalog` 作为**受控只读回退**：仅对宿主已知的 `dsh-opencode-go`，在无 Live 文档、无版本化缓存、无包内 `dshmobile.sdui.json` 时于内存中构造一份最小文档（用量/模型两页签、2 状态胶囊、2 托盘动作、不声明显式工具渲染器）。它绝不写入 `sdui-cache/`、不冒充作者清单、不触发 describe/派生/安装探测，且仍先过 `PluginSduiValidator`（含 C1–C8 与 `chatSlots` 约束）；包内清单格式/大小非法时继续 fail-closed，**不**用内置文档掩盖作者错误。③ 托管与真机验证（2026-12-03）：全仓 `dotnet build DshMobile.slnx -c Debug -m:1 -p:UseSharedCompilation=false -p:BuildInParallel=false` **0 错误 / 0 警告**（增量构建）；四套件 `Core 309`、`Runtime 1171`（`1168` 通过 / `3` 既有环境跳过）、`Application 208`、`Agent 564` **全部 0 失败**；`node tooling/run-node-tests.mjs tests/guest` **74 通过 / 0 失败**；真机（`4bf97d61`，报告：[2026-12-03-M2007J1SC-A17-sdui-ime-and-chat-slots.md](../migration/parity/2026-12-03-M2007J1SC-A17-sdui-ime-and-chat-slots.md)）通过 R1 默认开启 + `dsh-opencode-go` 内置回退显示（零 `plugin_inventory` 循环）、R2 托盘直达 Live 面板「模型」页签、R3 `PluginSduiFormDialog` 真实 IME 弹出（`mInputShown=true`、无 `ALT_FOCUSABLE_IM`）、R4 开发者开关关闭回退与恢复且 0 崩溃；未覆盖：实网带百分比数值胶囊、配置单字段弹窗、T3 溢出弹窗、工具富卡片、远程 SSH 与 Honor PTP-AN10。
 - **关联**：[ADR-0033](0033-native-agent-client.md)（纯原生客户端、全仓零业务 WebView）、[ADR-0034](0034-plugin-detail-settings-and-webui-compat.md)（`dsh.client` 页面扩展、官方 `settings/*` 与完整 WebUI 兼容模式）、[ADR-0036](0036-in-app-custom-tabs-and-loopback-portal-proxy.md)（浏览器兜底）、[ADR-0037](0037-experimental-native-plugin-sdui.md)（SDUI 文档、全 XML 静态槽位与安全红线）、[ADR-0038](0038-llm-free-sdui-derivation.md)（零模型派生、Tier 分级、缓存与失败话术）、[ADR-0043](0043-ondemand-query-for-tier-two-endpoints.md)（手动源、`autoLoad` 与 fail-closed 校验）、[ADR-0021](0021-product-ui-material3.md)（Material 3）
 - **依据**：`PluginSduiModels.SduiChatSlotsSpec` / `SduiChatStatusPillSpec` / `SduiChatComposerActionSpec` / `SduiChatToolRendererSpec`、`PluginSduiJsonContext`（源生成、camelCase）、`PluginSduiValidator`（C1–C8 与 `MaxChat*` 常量）、`ChatPluginSlotService`、`ChatPluginPanelEntry` / `ChatPluginSlotsSnapshot.PanelEntries`（溢出面板入口快照）、`ChatFragment.ShowPluginPanelPicker`（`+N 更多` 弹窗）、`PluginSduiStore.LoadAsync`、`PluginSduiEvaluator`（`ResolvePath` / `FormatValue` / `EvaluateCondition` / `MaterializeTemplate`）、`IPluginExtensionGateway.InvokePluginRpcAsync`、`PluginRpcEndpointValidator`、`SecretRedactor`、`fragment_chat.xml`、`item_chat_tool_call.xml`、`Stream6000`（`TranscriptPerfGateTests`）、`PluginsViewModel.AllEntries`、`PluginSduiStore.HasCachedDocuments()`、`AgentConnectionScope.RefreshChatPluginSlotsCoreAsync` / `RefreshLocalPluginInventoryOnceAsync`（真机 Bug 1–3 修复）；真机报告：[2026-12-02-M2007J1SC-A17-chat-plugin-slots-0046.md](../migration/parity/2026-12-02-M2007J1SC-A17-chat-plugin-slots-0046.md)
 - **实施路径**：
@@ -176,8 +176,10 @@ ADR-0034 / 0036 已给出“要保真就走浏览器”的出口；但对“只�
 #### 3.1 输入与来源边界
 
 - 输入是 `PluginEntryView` 列表；只消费 `Enabled`、非 `IsTrimmedByNativeMode`、包名通过 `PluginPackageValidator` 的插件，按**包名字典序 + 文档内声明顺序**确定性排序。
-- 文档只来自 `PluginSduiStore.LoadAsync`：即**已落盘的版本化缓存**或**包内置 `dshmobile.sdui.json`**。
-- **绝不在聊天页触发 `describe`、派生、试跑或安装探测**。缓存缺失/过期时该插件静默不参与，直到用户仍在插件详情页生成文档；聊天页不因“没文档”发起任何网络或模型调用。
+- 已启用条目缺少版本号、且 `sdui-cache/` 已有缓存时，先补拉一次本地清单拿真实版本（版本为空会导致缓存键 `sdui-cache/<pkg>@<ver>.json` 匹配失败）；补拉失败静默，交由既有诊断展示（2026-12-03 补充）。
+- 文档优先来自 `PluginSduiStore.LoadAsync`：即**已落盘的版本化缓存**或**包内置 `dshmobile.sdui.json`**。
+- **受控内置回退（2026-12-03 补充）**：两者都缺失、且诊断不是包内清单格式/大小非法时，`ChatPluginSlotService` 回退 `BuiltinPluginSduiCatalog`——目前仅对宿主内置登记的 `dsh-opencode-go` 返回一份**内存只读文档**。内置文档不落盘、不伪造作者声明、不触发任何 describe/派生/试跑；回退结果同样再跑一次 `PluginSduiValidator`，校验失败或未声明 `chatSlots` 时仍不展示。
+- **绝不在聊天页触发 `describe`、派生、试跑或安装探测**。缓存缺失/过期时该插件静默不参与（宿主内置目录已登记的包除外，见上条），直到用户在插件详情页生成文档；聊天页不因“没文档”发起任何网络或模型调用。
 - 读到的文档即使 Store 已校验，仍按不可信输入**再跑一次 `PluginSduiValidator.Validate`**；失败只跳过该插件。
 
 #### 3.2 全局配额与确定性
@@ -262,7 +264,7 @@ ADR-0034 / 0036 已给出“要保真就走浏览器”的出口；但对“只�
 ### 负面（如实标注）
 
 1. **表达力有限**：不能复刻插件 Web 端的图表、品牌样式、交互式表单；复杂信息仍要打开原生面板或浏览器。
-2. **只覆盖“已有文档”的插件**：没有缓存/包内置清单的插件在聊天页不出现；用户需先在插件详情页生成文档。
+2. **只覆盖“已有文档”的插件**：没有缓存/包内置清单的插件在聊天页不出现；用户需先在插件详情页生成文档。**2026-12-03 补充**：该限制对 `dsh-opencode-go` 放宽为「宿主内置只读回退」，其余插件仍按原限制——回退是宿主代码里的显式白名单，不是通用兜底，也不改变作者文档的优先级。
 3. **全局配额会饿死后面的插件**：按包名字典序裁剪，排序靠后的插件可能长期拿不到胶囊/动作名额。
 4. **轮询成本**：最多 3 个源、每源 ≥60 秒一次；虽有限，但仍是后台网络与电量开销，弱网下可能长期陈旧。
 5. **协议不区分读写**：`PluginRpcEndpointValidator` 只做命名空间/形状校验，无法判断某个扩展端点是否只读；作者把写端点标成 `autoLoad` 属于文档违约，平台目前只能依赖作者与派生器的“只读”约定。
@@ -276,7 +278,7 @@ ADR-0034 / 0036 已给出“要保真就走浏览器”的出口；但对“只�
 
 - **不做插件自定义 JS / Canvas / 自绘视图**，不做 HTML/CSS 注入，不做通用表达式或模板语言。
 - **不做实时流式改写聊天布局**：不在 token/行更新中重排气泡、插入卡片或改写消息内容；工具卡片只作用于已结算结果。
-- **不做未激活插件自动探测**：不在聊天页触发 describe、派生、安装检查或后台扫描；没有文档就不展示。
+- **不做未激活插件自动探测**：不在聊天页触发 describe、派生、安装检查或后台扫描；没有文档就不展示（`BuiltinPluginSduiCatalog` 的宿主内置只读回退只覆盖代码内登记的包，不探测、不联网，见 §3.1）。
 - **不开放任意 RPC / 写操作 / 表单**：托盘只有 `open_panel` 与 `slash_command` 两种动作；胶囊只读。
 - **不做跨插件编排**：不支持一个插件引用另一个插件的源、Tab 或面板，不支持嵌套槽位。
 - **不做插件品牌化视觉**：不接受插件图标、颜色、字体、圆角或布局参数；一律 Material 3 语义样式。
@@ -317,7 +319,7 @@ ADR-0034 / 0036 已给出“要保真就走浏览器”的出口；但对“只�
 ### 真机（2026-12-02，部分已验）
 
 - 设备 / 构建 / 运行层 / 插件：Xiaomi M2007J1SC / LineageOS / Android 17（API 37）/ arm64-v8a / 非 root（`4bf97d61`）；Debug 旁装包 `io.github.maiji1990.dshmobile.perf`（`0.1.0` / 10000，arm64，`71,791,923` 字节）；运行层 `dsh 0.2.2-rc.5`（`127.0.0.1:3080`）；`dsh-opencode-go@0.5.3`。完整记录见[真机报告](../migration/parity/2026-12-02-M2007J1SC-A17-chat-plugin-slots-0046.md)。
-- **T1 默认关闭零回归（通过）**：`chat_plugin_pills_bar` / `chat_plugin_pill_` / `chat_tray_plugin_row` / `chat_tray_plugin_action_` 的 dump 计数均为 0，托盘仅「相册图片 / 斜杠命令」。
+- **T1 默认关闭零回归（通过；改动前证据，2026-12-03 起开关默认开启，需重新取证）**：`chat_plugin_pills_bar` / `chat_plugin_pill_` / `chat_tray_plugin_row` / `chat_tray_plugin_action_` 的 dump 计数均为 0，托盘仅「相册图片 / 斜杠命令」。
 - **T2a 冷启动直入对话页（通过）**：未打开插件页即自动 `plugin_inventory`（total `3694 ms`）→ `chat_plugin_slots.descriptors plugins=105 pills=1 actions=2 renderers=1`；`chat_plugin_pill_0` 显示真实 RPC 格式化值 `模型陈旧 · false`。
 - **T2b 胶囊点击 + `ExtraInitialTab`（通过）**：进入 `PluginSduiActivity`，第 2 个页签 `opencodeGoModels` 为 `checked=true`（非首 Tab `opencodeGoUsage`），渲染真实 `Models` 列表。
 - **T2c 快捷托盘动作（通过）**：显示「模型列表」「帮助命令」；点「帮助命令」仅将 `/help` 填入输入框、不自动发送；点「模型列表」直达 `opencodeGoModels` 页签。

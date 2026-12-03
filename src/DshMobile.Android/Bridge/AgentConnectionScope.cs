@@ -51,6 +51,7 @@ public sealed class AgentConnectionScope : IDisposable
     private IDshTokenSource? _activeTokenSource;
     private IDisposable? _approvalLease;
     private IDisposable? _chatLease;
+    private int _chatSlotsCliVersionsSynced;
     private int _chatSlotsManifestRefreshInFlight;
     private int _chatSlotsRefreshPending;
     private int _disposed;
@@ -372,6 +373,7 @@ public sealed class AgentConnectionScope : IDisposable
         {
             await _connection.ConnectAsync(handshakeCts.Token).ConfigureAwait(false);
             setPhase(DshHostPhase.Initializing);
+            Volatile.Write(ref _chatSlotsCliVersionsSynced, 0);
             Plugins.NotifyHostStarted();
             // 宿主刚就绪即异步聚合一次对话插件槽，缩短聊天页首次进入的空窗；
             // 不跟随握手令牌（握手结束即取消），也不等待结果。
@@ -460,9 +462,12 @@ public sealed class AgentConnectionScope : IDisposable
         // 只读取未筛选的全量条目：插件目录页的搜索/筛选只影响 UI 列表，
         // 绝不能让 State.Entries 为 0 时把对话页插件槽一并清空。
         var entries = Plugins.AllEntries;
-        if (entries.Count == 0 && allowInventoryRefresh && CanRefreshLocalPluginInventory(Plugins.State))
+        if (allowInventoryRefresh &&
+            CanRefreshLocalPluginInventory(Plugins.State) &&
+            (entries.Count == 0 || HasVersionlessEnabledEntryWithCachedDocuments(entries)))
         {
-            // 本地宿主已就绪但还没有列表：补拉一次清单（是否补扫 guest CLI 包由缓存存在性决定）。
+            // 列表为空，或已有 SDUI 缓存但仍存在「已启用且版本为空」的条目时补拉一次清单：
+            // 版本为空会导致缓存键匹配失败，必须先补出真实版本才能命中 sdui-cache/。
             await RefreshLocalPluginInventoryOnceAsync(ct).ConfigureAwait(false);
             entries = Plugins.AllEntries;
         }
@@ -498,6 +503,35 @@ public sealed class AgentConnectionScope : IDisposable
                !string.Equals(state.DiagnosticSummary, "plugins.unsupported", StringComparison.Ordinal);
     }
 
+    /// <summary>
+    ///     已存在版本化 SDUI 缓存，但当前生命周期内尚未完成含 CLI 版本号的清单补拉：
+    ///     若全量条目里尚无任何版本号（例如启动初期以 <c>includeCliPackages: false</c> 拉取），
+    ///     则允许补拉一次真实版本以命中 <c>sdui-cache/&lt;pkg&gt;@&lt;ver&gt;.json</c>；
+    ///     完成后置位防重入，避免宿主内置的百余个无版本 Cordis 入口反复触发 3 秒级 CLI 扫描循环。
+    /// </summary>
+    private bool HasVersionlessEnabledEntryWithCachedDocuments(IReadOnlyList<PluginEntryView> entries)
+    {
+        if (Volatile.Read(ref _chatSlotsCliVersionsSynced) != 0) return false;
+        if (!PluginSduiStore.HasCachedDocuments()) return false;
+
+        var hasVersionlessEnabled = false;
+        foreach (var entry in entries)
+        {
+            if (entry is not { Enabled: true, IsTrimmedByNativeMode: false }) continue;
+
+            if (!string.IsNullOrWhiteSpace(entry.Version))
+            {
+                // 已有任意带版本号条目说明 CLI 清单已合并过，直接标记已同步。
+                Volatile.Write(ref _chatSlotsCliVersionsSynced, 1);
+                return false;
+            }
+
+            hasVersionlessEnabled = true;
+        }
+
+        return hasVersionlessEnabled;
+    }
+
     /// <summary>轻量补拉一次插件清单：同一时刻只允许一个补拉，失败静默（由既有诊断展示）。</summary>
     private async Task RefreshLocalPluginInventoryOnceAsync(CancellationToken ct)
     {
@@ -509,6 +543,7 @@ public sealed class AgentConnectionScope : IDisposable
             // 零缓存用户保持 false，避免冷启动直接进对话页时额外拉起 CLI。
             var includeCliPackages = PluginSduiStore.HasCachedDocuments();
             await Plugins.RefreshAsync(includeCliPackages, ct).ConfigureAwait(false);
+            if (includeCliPackages) Volatile.Write(ref _chatSlotsCliVersionsSynced, 1);
         }
         finally
         {
@@ -600,7 +635,8 @@ public sealed class AgentConnectionScope : IDisposable
     {
         if (generation is not null) Chat.UpdateConnectionIdentity(generation.ClientId);
 
-        // DSH 重启/重连后插件状态可能变化：丢弃后台探测快照，下次打开面板重新探测。
+        // DSH 重启/重连后插件状态可能变化：丢弃后台探测快照，并允许重新同步一次 CLI 版本号。
+        Volatile.Write(ref _chatSlotsCliVersionsSynced, 0);
         PluginProbeCoordinator.Clear();
     }
 

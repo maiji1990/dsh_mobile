@@ -66,10 +66,10 @@ public static class UiPrefs
     /// </summary>
     private const string FullWebUiCompatKey = "full_webui_compat_enabled";
 
-    /// <summary>对话页插件槽（ADR-0046）的显式开关；原生面板转正（ADR-0048）后不再共用该偏好。</summary>
+    /// <summary>对话页插件槽（ADR-0046）的显式开关，默认开启；原生面板转正（ADR-0048）后不再共用该偏好。</summary>
     private const string ChatPluginSlotsKey = "chat_plugin_slots_enabled";
 
-    /// <summary>ADR-0048 前「原生面板（SDUI）」实验开关的旧键，仅用于一次性迁移到 <see cref="ChatPluginSlotsKey"/>。</summary>
+    /// <summary>ADR-0048 前「原生面板（SDUI）」实验开关的旧键，仅用于读取时删除清理，不再参与取值。</summary>
     private const string LegacyExperimentalSduiKey = "exp_plugin_sdui_enabled";
 
     /// <summary>ADR-0029: 自动检查通道清单的最小节流间隔（6 小时）。</summary>
@@ -343,24 +343,25 @@ public static class UiPrefs
     }
 
     /// <summary>
-    ///     实验开关：对话页是否显示第三方插件槽（状态胶囊 / 快捷托盘 / 工具富卡片，ADR-0046，默认关闭）。
-    ///     原生面板已转正（ADR-0048），不再由该开关控制；首次读取会把旧实验键的值迁移过来，
-    ///     使升级前已开启该实验的用户保持原有对话页行为。
+    ///     对话页插件槽开关（状态胶囊 / 快捷托盘 / 工具富卡片，ADR-0046）：默认开启；
+    ///     用户显式关闭后严格返回 <see langword="false" />。原生面板已转正（ADR-0048），不再由该开关控制。
+    ///     旧实验键 <c>exp_plugin_sdui_enabled</c> 已废弃：读取时只做一次删除清理，不再把其值迁移到新键，
+    ///     避免升级用户被历史关闭状态长期压制。
     ///     仅影响界面展示与只读消费，不改变任何权限审批、写操作门禁或宿主安全策略。
     /// </summary>
     public static bool ChatPluginSlotsEnabled(Context context)
     {
         var prefs = context.GetSharedPreferences(File, FileCreationMode.Private)!;
-        if (prefs.Contains(ChatPluginSlotsKey)) return prefs.GetBoolean(ChatPluginSlotsKey, false);
 
-        if (!prefs.Contains(LegacyExperimentalSduiKey)) return false;
+        // 旧实验键已废弃：仅清理，不参与取值。
+        if (prefs.Contains(LegacyExperimentalSduiKey))
+        {
+            var cleanup = prefs.Edit()!;
+            cleanup.Remove(LegacyExperimentalSduiKey);
+            cleanup.Apply();
+        }
 
-        var legacy = prefs.GetBoolean(LegacyExperimentalSduiKey, false);
-        var migrate = prefs.Edit()!;
-        migrate.PutBoolean(ChatPluginSlotsKey, legacy);
-        migrate.Remove(LegacyExperimentalSduiKey);
-        migrate.Apply();
-        return legacy;
+        return prefs.GetBoolean(ChatPluginSlotsKey, true);
     }
 
     /// <summary>写入对话页插件槽开关偏好；关闭后聊天页立即隐藏全部插件槽。</summary>

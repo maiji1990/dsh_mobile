@@ -65,6 +65,8 @@ internal sealed class PluginSduiFormDialog : IDisposable
 
         var list = content.FindViewById<RecyclerView>(ResourceConstant.Id.sdui_form_list)!;
         list.SetLayoutManager(new LinearLayoutManager(context));
+        // 关闭条目动画：字段错误回标只做局部刷新，动画会让输入行在焦点切换时抖动。
+        list.SetItemAnimator(null);
         _fieldsAdapter = new FormFieldsAdapter(_request.Fields, _values, _fieldErrors, _trackedInputs);
         list.SetAdapter(_fieldsAdapter);
 
@@ -106,6 +108,16 @@ internal sealed class PluginSduiFormDialog : IDisposable
     {
         if (Volatile.Read(ref _disposed) != 0)
         {
+            return;
+        }
+
+        // 当前没有任何字段错误且本次也没有有效错误时直接返回：
+        // 避免无意义的 NotifyItemRangeChanged 让正在输入的输入行重建、进而丢失焦点与光标。
+        var hasIncomingErrors = fieldErrors is not null &&
+                                fieldErrors.Any(pair => !string.IsNullOrWhiteSpace(pair.Key));
+        if (_fieldErrors.Count == 0 && !hasIncomingErrors)
+        {
+            ShowError(null);
             return;
         }
 
@@ -175,6 +187,14 @@ internal sealed class PluginSduiFormDialog : IDisposable
         if (_request.Fields.Any(IsSecretField)) SecretInputProtection.ApplySecureWindowFlag(_dialog);
 
         _dialog.Show();
+
+        // 部分厂商 ROM 会给弹窗窗口带上 NotFocusable / AltFocusableIm，导致输入框无法唤起输入法。
+        // 弹窗显示后主动清理这些标志并声明软键盘调整模式，保证表单输入可用。
+        if (_dialog.Window is { } window)
+        {
+            window.ClearFlags(WindowManagerFlags.NotFocusable | WindowManagerFlags.AltFocusableIm);
+            window.SetSoftInputMode(SoftInput.AdjustResize | SoftInput.StateHidden);
+        }
 
         // 用自定义监听替换默认「点后即关」行为：校验失败或提交失败时必须保持弹窗打开。
         if (_dialog.GetButton((int)DialogButtonType.Positive) is { } submit)

@@ -586,11 +586,13 @@ public sealed class ChatFragment : Fragment
             _pluginPillsBar.Visibility = ViewStates.Gone;
             _trayPluginRow.Visibility = ViewStates.Gone;
             ClearPluginSlotContents();
+            UpdateComposerPlusVisibility(_vm.State);
             return;
         }
 
         RenderPluginPills(snapshot, context);
         RenderPluginTrayActions(snapshot);
+        UpdateComposerPlusVisibility(_vm.State);
     }
 
     /// <summary>隐藏并清空全部静态槽位，同时释放对旧快照项的引用，防止复用残留。</summary>
@@ -712,6 +714,36 @@ public sealed class ChatFragment : Fragment
         _trayPluginRow.Visibility = snapshot.ComposerActions.Count > 0
                                         ? ViewStates.Visible
                                         : ViewStates.Gone;
+    }
+
+    /// <summary>当前是否存在可展示的第三方插件托盘动作（远程会话与开关关闭时一律视为没有）。</summary>
+    private bool HasVisiblePluginTrayActions()
+    {
+        if (IsRemote || View is null) return false;
+
+        var context = Context;
+        if (context is null || !UiPrefs.ChatPluginSlotsEnabled(context)) return false;
+
+        var snapshot = _bridge.Agent.ChatPluginSlots.Snapshot;
+        return snapshot.Enabled && snapshot.ComposerActions.Count > 0;
+    }
+
+    /// <summary>
+    ///     同步输入区「+」按钮的可见性：原生能力（图片 / 斜杠）或第三方插件托盘动作任一可用时显示；
+    ///     全部不可用时收起已展开的托盘，避免留下一个打不开任何内容的入口。
+    /// </summary>
+    private void UpdateComposerPlusVisibility(ChatUiState state)
+    {
+        var hasNativeCapabilities = state.Capabilities.PromptImages || state.Capabilities.SlashCommands;
+        var hasPluginActions = HasVisiblePluginTrayActions();
+
+        _trayImagesBtn.Visibility = state.Capabilities.PromptImages ? ViewStates.Visible : ViewStates.Gone;
+        _traySlashBtn.Visibility = state.Capabilities.SlashCommands ? ViewStates.Visible : ViewStates.Gone;
+        _plusBtn.Visibility = hasNativeCapabilities || hasPluginActions
+                                  ? ViewStates.Visible
+                                  : ViewStates.Gone;
+
+        if (!hasNativeCapabilities && !hasPluginActions && _trayExpanded) CollapseComposerTray();
     }
 
     private void OpenPluginPanelFromPill(ChatPluginPillItem? pill)
@@ -974,12 +1006,8 @@ public sealed class ChatFragment : Fragment
             _sendBtn.Enabled = s.CanSend;
         }
 
-        _trayImagesBtn.Visibility = s.Capabilities.PromptImages ? ViewStates.Visible : ViewStates.Gone;
-        _traySlashBtn.Visibility = s.Capabilities.SlashCommands ? ViewStates.Visible : ViewStates.Gone;
-        _plusBtn.Visibility = s.Capabilities.PromptImages || s.Capabilities.SlashCommands
-                                  ? ViewStates.Visible
-                                  : ViewStates.Gone;
-        if (!s.Capabilities.PromptImages && !s.Capabilities.SlashCommands && _trayExpanded) CollapseComposerTray();
+        // 「+」入口由原生能力与第三方插件托盘动作共同决定；全部不可用时自动收起托盘。
+        UpdateComposerPlusVisibility(s);
         RenderSlashBar(s);
     }
 
