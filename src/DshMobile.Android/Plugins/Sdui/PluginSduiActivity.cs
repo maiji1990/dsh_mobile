@@ -332,6 +332,15 @@ internal sealed class PluginSduiActivity : AppCompatActivity, IPluginSduiAdapter
         }
 
         dialog.Show();
+
+        // 防御性补齐：部分 ROM 会给弹窗窗口带上阻止输入法聚焦的窗口标志，
+        // 显示后显式清理并声明软键盘调整模式，确保配置输入框能正常唤起 IME。
+        if (dialog.Window is { } configWindow)
+        {
+            configWindow.ClearFlags(WindowManagerFlags.NotFocusable | WindowManagerFlags.AltFocusableIm);
+            configWindow.SetSoftInputMode(SoftInput.AdjustResize);
+        }
+
         var saveButton = dialog.GetButton((int)DialogButtonType.Positive);
         if (saveButton is null) return;
 
@@ -494,6 +503,8 @@ internal sealed class PluginSduiActivity : AppCompatActivity, IPluginSduiAdapter
             {
                 _loadErrorText = null;
                 Volatile.Write(ref _hasLoadedDocument, true);
+                // Live 首屏同样要应用 Intent 指定的初始页签，否则快捷托盘直达会落回首个页签。
+                ApplyRequestedInitialTabOnce();
                 return;
             }
 
@@ -508,26 +519,39 @@ internal sealed class PluginSduiActivity : AppCompatActivity, IPluginSduiAdapter
 
             if (ct.IsCancellationRequested) return;
 
-            if (!loadResult.Found || loadResult.Document is null)
+            if (loadResult.Found && loadResult.Document is { } document)
             {
-                RunOnUiThread(ShowLoadFailure);
+                _loadErrorText = null;
+                // 命中版本化缓存时用文档持久化的 source 还原真实派生来源（ADR-0038 决策 5）；
+                // legacy 缓存没有元数据时仍按 cache 展示。
+                var source = PluginSduiStore.ResolveDisplaySource(loadResult.Source, document.Source);
+                await _viewModel.InitializeAsync
+                                 (
+                                  document,
+                                  source,
+                                  ct
+                                 )
+                                .ConfigureAwait(false);
+                Volatile.Write(ref _hasLoadedDocument, true);
+                // 文档就绪后按需直达初始页签；仅首次生效，之后尊重用户手动切换。
+                ApplyRequestedInitialTabOnce();
                 return;
             }
 
-            _loadErrorText = null;
-            // 命中版本化缓存时用文档持久化的 source 还原真实派生来源（ADR-0038 决策 5）；
-            // legacy 缓存没有元数据时仍按 cache 展示。
-            var source = PluginSduiStore.ResolveDisplaySource(loadResult.Source, loadResult.Document.Source);
-            await _viewModel.InitializeAsync
-                             (
-                              loadResult.Document,
-                              source,
-                              ct
-                             )
-                            .ConfigureAwait(false);
-            Volatile.Write(ref _hasLoadedDocument, true);
-            // 文档就绪后按需直达初始页签；仅首次生效，之后尊重用户手动切换。
-            ApplyRequestedInitialTabOnce(loadResult.Document);
+            // Live 与本地缓存均未命中：尝试宿主内置只读文档。内置文档只在内存中使用，
+            // 绝不写入 sdui-cache/，避免把宿主声明伪装成插件作者的真实清单。
+            if (BuiltinPluginSduiCatalog.TryCreateDocument(packageName, pluginVersion) is { } builtin &&
+                PluginSduiValidator.Validate(builtin).IsValid)
+            {
+                _loadErrorText = null;
+                await _viewModel.InitializeAsync(builtin, BuiltinPluginSduiCatalog.BuiltinSource, ct)
+                                .ConfigureAwait(false);
+                Volatile.Write(ref _hasLoadedDocument, true);
+                ApplyRequestedInitialTabOnce();
+                return;
+            }
+
+            RunOnUiThread(ShowLoadFailure);
         }
         catch (OperationCanceledException)
         {
@@ -692,17 +716,17 @@ internal sealed class PluginSduiActivity : AppCompatActivity, IPluginSduiAdapter
     }
 
     /// <summary>
-    /// 首次文档加载完成时应用 Intent 指定的初始页签：只有命中文档已声明的 <c>tab.Id</c> 才切换；
+    /// 首次文档加载完成时应用 Intent 指定的初始页签：只有命中 ViewModel 已发布的页签才切换；
     /// 用 <see cref="Interlocked"/> 保证整页生命周期内只尝试一次，之后完全以用户手动切换为准。
     /// </summary>
-    private void ApplyRequestedInitialTabOnce(PluginSduiDocument document)
+    private void ApplyRequestedInitialTabOnce()
     {
         if (Interlocked.Exchange(ref _initialTabApplied, 1) != 0) return;
 
-        if (Volatile.Read(ref _destroyed) != 0) return;
+        if (Volatile.Read(ref _destroyed) != 0 || _viewModel is null) return;
 
         var requestedTabId = _requestedInitialTabId;
-        if (string.IsNullOrWhiteSpace(requestedTabId) || document.Tabs is not { Count: > 0 } tabs) return;
+        if (string.IsNullOrWhiteSpace(requestedTabId) || _viewModel.State.Tabs is not { Count: > 0 } tabs) return;
 
         foreach (var tab in tabs)
             if (string.Equals(tab.Id, requestedTabId, StringComparison.Ordinal))

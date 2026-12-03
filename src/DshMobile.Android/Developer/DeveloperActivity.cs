@@ -69,7 +69,12 @@ public sealed class DeveloperActivity : DshActivity
              GetString(ResourceConstant.String.dev_exp_chat_slots),
              GetString(ResourceConstant.String.dev_exp_chat_slots_sub),
              UiPrefs.ChatPluginSlotsEnabled(this),
-             enabled => UiPrefs.SetChatPluginSlotsEnabled(this, enabled)
+             enabled =>
+             {
+                 UiPrefs.SetChatPluginSlotsEnabled(this, enabled);
+                 // 切换后立即按新偏好刷新对话页插件槽，避免必须重新进入对话页才生效。
+                 _ = _bridge.Agent.RefreshChatPluginSlotsAsync(true);
+             }
             );
         _tools.Add(chatSlotsRow);
 

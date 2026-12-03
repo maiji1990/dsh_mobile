@@ -109,6 +109,7 @@ public sealed class ChatPluginSlotService : IDisposable
     public const int MaxToolOutputCharacters = 256 * 1024;
 
     private static readonly JsonElement EmptyObjectElement = CreateEmptyObject();
+    private readonly Func<string, string?, PluginSduiDocument?>? _builtinFallback;
     private readonly SemaphoreSlim _descriptorRefreshGate = new(1, 1);
     private readonly IPluginExtensionGateway _gateway;
     private readonly Func<bool> _isFeatureEnabled;
@@ -131,7 +132,8 @@ public sealed class ChatPluginSlotService : IDisposable
 
     /// <summary>
     ///     创建协调器。<paramref name="isFeatureEnabled" /> 复用 <c>UiPrefs.ChatPluginSlotsEnabled</c> 的读取委托；
-    ///     <paramref name="timeProvider" /> 用于冷却与相对时间格式化（测试可注入 <c>FakeTimeProvider</c>）。
+    ///     <paramref name="timeProvider" /> 用于冷却与相对时间格式化（测试可注入 <c>FakeTimeProvider</c>）；
+    ///     <paramref name="builtinFallback" /> 为可选的宿主内置文档回退，缺省使用 <see cref="BuiltinPluginSduiCatalog.TryCreateDocument" />。
     /// </summary>
     public ChatPluginSlotService
     (
@@ -139,7 +141,8 @@ public sealed class ChatPluginSlotService : IDisposable
         IPluginExtensionGateway gateway,
         Func<bool> isFeatureEnabled,
         TimeProvider? timeProvider = null,
-        Action<string>? log = null
+        Action<string>? log = null,
+        Func<string, string?, PluginSduiDocument?>? builtinFallback = null
     )
     {
         _store = store ?? throw new ArgumentNullException(nameof(store));
@@ -147,6 +150,7 @@ public sealed class ChatPluginSlotService : IDisposable
         _isFeatureEnabled = isFeatureEnabled ?? throw new ArgumentNullException(nameof(isFeatureEnabled));
         _timeProvider = timeProvider ?? TimeProvider.System;
         _log = log;
+        _builtinFallback = builtinFallback ?? BuiltinPluginSduiCatalog.TryCreateDocument;
     }
 
     /// <summary>当前不可变快照；读取无锁，订阅方按引用比较即可判断是否变化。</summary>
@@ -239,11 +243,8 @@ public sealed class ChatPluginSlotService : IDisposable
                     continue;
                 }
 
-                if (!loadResult.Found || loadResult.Document is not { } document) continue;
-
-                // 文档来自第三方，即使 Store 已校验，这里仍按不可信输入 fail-closed 再验一次。
-                if (!PluginSduiValidator.Validate(document).IsValid || document.ChatSlots is not { } chatSlots)
-                    continue;
+                var document = ResolveDescriptorDocument(plugin, loadResult);
+                if (document?.ChatSlots is not { } chatSlots) continue;
 
                 AppendStatusPills(plugin, document, chatSlots, pillCandidates);
                 AppendComposerActions(plugin, chatSlots, composerActions);
@@ -407,6 +408,38 @@ public sealed class ChatPluginSlotService : IDisposable
                         renderer.Label,
                         null
                        );
+    }
+
+    /// <summary>
+    ///     解析单个插件可用于对话槽的文档：优先使用 Store 返回且通过校验的文档；
+    ///     文档缺失或未声明 <c>chatSlots</c> 时，若失败原因不是包内清单格式/大小非法，
+    ///     则回退宿主内置文档。清单格式/大小非法必须 fail-closed，绝不用内置文档掩盖作者错误。
+    /// </summary>
+    private PluginSduiDocument? ResolveDescriptorDocument(PluginEntryView plugin, PluginSduiLoadResult loadResult)
+    {
+        // 文档来自第三方，即使 Store 已校验，这里仍按不可信输入 fail-closed 再验一次。
+        if (loadResult.Found && loadResult.Document is { } loaded &&
+            PluginSduiValidator.Validate(loaded).IsValid &&
+            loaded.ChatSlots is not null)
+            return loaded;
+
+        if (IsFailClosedManifestDiagnostic(loadResult.DiagnosticKey)) return null;
+
+        // 回退来源同样按不可信输入再校验一次；不带 chatSlots 的内置文档对对话页没有意义。
+        if (_builtinFallback?.Invoke(plugin.PackageName, plugin.Version) is not { } fallback) return null;
+
+        return PluginSduiValidator.Validate(fallback).IsValid && fallback.ChatSlots is not null
+                   ? fallback
+                   : null;
+    }
+
+    /// <summary>包内清单格式或大小非法时保持 fail-closed，不允许内置回退掩盖真实错误。</summary>
+    private static bool IsFailClosedManifestDiagnostic(string? diagnosticKey)
+    {
+        return diagnosticKey is
+                   PluginSduiStore.InvalidDocumentDiagnostic or
+                   PluginSduiStore.InvalidJsonDiagnostic or
+                   PluginSduiStore.ManifestTooLargeDiagnostic;
     }
 
     private static void AppendStatusPills

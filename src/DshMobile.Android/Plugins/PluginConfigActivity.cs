@@ -388,6 +388,15 @@ public sealed class PluginConfigActivity : AppCompatActivity
         }
 
         dialog.Show();
+
+        // 防御性补齐：部分 ROM 会给弹窗窗口带上阻止输入法聚焦的窗口标志，
+        // 显示后显式清理并声明软键盘调整模式，确保配置输入框能正常唤起 IME。
+        if (dialog.Window is { } configWindow)
+        {
+            configWindow.ClearFlags(WindowManagerFlags.NotFocusable | WindowManagerFlags.AltFocusableIm);
+            configWindow.SetSoftInputMode(SoftInput.AdjustResize);
+        }
+
         var saveButton = dialog.GetButton((int)DialogButtonType.Positive);
         if (saveButton is null)
         {

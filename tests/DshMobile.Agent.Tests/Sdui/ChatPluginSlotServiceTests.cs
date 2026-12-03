@@ -17,6 +17,9 @@ public sealed class ChatPluginSlotServiceTests : IDisposable
 {
     private const string PackageName = "dsh-chat-slots-a";
 
+    /// <summary>唯一支持宿主内置 SDUI 回退的包名（OpenCode Go）。</summary>
+    private const string BuiltinPackageName = "dsh-opencode-go";
+
     private readonly string _tempDir = Path.Combine(Path.GetTempPath(), $"dshm-chat-slots-{Guid.NewGuid():N}");
 
     public void Dispose()
@@ -850,6 +853,200 @@ public sealed class ChatPluginSlotServiceTests : IDisposable
 
         Assert.NotNull(entries);
         Assert.Empty(entries!);
+    }
+
+    /// <summary>
+    ///     无包内清单、无缓存时，宿主内置目录应让 <c>dsh-opencode-go</c> 仍然产出 2 个状态胶囊与 2 个快捷动作，
+    ///     且内置文档只在内存中使用、不写入 <c>sdui-cache/</c>。
+    /// </summary>
+    [Fact]
+    public async Task RefreshDescriptors_FallsBackToBuiltinCatalog_WhenManifestAndCacheMissing()
+    {
+        var operations = new StubPluginOperations();
+        var store = new PluginSduiStore(_tempDir, operations);
+        var service = new ChatPluginSlotService(store, new FakePluginExtensionGateway(), () => true);
+
+        await service.RefreshDescriptorsAsync([Entry(BuiltinPackageName, "0.5.3")]);
+
+        Assert.True(service.Snapshot.Enabled);
+        Assert.Equal(2, service.Snapshot.Pills.Count);
+        Assert.Equal(2, service.Snapshot.ComposerActions.Count);
+        Assert.Contains(service.Snapshot.Pills, pill => pill.Label == "滚动额度");
+        Assert.Contains(service.Snapshot.Pills, pill => pill.Label == "本周额度");
+        Assert.All
+            (service.Snapshot.ComposerActions,
+             action => Assert.Equal(SduiChatComposerActionKinds.OpenPanel, action.Kind));
+
+        // 内置文档绝不落盘：缓存目录必须保持为空。
+        Assert.False(store.HasCachedDocuments());
+    }
+
+    /// <summary>内置回退的胶囊刷新真实 <c>opencodeGoUsage/read</c> 载荷后，展示格式化百分比且不再陈旧。</summary>
+    [Fact]
+    public async Task RefreshStatusPills_BuiltinFallbackFormatsRealUsagePercent()
+    {
+        var gateway = new FakePluginExtensionGateway
+        {
+            Handler = (endpoint, _, _) => Task.FromResult
+                (
+                 string.Equals(endpoint, "opencodeGoUsage/read", StringComparison.Ordinal)
+                     ? Outcome<JsonElement>.Ok
+                         (Json
+                              ("""
+                               {
+                                 "rolling": {"percent": 42.5, "status": "ok", "resetsAt": "2026-12-03T00:00:00Z"},
+                                 "weekly": {"percent": 12, "status": "warning", "resetsAt": "2026-12-08T00:00:00Z"},
+                                 "monthly": {"percent": 3, "status": "ok", "resetsAt": null},
+                                 "source": "gateway"
+                               }
+                               """))
+                     : Outcome<JsonElement>.Fail(DshFailureCode.Unsupported, "unexpected-endpoint")
+                )
+        };
+        var timeProvider = new FakeTimeProvider(new DateTimeOffset(2026, 12, 2, 0, 0, 0, TimeSpan.Zero));
+        var service = new ChatPluginSlotService
+            (
+             new PluginSduiStore(_tempDir, new StubPluginOperations()),
+             gateway,
+             () => true,
+             timeProvider
+            );
+
+        await service.RefreshDescriptorsAsync([Entry(BuiltinPackageName, "0.5.3")]);
+        await service.RefreshStatusPillsAsync(force: true);
+
+        var rolling = Assert.Single(service.Snapshot.Pills, pill => pill.Label == "滚动额度");
+        Assert.Equal("42.50 %", rolling.ValueText);
+        Assert.False(rolling.IsStale);
+
+        var weekly = Assert.Single(service.Snapshot.Pills, pill => pill.Label == "本周额度");
+        Assert.Equal("12 %", weekly.ValueText);
+        Assert.False(weekly.IsStale);
+    }
+
+    /// <summary>胶囊刷新失败时不抛异常，两个内置胶囊都只标记陈旧并保留空值。</summary>
+    [Fact]
+    public async Task RefreshStatusPills_BuiltinFallbackFailureMarksStaleWithoutThrowing()
+    {
+        var gateway = new FakePluginExtensionGateway
+        {
+            Handler = (_, _, _) => Task.FromResult
+                (Outcome<JsonElement>.Fail(DshFailureCode.Unavailable, "opencode-go/usage-unavailable"))
+        };
+        var service = new ChatPluginSlotService
+            (
+             new PluginSduiStore(_tempDir, new StubPluginOperations()),
+             gateway,
+             () => true
+            );
+
+        await service.RefreshDescriptorsAsync([Entry(BuiltinPackageName, "0.5.3")]);
+        await service.RefreshStatusPillsAsync(force: true);
+
+        Assert.Equal(2, service.Snapshot.Pills.Count);
+        Assert.All(service.Snapshot.Pills, pill => Assert.True(pill.IsStale));
+        Assert.All(service.Snapshot.Pills, pill => Assert.Equal(string.Empty, pill.ValueText));
+    }
+
+    /// <summary>缓存文档存在但没有声明 <c>chatSlots</c> 时，仍应回退内置 <c>chatSlots</c>。</summary>
+    [Fact]
+    public async Task RefreshDescriptors_FallsBackToBuiltin_WhenCachedDocumentHasNoChatSlots()
+    {
+        WriteCacheDocument
+            (BuiltinPackageName, "0.5.3", CreateDocument(BuiltinPackageName, "0.5.3", null));
+
+        var service = new ChatPluginSlotService
+            (
+             new PluginSduiStore(_tempDir, new StubPluginOperations()),
+             new FakePluginExtensionGateway(),
+             () => true
+            );
+
+        await service.RefreshDescriptorsAsync([Entry(BuiltinPackageName, "0.5.3")]);
+
+        Assert.Equal(2, service.Snapshot.Pills.Count);
+        Assert.Equal(2, service.Snapshot.ComposerActions.Count);
+    }
+
+    /// <summary>包内清单自带合法 <c>chatSlots</c> 时优先使用作者声明，不被内置文档覆盖。</summary>
+    [Fact]
+    public async Task RefreshDescriptors_PrefersManifestChatSlots_OverBuiltinFallback()
+    {
+        var operations = new StubPluginOperations();
+        operations.Manifests[BuiltinPackageName] = Serialize
+            (
+             CreateDocument
+                 (
+                  BuiltinPackageName,
+                  "0.5.3",
+                  new SduiChatSlotsSpec
+                  {
+                      StatusPills = [Pill("包内胶囊", "sources.usage.plan")]
+                  }
+                 )
+            );
+
+        var service = new ChatPluginSlotService
+            (
+             new PluginSduiStore(_tempDir, operations),
+             new FakePluginExtensionGateway(),
+             () => true
+            );
+
+        await service.RefreshDescriptorsAsync([Entry(BuiltinPackageName, "0.5.3")]);
+
+        var pill = Assert.Single(service.Snapshot.Pills);
+        Assert.Equal("包内胶囊", pill.Label);
+        Assert.Empty(service.Snapshot.ComposerActions);
+    }
+
+    /// <summary>包内清单非法时保持 fail-closed，绝不用内置文档掩盖作者错误。</summary>
+    [Fact]
+    public async Task RefreshDescriptors_InvalidManifestKeepsFailClosed_WithoutBuiltinFallback()
+    {
+        var operations = new StubPluginOperations();
+        operations.Manifests[BuiltinPackageName] = Serialize
+            (
+             CreateDocument
+                 (
+                  BuiltinPackageName,
+                  "0.5.3",
+                  new SduiChatSlotsSpec
+                  {
+                      // 非法 tone 会让整份文档 fail-closed。
+                      StatusPills =
+                      [
+                          new SduiChatStatusPillSpec
+                          {
+                              Label = "坏胶囊",
+                              ValueBind = "sources.usage.plan",
+                              Tone = "purple"
+                          }
+                      ]
+                  }
+                 )
+            );
+
+        var service = new ChatPluginSlotService
+            (
+             new PluginSduiStore(_tempDir, operations),
+             new FakePluginExtensionGateway(),
+             () => true
+            );
+
+        await service.RefreshDescriptorsAsync([Entry(BuiltinPackageName, "0.5.3")]);
+
+        Assert.Empty(service.Snapshot.Pills);
+        Assert.Empty(service.Snapshot.ComposerActions);
+    }
+
+    /// <summary>直接写入版本化缓存文件，用于构造“缓存命中但文档缺少 chatSlots”的场景。</summary>
+    private void WriteCacheDocument(string packageName, string version, PluginSduiDocument document)
+    {
+        var directory = Path.Combine(_tempDir, PluginSduiStore.CacheDirectoryName);
+        Directory.CreateDirectory(directory);
+        File.WriteAllText
+            (Path.Combine(directory, $"{packageName}@{version}.json"), Serialize(document));
     }
 
     private async Task<ChatPluginSlotService> CreateServiceWithDescriptorsAsync
