@@ -4,5 +4,8 @@
     "rollForward": "disable",
     "allowPrerelease": false,
     "workloadVersion": "11.0.100.1"
+  },
+  "test": {
+    "runner": "Microsoft.Testing.Platform"
   }
 }

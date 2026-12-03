@@ -487,11 +487,12 @@ test('matrix JSON has exactly the documented schema, variants, overhead, categor
   }];
   const matrix = toMatrix(summary, '2026-11-19T00:00:00.000Z');
   assert.deepEqual(Object.keys(matrix), [
-    'schema', 'generatedAt', 'records', 'variants', 'overhead', 'categories', 'dataQuality',
+    'schema', 'generatedAt', 'records', 'variants', 'overhead', 'categories', 'unmappedCallerContexts', 'dataQuality',
   ]);
   assert.equal(matrix.schema, 1);
   assert.equal(matrix.generatedAt, '2026-11-19T00:00:00.000Z');
   assert.equal(matrix.records, 2);
+  assert.deepEqual(matrix.unmappedCallerContexts, []);
   assert.deepEqual(Object.keys(matrix.variants[0]), [
     'variant', 'attempts', 'successes', 'p50Ms', 'p95Ms', 'minMs', 'maxMs', 'profileFiles',
   ]);
