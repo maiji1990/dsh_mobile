@@ -20,6 +20,14 @@
       "sourceRepo": "deepseek-ai/deepseek-harness",
       "sourceTag": "dsh-v0.2.3-alpha.3",
       "sourceCommit": "841f76d3c51966375ebed9b25512ebce4ac02079"
+    },
+    {
+      "kind": "app",
+      "version": "0.1.1-preview.1",
+      "abi": "universal",
+      "file": "dshmobile-app-universal-0.1.1-preview.1.apk",
+      "releaseTag": "app-0.1.1-preview.1",
+      "versionCode": 10101
     }
   ]
 }
