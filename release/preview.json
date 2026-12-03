@@ -23,11 +23,11 @@
     },
     {
       "kind": "app",
-      "version": "0.1.1-preview.1",
+      "version": "0.1.1-preview.2",
       "abi": "universal",
-      "file": "dshmobile-app-universal-0.1.1-preview.1.apk",
-      "releaseTag": "app-0.1.1-preview.1",
-      "versionCode": 10101
+      "file": "dshmobile-app-universal-0.1.1-preview.2.apk",
+      "releaseTag": "app-0.1.1-preview.2",
+      "versionCode": 10102
     }
   ]
 }
