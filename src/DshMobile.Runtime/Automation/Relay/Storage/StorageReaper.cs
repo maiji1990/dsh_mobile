@@ -21,11 +21,11 @@ public sealed class StorageReaper
     private const int CreateAttempts = 4;
     private const int QuotaAttempts = 3;
     private const int SweepRetryPauseMs = 60;
-    public const long StagingMaxAgeMs = 10L * 60L * 1000L;
-    public const long UploadTotalBytes = 64L * 1024L * 1024L;
-    public const int UploadMaxEntries = 128;
-    public const int UploadMaxDepth = 4;
-    public const long PinMaxAgeMs = QuotaLedger.ResponseTtlMs;
+    private const long StagingMaxAgeMs = 10L * 60L * 1000L;
+    private const long UploadTotalBytes = 64L * 1024L * 1024L;
+    private const int UploadMaxEntries = 128;
+    private const int UploadMaxDepth = 4;
+    private const long PinMaxAgeMs = QuotaLedger.ResponseTtlMs;
     private readonly Func<string, long> _availableBytes;
     private readonly QuotaLedger _ledger;
     private readonly RunLog _log;
@@ -155,7 +155,7 @@ public sealed class StorageReaper
         return target;
     }
 
-    public void RecordArtifact(string file, string requestId)
+    private void RecordArtifact(string file, string requestId)
     {
         var id = PinOwner(requestId);
         _pins[Path.GetFullPath(file)] = id;
@@ -280,7 +280,7 @@ public sealed class StorageReaper
         }
     }
 
-    public long UploadsBytes()
+    private long UploadsBytes()
     {
         return UploadBytes(_paths.UploadsDir, 0);
     }
@@ -336,7 +336,7 @@ public sealed class StorageReaper
     ///     keep everything inside the 10-minute grace; per kind, beyond the newest 20 or older than 7 days goes; then, over
     ///     256 MiB, oldest first except each kind's newest. Returns the paths to delete in upstream order.
     /// </summary>
-    public static IReadOnlyList<string> OutTreeVictims
+    private static IReadOnlyList<string> OutTreeVictims
         (IReadOnlyList<(string Path, string Kind, long MtimeMs, long Bytes)> files, long nowWallMs)
     {
         ArgumentNullException.ThrowIfNull(files);

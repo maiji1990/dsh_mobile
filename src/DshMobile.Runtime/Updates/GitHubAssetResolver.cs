@@ -17,7 +17,7 @@ public readonly record struct GitHubReleaseAsset(string Owner, string Repo, stri
 /// <summary>Fetches release assets through <c>api.github.com</c> when the canonical download host does not answer.</summary>
 public static partial class GitHubAssetResolver
 {
-    public const string ApiHost = "api.github.com";
+    private const string ApiHost = "api.github.com";
 
     /// <summary>How long the direct download host gets before the API fallback is used.</summary>
     public static readonly TimeSpan DirectAttemptTimeout = TimeSpan.FromSeconds(6);

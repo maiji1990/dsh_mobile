@@ -174,7 +174,7 @@ internal static partial class LibcoreJson
     }
 
     /// <summary><c>JSONObject.numberToString</c> of the number libcore parsed from <paramref name="raw" />.</summary>
-    public static string NumberToString(string raw)
+    private static string NumberToString(string raw)
     {
         if (IsIntegralLiteral(raw) && long.TryParse
                 (raw, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var l))

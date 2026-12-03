@@ -17,10 +17,10 @@ namespace DshMobile.Runtime.Plugins;
 public static partial class PluginCommandRules
 {
     /// <summary>guest 内插件命令所需的 PATH 环境变量（包含 link-shim 与随包 pnpm/dsh 包装）。</summary>
-    public const string GuestPathExport = "export PATH=/opt/dshmobile:/root/projects/.dsh/dshmobile/bin:$PATH";
+    private const string GuestPathExport = "export PATH=/opt/dshmobile:/root/projects/.dsh/dshmobile/bin:$PATH";
 
     /// <summary>guest 内 <c>dsh</c> CLI 包装可执行文件路径。</summary>
-    public const string GuestDshWrapper = RuntimeConstants.AssetsGuestDir + "/bin/dsh";
+    private const string GuestDshWrapper = RuntimeConstants.AssetsGuestDir + "/bin/dsh";
 
     private const int MaxPackageNameLength = 214;
     private const int MaxEntryIdLength = 256;
@@ -194,7 +194,7 @@ public static partial class PluginCommandRules
     }
 
     /// <summary>从模块名（如 <c>@scope/pkg/subpath</c>）中提取基础 npm 包名。</summary>
-    public static string ExtractPackageNameFromModule(string? moduleName)
+    private static string ExtractPackageNameFromModule(string? moduleName)
     {
         if (string.IsNullOrWhiteSpace(moduleName)) return string.Empty;
         var trimmed = moduleName.Trim();
@@ -295,7 +295,7 @@ public static partial class PluginCommandRules
         return true;
     }
 
-    internal static bool TryBuildArgv
+    private static bool TryBuildArgv
         (string verb, string profile, string? operand, out IReadOnlyList<string> argv, out string? error)
     {
         argv = [];
@@ -336,7 +336,7 @@ public static partial class PluginCommandRules
     }
 
     /// <summary>使用 <see cref="GuestCommandLine" /> 对每个 argv token 单引号转义并拼接 guest shell 行。</summary>
-    internal static string BuildShellLine(IReadOnlyList<string> argv)
+    private static string BuildShellLine(IReadOnlyList<string> argv)
     {
         return
             $"{GuestPathExport}; cd {RuntimeConstants.SandboxWorkspace} && {GuestCommandLine.Quote(GuestDshWrapper)} {GuestCommandLine.Join(argv)}";

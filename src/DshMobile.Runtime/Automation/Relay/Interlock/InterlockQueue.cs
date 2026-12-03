@@ -342,7 +342,7 @@ public sealed class InterlockQueue : IInterlockPresenter
     }
 
     /// <summary>A click nobody was waiting for (parked overlay, late page tap): stored for the next identical retry.</summary>
-    public void RecordLateAnswer(ApprovalPrompt prompt, InterlockChoice choice)
+    private void RecordLateAnswer(ApprovalPrompt prompt, InterlockChoice choice)
     {
         lock (_lock)
         {

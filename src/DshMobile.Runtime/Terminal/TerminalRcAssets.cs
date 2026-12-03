@@ -30,7 +30,7 @@ public static class TerminalRcAssets
 {
     public const string FileName = "dsh-terminal.bashrc";
     public const string SymlinkRefusedCode = "TERMINAL_RC_SYMLINK_REFUSED";
-    public const string StageIoFailedCode = "TERMINAL_RC_STAGE_FAILED";
+    private const string StageIoFailedCode = "TERMINAL_RC_STAGE_FAILED";
 
     private static readonly UTF8Encoding Utf8NoBom = new(false);
 

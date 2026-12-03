@@ -14,8 +14,8 @@ public static class GuestNetworkPaths
     /// <summary>Guest view of <see cref="HostDir" /> (the workspace is bound at <c>/root/projects</c>).</summary>
     public const string GuestDir = "/root/projects/.dsh/dshmobile/network";
 
-    public const string NpmrcName = "npmrc";
-    public const string GitConfigName = "gitconfig";
+    private const string NpmrcName = "npmrc";
+    private const string GitConfigName = "gitconfig";
 
     public static string NpmrcGuestPath => GuestDir + "/" + NpmrcName;
     public static string GitConfigGuestPath => GuestDir + "/" + GitConfigName;
@@ -175,7 +175,7 @@ public static class GuestNetworkConfigSync
     }
 
     /// <summary>Chooses the endpoint the sync should write: explicit, pinned (manual mode), else fastest known / official.</summary>
-    public static SourceEndpoint? Choose(NetworkMirrorConfig config, SourceKind kind)
+    private static SourceEndpoint? Choose(NetworkMirrorConfig config, SourceKind kind)
     {
         var list = config.Sources(kind);
         if (!config.AutoProbe && BuiltInSources.Find(list, config.Pinned(kind)) is { } pinned && pinned.Enabled)
@@ -201,7 +201,7 @@ public static class GuestNetworkConfigSync
     }
 
     /// <summary>The registry URL npm should use (a source base is a registry root; always ends with one slash).</summary>
-    public static string RegistryUrl(SourceEndpoint? endpoint)
+    private static string RegistryUrl(SourceEndpoint? endpoint)
     {
         return (endpoint?.BaseUrl ?? BuiltInSources.Npm[0].BaseUrl).TrimEnd('/') + "/";
     }
@@ -216,7 +216,7 @@ public static class GuestNetworkConfigSync
                };
     }
 
-    public static string NpmrcText(string registry)
+    private static string NpmrcText(string registry)
     {
         return "# Managed by DSH Mobile (do not edit; user overrides belong in ~/.npmrc)\nregistry=" + registry + "\n";
     }
@@ -225,7 +225,7 @@ public static class GuestNetworkConfigSync
     ///     Empty for a direct GitHub route; otherwise a system-level <c>insteadOf</c>. The original
     ///     <c>/etc/gitconfig</c> is included first when the base layer has one, so replacing GIT_CONFIG_SYSTEM loses nothing.
     /// </summary>
-    public static string GitConfigText(RuntimeLayout layout, SourceEndpoint? endpoint, string? mode = null)
+    private static string GitConfigText(RuntimeLayout layout, SourceEndpoint? endpoint, string? mode = null)
     {
         var text = new StringBuilder();
         if (GuestNetworkPaths.Rootfs(layout) is { } rootfs && File.Exists(Path.Combine(rootfs, "etc", "gitconfig")))

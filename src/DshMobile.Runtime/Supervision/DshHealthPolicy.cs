@@ -41,8 +41,8 @@ public sealed record DshHealthDecision(DshHealthAction Action, DshWindowState Ne
 /// </summary>
 public static class DshHealthPolicy
 {
-    public const int HealthyStreakToClose = 3;
-    public const long ProbeGapRearmMs = 15_000;
+    private const int HealthyStreakToClose = 3;
+    private const long ProbeGapRearmMs = 15_000;
     public const long UnresponsiveHintMs = 15_000;
 
     public static DshHealthDecision Decide

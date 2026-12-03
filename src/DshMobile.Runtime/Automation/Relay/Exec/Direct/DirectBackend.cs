@@ -119,25 +119,25 @@ public interface IDirectPlatform
 
 public sealed class DirectBackend : IRelayBackend
 {
-    public const string KeyPackage = "package";
-    public const string KeyFile = "file";
-    public const string KeyLimit = "limit";
-    public const string KeyIncludeOngoing = "includeOngoing";
-    public const string KeyText = "text";
-    public const string KeyTitle = "title";
+    private const string KeyPackage = "package";
+    private const string KeyFile = "file";
+    private const string KeyLimit = "limit";
+    private const string KeyIncludeOngoing = "includeOngoing";
+    private const string KeyText = "text";
+    private const string KeyTitle = "title";
     public const string KeyId = "id";
-    public const string KeyKind = "kind";
-    public const string KeyName = "name";
-    public const string KeyNumber = "number";
-    public const string KeyStartMs = "startMs";
-    public const string KeyEndMs = "endMs";
+    private const string KeyKind = "kind";
+    private const string KeyName = "name";
+    private const string KeyNumber = "number";
+    private const string KeyStartMs = "startMs";
+    private const string KeyEndMs = "endMs";
     public const string KeySeconds = "seconds";
-    public const int DefaultNoteLimit = 20;
-    public const int DefaultLimit = 200;
-    public const long DefaultEventMs = 3_600_000L;
-    public const int ForegroundPollTries = 10;
-    public const long ForegroundPollMs = 200;
-    public const int ForegroundPollBlankLimit = 3;
+    private const int DefaultNoteLimit = 20;
+    private const int DefaultLimit = 200;
+    private const long DefaultEventMs = 3_600_000L;
+    private const int ForegroundPollTries = 10;
+    private const long ForegroundPollMs = 200;
+    private const int ForegroundPollBlankLimit = 3;
     private const long MaxUploadBytes = 32L * 1024L * 1024L;
     private const long UploadHeadroomBytes = 8L * 1024L * 1024L;
     private const int HeaderBytes = 32;
@@ -303,7 +303,7 @@ public sealed class DirectBackend : IRelayBackend
     }
 
     /// <summary>Reads are clamped to [1, 200]: an unbounded limit builds tens of MB of JSON in the host first.</summary>
-    public static int LimitOf(JsonElement args)
+    private static int LimitOf(JsonElement args)
     {
         return Math.Clamp(OrgJson.OptInt(args, KeyLimit, DefaultLimit), 1, DefaultLimit);
     }
@@ -332,7 +332,7 @@ public sealed class DirectBackend : IRelayBackend
                };
     }
 
-    public static string HandoffNote(string template)
+    private static string HandoffNote(string template)
     {
         return template switch
                {
@@ -530,7 +530,7 @@ public sealed class DirectBackend : IRelayBackend
     }
 
     /// <summary>Upstream <c>awaitForeground</c>: up to 10 samples 200 ms apart, giving up after 3 blank ones.</summary>
-    internal async Task<string?> AwaitForegroundAsync(string target, CancellationToken ct)
+    private async Task<string?> AwaitForegroundAsync(string target, CancellationToken ct)
     {
         string? observed = null;
         var samples = 0;
@@ -750,7 +750,7 @@ public sealed class DirectBackend : IRelayBackend
         }
     }
 
-    public string UploadDir(string kind)
+    private string UploadDir(string kind)
     {
         return kind switch
                {

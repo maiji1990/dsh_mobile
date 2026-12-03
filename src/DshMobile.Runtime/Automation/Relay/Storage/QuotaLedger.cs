@@ -13,12 +13,12 @@ namespace DshMobile.Runtime.Automation.Relay.Storage;
 /// </summary>
 public sealed class QuotaLedger
 {
-    public const long DefaultMaxBytes = 200L * 1024 * 1024;
+    private const long DefaultMaxBytes = 200L * 1024 * 1024;
     public const long ArtifactTtlMs = 24L * 60L * 60L * 1000L;
     public const long OrphanRequestTtlMs = 10L * 60L * 1000L;
     public const long ResponseTtlMs = 30L * 60L * 1000L;
     public const long ReservedFloorBytes = 64L * 1024 * 1024;
-    public const long BlockBytes = 4096L;
+    private const long BlockBytes = 4096L;
     private const string KeyTotal = "totalBytes";
     private const string KeyCount = "artifactCount";
     private const string KeyUpdated = "updatedAtWallClock";

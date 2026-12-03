@@ -56,7 +56,7 @@ public abstract record CancelPlan
 /// <summary>Upstream <c>ControlChannelLogic</c>: the side-effect-free core of the control channel.</summary>
 public static class ControlChannelLogic
 {
-    public const long AskStaleGraceMs = 12_000;
+    private const long AskStaleGraceMs = 12_000;
 
     /// <summary>A submit re-enveloped as a v1 work request (ts = wall clock, ttl = host-clamped).</summary>
     public static string SubmitEnvelopeV1(ControlRequest.Submit submit, long tsMs)
@@ -156,11 +156,11 @@ public static class ControlChannelLogic
 /// </summary>
 public sealed class ControlChannelServer : IRelayControlChannel
 {
-    public const long IdlePollMs = 5_000;
-    public const int MaxPerRound = 8;
-    public const int MaxMalformedPerRound = 8;
-    public const string PartSuffix = ".part";
-    public const long ObserverRebuildMs = 30_000;
+    private const long IdlePollMs = 5_000;
+    private const int MaxPerRound = 8;
+    private const int MaxMalformedPerRound = 8;
+    private const string PartSuffix = ".part";
+    private const long ObserverRebuildMs = 30_000;
     private const int Capacity = 16;
     private readonly Lock _askLock = new();
     private readonly IInterlockPrompt? _askPresenter;

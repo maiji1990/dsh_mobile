@@ -42,7 +42,7 @@ public static partial class SduiDescribePluginInstaller
     public const string PackageName = "@dshmobile/sdui-describe";
 
     /// <summary><c>cordis.patch.yml</c> 中本插件的稳定 entry id。</summary>
-    public const string PatchEntryId = "dshmobile-sdui-describe";
+    private const string PatchEntryId = "dshmobile-sdui-describe";
 
     /// <summary>安装失败时的稳定错误码。</summary>
     public const string InstallFailedCode = "SDUI_DESCRIBE_INSTALL_FAILED";

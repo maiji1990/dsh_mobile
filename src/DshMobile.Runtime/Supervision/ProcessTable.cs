@@ -87,7 +87,7 @@ public sealed class ProcessTable
     }
 
     /// <summary>Parses a single <c>/proc/&lt;pid&gt;/stat</c> line using <c>LastIndexOf(')')</c> (N-08-01).</summary>
-    internal static bool TryParseStat(string stat, out int ppid, out char state, out long? startTicks)
+    private static bool TryParseStat(string stat, out int ppid, out char state, out long? startTicks)
     {
         var ok = TryParseStat(stat, out var parsed);
         ppid = parsed.Ppid;
@@ -330,7 +330,7 @@ public sealed class ProcessTable
     }
 
     /// <summary>按 argv[0] 的文件名判断是否为 Node 进程；cmdline 不可读时按非 Node 处理。</summary>
-    internal bool IsNodeProcess(int pid)
+    private bool IsNodeProcess(int pid)
     {
         if (Argv(pid) is not { Count: > 0 } argv) return false;
         var name = Path.GetFileName(argv[0]);

@@ -68,7 +68,7 @@ public static class SshWire
     /// <summary>
     ///     The two DER INTEGERs as unsigned big-endian magnitudes without leading zeros (Java <c>BigInteger(1, bytes)</c>).
     /// </summary>
-    public static (byte[] R, byte[] S) ParseDerSignature(ReadOnlySpan<byte> der)
+    private static (byte[] R, byte[] S) ParseDerSignature(ReadOnlySpan<byte> der)
     {
         var i = 0;
         if (Byte(der, i++) != 0x30) throw new FormatException("not a DER sequence");
@@ -177,7 +177,7 @@ public static class SshWire
     ///     the high bit is set, and <c>{0x00}</c> for zero (the legacy <c>writeMpint</c>; an RFC 4251 mpint of zero would be
     ///     empty, but r = 0 / s = 0 is not a valid ECDSA signature anyway).
     /// </summary>
-    internal static byte[] JavaPositiveBigIntegerBytes(ReadOnlySpan<byte> magnitude)
+    private static byte[] JavaPositiveBigIntegerBytes(ReadOnlySpan<byte> magnitude)
     {
         var mag = StripLeadingZeros(magnitude);
         if (mag.Length == 0) return [0];

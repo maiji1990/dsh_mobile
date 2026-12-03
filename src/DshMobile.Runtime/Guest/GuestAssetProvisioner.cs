@@ -49,7 +49,7 @@ public sealed record GuestAssetReport(IReadOnlyList<string> Written, IReadOnlyLi
 /// </summary>
 public static class GuestAssetProvisioner
 {
-    public const string ShimAssetDir = "dshmobile";
+    private const string ShimAssetDir = "dshmobile";
     public const string LinkShimAsset = ShimAssetDir + "/link-shim.mjs";
     public const string LinkShimSoName = "libdshmobile-link.so";
     public const string LinkShimSoAsset = ShimAssetDir + "/" + LinkShimSoName;
@@ -114,7 +114,7 @@ public static class GuestAssetProvisioner
     }
 
     /// <summary>The embedded bytes of this repo's <c>Guest/Assets/dsh-e2e.mjs</c>.</summary>
-    public static byte[] ReadE2eScript()
+    private static byte[] ReadE2eScript()
     {
         return ReadResource(E2eResource);
     }
@@ -123,7 +123,7 @@ public static class GuestAssetProvisioner
     ///     The embedded bytes of this repo's <c>dsh-probe.mjs</c> (<c>Guest/Assets/</c>, moved from the bridge's guest
     ///     assets in PR-10).
     /// </summary>
-    public static byte[] ReadProbeScript()
+    private static byte[] ReadProbeScript()
     {
         return ReadResource(ProbeResource);
     }

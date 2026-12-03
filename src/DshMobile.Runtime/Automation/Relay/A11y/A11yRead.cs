@@ -164,7 +164,7 @@ public static class A11ySnapshot
         return new BackendResult.Ok(data);
     }
 
-    public static JsonObject ScreenData(A11yTree tree)
+    private static JsonObject ScreenData(A11yTree tree)
     {
         ArgumentNullException.ThrowIfNull(tree);
         var o = new JsonObject
@@ -271,7 +271,7 @@ public sealed partial class NodeReader(A11yTree tree)
     }
 
     /// <summary>Upstream <c>findByIdPreorder</c>.</summary>
-    public static IA11yNode? FindByIdPreorder(IA11yNode? root, int nodeId)
+    private static IA11yNode? FindByIdPreorder(IA11yNode? root, int nodeId)
     {
         if (root is null || nodeId < 0) return null;
         var counter = 0;
@@ -523,7 +523,7 @@ public sealed partial class NodeReader(A11yTree tree)
     }
 
     /// <summary>Upstream <c>rangeData</c>: floats are boxed into JSONObject, so they print as <c>Float.toString</c>.</summary>
-    public static JsonObject RangeData(A11yRange range)
+    private static JsonObject RangeData(A11yRange range)
     {
         ArgumentNullException.ThrowIfNull(range);
         return new JsonObject
@@ -544,7 +544,7 @@ public sealed partial class NodeReader(A11yTree tree)
         return JsonNode.Parse(f.ToString("R", CultureInfo.InvariantCulture))!;
     }
 
-    public static string RangeTypeName(int type)
+    private static string RangeTypeName(int type)
     {
         return type switch
                {

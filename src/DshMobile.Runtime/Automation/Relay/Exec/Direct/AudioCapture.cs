@@ -32,9 +32,9 @@ public interface IAudioRecorder
 public sealed class AudioCapture
     (StorageReaper reaper, IAudioRecorder recorder, Func<long, CancellationToken, Task> delay)
 {
-    public const int DefaultSeconds = 5;
-    public const int MaxSeconds = 30;
-    public const long BytesPerSecond = 32L * 1024L;
+    private const int DefaultSeconds = 5;
+    private const int MaxSeconds = 30;
+    private const long BytesPerSecond = 32L * 1024L;
 
     private readonly Func<long, CancellationToken, Task> _delay =
         delay ?? throw new ArgumentNullException(nameof(delay));

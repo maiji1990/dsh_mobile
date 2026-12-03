@@ -58,7 +58,7 @@ public static class SshIdentity
     }
 
     /// <summary>Legacy <c>signSsh</c>: Keystore DER signature converted to the SSH signature blob.</summary>
-    public static byte[] SignSsh(ISshKeySource source, byte[] data)
+    private static byte[] SignSsh(ISshKeySource source, byte[] data)
     {
         ArgumentNullException.ThrowIfNull(source);
         return SshWire.DerToSshSignature(source.SignDer(data));

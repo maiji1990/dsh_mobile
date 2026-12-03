@@ -9,11 +9,11 @@ namespace DshMobile.Runtime.Automation.Relay.Exec;
 
 public sealed class BackendDispatcher
 {
-    public const string BackendNone = "none";
+    private const string BackendNone = "none";
     public const string ResultOk = "ok";
-    public const string ResultFailed = "failed";
-    public const string ResultUnavailable = "unavailable";
-    public const string ResultNotImplemented = "not_implemented";
+    private const string ResultFailed = "failed";
+    private const string ResultUnavailable = "unavailable";
+    private const string ResultNotImplemented = "not_implemented";
 
     private static readonly SurfaceKind[] AllSurfaces =
         [SurfaceKind.Foreground, SurfaceKind.BackendTrusted, SurfaceKind.ObserveOnly];
@@ -121,7 +121,7 @@ public sealed class BackendDispatcher
         return new Dispatched(outcome, decision);
     }
 
-    public static string WireOf(RelayBackendId id)
+    private static string WireOf(RelayBackendId id)
     {
         return id switch
                {

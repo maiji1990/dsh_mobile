@@ -53,19 +53,19 @@ public static partial class RelayEnvelope
     public const string JsonSuffix = ".json";
     public const long MaxRequestBytes = 256L * 1024L;
     public const int MaxResponseChars = 512_000;
-    public const int MaxControlChars = 64_000;
-    public const int MaxJsonChars = 200_000;
-    public const int MaxDepth = 24;
-    public const long MinTtlMs = 1_000;
-    public const long MaxTtlMs = 120_000;
-    public const long DefaultTtlMs = RelayProtocol.DefaultTimeoutMs; // already within [MinTtlMs, MaxTtlMs]
-    public const int MaxAskQuestionChars = 200;
-    public const int MaxAskOptionChars = 60;
-    public const int MinAskOptions = 2;
-    public const int MaxAskOptions = 3;
-    public const long MinAskTimeoutMs = 5_000;
-    public const long MaxAskTimeoutMs = 120_000;
-    public const long DefaultAskTimeoutMs = 60_000;
+    private const int MaxControlChars = 64_000;
+    private const int MaxJsonChars = 200_000;
+    private const int MaxDepth = 24;
+    private const long MinTtlMs = 1_000;
+    private const long MaxTtlMs = 120_000;
+    private const long DefaultTtlMs = RelayProtocol.DefaultTimeoutMs; // already within [MinTtlMs, MaxTtlMs]
+    private const int MaxAskQuestionChars = 200;
+    private const int MaxAskOptionChars = 60;
+    private const int MinAskOptions = 2;
+    private const int MaxAskOptions = 3;
+    private const long MinAskTimeoutMs = 5_000;
+    private const long MaxAskTimeoutMs = 120_000;
+    private const long DefaultAskTimeoutMs = 60_000;
 
     [GeneratedRegex(@"\A[A-Za-z0-9_-]{1,64}\z")]
     private static partial Regex IdPattern();
@@ -76,7 +76,7 @@ public static partial class RelayEnvelope
     [GeneratedRegex(@"\A[0-9a-f]{64}\z")]
     private static partial Regex DigestPattern();
 
-    public static bool IsValidId(string value)
+    private static bool IsValidId(string value)
     {
         return IdPattern().IsMatch(value);
     }

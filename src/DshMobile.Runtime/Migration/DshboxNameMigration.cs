@@ -17,13 +17,13 @@ namespace DshMobile.Runtime.Migration;
 public static class DshboxNameMigration
 {
     /// <summary>Old workspace dir (relative to user-data), old layer-state dir, old host shim dir (relative to files).</summary>
-    public const string LegacyAssetsRelativeDir = ".dsh/dshbox";
+    private const string LegacyAssetsRelativeDir = ".dsh/dshbox";
 
-    public const string LegacyLayerStateDir = ".dshbox";
-    public const string LegacyShimDir = "dshbox";
+    private const string LegacyLayerStateDir = ".dshbox";
+    private const string LegacyShimDir = "dshbox";
 
     /// <summary>Written when every step succeeded; afterwards nothing is scanned again.</summary>
-    public const string MarkerName = "names-migrated-v1";
+    private const string MarkerName = "names-migrated-v1";
 
     private const long MaxRewriteBytes = 1024 * 1024;
     private static readonly string[] RewriteExtensions = [".yml", ".yaml", ".json"];

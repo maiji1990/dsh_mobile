@@ -29,8 +29,8 @@ public sealed record RemoteHostProfile
 
     public const string PreferencesKey = "hosts";
 
-    public const int DefaultPort = 22;
-    public const int DefaultDshPort = 3091;
+    private const int DefaultPort = 22;
+    private const int DefaultDshPort = 3091;
 
     // Legacy regexes, anchored for the whole input (Kotlin Regex.matches) and ASCII-only, as in Java.
     private static readonly Regex HostPattern = new

@@ -111,11 +111,11 @@ public abstract record DispatchGuardOutcome
 /// </summary>
 public sealed class RequestStateStore
 {
-    public const int MaxTracked = 512;
-    public const string WaitingKindRelay = "relay";
-    public const string WaitingKindAndroid = "android";
-    public const long ResultRetentionMs = 30L * 60L * 1000L;
-    public const long StateRetentionMs = 24L * 60L * 60L * 1000L;
+    private const int MaxTracked = 512;
+    private const string WaitingKindRelay = "relay";
+    private const string WaitingKindAndroid = "android";
+    private const long ResultRetentionMs = 30L * 60L * 1000L;
+    private const long StateRetentionMs = 24L * 60L * 60L * 1000L;
 
     private readonly string _dir;
     private readonly Lock _lock = new();
@@ -137,7 +137,7 @@ public sealed class RequestStateStore
         return !state.IsTerminal && nowMs - state.CreatedAtMs >= QuotaLedger.OrphanRequestTtlMs;
     }
 
-    public static LogEvent? StageEntryEvent(RequestPhase? before, RequestPhase? after)
+    private static LogEvent? StageEntryEvent(RequestPhase? before, RequestPhase? after)
     {
         return before is null || after is null || before == after ? null
                : after == RequestPhase.Admitted ? LogEvent.RequestAdmitted
@@ -145,7 +145,7 @@ public sealed class RequestStateStore
                : null;
     }
 
-    public static string? WaitingKindOf(RequestPhase? phase)
+    private static string? WaitingKindOf(RequestPhase? phase)
     {
         return phase switch
                {
@@ -306,7 +306,7 @@ public sealed class RequestStateStore
     }
 
     /// <summary>Upstream <c>readState</c>; null for a missing, unreadable or malformed record.</summary>
-    public static RequestState? FromJson(string text)
+    private static RequestState? FromJson(string text)
     {
         try
         {

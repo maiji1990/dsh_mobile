@@ -40,20 +40,20 @@ public sealed record A11yWriteEnv
 
 public sealed partial class NodeReader
 {
-    public const string KeyDirection = "direction";
-    public const string KeyTimes = "times";
-    public const string KeyUntil = "until";
-    public const string KeyPercent = "percent";
-    public const string KeyValue = "value";
-    public const int MaxScrollTimes = 20;
-    public const long ReadbackPollMs = 150;
-    public const int MaxReadbackRounds = 4;
-    public const long ReadbackBudgetMs = 600;
-    public const long ScrollSettlePollMs = 80;
-    public const int MaxScrollSettleRounds = 8;
-    public const long ScrollStepSettleMs = 120;
-    public const long ScrollBudgetMs = 8_000;
-    public const int MaxUntilSteps = 40;
+    private const string KeyDirection = "direction";
+    private const string KeyTimes = "times";
+    private const string KeyUntil = "until";
+    private const string KeyPercent = "percent";
+    private const string KeyValue = "value";
+    private const int MaxScrollTimes = 20;
+    private const long ReadbackPollMs = 150;
+    private const int MaxReadbackRounds = 4;
+    private const long ReadbackBudgetMs = 600;
+    private const long ScrollSettlePollMs = 80;
+    private const int MaxScrollSettleRounds = 8;
+    private const long ScrollStepSettleMs = 120;
+    private const long ScrollBudgetMs = 8_000;
+    private const int MaxUntilSteps = 40;
 
     private const string DispatchNote =
         "dispatched means the node accepted the action, not that the UI changed; re-read with ui.node or ui.waitFor to confirm the effect";
@@ -545,7 +545,7 @@ public sealed partial class NodeReader
     }
 
     /// <summary>Kotlin <c>isBlank</c>: empty or only whitespace / space separators.</summary>
-    internal static bool IsBlank(string s)
+    private static bool IsBlank(string s)
     {
         return s.All
             (c => char.IsWhiteSpace

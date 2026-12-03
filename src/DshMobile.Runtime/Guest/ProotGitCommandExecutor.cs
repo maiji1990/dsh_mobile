@@ -12,7 +12,7 @@ namespace DshMobile.Runtime.Guest;
 /// </summary>
 public sealed class ProotGitCommandExecutor : IWorkspaceGitCommandRunner
 {
-    public const int DefaultMaxOutputLines = 4000;
+    private const int DefaultMaxOutputLines = 4000;
     public static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(15);
 
     private readonly IGuestProcess _guestProcess;

@@ -12,7 +12,7 @@ namespace DshMobile.Runtime.Guest;
 public sealed class TerminalCommandBuilder(RuntimeLayout layout, GuestNetworkEnvironment? network = null)
 {
     /// <summary><c>buildGuestPath</c> with no capability entries.</summary>
-    public const string GuestPath =
+    private const string GuestPath =
         "/root/projects/.dsh/dshmobile/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/system/bin:/system/xbin";
 
     public const string Uptime = "100000.00 500000.00\n";

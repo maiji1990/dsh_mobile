@@ -61,7 +61,7 @@ public static class ApprovalNotificationContent
     ///     The two receivers an answer may go to, by the confirmation page's whitelisted <see cref="ExtraReceiver" />
     ///     value.
     /// </summary>
-    public const string ReceiverLegacy = "legacy";
+    private const string ReceiverLegacy = "legacy";
 
     public const string ReceiverCSharp = "csharp";
 

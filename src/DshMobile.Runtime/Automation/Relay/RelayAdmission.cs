@@ -122,7 +122,7 @@ public sealed class RelayAdmission
     ///     Upstream <c>selfTargetArg</c>: the key path of the first string value equal to this app's package, scanning the
     ///     whole argument tree (not key names: a new key that can carry a package must not slip past).
     /// </summary>
-    public static string? SelfTargetArg(JsonElement value, string selfPackage, string path = "")
+    private static string? SelfTargetArg(JsonElement value, string selfPackage, string path = "")
     {
         switch (value.ValueKind)
         {

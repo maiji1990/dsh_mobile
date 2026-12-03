@@ -25,7 +25,7 @@ namespace DshMobile.Runtime.Automation.Relay.Transport;
 public sealed class GuestAssets
 {
     /// <summary>Upstream <c>MARKER_LAYOUT</c>: an unknown layout counts as no marker.</summary>
-    public const int MarkerLayout = 1;
+    private const int MarkerLayout = 1;
 
     private readonly Func<string, byte[]?> _assetLoader;
     private readonly RelayPaths _paths;
@@ -249,8 +249,8 @@ public sealed class GuestAssets
 /// <summary>The byte-exact upstream assets embedded in this assembly (Assets/README.md).</summary>
 public static class RelayGuestAssetFiles
 {
-    public const string ClientScriptResource = "DshMobile.Relay.relay-client.cjs";
-    public const string UsageTemplateResource = "DshMobile.Relay.relay-usage.template.md";
+    private const string ClientScriptResource = "DshMobile.Relay.relay-client.cjs";
+    private const string UsageTemplateResource = "DshMobile.Relay.relay-usage.template.md";
 
     /// <summary>The packaged asset by its upstream name (<see cref="RelayPathPolicy.DefaultAssetClient" />); null otherwise.</summary>
     public static byte[]? Load(string assetName)

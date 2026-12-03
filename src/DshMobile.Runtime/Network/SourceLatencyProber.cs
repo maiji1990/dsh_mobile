@@ -23,13 +23,13 @@ public interface ISourceProber
 public sealed class SourceLatencyProber : ISourceProber, IDisposable
 {
     /// <summary>Pinned immutable release asset used as the GitHub probe target (ADR-0040 revision, measured 2026-11-29).</summary>
-    public const string GitHubProbeAsset =
+    private const string GitHubProbeAsset =
         "https://github.com/maiji1990/dsh_mobile/releases/download/runtime-0.2.1/SHA256SUMS";
 
     /// <summary>Packument of a real package: the same read <c>npm install</c> performs (a ping endpoint can be faked).</summary>
-    public const string NpmPackumentPath = "@deepseek-ai%2Fdsh";
+    private const string NpmPackumentPath = "@deepseek-ai%2Fdsh";
 
-    public const string NpmPingPath = "-/ping";
+    private const string NpmPingPath = "-/ping";
 
     private const string UserAgent = "DshMobile/1.0";
 

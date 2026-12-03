@@ -582,7 +582,7 @@ public sealed class DshLayerInstaller(RuntimeLayout layout, Func<string, bool>? 
     ///     The real product version from <c>node_modules/@deepseek-ai/dsh/package.json</c>, else the layer-root stub
     ///     <c>package.json</c>; both BOM-tolerant (the shipped stub starts with a UTF-8 BOM). Unreadable files are skipped.
     /// </summary>
-    public static string? VersionFromPackage(string dshDirRoot)
+    private static string? VersionFromPackage(string dshDirRoot)
     {
         return ReadPackageVersion(dshDirRoot, false);
     }

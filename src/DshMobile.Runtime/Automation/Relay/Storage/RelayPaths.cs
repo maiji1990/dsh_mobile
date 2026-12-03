@@ -32,7 +32,7 @@ public sealed record RelayPathPolicy
 /// </summary>
 public sealed class RelayPaths
 {
-    public const string LogsDirName = "logs";
+    private const string LogsDirName = "logs";
 
     public RelayPaths(string hostFilesDir, RelayPathPolicy? policy = null)
     {

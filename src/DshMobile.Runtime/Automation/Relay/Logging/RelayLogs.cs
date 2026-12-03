@@ -371,11 +371,11 @@ public sealed record LogEvent(string Name, LogLevel Level, string Template)
 public sealed class RunLog
 {
     public const string FileName = "relay.log";
-    public const string PreviousFileName = "relay-prev.log";
-    public const long MaxFileBytes = 2L * 1024L * 1024L;
-    public const int RingCapacity = 512;
-    public const int MaxMessageChars = 2000;
-    public const int MaxFieldChars = 64;
+    private const string PreviousFileName = "relay-prev.log";
+    private const long MaxFileBytes = 2L * 1024L * 1024L;
+    private const int RingCapacity = 512;
+    private const int MaxMessageChars = 2000;
+    private const int MaxFieldChars = 64;
     private readonly Lock _lock = new();
 
     private readonly string _logFile;
@@ -478,7 +478,7 @@ public sealed class RunLog
     }
 
     /// <summary>Upstream <c>safeValue</c>: drop ISO control chars (C0, DEL, C1), cut to 64, redact, blank → "-".</summary>
-    public static string SafeValue(string value, Func<string, string> redact)
+    private static string SafeValue(string value, Func<string, string> redact)
     {
         ArgumentNullException.ThrowIfNull(value);
         var sb = new StringBuilder(Math.Min(value.Length, MaxFieldChars));
@@ -582,14 +582,14 @@ public sealed record AuditEntry
 public sealed class AuditLog
 {
     public const string Prefix = "audit-";
-    public const string Suffix = ".jsonl";
-    public const string NullValue = "null";
-    public const long DefaultMaxFileBytes = 2L * 1024 * 1024;
-    public const int DefaultMaxSegments = 20;
-    public const int TailReadBytes = 64 * 1024;
-    public const int DefaultRetentionDays = 30;
-    public const long DayMs = 24L * 60L * 60L * 1000L;
-    public const long DefaultStoreCapBytes = 200L * 1024 * 1024;
+    private const string Suffix = ".jsonl";
+    private const string NullValue = "null";
+    private const long DefaultMaxFileBytes = 2L * 1024 * 1024;
+    private const int DefaultMaxSegments = 20;
+    private const int TailReadBytes = 64 * 1024;
+    private const int DefaultRetentionDays = 30;
+    private const long DayMs = 24L * 60L * 60L * 1000L;
+    private const long DefaultStoreCapBytes = 200L * 1024 * 1024;
     public const string Watermark = ".watermark";
 
     private readonly string _dir;
@@ -628,7 +628,7 @@ public sealed class AuditLog
     }
 
     /// <summary>The line upstream <c>record</c> appends for <paramref name="entry" /> at wall time <paramref name="wallMs" />.</summary>
-    public string LineFor(AuditEntry entry, long wallMs)
+    private string LineFor(AuditEntry entry, long wallMs)
     {
         ArgumentNullException.ThrowIfNull(entry);
         return JsonLine.Of
@@ -754,13 +754,13 @@ public sealed class AuditLog
     }
 
     /// <summary>Upstream <c>digest</c>: first 8 bytes of SHA-256(salt + "\n" + text), lower hex.</summary>
-    public string Digest(string text)
+    private string Digest(string text)
     {
         return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(_salt + "\n" + text)).AsSpan(0, 8));
     }
 
     /// <summary>Upstream <c>safeId</c>: letters, digits, '-' and '_', at most 64.</summary>
-    public static string SafeId(string value)
+    private static string SafeId(string value)
     {
         ArgumentNullException.ThrowIfNull(value);
         var sb = new StringBuilder();

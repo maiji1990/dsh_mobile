@@ -15,41 +15,41 @@ namespace DshMobile.Runtime.Automation.Relay.Exec.Shizuku;
 public sealed partial class ShizukuBackend : IRelayBackend, IDisposable
 {
     /// <summary>The cap field of lifecycle waits (release before unbind, the periodic reconcile).</summary>
-    public const string CapLifecycle = "lifecycle";
+    private const string CapLifecycle = "lifecycle";
 
     public const long MinRemoteRoundtripMs = 300L;
     public const long RemoteMarginMs = 500L;
     public const long RemoteMarginArtifactMs = 2_000L;
     public const long RemoteSlackMs = 200L;
-    public const long DisplayTxnWaitMs = 3_000L;
-    public const long ScreenshotWaitMs = 5_200L;
+    private const long DisplayTxnWaitMs = 3_000L;
+    private const long ScreenshotWaitMs = 5_200L;
     public const int DefaultDisplay = 0;
-    public const long SettleWaitMs = 200L;
-    public const long LandingWaitMs = 1_200L;
-    public const long RetryLandingWaitMs = 1_500L;
-    public const long InstallTimeoutMs = 120_000L;
-    public const long RebindCooldownMs = 5_000L;
-    public const int DefaultWidth = 1080;
-    public const int DefaultHeight = 1920;
-    public const int DefaultDpi = 420;
-    public const int DefaultSwipeMs = 300;
-    public const int MaxSwipeMs = 3_000;
-    public const int MaxTextChars = 500;
+    private const long SettleWaitMs = 200L;
+    private const long LandingWaitMs = 1_200L;
+    private const long RetryLandingWaitMs = 1_500L;
+    private const long InstallTimeoutMs = 120_000L;
+    private const long RebindCooldownMs = 5_000L;
+    private const int DefaultWidth = 1080;
+    private const int DefaultHeight = 1920;
+    private const int DefaultDpi = 420;
+    private const int DefaultSwipeMs = 300;
+    private const int MaxSwipeMs = 3_000;
+    private const int MaxTextChars = 500;
     public const long LaunchTimeoutMs = 15_000L;
-    public const long CaptureWaitMs = 3_000L;
-    public const long CaptureEstimateBytes = 12L * 1024 * 1024;
-    public const string LastFrameFile = "last-frame.png";
-    public const int DefaultRecordSeconds = 5;
-    public const int MaxRecordSeconds = 30;
-    public const int RecordFps = 8;
-    public const int RecordBitsPerSecond = 4_000_000;
-    public const int MinEncodePx = 320;
-    public const int MaxFrameMisses = 3;
-    public const int RecordJpegQuality = 60;
-    public const int RecordMaxWidth = 720;
-    public const long RecordFrameWaitMs = 250L;
-    public const long MaxInstallBytes = 128L * 1024L * 1024L;
-    public const long DefaultCommandTimeoutMs = 15_000L;
+    private const long CaptureWaitMs = 3_000L;
+    private const long CaptureEstimateBytes = 12L * 1024 * 1024;
+    private const string LastFrameFile = "last-frame.png";
+    private const int DefaultRecordSeconds = 5;
+    private const int MaxRecordSeconds = 30;
+    private const int RecordFps = 8;
+    private const int RecordBitsPerSecond = 4_000_000;
+    private const int MinEncodePx = 320;
+    private const int MaxFrameMisses = 3;
+    private const int RecordJpegQuality = 60;
+    private const int RecordMaxWidth = 720;
+    private const long RecordFrameWaitMs = 250L;
+    private const long MaxInstallBytes = 128L * 1024L * 1024L;
+    private const long DefaultCommandTimeoutMs = 15_000L;
     private const int MaxValueChars = 4096;
     private const int MaxErrorChars = 200;
     private const int ExitCommandNotFound = 127;
@@ -59,30 +59,30 @@ public sealed partial class ShizukuBackend : IRelayBackend, IDisposable
     private const string RecordSuffix = "mp4";
     private const string DefaultNamespace = "secure";
 
-    public const string KeyUpload = "upload";
-    public const string KeySetting = "key";
-    public const string KeyValue = "value";
-    public const string KeyNamespace = "namespace";
-    public const string KeyPackage = "package";
-    public const string KeyOp = "op";
-    public const string KeyMode = "mode";
-    public const string KeyAction = "action";
-    public const string KeyWidth = "width";
-    public const string KeyHeight = "height";
-    public const string KeyDpi = "dpi";
-    public const string KeyText = "text";
-    public const string KeyKeyEvent = "key";
-    public const string KeyX = "x";
-    public const string KeyY = "y";
-    public const string KeyFromX = "fromX";
-    public const string KeyFromY = "fromY";
-    public const string KeyToX = "toX";
-    public const string KeyToY = "toY";
-    public const string KeyDurationMs = "durationMs";
-    public const string KeySeconds = "seconds";
-    public const string ActionCreate = "create";
-    public const string ActionRelease = "release";
-    public const string ActionQuery = "query";
+    private const string KeyUpload = "upload";
+    private const string KeySetting = "key";
+    private const string KeyValue = "value";
+    private const string KeyNamespace = "namespace";
+    private const string KeyPackage = "package";
+    private const string KeyOp = "op";
+    private const string KeyMode = "mode";
+    private const string KeyAction = "action";
+    private const string KeyWidth = "width";
+    private const string KeyHeight = "height";
+    private const string KeyDpi = "dpi";
+    private const string KeyText = "text";
+    private const string KeyKeyEvent = "key";
+    private const string KeyX = "x";
+    private const string KeyY = "y";
+    private const string KeyFromX = "fromX";
+    private const string KeyFromY = "fromY";
+    private const string KeyToX = "toX";
+    private const string KeyToY = "toY";
+    private const string KeyDurationMs = "durationMs";
+    private const string KeySeconds = "seconds";
+    private const string ActionCreate = "create";
+    private const string ActionRelease = "release";
+    private const string ActionQuery = "query";
 
     /// <summary>One dumpsys for every display's section head and its top resumed activity.</summary>
     public const string TopPackageCommand =
@@ -421,7 +421,7 @@ public sealed partial class ShizukuBackend : IRelayBackend, IDisposable
     }
 
     /// <summary>Integer coordinate keys: missing, not a number, or outside the int range (getInt would truncate to 32 bits).</summary>
-    public static string? IntArgsError(JsonElement args, params string[] keys)
+    private static string? IntArgsError(JsonElement args, params string[] keys)
     {
         foreach (var key in keys)
         {
@@ -717,7 +717,7 @@ public sealed partial class ShizukuBackend : IRelayBackend, IDisposable
     }
 
     /// <summary>The staged name is built here (filtered request id + a timestamp): the caller cannot pick it.</summary>
-    public string StagedName(string requestId)
+    private string StagedName(string requestId)
     {
         var filtered = new string([.. requestId.Where(c => char.IsLetterOrDigit(c) || c == '-' || c == '_').Take(48)]);
         var b = filtered.All(OrgJson.KotlinIsWhitespace) ? "pkg" : filtered;
@@ -968,7 +968,7 @@ public sealed partial class ShizukuBackend : IRelayBackend, IDisposable
         return value ?? "null";
     }
 
-    public static bool LandingSettled
+    private static bool LandingSettled
     (
         IReadOnlyDictionary<int, string>? tops,
         int display,
@@ -984,7 +984,7 @@ public sealed partial class ShizukuBackend : IRelayBackend, IDisposable
     }
 
     /// <summary>Writes the landing observation into the response, each case in its own words.</summary>
-    public static void ReportLanding
+    private static void ReportLanding
     (
         JsonObject data,
         IReadOnlyDictionary<int, string>? tops,
@@ -1356,7 +1356,7 @@ public sealed partial class ShizukuBackend : IRelayBackend, IDisposable
     ///     Reconciles the cached display with the service. True when the service answered (or there is nothing to ask);
     ///     false when the budget could not cover the question or the wait was given up (cache unchanged).
     /// </summary>
-    internal async Task<bool> RefreshDisplayAsync(CallBudget? budget, CancellationToken ct)
+    private async Task<bool> RefreshDisplayAsync(CallBudget? budget, CancellationToken ct)
     {
         if (_binder is null)
         {

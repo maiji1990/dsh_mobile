@@ -87,17 +87,17 @@ public interface IProjectionPlatform
 public sealed class ScreenProjection
 {
     public const long ConsentGraceMs = 10_000;
-    public const long ConsentLifetimeMs = 90_000;
+    private const long ConsentLifetimeMs = 90_000;
     public const long MintTimeoutMs = 5_000;
-    public const long IdleExpiryMs = 60_000;
-    public const float FrameScale = 0.5f;
-    public const int MinFramePx = 64;
-    public const long BytesPerPixel = 4;
-    public const long MaxEstimateBytes = 32L * 1024 * 1024;
-    public const int DefaultSeconds = 5;
-    public const int MaxSeconds = 30;
-    public const int VideoFrameRate = 15;
-    public const long VideoBitsPerSecond = 6_000_000;
+    private const long IdleExpiryMs = 60_000;
+    private const float FrameScale = 0.5f;
+    private const int MinFramePx = 64;
+    private const long BytesPerPixel = 4;
+    private const long MaxEstimateBytes = 32L * 1024 * 1024;
+    private const int DefaultSeconds = 5;
+    private const int MaxSeconds = 30;
+    private const int VideoFrameRate = 15;
+    private const long VideoBitsPerSecond = 6_000_000;
     public const int ResultOk = -1;
     private readonly Lock _lock = new();
     private readonly long _origin;

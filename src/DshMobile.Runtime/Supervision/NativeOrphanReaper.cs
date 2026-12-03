@@ -35,7 +35,7 @@ public static class NativeOrphanReaper
     private const string ProotLoaderPrefix = "libproot-loader";
     private const string SharedLibrarySuffix = ".so";
 
-    public static bool IsProotLoaderExe(string? exePath)
+    private static bool IsProotLoaderExe(string? exePath)
     {
         if (string.IsNullOrWhiteSpace(exePath)) return false;
         var (normalized, _) = ProcessTable.NormalizeExeTarget(exePath);

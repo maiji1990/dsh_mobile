@@ -11,8 +11,8 @@ namespace DshMobile.Runtime.Automation.Relay.A11y;
 public sealed partial class NodeReader
 {
     public const long WaitPollMs = 150;
-    public const long DefaultWaitMs = 3_000;
-    public const long MaxWaitMs = 15_000;
+    private const long DefaultWaitMs = 3_000;
+    private const long MaxWaitMs = 15_000;
 
     /// <summary>Upstream <c>waitFor</c> on the system monotonic clock.</summary>
     public Task<BackendResult> WaitForAsync(JsonElement args, long budgetMs, TimeProvider time, CancellationToken ct)

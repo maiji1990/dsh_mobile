@@ -89,7 +89,7 @@ public static class GuestToolchain
     private const string XdgUserDirResource = "DshMobile.Guest.xdg-user-dir";
 
     /// <summary>Legacy <c>setExecutable(true, false)</c> on an app-private file: owner rw + execute for everyone.</summary>
-    internal const UnixFileMode ShimMode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute
+    private const UnixFileMode ShimMode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute
                                          | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute;
 
     /// <summary>Host directory of the corepack cache (guest <c>/opt/dshmobile-cache/corepack</c>).</summary>

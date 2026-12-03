@@ -92,11 +92,11 @@ public sealed class RelayHostPlatform
 /// <summary>Upstream <c>RelayContainer</c> (core assembly and lifecycle) plus <c>RelayRuntime</c>'s logging scope.</summary>
 public sealed class RelayHost : IDisposable
 {
-    public const string KeySalt = "digest_salt";
-    public const string KeyVerbose = "verbose_log";
-    public const string FileShellVerbs = "relay_shell_verbs";
-    public const string ShellVerbPrefix = "verb_";
-    public const int SaltBytes = 16;
+    private const string KeySalt = "digest_salt";
+    private const string KeyVerbose = "verbose_log";
+    private const string FileShellVerbs = "relay_shell_verbs";
+    private const string ShellVerbPrefix = "verb_";
+    private const int SaltBytes = 16;
 
     /// <summary>Interval of the heartbeat's listing check (the host's ticker is faster).</summary>
     public static readonly TimeSpan HeartbeatRefreshInterval = TimeSpan.FromSeconds(15);
@@ -388,7 +388,7 @@ public sealed class RelayHost : IDisposable
     }
 
     /// <summary>Upstream <c>trustedDisplayReady</c>.</summary>
-    public bool TrustedDisplayReady()
+    private bool TrustedDisplayReady()
     {
         return _platform.Shizuku.ServerAvailable && Shizuku.DisplayAlive();
     }

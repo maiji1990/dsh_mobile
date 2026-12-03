@@ -10,7 +10,7 @@ namespace DshMobile.Runtime.Updates;
 public static class ReleaseEndpoints
 {
     public const string Repository = "maiji1990/dsh_mobile";
-    public const string ManifestName = "release-manifest.json";
+    private const string ManifestName = "release-manifest.json";
 
     public static IReadOnlyList<string> Channels { get; } = [ReleaseChannels.Stable, ReleaseChannels.Preview];
 
@@ -20,7 +20,7 @@ public static class ReleaseEndpoints
     }
 
     /// <summary>The release tag that carries a channel's manifest: <c>channel-stable</c> / <c>channel-preview</c>.</summary>
-    public static string ChannelTag(string channel)
+    private static string ChannelTag(string channel)
     {
         return IsChannel
                    (channel)

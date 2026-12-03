@@ -52,7 +52,7 @@ public static partial class PluginPatchEditor
         }
     }
 
-    internal static bool TryRewriteSequence
+    private static bool TryRewriteSequence
         (string raw, string patchId, bool disabled, out string updated, out string? error)
     {
         error = null;

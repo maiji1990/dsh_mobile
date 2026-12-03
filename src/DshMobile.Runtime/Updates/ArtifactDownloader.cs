@@ -95,7 +95,7 @@ public sealed record DownloadResult
 public sealed class ArtifactDownloader : IDisposable
 {
     /// <summary>Free space left over after the download (the install that follows needs room too; PR-05 checks its own).</summary>
-    public const long SpaceReserve = 64L * 1024 * 1024;
+    private const long SpaceReserve = 64L * 1024 * 1024;
 
     private readonly Func<string, long> _freeBytes;
 

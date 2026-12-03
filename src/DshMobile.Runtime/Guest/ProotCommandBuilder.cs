@@ -178,7 +178,7 @@ public sealed class ProotCommandBuilder(RuntimeLayout layout)
     }
 
     /// <summary>Legacy overlay layers (official-plugin, market, absolute safe mode): only non-empty files are passed.</summary>
-    public IReadOnlyList<string> DshOverlayGuestPaths()
+    private IReadOnlyList<string> DshOverlayGuestPaths()
     {
         (string Relative, string Guest)[] overlays =
         [

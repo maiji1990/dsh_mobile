@@ -3,7 +3,7 @@ namespace DshMobile.Runtime.Terminal;
 /// <summary>Builds the bash argv and colour environment for the sandbox terminal (pure managed, no I/O).</summary>
 public static class TerminalShellCommand
 {
-    public const string BashPath = "/bin/bash";
+    private const string BashPath = "/bin/bash";
 
     /// <summary>
     ///     Bash ignores --rcfile when -l/--login is present, so the managed rc uses --rcfile path -i; the script's first

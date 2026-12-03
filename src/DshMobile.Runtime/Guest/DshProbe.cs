@@ -20,7 +20,7 @@ public sealed record DshProbeOutcome(string Profile, ProbeResult? Result, string
 /// </summary>
 public static class DshProbe
 {
-    public const string ResultPrefix = "DSHPROBE ";
+    private const string ResultPrefix = "DSHPROBE ";
 
     /// <summary>The run produced no <c>DSHPROBE</c> line (crash, timeout, missing script).</summary>
     public const string NoResult = "PROBE_NO_RESULT";

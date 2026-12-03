@@ -16,10 +16,10 @@ namespace DshMobile.Runtime.Automation.Relay;
 /// </summary>
 public static class RelayCapabilityCatalog
 {
-    public const string GuideDeepLinkOk = "DEEP_LINK_OK";
-    public const string GuideListOnly = "LIST_ONLY";
-    public const string GuideNoSettingsPage = "NO_SETTINGS_PAGE";
-    public const string GuideNotRequired = "NOT_REQUIRED";
+    private const string GuideDeepLinkOk = "DEEP_LINK_OK";
+    private const string GuideListOnly = "LIST_ONLY";
+    private const string GuideNoSettingsPage = "NO_SETTINGS_PAGE";
+    private const string GuideNotRequired = "NOT_REQUIRED";
 
     public static IReadOnlyList<Entry> All { get; } =
         [

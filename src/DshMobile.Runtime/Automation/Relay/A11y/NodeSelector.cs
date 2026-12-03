@@ -62,12 +62,12 @@ public static class NodeSelector
 {
     public const string KeySelector = "selector";
     public const string KeyNodeId = "nodeId";
-    public const string KeyText = "text";
-    public const string KeyDesc = "desc";
+    private const string KeyText = "text";
+    private const string KeyDesc = "desc";
     public const string KeyId = "id";
-    public const string KeyClass = "class";
+    private const string KeyClass = "class";
     public const string KeyIndex = "index";
-    public const string KeyPackage = "package";
+    private const string KeyPackage = "package";
 
     public const int MaxNodes = 600;
     public const int MaxDepth = 40;
@@ -229,7 +229,7 @@ public static class NodeSelector
     ///     Preorder; a node deeper than <see cref="MaxDepth" /> is skipped uncounted; at most <see cref="MaxNodes" /> are
     ///     numbered.
     /// </summary>
-    public static void Traverse(INodeView? root, Func<INodeView, int, int, bool> visit)
+    private static void Traverse(INodeView? root, Func<INodeView, int, int, bool> visit)
     {
         ArgumentNullException.ThrowIfNull(visit);
         var visited = 0;
@@ -289,7 +289,7 @@ public static class NodeSelector
     ///     Kotlin <c>contains(other, ignoreCase = true)</c>: char-wise, equal if same, same upper case or same lower
     ///     case.
     /// </summary>
-    internal static bool KotlinContainsIgnoreCase(string s, string other)
+    private static bool KotlinContainsIgnoreCase(string s, string other)
     {
         for (var start = 0; start + other.Length <= s.Length; start++)
         {
@@ -419,9 +419,9 @@ public static class RelativeGeometry
 /// <summary>Upstream <c>TrustedNodeTree</c>: what the last look at the trusted display's tree found.</summary>
 public sealed class TrustedNodeTree
 {
-    public const string StateLastSeen = "last-seen";
-    public const string StateLastEmpty = "last-empty";
-    public const string StateUntested = "untested";
+    private const string StateLastSeen = "last-seen";
+    private const string StateLastEmpty = "last-empty";
+    private const string StateUntested = "untested";
 
     private Observation? _last;
 
@@ -458,9 +458,9 @@ public readonly record struct Bounds(int Left, int Top, int Right, int Bottom)
 public static class A11yRules
 {
     // NodeActions companion keys
-    public const string KeyDirection = "direction";
-    public const string KeyTimes = "times";
-    public const string KeyUntil = "until";
+    private const string KeyDirection = "direction";
+    private const string KeyTimes = "times";
+    private const string KeyUntil = "until";
     public const string KeyRelative = "relative";
     public const string KeySide = "side";
     public const string KeyNth = "nth";
@@ -469,8 +469,8 @@ public static class A11yRules
     public const string KeyChecked = "checked";
     public const string KeyAbsent = "absent";
     public const string KeyTimeoutMs = "timeoutMs";
-    public const string KeyPercent = "percent";
-    public const string KeyValue = "value";
+    private const string KeyPercent = "percent";
+    private const string KeyValue = "value";
 
     // A11yBackend companion keys
     public const string KeyKey = "key";

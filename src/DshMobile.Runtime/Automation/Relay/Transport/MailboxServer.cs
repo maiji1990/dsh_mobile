@@ -114,24 +114,24 @@ public readonly record struct QueueCounts(int Depth, long? OldestAgeMs);
 public sealed class MailboxServer : IParkedRequestBridge
 {
     public const int Capacity = 16;
-    public const long HotPollMs = 120;
-    public const long IdlePollMs = 5_000;
-    public const long HotWindowMs = 30_000;
-    public const long SweepIntervalMs = 30L * 60L * 1000L;
-    public const long MaintenanceIntervalMs = 60_000;
-    public const long SettleMs = 300;
-    public const int CallSlotAttempts = 4;
-    public const long CallSlotRetryMs = 80;
-    public const int ParkedCapacity = 8;
-    public const long ParkedBackstopGraceMs = 12_000;
-    public const int MaxPerRound = 8;
-    public const int MaxMalformedPerRound = 8;
-    public const int MaxPendingFiles = 256;
-    public const long RetryAfterMs = 1_000;
-    public const string PartSuffix = ".part";
-    public const string TempSuffix = ".tmp";
-    public const long WriteReserveMs = 1_500;
-    public const long ObserverRebuildMs = 30_000;
+    private const long HotPollMs = 120;
+    private const long IdlePollMs = 5_000;
+    private const long HotWindowMs = 30_000;
+    private const long SweepIntervalMs = 30L * 60L * 1000L;
+    private const long MaintenanceIntervalMs = 60_000;
+    private const long SettleMs = 300;
+    private const int CallSlotAttempts = 4;
+    private const long CallSlotRetryMs = 80;
+    private const int ParkedCapacity = 8;
+    private const long ParkedBackstopGraceMs = 12_000;
+    private const int MaxPerRound = 8;
+    private const int MaxMalformedPerRound = 8;
+    private const int MaxPendingFiles = 256;
+    private const long RetryAfterMs = 1_000;
+    private const string PartSuffix = ".part";
+    private const string TempSuffix = ".tmp";
+    private const long WriteReserveMs = 1_500;
+    private const long ObserverRebuildMs = 30_000;
 
     internal static readonly JsonElement JsonNull = JsonElement.Parse("null");
     private readonly Dictionary<string, long> _admittedAt = new(StringComparer.Ordinal);
@@ -950,7 +950,7 @@ public sealed class MailboxServer : IParkedRequestBridge
     // ---- pure functions (upstream companion) ----
 
     /// <summary>Upstream <c>writeResponse</c> oversize branch: same timing, no data/artifacts, REQUEST_TOO_LARGE.</summary>
-    public static RelayResponse Shrunk(RelayResponse response)
+    private static RelayResponse Shrunk(RelayResponse response)
     {
         return response with
         {
@@ -963,7 +963,7 @@ public sealed class MailboxServer : IParkedRequestBridge
     }
 
     /// <summary>Upstream <c>settleStateful</c> phase rule.</summary>
-    public static RequestPhase TerminalPhaseOf(RelayResponse response)
+    private static RequestPhase TerminalPhaseOf(RelayResponse response)
     {
         return response.Ok ? RequestPhase.Succeeded
                : response.Error == RelayError.GateCancelled ? RequestPhase.Cancelled
@@ -1013,7 +1013,7 @@ public sealed class MailboxServer : IParkedRequestBridge
     }
 
     /// <summary>Upstream <c>terminalFramePayload</c>, in libcore key order.</summary>
-    public static IReadOnlyList<KeyValuePair<string, object?>> TerminalFramePayload(string id, RequestState? recorded)
+    private static IReadOnlyList<KeyValuePair<string, object?>> TerminalFramePayload(string id, RequestState? recorded)
     {
         var payload = new List<KeyValuePair<string, object?>>
         {

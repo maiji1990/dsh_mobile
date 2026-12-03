@@ -126,13 +126,13 @@ public sealed class GuestPluginService
     public const string SduiManifestTooLargeCode = "PLUGIN_SDUI_MANIFEST_TOO_LARGE";
 
     /// <summary>单次契约派生允许读取的 <c>.d.ts</c> 文件数上限。</summary>
-    public const int MaxLocalDtsFiles = 64;
+    private const int MaxLocalDtsFiles = 64;
 
     /// <summary>单个 <c>.d.ts</c> 文件的字节上限（256 KiB）。</summary>
     public const int MaxLocalDtsFileBytes = 256 * 1024;
 
     /// <summary>一次读取的 <c>.d.ts</c> 总字节上限（2 MiB）。</summary>
-    public const long MaxLocalDtsTotalBytes = 2L * 1024 * 1024;
+    private const long MaxLocalDtsTotalBytes = 2L * 1024 * 1024;
 
     /// <summary>包内没有可读的 <c>lib/types/**/*.d.ts</c> 时的稳定错误码。</summary>
     public const string DtsNotFoundCode = "PLUGIN_DTS_NOT_FOUND";
@@ -623,7 +623,7 @@ public sealed class GuestPluginService
     }
 
     /// <summary>解析 <c>dsh plugin list --json --depth 0</c> 的 pnpm JSON 输出，容忍前导告警行。</summary>
-    public static bool TryParsePnpmListJson(string output, out IReadOnlyList<(string Name, string Version)> packages)
+    private static bool TryParsePnpmListJson(string output, out IReadOnlyList<(string Name, string Version)> packages)
     {
         ArgumentNullException.ThrowIfNull(output);
         packages = [];
@@ -830,7 +830,7 @@ public sealed class GuestPluginService
     ///     构造语言回退链（如 <c>zh-CN</c> → <c>zh-cn</c>、<c>zh-CN</c>、<c>zh</c>、<c>en</c>）。
     ///     兼容大小写敏感文件系统（Linux/Android）上的 <c>zh-cn.json</c> 与 <c>zh-CN.json</c>。
     /// </summary>
-    internal static IReadOnlyList<string> BuildLanguageFallbackChain(string? language)
+    private static IReadOnlyList<string> BuildLanguageFallbackChain(string? language)
     {
         var result = new List<string>();
 
@@ -878,7 +878,7 @@ public sealed class GuestPluginService
     ///     校验包内相对路径（用于 <c>locale/&lt;lang&gt;.json</c> 的 <c>meta.detail</c>）：
     ///     拒绝空串、控制字符、反斜杠、协议头/盘符（含 <c>:</c>）、绝对路径与任意 <c>..</c> 段。
     /// </summary>
-    internal static bool TryParseSafeRelativePathSegments
+    private static bool TryParseSafeRelativePathSegments
     (
         string? rawPath,
         out string[] segments,
@@ -917,7 +917,7 @@ public sealed class GuestPluginService
     }
 
     /// <summary>剥离 UTF-8 BOM 与文档开头的 YAML front matter（<c>---\n...\n---</c>）。</summary>
-    internal static string CleanMarkdownDocument(string rawText)
+    private static string CleanMarkdownDocument(string rawText)
     {
         if (string.IsNullOrEmpty(rawText)) return string.Empty;
 
@@ -1090,7 +1090,7 @@ public sealed class GuestPluginService
     }
 
     /// <summary>仅放行合法且无凭据段的 <c>https://</c> URL（兼容 npm repository 常见的 <c>git+https://</c> 前缀），拒绝其它协议以防注入。</summary>
-    internal static string? TryNormalizeHttpsUrl(string? rawUrl)
+    private static string? TryNormalizeHttpsUrl(string? rawUrl)
     {
         if (string.IsNullOrWhiteSpace(rawUrl)) return null;
         var candidate = rawUrl.Trim();
@@ -1120,7 +1120,7 @@ public sealed class GuestPluginService
     ///     逐段检查目录与文件，允许指向同一边界目录内的符号链接（如 pnpm <c>.pnpm</c> 虚拟存储布局），
     ///     并对解析后的中间路径再次验证以防止多级符号链接逃逸；任何逃逸出边界或循环链接均返回 <c>null</c>。
     /// </summary>
-    internal static string? TryResolvePathWithinBoundary
+    private static string? TryResolvePathWithinBoundary
     (
         string boundaryDir,
         IReadOnlyList<string> relativeSegments,

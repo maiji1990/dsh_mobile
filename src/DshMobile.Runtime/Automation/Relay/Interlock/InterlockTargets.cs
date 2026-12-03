@@ -10,8 +10,8 @@ namespace DshMobile.Runtime.Automation.Relay.Interlock;
 /// <summary>Upstream <c>InterlockTargets</c>: the (target, detail) pair shown on the approval card and kept in the audit.</summary>
 public static class InterlockTargets
 {
-    public const int MaxDetailChars = 80;
-    public const int MaxValueChars = 24;
+    private const int MaxDetailChars = 80;
+    private const int MaxValueChars = 24;
 
     public const string KeySelector = "selector";
     public const string KeyNodeId = "nodeId";

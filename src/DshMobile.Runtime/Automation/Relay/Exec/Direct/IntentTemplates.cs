@@ -23,7 +23,7 @@ public static partial class IntentTemplates
     public const string TimerSet = "timer.set";
     public const string AlarmShow = "alarm.show";
     public const string TimerShow = "timer.show";
-    public const string SettingsOpen = "settings.open";
+    private const string SettingsOpen = "settings.open";
     public const string AppInfo = "app.info";
     public const string Dial = "dial";
     public const string WebOpen = "web.open";

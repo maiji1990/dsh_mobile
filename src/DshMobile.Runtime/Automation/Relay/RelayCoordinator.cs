@@ -55,12 +55,12 @@ public sealed record RelayCoordinatorParts
 
 public sealed class RelayCoordinator
 {
-    public const string WaitingKindRelay = "relay";
-    public const long ApprovalReplyMarginMs = 1_500L;
-    public const long ApprovalRoundBackoffMs = 500L;
-    public const long DecisionHandoffGraceMs = 2_000L;
-    public const long MinDispatchAfterApprovalMs = 2_000L;
-    public const long ApprovalWindowCapMs = 60_000L;
+    private const string WaitingKindRelay = "relay";
+    private const long ApprovalReplyMarginMs = 1_500L;
+    private const long ApprovalRoundBackoffMs = 500L;
+    private const long DecisionHandoffGraceMs = 2_000L;
+    private const long MinDispatchAfterApprovalMs = 2_000L;
+    private const long ApprovalWindowCapMs = 60_000L;
 
     private static readonly HashSet<string> HighRisk = new(StringComparer.Ordinal)
     {
@@ -91,7 +91,7 @@ public sealed class RelayCoordinator
         return _p.Time.GetTimestamp() * 1000L / _p.Time.TimestampFrequency;
     }
 
-    public async Task<HandlerResult> HandleAsync
+    private async Task<HandlerResult> HandleAsync
         (RelayRequest request, long budgetMs, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -173,7 +173,7 @@ public sealed class RelayCoordinator
             );
     }
 
-    public static RiskLevel RiskOf(string wire)
+    private static RiskLevel RiskOf(string wire)
     {
         return HighRisk.Contains(wire) ? RiskLevel.High : MediumRisk.Contains(wire) ? RiskLevel.Medium : RiskLevel.Low;
     }
@@ -263,7 +263,7 @@ public sealed class RelayCoordinator
         return afterApproval >= MinDispatchAfterApprovalMs;
     }
 
-    public static long ApprovalWindowMs(long budgetMs)
+    private static long ApprovalWindowMs(long budgetMs)
     {
         return Math.Min(budgetMs - ApprovalReplyMarginMs, ApprovalWindowCapMs);
     }
@@ -432,7 +432,7 @@ public sealed class RelayCoordinator
     }
 
     /// <summary>Only real verdicts: still waiting and "nobody could be asked" are not decisions.</summary>
-    public static string? VerdictOf(GateResult gate)
+    private static string? VerdictOf(GateResult gate)
     {
         ArgumentNullException.ThrowIfNull(gate);
         if (!gate.RequiresApproval) return null;
@@ -542,7 +542,7 @@ public sealed class RelayCoordinator
     }
 
     /// <summary>Kotlin enum names: <c>RuntimeAskable</c> → <c>RUNTIME_ASKABLE</c>.</summary>
-    public static string UpperSnake(string pascal)
+    private static string UpperSnake(string pascal)
     {
         ArgumentNullException.ThrowIfNull(pascal);
         var sb = new StringBuilder(pascal.Length + 4);

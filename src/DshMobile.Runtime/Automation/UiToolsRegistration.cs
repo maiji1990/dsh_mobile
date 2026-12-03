@@ -21,10 +21,10 @@ public static class UiToolsRegistration
     public const string Marker = "# dshmobile:ui-tools v1";
 
     /// <summary>Above the facade's own approval wait (90 s) so DSH never cuts a call that is still waiting.</summary>
-    public const int ToolCallTimeoutMs = 120_000;
+    private const int ToolCallTimeoutMs = 120_000;
 
     /// <summary>MCP server name, hence the tool prefix <c>mcp__ui__</c>.</summary>
-    public const string ServerName = "ui";
+    private const string ServerName = "ui";
 
     /// <summary>Host path relative to user-data (DSHBox <c>DSH_OFFICIAL_PLUGIN_OVERLAY_RELATIVE_PATH</c>).</summary>
     public const string OverlayRelativePath = ".dsh/dshmobile/dsh-official-plugin/dsh-official-plugin-overlay.yml";

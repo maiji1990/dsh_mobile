@@ -70,13 +70,13 @@ public sealed class A11yBackend
     (IA11yPlatform platform, StorageReaper reaper, TimeProvider time, Func<int>? trustedDisplayId = null)
     : IRelayBackend
 {
-    public const string MissingNoWindow = "no-window-on-display";
-    public const long TapDurationMs = 60;
-    public const long SwipeDurationMs = 260;
-    public const long MinGestureMs = 50;
-    public const long MaxGestureMs = 3_000;
-    public const long BytesPerPixel = 4;
-    public const long MaxEstimateBytes = 32L * 1024 * 1024;
+    private const string MissingNoWindow = "no-window-on-display";
+    private const long TapDurationMs = 60;
+    private const long SwipeDurationMs = 260;
+    private const long MinGestureMs = 50;
+    private const long MaxGestureMs = 3_000;
+    private const long BytesPerPixel = 4;
+    private const long MaxEstimateBytes = 32L * 1024 * 1024;
 
     private readonly IA11yPlatform _platform = platform ?? throw new ArgumentNullException(nameof(platform));
     private readonly StorageReaper _reaper = reaper ?? throw new ArgumentNullException(nameof(reaper));

@@ -5,7 +5,7 @@ public static class PromptCodes
 {
     public const string Timeout = "E_ASK_TIMEOUT";
     public const string Busy = "E_ASK_BUSY";
-    public const string NoSurface = "E_ASK_NO_SURFACE";
+    private const string NoSurface = "E_ASK_NO_SURFACE";
     public const string Internal = "E_INTERNAL";
 
     public const string NoSurfaceBlind = NoSurface + "/background mode hides floating cards";
