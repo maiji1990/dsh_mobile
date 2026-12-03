@@ -185,7 +185,7 @@ jobs:
       - name: The app's importer and DSH installer accept the layers (SelfBuiltRuntimeBundleTests)
         env:
           DSHM_REQUIRE_SELF_BUILT: "1"
-        run: dotnet test tests/DshMobile.Runtime.Tests -c Release --filter "FullyQualifiedName~SelfBuiltRuntimeBundleTests" --logger "console;verbosity=normal"
+        run: dotnet test tests/DshMobile.Runtime.Tests -c Release --filter-class "*SelfBuiltRuntimeBundleTests*" --output normal
       - name: DSH starts in the guest layout (chroot smoke, dsh-probe.mjs)
         run: |
           set -euo pipefail
