@@ -1,39 +1,48 @@
-using System.Formats.Tar;
-using System.IO.Compression;
-using System.Security.Cryptography;
-using System.Text;
+#region
+
 using DshMobile.Application.Shadow;
 using DshMobile.Runtime;
 using DshMobile.Runtime.Bundle;
 using DshMobile.Runtime.Layers;
+using System.Formats.Tar;
+using System.IO.Compression;
+using System.Security.Cryptography;
+using System.Text;
+
+#endregion
 
 namespace DshMobile.Application.Tests;
 
 /// <summary>
-/// The layer-extraction shadow against a simulated legacy install: the "legacy" tree is produced by extracting the
-/// same archive to disk (C# disk target, already proven equal to legacy on the shared vectors) plus the sentinel the
-/// legacy importer writes; then the tree is tampered with to prove divergences are caught.
+///     The layer-extraction shadow against a simulated legacy install: the "legacy" tree is produced by extracting the
+///     same archive to disk (C# disk target, already proven equal to legacy on the shared vectors) plus the sentinel the
+///     legacy importer writes; then the tree is tampered with to prove divergences are caught.
 /// </summary>
 public sealed class LayerExtractShadowCheckTests : IDisposable
 {
     private readonly string _dir = Directory.CreateTempSubdirectory("dshm-layershadow-").FullName;
 
-    public void Dispose() => Directory.Delete(_dir, recursive: true);
+    public void Dispose()
+    {
+        Directory.Delete(_dir, true);
+    }
 
     private static byte[] Tar(params (string Name, string Content)[] files)
     {
         using var ms = new MemoryStream();
-        using (var w = new TarWriter(ms, TarEntryFormat.Pax, leaveOpen: true))
+        using (var w = new TarWriter(ms, TarEntryFormat.Pax, true))
         {
             foreach (var (name, content) in files)
-            {
-                w.WriteEntry(new PaxTarEntry(TarEntryType.RegularFile, name)
-                {
-                    DataStream = new MemoryStream(Encoding.UTF8.GetBytes(content)),
-                    Mode = UnixFileMode.UserRead | UnixFileMode.UserWrite,
-                });
-            }
+                w.WriteEntry
+                    (
+                     new PaxTarEntry(TarEntryType.RegularFile, name)
+                     {
+                         DataStream = new MemoryStream(Encoding.UTF8.GetBytes(content)),
+                         Mode = UnixFileMode.UserRead | UnixFileMode.UserWrite
+                     }
+                    );
         }
+
         return ms.ToArray();
     }
 
@@ -43,7 +52,7 @@ public sealed class LayerExtractShadowCheckTests : IDisposable
         {
             ["base"] = Tar(("etc/debian_version", "13.1\n"), ("usr/bin/tool", "tool")),
             ["node"] = Tar(("usr/local/bin/node", "node")),
-            ["android-side"] = Tar(("opt/side.txt", "side")),
+            ["android-side"] = Tar(("opt/side.txt", "side"))
         };
         var zipPath = Path.Combine(_dir, "bundle.zip");
         using (var zip = ZipFile.Open(zipPath, ZipArchiveMode.Create))
@@ -54,8 +63,15 @@ public sealed class LayerExtractShadowCheckTests : IDisposable
                 s.Write(bytes);
             }
         }
-        var verifications = layers.Select(kv => new LayerVerification(kv.Key, kv.Key + ".tar", kv.Value.Length,
-            Convert.ToHexStringLower(SHA256.HashData(kv.Value)), Convert.ToHexStringLower(SHA256.HashData(kv.Value)), true)).ToList();
+
+        var verifications = layers.Select
+            (kv => new LayerVerification
+                 (
+                  kv.Key, kv.Key + ".tar", kv.Value.Length,
+                  Convert.ToHexStringLower(SHA256.HashData(kv.Value)),
+                  Convert.ToHexStringLower(SHA256.HashData(kv.Value)), true
+                 )
+            ).ToList();
         var layout = new RuntimeLayout(Path.Combine(_dir, "files"), null, "/lib");
         return (zipPath, new BundleInspection(true, null, null, null, verifications), layout);
     }
@@ -67,15 +83,23 @@ public sealed class LayerExtractShadowCheckTests : IDisposable
         foreach (var l in inspection.Layers)
         {
             await using var s = await zip.GetEntry(l.ArchivePath)!.OpenAsync();
-            var r = await LayerExtractor.ExtractAsync(s, new DiskExtractionTarget(layout.LayerDir(l.Layer)), CancellationToken.None, LayerExtractor.AndroidLikeHost);
+            var r = await LayerExtractor.ExtractAsync
+                        (
+                         s, new DiskExtractionTarget(layout.LayerDir(l.Layer)), CancellationToken.None,
+                         LayerExtractor.AndroidLikeHost
+                        );
             Assert.True(r.Ok, r.Message);
             Directory.CreateDirectory(Path.Combine(layout.LayerDir(l.Layer), ".dshmobile"));
-            await File.WriteAllTextAsync(Path.Combine(layout.LayerDir(l.Layer), ".dshmobile", $"layer-{l.Layer}.sha256"), l.ExpectedSha256);
+            await File.WriteAllTextAsync
+                (Path.Combine(layout.LayerDir(l.Layer), ".dshmobile", $"layer-{l.Layer}.sha256"), l.ExpectedSha256);
         }
     }
 
-    private static Task<ShadowReport> Run(string zip, BundleInspection inspection, RuntimeLayout layout) =>
-        LayerExtractShadowCheck.RunAsync(zip, inspection, layout, LayerExtractor.AndroidLikeHost, TimeProvider.System, CancellationToken.None);
+    private static Task<ShadowReport> Run(string zip, BundleInspection inspection, RuntimeLayout layout)
+    {
+        return LayerExtractShadowCheck.RunAsync
+            (zip, inspection, layout, LayerExtractor.AndroidLikeHost, TimeProvider.System, CancellationToken.None);
+    }
 
     [Fact]
     public async Task IdenticalInstall_IsAgree()

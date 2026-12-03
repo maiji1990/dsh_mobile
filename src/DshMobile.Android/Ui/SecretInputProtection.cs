@@ -1,18 +1,21 @@
+#region
+
 using Android.Views;
 using Android.Views.Accessibility;
-using Android.Widget;
+
+#endregion
 
 namespace DshMobile.App.Ui;
 
 /// <summary>
-/// 秘密输入保护：向无障碍服务隐藏实际文本，并阻止自动填充服务读取敏感字段。
+///     秘密输入保护：向无障碍服务隐藏实际文本，并阻止自动填充服务读取敏感字段。
 /// </summary>
 internal static class SecretInputProtection
 {
     private static readonly SecretAccessibilityDelegate SharedDelegate = new();
 
     /// <summary>
-    /// 为秘密输入框启用保护：允许自动填充识别字段，但由无障碍委托隐藏真实内容。
+    ///     为秘密输入框启用保护：允许自动填充识别字段，但由无障碍委托隐藏真实内容。
     /// </summary>
     public static void AttachSecretInput(TextView editText)
     {
@@ -21,7 +24,7 @@ internal static class SecretInputProtection
     }
 
     /// <summary>
-    /// 解除秘密输入保护，恢复默认的自动填充与无障碍行为。
+    ///     解除秘密输入保护，恢复默认的自动填充与无障碍行为。
     /// </summary>
     public static void DetachSecretInput(TextView editText)
     {
@@ -30,30 +33,27 @@ internal static class SecretInputProtection
     }
 
     /// <summary>
-    /// 为对话框窗口添加安全标志，阻止窗口内容出现在截图与最近任务预览中。
+    ///     为对话框窗口添加安全标志，阻止窗口内容出现在截图与最近任务预览中。
     /// </summary>
-    public static void ApplySecureWindowFlag(Android.App.Dialog dialog)
+    public static void ApplySecureWindowFlag(Dialog dialog)
     {
         dialog.Window?.AddFlags(WindowManagerFlags.Secure);
     }
 
     /// <summary>
-    /// 清除对话框窗口的安全标志，恢复正常截图与预览行为。
+    ///     清除对话框窗口的安全标志，恢复正常截图与预览行为。
     /// </summary>
-    public static void ClearSecureWindowFlag(Android.App.Dialog dialog)
+    public static void ClearSecureWindowFlag(Dialog dialog)
     {
         dialog.Window?.ClearFlags(WindowManagerFlags.Secure);
     }
 
     /// <summary>
-    /// 清空输入框中的文本与可编辑内容。
+    ///     清空输入框中的文本与可编辑内容。
     /// </summary>
     public static void ClearEditText(EditText? editText)
     {
-        if (editText is null)
-        {
-            return;
-        }
+        if (editText is null) return;
 
         try
         {
@@ -67,7 +67,7 @@ internal static class SecretInputProtection
     }
 
     /// <summary>
-    /// 无障碍委托：屏蔽秘密输入框的真实文本、内容描述与无障碍事件文本。
+    ///     无障碍委托：屏蔽秘密输入框的真实文本、内容描述与无障碍事件文本。
     /// </summary>
     private sealed class SecretAccessibilityDelegate : View.AccessibilityDelegate
     {

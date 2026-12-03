@@ -1,17 +1,21 @@
+#region
+
+using DshMobile.Agent.Domain;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using DshMobile.Agent.Domain;
+
+#endregion
 
 namespace DshMobile.Agent.Sdui;
 
 /// <summary>
-/// <c>sduiDescribe/describe</c> 的请求参数（ADR-0038 B2）：只查询一个 npm 包的公开契约。
+///     <c>sduiDescribe/describe</c> 的请求参数（ADR-0038 B2）：只查询一个 npm 包的公开契约。
 /// </summary>
 public sealed record SduiDescribeRequest(string PackageName);
 
 /// <summary>
-/// Live SDUI 的发现声明：由插件原生服务或 <c>@dshmobile/sdui-adapters</c> 在
-/// <c>sduiDescribe/describe</c> 响应中可选提供。
+///     Live SDUI 的发现声明：由插件原生服务或 <c>@dshmobile/sdui-adapters</c> 在
+///     <c>sduiDescribe/describe</c> 响应中可选提供。
 /// </summary>
 /// <param name="Namespace">插件自身的 Live 命名空间，必须通过扩展 RPC 白名单。</param>
 /// <param name="ProtocolVersion">Live 协议版本，当前只接受 1。</param>
@@ -22,9 +26,10 @@ public sealed record SduiLiveDiscoveryDescriptor(
     string InitialRoute);
 
 /// <summary>
-/// Host 侧 <c>sduiDescribe/describe</c> 的响应（契约协议 v1）。
-/// 字段与 <c>runtime-bundle/plugins/dshmobile-sdui-describe</c> 的 JSON 一一对应；
-/// 缺失 JSON Schema 的参数只带 <see cref="SduiParameterContract.JsonSchemaError"/> 并标记 <see cref="SduiParameterContract.Opaque"/>。
+///     Host 侧 <c>sduiDescribe/describe</c> 的响应（契约协议 v1）。
+///     字段与 <c>runtime-bundle/plugins/dshmobile-sdui-describe</c> 的 JSON 一一对应；
+///     缺失 JSON Schema 的参数只带 <see cref="SduiParameterContract.JsonSchemaError" /> 并标记
+///     <see cref="SduiParameterContract.Opaque" />。
 /// </summary>
 public sealed class SduiDescribeResult
 {
@@ -64,7 +69,7 @@ public sealed class SduiEndpointContract
     /// <summary>Wire 方法名（与导出方法同名）。</summary>
     public string Method { get; init; } = string.Empty;
 
-    /// <summary>导出方法名；与 <see cref="Method"/> 相同时可省略。</summary>
+    /// <summary>导出方法名；与 <see cref="Method" /> 相同时可省略。</summary>
     public string? ExportName { get; init; }
 
     /// <summary>源码 JSDoc 摘要。</summary>
@@ -73,7 +78,7 @@ public sealed class SduiEndpointContract
     /// <summary>有序业务参数。</summary>
     public IReadOnlyList<SduiParameterContract> Parameters { get; init; } = [];
 
-    /// <summary>结果 JSON Schema；不可无损投影时为 <see langword="null"/>。</summary>
+    /// <summary>结果 JSON Schema；不可无损投影时为 <see langword="null" />。</summary>
     public JsonElement? Result { get; init; }
 
     /// <summary>结果 JSON Schema 缺失的原因。</summary>
@@ -101,7 +106,7 @@ public sealed class SduiParameterContract
     /// <summary>参数 JSDoc 摘要。</summary>
     public string? Description { get; init; }
 
-    /// <summary>参数的 JSON Schema；缺失时为 <see langword="null"/>。</summary>
+    /// <summary>参数的 JSON Schema；缺失时为 <see langword="null" />。</summary>
     public JsonElement? JsonSchema { get; init; }
 
     /// <summary>参数 JSON Schema 缺失的原因。</summary>
@@ -116,8 +121,8 @@ public static class SduiParameterSources
 }
 
 /// <summary>
-/// 派生器的统一中间模型（ADR-0038 决策 2）：<c>describe</c> RPC 与（后续）<c>.d.ts</c> 解析
-/// 都规整到本模型，派生规则只依赖这里，不再区分输入来源。
+///     派生器的统一中间模型（ADR-0038 决策 2）：<c>describe</c> RPC 与（后续）<c>.d.ts</c> 解析
+///     都规整到本模型，派生规则只依赖这里，不再区分输入来源。
 /// </summary>
 public sealed class PluginContract
 {
@@ -143,29 +148,29 @@ public sealed class PluginContract
     public bool Truncated { get; init; }
 
     /// <summary>
-    /// 把 describe 响应规整为派生输入：丢弃非法/不可调用的端点与参数，绝不补造缺失的 Schema。
+    ///     把 describe 响应规整为派生输入：丢弃非法/不可调用的端点与参数，绝不补造缺失的 Schema。
     /// </summary>
     /// <param name="describe">Host 返回的契约；为空表示 describe 不可用。</param>
     /// <param name="fallbackPackage">Host 未回传包名时使用的目标包名。</param>
     /// <param name="fallbackVersion">Host 未回传版本时使用的目标版本。</param>
-    public static PluginContract FromDescribe(
+    public static PluginContract FromDescribe
+    (
         SduiDescribeResult? describe,
         string fallbackPackage,
-        string? fallbackVersion = null)
+        string? fallbackVersion = null
+    )
     {
         var packageName = !string.IsNullOrWhiteSpace(describe?.Package)
-            ? describe!.Package.Trim()
-            : fallbackPackage;
+                              ? describe.Package.Trim()
+                              : fallbackPackage;
         if (describe is null)
-        {
             return new PluginContract
             {
                 SchemaVersion = PluginSduiValidator.CurrentSchemaVersion,
                 Package = packageName,
                 Version = fallbackVersion,
-                Diagnostics = ["package_not_instrumented"],
+                Diagnostics = ["package_not_instrumented"]
             };
-        }
 
         var liveSdui = describe.LiveSdui;
         var normalizedLiveSdui = liveSdui is not null &&
@@ -182,91 +187,90 @@ public sealed class PluginContract
             if (endpoint is null ||
                 !IsSafeSegment(endpoint.Namespace) ||
                 !IsSafeSegment(endpoint.Method))
-            {
                 // 端点名无法无损放进 SDUI 绑定路径/端点字符串：跳过而不是改写。
                 continue;
-            }
 
             // 端点必须能通过扩展 RPC 白名单（保留命名空间、两段式、无控制字符），否则派生出来的
             // sources/actions 一定过不了 PluginSduiValidator。
-            if (!PluginRpcEndpointValidator.IsAllowedExtensionEndpoint(
-                    string.Concat(endpoint.Namespace, "/", endpoint.Method)))
-            {
+            if (!PluginRpcEndpointValidator.IsAllowedExtensionEndpoint
+                    (
+                     string.Concat(endpoint.Namespace, "/", endpoint.Method)
+                    ))
                 continue;
-            }
 
             var parameters = new List<PluginContractParameter>();
             foreach (var parameter in endpoint.Parameters ?? [])
             {
-                if (parameter is null)
-                {
-                    continue;
-                }
+                if (parameter is null) continue;
 
                 var wire = !string.IsNullOrWhiteSpace(parameter.Wire) ? parameter.Wire.Trim() : parameter.Name?.Trim();
-                if (string.IsNullOrWhiteSpace(wire))
-                {
-                    continue;
-                }
+                if (string.IsNullOrWhiteSpace(wire)) continue;
 
-                parameters.Add(new PluginContractParameter
-                {
-                    Name = string.IsNullOrWhiteSpace(parameter.Name) ? wire! : parameter.Name!.Trim(),
-                    Wire = wire!,
-                    Source = string.Equals(parameter.Source, SduiParameterSources.Lookup, StringComparison.Ordinal)
-                        ? SduiParameterSources.Lookup
-                        : SduiParameterSources.Json,
-                    Required = parameter.Required,
-                    Opaque = parameter.Opaque || parameter.JsonSchema is not { ValueKind: JsonValueKind.Object },
-                    Description = NormalizeText(parameter.Description, 240),
-                    JsonSchema = parameter.JsonSchema is { ValueKind: JsonValueKind.Object } schema ? schema.Clone() : null,
-                    JsonSchemaError = NormalizeText(parameter.JsonSchemaError, 240),
-                });
+                parameters.Add
+                    (
+                     new PluginContractParameter
+                     {
+                         Name = string.IsNullOrWhiteSpace(parameter.Name) ? wire : parameter.Name.Trim(),
+                         Wire = wire,
+                         Source = string.Equals(parameter.Source, SduiParameterSources.Lookup, StringComparison.Ordinal)
+                                      ? SduiParameterSources.Lookup
+                                      : SduiParameterSources.Json,
+                         Required = parameter.Required,
+                         Opaque = parameter.Opaque || parameter.JsonSchema is not { ValueKind: JsonValueKind.Object },
+                         Description = NormalizeText(parameter.Description, 240),
+                         JsonSchema = parameter.JsonSchema is { ValueKind: JsonValueKind.Object } schema
+                                          ? schema.Clone()
+                                          : null,
+                         JsonSchemaError = NormalizeText(parameter.JsonSchemaError, 240)
+                     }
+                    );
             }
 
-            endpoints.Add(new PluginContractEndpoint
-            {
-                Namespace = endpoint.Namespace.Trim(),
-                Method = endpoint.Method.Trim(),
-                Description = NormalizeText(endpoint.Description, 240),
-                Parameters = parameters,
-                Result = endpoint.Result is { ValueKind: JsonValueKind.Object } result ? result.Clone() : null,
-                ResultSchemaError = NormalizeText(endpoint.ResultSchemaError, 240),
-            });
+            endpoints.Add
+                (
+                 new PluginContractEndpoint
+                 {
+                     Namespace = endpoint.Namespace.Trim(),
+                     Method = endpoint.Method.Trim(),
+                     Description = NormalizeText(endpoint.Description, 240),
+                     Parameters = parameters,
+                     Result = endpoint.Result is { ValueKind: JsonValueKind.Object } result ? result.Clone() : null,
+                     ResultSchemaError = NormalizeText(endpoint.ResultSchemaError, 240)
+                 }
+                );
         }
 
         return new PluginContract
         {
             SchemaVersion = describe.SchemaVersion == 0
-                ? PluginSduiValidator.CurrentSchemaVersion
-                : describe.SchemaVersion,
+                                ? PluginSduiValidator.CurrentSchemaVersion
+                                : describe.SchemaVersion,
             Package = packageName,
             Version = !string.IsNullOrWhiteSpace(describe.Version) ? describe.Version.Trim() : fallbackVersion,
             Endpoints = endpoints,
             LiveSdui = normalizedLiveSdui,
             Diagnostics = (describe.Diagnostics ?? [])
-                .Where(diagnostic => !string.IsNullOrWhiteSpace(diagnostic))
-                .Select(diagnostic => diagnostic.Trim())
-                .ToArray(),
-            Truncated = describe.Truncated,
+                         .Where(diagnostic => !string.IsNullOrWhiteSpace(diagnostic))
+                         .Select(diagnostic => diagnostic.Trim())
+                         .ToArray(),
+            Truncated = describe.Truncated
         };
     }
 
     private static string? NormalizeText(string? value, int maxLength)
     {
-        if (string.IsNullOrWhiteSpace(value))
-        {
-            return null;
-        }
+        if (string.IsNullOrWhiteSpace(value)) return null;
 
         var trimmed = value.Trim();
         return trimmed.Length <= maxLength ? trimmed : trimmed[..maxLength];
     }
 
-    private static bool IsSafeSegment(string? value) =>
-        !string.IsNullOrWhiteSpace(value) &&
-        value.Length <= PluginRpcEndpointValidator.MaxSegmentLength &&
-        value.All(static c => char.IsAsciiLetterOrDigit(c) || c is '_' or '.' or '-');
+    private static bool IsSafeSegment(string? value)
+    {
+        return !string.IsNullOrWhiteSpace(value) &&
+               value.Length <= PluginRpcEndpointValidator.MaxSegmentLength &&
+               value.All(static c => char.IsAsciiLetterOrDigit(c) || c is '_' or '.' or '-');
+    }
 }
 
 /// <summary>规整后的端点契约。</summary>

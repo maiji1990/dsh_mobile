@@ -1,7 +1,3 @@
-// Directory layout ported from DSHBox v1.5.1 sandbox-manager SandboxConfig.kt (GPL-3.0-or-later).
-// The C# runtime must find the exact same directories the legacy runtime wrote, so existing user data, sessions
-// and layers survive the migration (migration plan section 8: never lose user data).
-
 namespace DshMobile.Runtime;
 
 /// <summary>Host-side directory layout of the runtime under the app's private storage.</summary>
@@ -56,11 +52,14 @@ public sealed class RuntimeLayout
 
     public string JournalFile => Path.Combine(HostStateDir, "runtime-journal.jsonl");
 
-    public string LayerDir(string layer) => Path.Combine(RuntimeCurrentDir, layer);
-
     /// <summary>
-    /// Directories that hold user data (workspace, sessions, credentials) and must survive any runtime install,
-    /// rollback or cleanup. Destructive runtime code checks targets against this list.
+    ///     Directories that hold user data (workspace, sessions, credentials) and must survive any runtime install,
+    ///     rollback or cleanup. Destructive runtime code checks targets against this list.
     /// </summary>
     public IReadOnlyList<string> ProtectedUserDirs => [UserDataDir, BackupsDir];
+
+    public string LayerDir(string layer)
+    {
+        return Path.Combine(RuntimeCurrentDir, layer);
+    }
 }

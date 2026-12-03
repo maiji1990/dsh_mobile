@@ -1,4 +1,8 @@
+#region
+
 using System.Text.RegularExpressions;
+
+#endregion
 
 namespace DshMobile.Agent.Tests.Quality;
 
@@ -18,10 +22,11 @@ public sealed partial class SavedStateSecurityTests
         "credential",
         "cookie",
         "privatekey",
-        "sshkey",
+        "sshkey"
     ];
 
-    [GeneratedRegex(@"\b(?:outState|savedInstanceState|bundle)\s*\.\s*Put[A-Za-z0-9_]*\s*\(\s*([^,]+)", RegexOptions.IgnoreCase)]
+    [GeneratedRegex
+        (@"\b(?:outState|savedInstanceState|bundle)\s*\.\s*Put[A-Za-z0-9_]*\s*\(\s*([^,]+)", RegexOptions.IgnoreCase)]
     private static partial Regex BundlePutCallRegex();
 
     [Fact]
@@ -34,9 +39,7 @@ public sealed partial class SavedStateSecurityTests
             {
                 var keyExpr = m.Groups[1].Value;
                 foreach (var forbidden in ForbiddenStateKeyFragments)
-                {
                     Assert.DoesNotContain(forbidden, keyExpr, StringComparison.OrdinalIgnoreCase);
-                }
             }
         }
     }

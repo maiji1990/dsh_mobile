@@ -1,5 +1,9 @@
+#region
+
 using DshMobile.Application.Network;
 using Microsoft.Extensions.Time.Testing;
+
+#endregion
 
 namespace DshMobile.Application.Tests.Network;
 
@@ -41,6 +45,8 @@ public sealed class NetworkChangeCoalescerTests
     }
 
     [Fact]
-    public void DefaultDebounce_IsOneAndAHalfSeconds() =>
+    public void DefaultDebounce_IsOneAndAHalfSeconds()
+    {
         Assert.Equal(1500, NetworkChangeCoalescer.DefaultDebounce.TotalMilliseconds);
+    }
 }

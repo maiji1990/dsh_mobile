@@ -1,15 +1,22 @@
-using System.Security.Cryptography;
+#region
+
 using DshMobile.Runtime.Updates;
+using System.Security.Cryptography;
+
+#endregion
 
 namespace DshMobile.Runtime.Tests;
 
 /// <summary>
-/// vNext PR-02: the embedded trusted-keys file (shared with release-publish.yml) and the manifest that
-/// tooling/release-manifest-build.mjs writes (tests/tooling/release-manifest.test.mjs rebuilds the same bytes).
+///     vNext PR-02: the embedded trusted-keys file (shared with release-publish.yml) and the manifest that
+///     tooling/release-manifest-build.mjs writes (tests/tooling/release-manifest.test.mjs rebuilds the same bytes).
 /// </summary>
 public sealed class ReleaseTrustFileTests
 {
-    private static string Built(params string[] parts) => Repo.PathOf(["tests", "TestVectors", "release-manifest", "built", .. parts]);
+    private static string Built(params string[] parts)
+    {
+        return Repo.PathOf(["tests", "TestVectors", "release-manifest", "built", .. parts]);
+    }
 
     [Fact]
     public void BuiltIn_IsLoadedFromTheEmbeddedFile_AndPinsTheRecordedReleaseKey()
@@ -44,8 +51,14 @@ public sealed class ReleaseTrustFileTests
             var file = Built("artifacts", a.Archive);
             Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(file))), a.Sha256);
             Assert.Equal(new FileInfo(file).Length, a.Size);
-            Assert.Equal(new Uri($"https://github.com/{ReleaseEndpoints.Repository}/releases/download/runtime-0.2.0/{a.Archive}"), a.Url);
+            Assert.Equal
+                (
+                 new Uri
+                     ($"https://github.com/{ReleaseEndpoints.Repository}/releases/download/runtime-0.2.0/{a.Archive}"),
+                 a.Url
+                );
         }
+
         var dsh = Assert.Single(m.Artifacts, a => a.Kind == ReleaseKinds.Dsh);
         Assert.Equal(("dsh-v0.2.1-rc.5", "24.x"), (dsh.SourceTag, dsh.RequiresNode));
     }

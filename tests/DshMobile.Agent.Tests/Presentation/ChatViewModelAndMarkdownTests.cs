@@ -1,7 +1,11 @@
+#region
+
 using DshMobile.Agent.Domain;
 using DshMobile.Agent.Engines;
 using DshMobile.Agent.Presentation;
 using DshMobile.Agent.Rendering;
+
+#endregion
 
 namespace DshMobile.Agent.Tests.Presentation;
 
@@ -12,29 +16,30 @@ public sealed class ChatViewModelAndMarkdownTests
     {
         var cache = new MarkdownRenderCache();
         const string md = """
-            # 标题
+                          # 标题
 
-            包含 **加粗**、*斜体*、`内联代码` 和 [链接](https://example.com)。
+                          包含 **加粗**、*斜体*、`内联代码` 和 [链接](https://example.com)。
 
-            ```diff
-            @@ -1,2 +1,2 @@
-            -old
-            +new
-            ```
+                          ```diff
+                          @@ -1,2 +1,2 @@
+                          -old
+                          +new
+                          ```
 
-            | A | B |
-            | - | - |
-            | 1 | 2 |
-            """;
+                          | A | B |
+                          | - | - |
+                          | 1 | 2 |
+                          """;
 
-        var parsed = await cache.ParseAsync("row-1", revision: 2, md);
+        var parsed = await cache.ParseAsync("row-1", 2, md);
         Assert.NotNull(parsed);
-        Assert.Contains(parsed.Segments, s => s is MarkdownTextSegment { Kind: MarkdownSegmentKind.Heading, HeadingLevel: 1 });
+        Assert.Contains
+            (parsed.Segments, s => s is MarkdownTextSegment { Kind: MarkdownSegmentKind.Heading, HeadingLevel: 1 });
         Assert.Contains(parsed.Segments, s => s is MarkdownDiffSegment d && d.Lines.Count == 3);
         Assert.Contains(parsed.Segments, s => s is MarkdownTableSegment t && t.Headers.Count == 2 && t.Rows.Count == 1);
 
         // Older revision for the same itemId must be ignored so stale background tasks never overwrite newer blocks.
-        var stale = await cache.ParseAsync("row-1", revision: 1, "stale text");
+        var stale = await cache.ParseAsync("row-1", 1, "stale text");
         Assert.Null(stale);
         Assert.True(cache.IsStale("row-1", 1));
         Assert.False(cache.IsStale("row-1", 2));
@@ -110,56 +115,113 @@ public sealed class ChatViewModelAndMarkdownTests
     {
         public List<PromptSendRequest> SentPrompts { get; } = [];
         public List<string> ExecutedCommands { get; } = [];
+
+        public override DshCapabilities Capabilities { get; } = new
+            (
+             true,
+             true,
+             true,
+             true,
+             true,
+             true,
+             true,
+             true,
+             true,
+             true,
+             true,
+             true,
+             true,
+             true,
+             false,
+             false
+            );
+
         public override event Action<ForwardedGatewayEvent>? ForwardedEvent;
 
-        public override DshCapabilities Capabilities { get; } = new(
-            Prompt: true,
-            PromptImages: true,
-            SlashCommands: true,
-            StreamingEvents: true,
-            Approvals: true,
-            UserQuestions: true,
-            ResumeKnownSession: true,
-            ListSessions: true,
-            HistoryReplay: true,
-            CancelSession: true,
-            SwitchModelInSession: true,
-            ManageCredentials: true,
-            ServerPromptIdempotency: true,
-            PluginInventory: true,
-            PluginMutation: false,
-            GitOperations: false);
+        public void EmitForwarded(ForwardedGatewayEvent evt)
+        {
+            ForwardedEvent?.Invoke(evt);
+        }
 
-        public void EmitForwarded(ForwardedGatewayEvent evt) => ForwardedEvent?.Invoke(evt);
+        public override Task<Outcome<DshCapabilities>> ProbeCapabilitiesAsync(CancellationToken ct = default)
+        {
+            return Task.FromResult(Outcome<DshCapabilities>.Ok(Capabilities));
+        }
 
-        public override Task<Outcome<DshCapabilities>> ProbeCapabilitiesAsync(CancellationToken ct = default) =>
-            Task.FromResult(Outcome<DshCapabilities>.Ok(Capabilities));
+        public override Task<Outcome<IReadOnlyList<SessionSummaryView>>> ListSessionsAsync
+            (CancellationToken ct = default)
+        {
+            return Task.FromResult
+                (
+                 Outcome<IReadOnlyList<SessionSummaryView>>.Ok
+                     (
+                      [
+                          new SessionSummaryView("sess-1", 1000, false, false, true)
+                      ]
+                     )
+                );
+        }
 
-        public override Task<Outcome<IReadOnlyList<SessionSummaryView>>> ListSessionsAsync(CancellationToken ct = default) =>
-            Task.FromResult(Outcome<IReadOnlyList<SessionSummaryView>>.Ok([
-                new SessionSummaryView("sess-1", 1000, false, false, true),
-            ]));
+        public override Task<Outcome<string>> CreateOrResumeSessionAsync
+            (CreateOrResumeSessionRequest request, CancellationToken ct = default)
+        {
+            return Task.FromResult(Outcome<string>.Ok(request.SessionId ?? "sess-1"));
+        }
 
-        public override Task<Outcome<string>> CreateOrResumeSessionAsync(CreateOrResumeSessionRequest request, CancellationToken ct = default) =>
-            Task.FromResult(Outcome<string>.Ok(request.SessionId ?? "sess-1"));
+        public override Task<Outcome<ModelCatalogView>> GetModelCatalogAsync(CancellationToken ct = default)
+        {
+            return Task.FromResult
+                (
+                 Outcome<ModelCatalogView>.Ok
+                     (
+                      new ModelCatalogView
+                          (
+                           new ModelSelectionSpec("deepseek", "deepseek-chat"),
+                           ["deepseek"],
+                           [],
+                           []
+                          )
+                     )
+                );
+        }
 
-        public override Task<Outcome<ModelCatalogView>> GetModelCatalogAsync(CancellationToken ct = default) =>
-            Task.FromResult(Outcome<ModelCatalogView>.Ok(new ModelCatalogView(
-                new ModelSelectionSpec("deepseek", "deepseek-chat"),
-                ["deepseek"],
-                [],
-                [])));
+        public override Task<Outcome<IReadOnlyList<SlashCommandDescriptorView>>> ListCommandsAsync
+            (string sessionId, CancellationToken ct = default)
+        {
+            return Task.FromResult
+                (
+                 Outcome<IReadOnlyList<SlashCommandDescriptorView>>.Ok
+                     (
+                      [
+                          new SlashCommandDescriptorView("/compact", "压缩会话")
+                      ]
+                     )
+                );
+        }
 
-        public override Task<Outcome<IReadOnlyList<SlashCommandDescriptorView>>> ListCommandsAsync(string sessionId, CancellationToken ct = default) =>
-            Task.FromResult(Outcome<IReadOnlyList<SlashCommandDescriptorView>>.Ok([
-                new SlashCommandDescriptorView("/compact", "压缩会话"),
-            ]));
+        public override Task<Outcome<SessionPageView>> LoadSessionEventsAsync
+        (
+            string sessionId,
+            long? throughSeq = null,
+            long? beforeSeq = null,
+            int? maxMessages = null,
+            CancellationToken ct = default
+        )
+        {
+            return Task.FromResult(Outcome<SessionPageView>.Ok(new SessionPageView([], false, 0)));
+        }
 
-        public override Task<Outcome<SessionPageView>> LoadSessionEventsAsync(string sessionId, long? throughSeq = null, long? beforeSeq = null, int? maxMessages = null, CancellationToken ct = default) =>
-            Task.FromResult(Outcome<SessionPageView>.Ok(new SessionPageView([], false, 0)));
-
-        public override Task<Outcome<IAsyncDisposable>> FollowSessionAsync(string sessionId, Func<SessionFollowUpdate, ValueTask> onUpdate, int? maxMessages = null, bool activate = true, CancellationToken ct = default) =>
-            Task.FromResult(Outcome<IAsyncDisposable>.Ok(new NoopAsyncDisposable()));
+        public override Task<Outcome<IAsyncDisposable>> FollowSessionAsync
+        (
+            string sessionId,
+            Func<SessionFollowUpdate, ValueTask> onUpdate,
+            int? maxMessages = null,
+            bool activate = true,
+            CancellationToken ct = default
+        )
+        {
+            return Task.FromResult(Outcome<IAsyncDisposable>.Ok(new NoopAsyncDisposable()));
+        }
 
         public override Task<Outcome<Unit>> SendPromptAsync(PromptSendRequest request, CancellationToken ct = default)
         {
@@ -167,20 +229,30 @@ public sealed class ChatViewModelAndMarkdownTests
             return Task.FromResult(Outcome<Unit>.Ok(Unit.Value));
         }
 
-        public override Task<Outcome<SlashCommandExecutionView?>> ExecuteCommandAsync(
+        public override Task<Outcome<SlashCommandExecutionView?>> ExecuteCommandAsync
+        (
             string sessionId,
             string commandLine,
             IReadOnlyList<PromptAttachmentImage>? images = null,
-            CancellationToken ct = default)
+            CancellationToken ct = default
+        )
         {
             ExecutedCommands.Add(commandLine);
-            return Task.FromResult(Outcome<SlashCommandExecutionView?>.Ok(
-                new SlashCommandExecutionView("cmd-1", true, "ok")));
+            return Task.FromResult
+                (
+                 Outcome<SlashCommandExecutionView?>.Ok
+                     (
+                      new SlashCommandExecutionView("cmd-1", true, "ok")
+                     )
+                );
         }
 
         private sealed class NoopAsyncDisposable : IAsyncDisposable
         {
-            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+            public ValueTask DisposeAsync()
+            {
+                return ValueTask.CompletedTask;
+            }
         }
     }
 }

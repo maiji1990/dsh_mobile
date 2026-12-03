@@ -1,5 +1,9 @@
+#region
+
 using System.Text.Json;
 using System.Text.Json.Serialization;
+
+#endregion
 
 namespace DshMobile.Application.Shadow;
 
@@ -12,22 +16,32 @@ public enum ShadowVerdict
 {
     /// <summary>Both accepted, or both rejected with the same upstream code.</summary>
     Agree,
+
     /// <summary>Different outcome: a migration blocker until explained.</summary>
     Diverge,
+
     /// <summary>The legacy outcome depends on something the C# check does not cover (e.g. SANDBOX_RUNNING, extraction).</summary>
-    Inconclusive,
+    Inconclusive
 }
 
-public sealed record ShadowReport(
+public sealed record ShadowReport
+(
     [property: JsonPropertyName("slice")] string Slice,
     [property: JsonPropertyName("at")] DateTimeOffset At,
-    [property: JsonPropertyName("verdict")] ShadowVerdict Verdict,
-    [property: JsonPropertyName("legacyOk")] bool LegacyOk,
-    [property: JsonPropertyName("legacyCode")] string? LegacyCode,
-    [property: JsonPropertyName("csharpOk")] bool CSharpOk,
-    [property: JsonPropertyName("csharpCode")] string? CSharpCode,
+    [property: JsonPropertyName("verdict")]
+    ShadowVerdict Verdict,
+    [property: JsonPropertyName("legacyOk")]
+    bool LegacyOk,
+    [property: JsonPropertyName("legacyCode")]
+    string? LegacyCode,
+    [property: JsonPropertyName("csharpOk")]
+    bool CSharpOk,
+    [property: JsonPropertyName("csharpCode")]
+    string? CSharpCode,
     [property: JsonPropertyName("detail")] string Detail,
-    [property: JsonPropertyName("csharpMs")] long CSharpMs);
+    [property: JsonPropertyName("csharpMs")]
+    long CSharpMs
+);
 
 /// <summary>Where shadow reports go: a JSONL file (device evidence, migration/parity) and the diagnostics log.</summary>
 public interface IShadowReportSink

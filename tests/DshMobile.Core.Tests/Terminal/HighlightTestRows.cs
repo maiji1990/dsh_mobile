@@ -1,17 +1,25 @@
+#region
+
 using DshMobile.Core.Terminal;
 using DshMobile.Core.Terminal.Highlighting;
 
+#endregion
+
 namespace DshMobile.Core.Tests.Terminal;
 
-/// <summary>Row double for the highlighting overlay tests; cells are built by the real <see cref="TerminalRow"/> so wide
-/// characters and continuation columns behave exactly like the emulator.</summary>
-internal sealed record TestHighlightRow(
+/// <summary>
+///     Row double for the highlighting overlay tests; cells are built by the real <see cref="TerminalRow" /> so wide
+///     characters and continuation columns behave exactly like the emulator.
+/// </summary>
+internal sealed record TestHighlightRow
+(
     long RowId,
     int Revision,
     TerminalRowZone Zone,
     int InputStartColumn,
     IReadOnlyList<string> Cells,
-    IReadOnlyList<long> Styles) : ITerminalHighlightRow;
+    IReadOnlyList<long> Styles
+) : ITerminalHighlightRow;
 
 internal static class HighlightTestRows
 {
@@ -24,10 +32,7 @@ internal static class HighlightTestRows
         var column = 0;
         foreach (var rune in text.EnumerateRunes())
         {
-            if (column >= columns)
-            {
-                break;
-            }
+            if (column >= columns) break;
 
             row.SetChar(column, rune.Value, cellStyle);
             column += Math.Max(1, WcWidth.Width(rune.Value));
@@ -44,12 +49,14 @@ internal static class HighlightTestRows
         return (cells, styles);
     }
 
-    public static TestHighlightRow Row(
+    public static TestHighlightRow Row
+    (
         string text,
         int columns = 80,
         TerminalRowZone zone = TerminalRowZone.Unknown,
         int inputStart = -1,
-        long? style = null)
+        long? style = null
+    )
     {
         var (cells, styles) = Cells(text, columns, style);
         return new TestHighlightRow(Interlocked.Increment(ref s_nextId), 1, zone, inputStart, cells, styles);

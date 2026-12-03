@@ -1,40 +1,39 @@
+#region
+
+using DshMobile.Runtime.Automation;
 using System.Text;
 using System.Text.Json;
-using DshMobile.Runtime.Automation;
+
+#endregion
 
 namespace DshMobile.Runtime.Tests;
 
 /// <summary>
-/// PR-07: the C# ui_* registration over tests/TestVectors/ui-tools-registration.json (the legacy Kotlin
-/// LegacyUiToolsRegistrationParityTest runs the same cases), and the accessibility-setting parser over
-/// accessibility-enabled.json.
+///     PR-07: the C# ui_* registration over tests/TestVectors/ui-tools-registration.json (the legacy Kotlin
+///     LegacyUiToolsRegistrationParityTest runs the same cases), and the accessibility-setting parser over
+///     accessibility-enabled.json.
 /// </summary>
 public sealed class UiToolsRegistrationParityTests : IDisposable
 {
+    private static readonly JsonElement Vectors = Repo.Vectors("ui-tools-registration.json");
     private readonly string _root = Path.Combine(Path.GetTempPath(), "dshm-uitools-" + Guid.NewGuid().ToString("N"));
 
     public void Dispose()
     {
-        if (Directory.Exists(_root))
-        {
-            Directory.Delete(_root, recursive: true);
-        }
+        if (Directory.Exists(_root)) Directory.Delete(_root, true);
     }
-
-    private static readonly JsonElement Vectors = Repo.Vectors("ui-tools-registration.json");
 
     public static TheoryData<string> Cases()
     {
         var data = new TheoryData<string>();
-        foreach (var c in Vectors.GetProperty("cases").EnumerateArray())
-        {
-            data.Add(c.GetProperty("name").GetString()!);
-        }
+        foreach (var c in Vectors.GetProperty("cases").EnumerateArray()) data.Add(c.GetProperty("name").GetString()!);
         return data;
     }
 
-    private static JsonElement Case(string name) =>
-        Vectors.GetProperty("cases").EnumerateArray().Single(c => c.GetProperty("name").GetString() == name);
+    private static JsonElement Case(string name)
+    {
+        return Vectors.GetProperty("cases").EnumerateArray().Single(c => c.GetProperty("name").GetString() == name);
+    }
 
     [Fact]
     public void RenderAndPath_MatchTheVectors()
@@ -56,14 +55,12 @@ public sealed class UiToolsRegistrationParityTests : IDisposable
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             var text = initial.GetString()!;
             if (text == "@dir")
-            {
                 Directory.CreateDirectory(path);
-            }
             else
-            {
-                File.WriteAllBytes(path, Encoding.UTF8.GetBytes(text == "@render" ? UiToolsRegistration.Render() : text));
-            }
+                File.WriteAllBytes
+                    (path, Encoding.UTF8.GetBytes(text == "@render" ? UiToolsRegistration.Render() : text));
         }
+
         Assert.True(Directory.Exists(userData), name);
         return userData;
     }
@@ -72,10 +69,7 @@ public sealed class UiToolsRegistrationParityTests : IDisposable
     {
         var path = UiToolsRegistration.OverlayFile(userData);
         var expected = after.ValueKind == JsonValueKind.Null ? null : after.GetString();
-        if (expected == "@initial")
-        {
-            expected = initial.ValueKind == JsonValueKind.Null ? null : initial.GetString();
-        }
+        if (expected == "@initial") expected = initial.ValueKind == JsonValueKind.Null ? null : initial.GetString();
         switch (expected)
         {
             case null:
@@ -90,6 +84,7 @@ public sealed class UiToolsRegistrationParityTests : IDisposable
                 Assert.Equal(want, Encoding.UTF8.GetString(File.ReadAllBytes(path)));
                 break;
         }
+
         Assert.False(File.Exists(path + ".tmp"), $"{name} / {step}: temp file left behind");
     }
 
@@ -125,9 +120,14 @@ public sealed class UiToolsRegistrationParityTests : IDisposable
         Assert.True(cases.Count >= 10);
         foreach (var c in cases)
         {
-            var setting = c.GetProperty("setting").ValueKind == JsonValueKind.Null ? null : c.GetProperty("setting").GetString();
-            Assert.True(c.GetProperty("expected").GetBoolean() == AccessibilitySetting.IsEnabled(setting, package, service),
-                c.GetProperty("name").GetString());
+            var setting = c.GetProperty("setting").ValueKind == JsonValueKind.Null
+                              ? null
+                              : c.GetProperty("setting").GetString();
+            Assert.True
+                (
+                 c.GetProperty("expected").GetBoolean() == AccessibilitySetting.IsEnabled(setting, package, service),
+                 c.GetProperty("name").GetString()
+                );
         }
     }
 

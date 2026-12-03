@@ -1,12 +1,16 @@
-using System.Text.Json;
+#region
+
 using DshMobile.Agent.Domain;
 using DshMobile.Agent.Engines;
 using DshMobile.Agent.Presentation;
+using System.Text.Json;
+
+#endregion
 
 namespace DshMobile.Agent.Tests.Engines;
 
 /// <summary>
-/// 覆盖归档/取消归档、真实本地缓存删除、本机永久隐藏存储、TranscriptEngine 卸载及 ViewModel 联动的端到端单测。
+///     覆盖归档/取消归档、真实本地缓存删除、本机永久隐藏存储、TranscriptEngine 卸载及 ViewModel 联动的端到端单测。
 /// </summary>
 public sealed class SessionArchiveAndLocalStoreTests : IDisposable
 {
@@ -14,10 +18,7 @@ public sealed class SessionArchiveAndLocalStoreTests : IDisposable
 
     public void Dispose()
     {
-        if (Directory.Exists(_tempDir))
-        {
-            Directory.Delete(_tempDir, recursive: true);
-        }
+        if (Directory.Exists(_tempDir)) Directory.Delete(_tempDir, true);
     }
 
     [Fact]
@@ -75,7 +76,8 @@ public sealed class SessionArchiveAndLocalStoreTests : IDisposable
         // 4. 文件损坏时安静容忍不抛异常
         var corruptDir = Path.Combine(_tempDir, "corrupt");
         Directory.CreateDirectory(corruptDir);
-        await File.WriteAllTextAsync(Path.Combine(corruptDir, HiddenSessionStore.DefaultFileName), "{not valid json!!!");
+        await File.WriteAllTextAsync
+            (Path.Combine(corruptDir, HiddenSessionStore.DefaultFileName), "{not valid json!!!");
         var corruptStore = new HiddenSessionStore(corruptDir);
         await corruptStore.LoadAsync();
         Assert.Empty(corruptStore.GetHiddenIdsSnapshot());
@@ -165,14 +167,14 @@ public sealed class SessionArchiveAndLocalStoreTests : IDisposable
         Assert.Equal("sess-idle", vm.State.LastRemovedSessionId);
 
         // 5. 删除运行中会话：未传 stopActivity 透传 SessionActive，不删缓存不隐藏
-        var activeDeleteFail = await vm.DeleteSessionAsync("sess-active", stopActivity: false);
+        var activeDeleteFail = await vm.DeleteSessionAsync("sess-active", false);
         Assert.False(activeDeleteFail.IsOk);
         Assert.Equal(DshFailureCode.SessionActive, activeDeleteFail.Error!.Code);
         Assert.False(hiddenStore.IsHidden("sess-active"));
         Assert.NotNull(await keptStore.TryLoadAsync(new SessionKey("local", "web", "sess-active")));
 
         // 6. 用户确认停活后重试删除：成功归档、删缓存、写永久隐藏，刷新后不会复活
-        var activeDeleteOk = await vm.DeleteSessionAsync("sess-active", stopActivity: true);
+        var activeDeleteOk = await vm.DeleteSessionAsync("sess-active", true);
         Assert.True(activeDeleteOk.IsOk);
         Assert.True(hiddenStore.IsHidden("sess-active"));
         Assert.Null(await keptStore.TryLoadAsync(new SessionKey("local", "web", "sess-active")));
@@ -193,8 +195,8 @@ public sealed class SessionArchiveAndLocalStoreTests : IDisposable
     {
         var keptStore = new KeptTranscriptStore(_tempDir);
         var hiddenStore = new HiddenSessionStore(_tempDir);
-        await SaveSampleAsync(keptStore, new SessionKey("local", "web", "sess-hidden"), "已隐藏的最近会话", savedAtUnixMs: 9000);
-        await SaveSampleAsync(keptStore, new SessionKey("local", "web", "sess-idle"), "可见缓存会话", savedAtUnixMs: 5000);
+        await SaveSampleAsync(keptStore, new SessionKey("local", "web", "sess-hidden"), "已隐藏的最近会话", 9000);
+        await SaveSampleAsync(keptStore, new SessionKey("local", "web", "sess-idle"), "可见缓存会话", 5000);
         await hiddenStore.HideAsync("sess-hidden");
 
         var gw = new StubArchiveGateway();
@@ -202,7 +204,8 @@ public sealed class SessionArchiveAndLocalStoreTests : IDisposable
         await using var requests = new RequestsEngine(gw, gw, transcripts);
         var sends = new SendStateMachine(gw, gw);
         var reconciler = new HistoryReconciler(gw, gw);
-        await using var chatVm = new ChatViewModel(gw, transcripts, requests, sends, reconciler, keptStore, hiddenStore: hiddenStore);
+        await using var chatVm = new ChatViewModel
+            (gw, transcripts, requests, sends, reconciler, keptStore, hiddenStore: hiddenStore);
 
         // 1. 冷启缓存加载必须跳过已隐藏会话
         var loaded = await chatVm.LoadMostRecentCachedSessionAsync();
@@ -236,11 +239,11 @@ public sealed class SessionArchiveAndLocalStoreTests : IDisposable
         await chatVm.ConnectAndAttachAsync("sess-active");
         Assert.Equal("sess-active", chatVm.State.ActiveSession.SessionId);
 
-        var delFail = await chatVm.DeleteCurrentSessionAsync(stopActivity: false);
+        var delFail = await chatVm.DeleteCurrentSessionAsync(false);
         Assert.False(delFail.IsOk);
         Assert.Equal(DshFailureCode.SessionActive, delFail.Error!.Code);
 
-        var delOk = await chatVm.DeleteCurrentSessionAsync(stopActivity: true);
+        var delOk = await chatVm.DeleteCurrentSessionAsync(true);
         Assert.True(delOk.IsOk);
         Assert.Equal("pending", chatVm.State.ActiveSession.SessionId);
         Assert.True(hiddenStore.IsHidden("sess-active"));
@@ -257,7 +260,8 @@ public sealed class SessionArchiveAndLocalStoreTests : IDisposable
         var sends = new SendStateMachine(gw, gw);
         var reconciler = new HistoryReconciler(gw, gw);
         await using var sessionsVm = new SessionsViewModel(gw, requests, keptStore, hiddenStore, transcripts);
-        await using var chatVm = new ChatViewModel(gw, transcripts, requests, sends, reconciler, keptStore, hiddenStore: hiddenStore);
+        await using var chatVm = new ChatViewModel
+            (gw, transcripts, requests, sends, reconciler, keptStore, hiddenStore: hiddenStore);
 
         // 1. 模拟打开会话进入聊天页（持有 TranscriptHandle 且订阅可见态），随后返回会话列表（SetUiVisible(false)）。
         chatVm.SetUiVisible(true);
@@ -281,141 +285,187 @@ public sealed class SessionArchiveAndLocalStoreTests : IDisposable
         Assert.True(chatVm.State.IsArchived);
     }
 
-    private static Task SaveSampleAsync(KeptTranscriptStore store, SessionKey scope, string title, long savedAtUnixMs = 0)
+    private static Task SaveSampleAsync
+        (KeptTranscriptStore store, SessionKey scope, string title, long savedAtUnixMs = 0)
     {
         _ = savedAtUnixMs;
-        return store.SaveAsync(new ChatSnapshot(
-            Revision: 1,
-            Session: scope,
-            CursorSeq: 2,
-            Phase: RunPhase.Completed,
-            IsDetachedCache: false,
-            IsPartialHistory: false,
-            FailureCode: null,
-            Rows: [new UserMessageRow("msg:u1", 1, "u1", $"内容-{title}", 0, false)],
-            Counters: TranscriptCounters.Zero,
-            SessionTitle: title));
+        return store.SaveAsync
+            (
+             new ChatSnapshot
+                 (
+                  1,
+                  scope,
+                  2,
+                  RunPhase.Completed,
+                  false,
+                  false,
+                  null,
+                  [new UserMessageRow("msg:u1", 1, "u1", $"内容-{title}", 0, false)],
+                  TranscriptCounters.Zero,
+                  title
+                 )
+            );
     }
 
     private sealed class StubArchiveGateway : DefaultDshGateway
     {
+        private readonly HashSet<string> _archived = new(StringComparer.Ordinal) { "sess-pre-archived" };
+
         private readonly List<SessionSummaryView> _sessions =
         [
-            new("sess-active", 3000, Running: true, Blank: false, AgentAvailable: true, Title: "运行中会话"),
-            new("sess-idle", 2000, Running: false, Blank: false, AgentAvailable: true, Title: "空闲会话"),
-            new("sess-pre-archived", 1000, Running: false, Blank: false, AgentAvailable: true, Title: "预归档会话"),
-            new("sess-hidden", 4000, Running: false, Blank: false, AgentAvailable: true, Title: "隐藏会话"),
+            new("sess-active", 3000, true, false, true, Title: "运行中会话"),
+            new("sess-idle", 2000, false, false, true, Title: "空闲会话"),
+            new("sess-pre-archived", 1000, false, false, true, Title: "预归档会话"),
+            new("sess-hidden", 4000, false, false, true, Title: "隐藏会话")
         ];
 
-        private readonly HashSet<string> _archived = new(StringComparer.Ordinal) { "sess-pre-archived" };
         private Func<WorkspaceFollowFrame, ValueTask>? _workspaceFrameCallback;
 
         public int ArchiveCallCount { get; private set; }
         public int FollowDisposedCount { get; private set; }
+
+        public override DshCapabilities Capabilities { get; } = new
+            (
+             true,
+             true,
+             true,
+             true,
+             true,
+             true,
+             true,
+             true,
+             true,
+             true,
+             false,
+             false,
+             true,
+             false,
+             false,
+             false,
+             true
+            );
+
         public override event Action<ForwardedGatewayEvent>? ForwardedEvent;
 
-        public void EmitForwarded(ForwardedGatewayEvent evt) => ForwardedEvent?.Invoke(evt);
+        public void EmitForwarded(ForwardedGatewayEvent evt)
+        {
+            ForwardedEvent?.Invoke(evt);
+        }
 
         public void BumpSessionUpdatedAt(string sessionId, long updatedAt)
         {
             for (var i = 0; i < _sessions.Count; i++)
-            {
                 if (_sessions[i].SessionId == sessionId)
-                {
                     _sessions[i] = _sessions[i] with { UpdatedAtUnixMs = updatedAt };
-                }
-            }
         }
 
-        public ValueTask EmitWorkspaceFrameAsync(WorkspaceFollowFrame frame) =>
-            _workspaceFrameCallback is { } cb ? cb(frame) : ValueTask.CompletedTask;
+        public ValueTask EmitWorkspaceFrameAsync(WorkspaceFollowFrame frame)
+        {
+            return _workspaceFrameCallback is { } cb ? cb(frame) : ValueTask.CompletedTask;
+        }
 
-        public override DshCapabilities Capabilities { get; } = new(
-            Prompt: true,
-            PromptImages: true,
-            SlashCommands: true,
-            StreamingEvents: true,
-            Approvals: true,
-            UserQuestions: true,
-            ResumeKnownSession: true,
-            ListSessions: true,
-            HistoryReplay: true,
-            CancelSession: true,
-            SwitchModelInSession: false,
-            ManageCredentials: false,
-            ServerPromptIdempotency: true,
-            PluginInventory: false,
-            PluginMutation: false,
-            GitOperations: false,
-            ArchiveSessions: true);
+        public override Task<Outcome<DshCapabilities>> ProbeCapabilitiesAsync(CancellationToken ct = default)
+        {
+            return Task.FromResult(Outcome<DshCapabilities>.Ok(Capabilities));
+        }
 
-        public override Task<Outcome<DshCapabilities>> ProbeCapabilitiesAsync(CancellationToken ct = default) =>
-            Task.FromResult(Outcome<DshCapabilities>.Ok(Capabilities));
+        public override Task<Outcome<IReadOnlyList<SessionSummaryView>>> ListSessionsAsync
+            (CancellationToken ct = default)
+        {
+            return Task.FromResult(Outcome<IReadOnlyList<SessionSummaryView>>.Ok(_sessions.ToArray()));
+        }
 
-        public override Task<Outcome<IReadOnlyList<SessionSummaryView>>> ListSessionsAsync(CancellationToken ct = default) =>
-            Task.FromResult(Outcome<IReadOnlyList<SessionSummaryView>>.Ok(_sessions.ToArray()));
+        public override Task<Outcome<string>> CreateOrResumeSessionAsync
+            (CreateOrResumeSessionRequest request, CancellationToken ct = default)
+        {
+            return Task.FromResult(Outcome<string>.Ok(request.SessionId ?? "sess-new"));
+        }
 
-        public override Task<Outcome<string>> CreateOrResumeSessionAsync(CreateOrResumeSessionRequest request, CancellationToken ct = default) =>
-            Task.FromResult(Outcome<string>.Ok(request.SessionId ?? "sess-new"));
+        public override Task<Outcome<IReadOnlyList<string>>> GetArchivedSessionIdsAsync(CancellationToken ct = default)
+        {
+            return Task.FromResult(Outcome<IReadOnlyList<string>>.Ok(_archived.ToArray()));
+        }
 
-        public override Task<Outcome<IReadOnlyList<string>>> GetArchivedSessionIdsAsync(CancellationToken ct = default) =>
-            Task.FromResult(Outcome<IReadOnlyList<string>>.Ok(_archived.ToArray()));
-
-        public override Task<Outcome<IReadOnlyList<string>>> ArchiveSessionAsync(string sessionId, bool stopActivity = false, CancellationToken ct = default)
+        public override Task<Outcome<IReadOnlyList<string>>> ArchiveSessionAsync
+            (string sessionId, bool stopActivity = false, CancellationToken ct = default)
         {
             ArchiveCallCount++;
             var target = _sessions.FirstOrDefault(s => s.SessionId == sessionId);
             if (target is null)
-            {
-                return Task.FromResult(Outcome<IReadOnlyList<string>>.Fail(DshFailureCode.SessionNotFound, "session/not-found"));
-            }
+                return Task.FromResult
+                    (Outcome<IReadOnlyList<string>>.Fail(DshFailureCode.SessionNotFound, "session/not-found"));
             if (target.Running && !stopActivity)
-            {
-                return Task.FromResult(Outcome<IReadOnlyList<string>>.Fail(DshFailureCode.SessionActive, "workspace/session-active"));
-            }
+                return Task.FromResult
+                    (Outcome<IReadOnlyList<string>>.Fail(DshFailureCode.SessionActive, "workspace/session-active"));
 
             for (var i = 0; i < _sessions.Count; i++)
-            {
                 if (_sessions[i].SessionId == sessionId)
-                {
                     _sessions[i] = _sessions[i] with { Running = false };
-                }
-            }
+
             _archived.Add(sessionId);
             return Task.FromResult(Outcome<IReadOnlyList<string>>.Ok(_archived.ToArray()));
         }
 
-        public override Task<Outcome<IReadOnlyList<string>>> UnarchiveSessionAsync(string sessionId, CancellationToken ct = default)
+        public override Task<Outcome<IReadOnlyList<string>>> UnarchiveSessionAsync
+            (string sessionId, CancellationToken ct = default)
         {
             _archived.Remove(sessionId);
             return Task.FromResult(Outcome<IReadOnlyList<string>>.Ok(_archived.ToArray()));
         }
 
-        public override Task<Outcome<IAsyncDisposable>> FollowWorkspaceAsync(Func<WorkspaceFollowFrame, ValueTask> onFrame, CancellationToken ct = default)
+        public override Task<Outcome<IAsyncDisposable>> FollowWorkspaceAsync
+            (Func<WorkspaceFollowFrame, ValueTask> onFrame, CancellationToken ct = default)
         {
             _workspaceFrameCallback = onFrame;
-            return Task.FromResult(Outcome<IAsyncDisposable>.Ok(new TrackingDisposable(() => _workspaceFrameCallback = null)));
+            return Task.FromResult
+                (Outcome<IAsyncDisposable>.Ok(new TrackingDisposable(() => _workspaceFrameCallback = null)));
         }
 
-        public override Task<Outcome<SessionPageView>> LoadSessionEventsAsync(string sessionId, long? throughSeq = null, long? beforeSeq = null, int? maxMessages = null, CancellationToken ct = default) =>
-            Task.FromResult(Outcome<SessionPageView>.Ok(new SessionPageView([], HasMore: false, Cursor: 0)));
+        public override Task<Outcome<SessionPageView>> LoadSessionEventsAsync
+        (
+            string sessionId,
+            long? throughSeq = null,
+            long? beforeSeq = null,
+            int? maxMessages = null,
+            CancellationToken ct = default
+        )
+        {
+            return Task.FromResult(Outcome<SessionPageView>.Ok(new SessionPageView([], false, 0)));
+        }
 
-        public override async Task<Outcome<IAsyncDisposable>> FollowSessionAsync(
+        public override async Task<Outcome<IAsyncDisposable>> FollowSessionAsync
+        (
             string sessionId,
             Func<SessionFollowUpdate, ValueTask> onUpdate,
             int? maxMessages = null,
             bool activate = true,
-            CancellationToken ct = default)
+            CancellationToken ct = default
+        )
         {
-            await onUpdate(new SessionFollowSnapshotUpdate(
-                sessionId,
-                Cursor: 2,
-                HasMore: false,
-                Events:
-                [
-                    new SessionWireEventView("user/message", 1, 100, JsonElement.Parse("""{"id":"u1","source":{"kind":"user"},"content":[{"type":"text","text":"hello"}]}""")),
-                    new SessionWireEventView("assistant/message", 2, 101, JsonElement.Parse("""{"id":"a1","content":[{"type":"text","text":"world"}]}""")),
-                ]));
+            await onUpdate
+                (
+                 new SessionFollowSnapshotUpdate
+                     (
+                      sessionId,
+                      2,
+                      false,
+                      [
+                          new SessionWireEventView
+                              (
+                               "user/message", 1, 100,
+                               JsonElement.Parse
+                                   (
+                                    """{"id":"u1","source":{"kind":"user"},"content":[{"type":"text","text":"hello"}]}"""
+                                   )
+                              ),
+                          new SessionWireEventView
+                              (
+                               "assistant/message", 2, 101,
+                               JsonElement.Parse("""{"id":"a1","content":[{"type":"text","text":"world"}]}""")
+                              )
+                      ]
+                     )
+                );
             return Outcome<IAsyncDisposable>.Ok(new TrackingDisposable(() => FollowDisposedCount++));
         }
 

@@ -1,5 +1,9 @@
-using System.Text.Json;
+#region
+
 using DshMobile.Agent.Protocol;
+using System.Text.Json;
+
+#endregion
 
 namespace DshMobile.Agent.Transport;
 
@@ -9,21 +13,25 @@ public enum RemoteConnectionState
     Connecting,
     Connected,
     Draining,
-    Disposed,
+    Disposed
 }
 
 /// <summary>Public snapshot of an active `/api/remote.mux` connection generation (never exposes secrets).</summary>
-public sealed record ConnectionGeneration(
+public sealed record ConnectionGeneration
+(
     long GenerationId,
     string ClientId,
-    string? HostHome);
+    string? HostHome
+);
 
 /// <summary>Decoded unary HTTP `/api/&lt;endpoint&gt;` response.</summary>
-public sealed record RemoteUnaryOutcome(
+public sealed record RemoteUnaryOutcome
+(
     bool Ok,
     JsonElement? Value,
     RemoteRpcError? Error,
-    IReadOnlyDictionary<string, ReadOnlyMemory<byte>> Attachments);
+    IReadOnlyDictionary<string, ReadOnlyMemory<byte>> Attachments
+);
 
 /// <summary>Handle to an active multiplexed `/api/remote.mux` logical stream.</summary>
 public interface IRemoteStreamHandle : IAsyncDisposable
@@ -37,25 +45,35 @@ public interface IRemoteStreamHandle : IAsyncDisposable
 
 public class RemoteConnectionException : Exception
 {
-    public RemoteConnectionException(string message) : base(message) { }
-    public RemoteConnectionException(string message, Exception innerException) : base(message, innerException) { }
+    public RemoteConnectionException(string message) : base(message)
+    {
+    }
+
+    public RemoteConnectionException(string message, Exception innerException) : base(message, innerException)
+    {
+    }
 }
 
 public sealed class RemoteAuthenticationException : RemoteConnectionException
 {
-    public int? StatusCode { get; }
-
     public RemoteAuthenticationException(string message, int? statusCode = null)
         : base(message)
     {
         StatusCode = statusCode;
     }
+
+    public int? StatusCode { get; }
 }
 
 public sealed class RemoteProtocolException : RemoteConnectionException
 {
-    public RemoteProtocolException(string message) : base(message) { }
-    public RemoteProtocolException(string message, Exception innerException) : base(message, innerException) { }
+    public RemoteProtocolException(string message) : base(message)
+    {
+    }
+
+    public RemoteProtocolException(string message, Exception innerException) : base(message, innerException)
+    {
+    }
 }
 
 public sealed class RemoteDrainingException : RemoteConnectionException

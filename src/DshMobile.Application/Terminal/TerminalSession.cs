@@ -1,7 +1,11 @@
-using System.Threading.Channels;
+#region
+
 using DshMobile.Core.Terminal;
 using DshMobile.Runtime;
 using Microsoft.Extensions.Logging;
+using System.Threading.Channels;
+
+#endregion
 
 namespace DshMobile.Application.Terminal;
 
@@ -14,7 +18,7 @@ public enum TerminalSessionState
     Exited = 1,
 
     /// <summary>The user closed the session; resources are released.</summary>
-    Closed = 2,
+    Closed = 2
 }
 
 /// <summary>Result of writing to the PTY; failures carry a stable code and never pretend to have succeeded.</summary>
@@ -22,44 +26,49 @@ public readonly record struct TerminalWriteResult(bool Ok, string? ErrorCode)
 {
     public static TerminalWriteResult Success { get; } = new(true, null);
 
-    public static TerminalWriteResult Fail(string code) => new(false, code);
+    public static TerminalWriteResult Fail(string code)
+    {
+        return new TerminalWriteResult(false, code);
+    }
 }
 
 /// <summary>
-/// One terminal session: owns a PTY, feeds its bytes into a <see cref="TerminalEmulator"/> on a single drain loop and
-/// exposes a snapshot API for the renderer (ADR-0041 PR-TERM-3 / N-TERM3-03).
+///     One terminal session: owns a PTY, feeds its bytes into a <see cref="TerminalEmulator" /> on a single drain loop and
+///     exposes a snapshot API for the renderer (ADR-0041 PR-TERM-3 / N-TERM3-03).
 /// </summary>
 /// <remarks>
-/// Threading: the read pump only moves bytes into a bounded channel (256 KiB, 16 KiB chunks); the drain loop is the
-/// single writer of the emulator and holds <see cref="_gate"/> only while applying a chunk (never across an await, so
-/// no IO under the lock). Resizes are coalesced and applied by their own pump. When the shell exits the session keeps
-/// the screen so the user can still read it.
+///     Threading: the read pump only moves bytes into a bounded channel (256 KiB, 16 KiB chunks); the drain loop is the
+///     single writer of the emulator and holds <see cref="_gate" /> only while applying a chunk (never across an await, so
+///     no IO under the lock). Resizes are coalesced and applied by their own pump. When the shell exits the session keeps
+///     the screen so the user can still read it.
 /// </remarks>
-public sealed class TerminalSession : IAsyncDisposable
+public sealed partial class TerminalSession : IAsyncDisposable
 {
     /// <summary>Inbound ring size between the PTY read pump and the emulator drain loop.</summary>
-    public const int InboundCapacityBytes = 256 * 1024;
+    private const int InboundCapacityBytes = 256 * 1024;
 
     /// <summary>Bytes applied per drain iteration (bounds the lock hold time).</summary>
-    public const int DrainChunkBytes = 16 * 1024;
+    private const int DrainChunkBytes = 16 * 1024;
 
-    private readonly ITerminalPty _pty;
+    private readonly CancellationTokenSource _cts = new();
+    private readonly Task _drainPump;
     private readonly TerminalEmulator _emulator;
+    private readonly Task _exitWatcher;
     private readonly object _gate = new();
     private readonly Channel<byte[]> _inbound;
-    private readonly SemaphoreSlim _resizeSignal = new(0, 1);
-    private readonly CancellationTokenSource _cts = new();
-    private readonly Task _readPump;
-    private readonly Task _drainPump;
-    private readonly Task _resizePump;
-    private readonly Task _exitWatcher;
     private readonly ILogger<TerminalSession>? _log;
-    private int _pendingColumns;
-    private int _pendingRows;
+
+    private readonly ITerminalPty _pty;
+    private readonly Task _readPump;
+    private readonly Task _resizePump;
+    private readonly SemaphoreSlim _resizeSignal = new(0, 1);
     private int _closed;
     private TerminalExit? _exit;
+    private int _pendingColumns;
+    private int _pendingRows;
 
-    public TerminalSession(
+    public TerminalSession
+    (
         string id,
         int ordinal,
         ITerminalPty pty,
@@ -67,7 +76,8 @@ public sealed class TerminalSession : IAsyncDisposable
         TerminalClipboardPolicy? clipboardPolicy = null,
         ILogger<TerminalSession>? log = null,
         int columns = 80,
-        int rows = 24)
+        int rows = 24
+    )
     {
         ArgumentException.ThrowIfNullOrEmpty(id);
         ArgumentOutOfRangeException.ThrowIfLessThan(ordinal, 1);
@@ -79,12 +89,15 @@ public sealed class TerminalSession : IAsyncDisposable
         _pty = pty;
         _log = log;
         _emulator = new TerminalEmulator(output, columns, rows, TerminalEmulator.DefaultScrollback, clipboardPolicy);
-        _inbound = Channel.CreateBounded<byte[]>(new BoundedChannelOptions(InboundCapacityBytes / DrainChunkBytes)
-        {
-            SingleReader = true,
-            SingleWriter = true,
-            FullMode = BoundedChannelFullMode.Wait,
-        });
+        _inbound = Channel.CreateBounded<byte[]>
+            (
+             new BoundedChannelOptions(InboundCapacityBytes / DrainChunkBytes)
+             {
+                 SingleReader = true,
+                 SingleWriter = true,
+                 FullMode = BoundedChannelFullMode.Wait
+             }
+            );
 
         _readPump = Task.Run(ReadPumpAsync);
         _drainPump = Task.Run(DrainPumpAsync);
@@ -113,9 +126,6 @@ public sealed class TerminalSession : IAsyncDisposable
         }
     }
 
-    /// <summary>Raised after a chunk was applied, the screen was resized or the exit was observed (any thread).</summary>
-    public event Action<TerminalSession>? Changed;
-
     public int Columns
     {
         get
@@ -138,13 +148,18 @@ public sealed class TerminalSession : IAsyncDisposable
         }
     }
 
-    /// <summary>Sends input bytes to the shell; a broken pipe is reported as <see cref="TerminalErrorCodes.WriteFailed"/>.</summary>
+    public async ValueTask DisposeAsync()
+    {
+        await CloseAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>Raised after a chunk was applied, the screen was resized or the exit was observed (any thread).</summary>
+    public event Action<TerminalSession>? Changed;
+
+    /// <summary>Sends input bytes to the shell; a broken pipe is reported as <see cref="TerminalErrorCodes.WriteFailed" />.</summary>
     public async Task<TerminalWriteResult> WriteAsync(ReadOnlyMemory<byte> data, CancellationToken ct = default)
     {
-        if (State != TerminalSessionState.Running)
-        {
-            return TerminalWriteResult.Fail(TerminalErrorCodes.NotRunning);
-        }
+        if (State != TerminalSessionState.Running) return TerminalWriteResult.Fail(TerminalErrorCodes.NotRunning);
 
         try
         {
@@ -154,7 +169,7 @@ public sealed class TerminalSession : IAsyncDisposable
         }
         catch (Exception e) when (e is IOException or ObjectDisposedException)
         {
-            _log?.LogWarning("terminal write failed: {Error}", e.GetType().Name);
+            if (_log is { } log) LogWriteFailed(log, e.GetType().Name);
             return TerminalWriteResult.Fail(TerminalErrorCodes.WriteFailed);
         }
     }
@@ -162,10 +177,7 @@ public sealed class TerminalSession : IAsyncDisposable
     /// <summary>Requests a resize; coalesced and applied by the resize pump, so the UI thread never blocks.</summary>
     public void RequestResize(int columns, int rows)
     {
-        if (columns <= 0 || rows <= 0 || State != TerminalSessionState.Running)
-        {
-            return;
-        }
+        if (columns <= 0 || rows <= 0 || State != TerminalSessionState.Running) return;
 
         Interlocked.Exchange(ref _pendingColumns, columns);
         Interlocked.Exchange(ref _pendingRows, rows);
@@ -181,8 +193,8 @@ public sealed class TerminalSession : IAsyncDisposable
 
     /// <summary>Consistent copy of the visible screen for the renderer.</summary>
     /// <param name="firstRow">
-    /// Screen-relative first row; 0 is the top visible row and negative values scroll into the transcript (the view's
-    /// scrollback offset).
+    ///     Screen-relative first row; 0 is the top visible row and negative values scroll into the transcript (the view's
+    ///     scrollback offset).
     /// </param>
     public TerminalViewport CopyViewport(int firstRow = 0)
     {
@@ -200,15 +212,17 @@ public sealed class TerminalSession : IAsyncDisposable
                     styles[column] = line?.GetStyle(column) ?? TextStyle.Normal;
                 }
 
-                lines[row] = new TerminalViewportRow(
-                    line?.GetText() ?? string.Empty,
-                    cells,
-                    styles,
-                    line?.LineWrap ?? false,
-                    line?.Zone ?? TerminalRowZone.Unknown,
-                    line?.InputStartColumn ?? -1,
-                    line?.RowId ?? 0,
-                    line?.Revision ?? 0);
+                lines[row] = new TerminalViewportRow
+                    (
+                     line?.GetText() ?? string.Empty,
+                     cells,
+                     styles,
+                     line?.LineWrap ?? false,
+                     line?.Zone ?? TerminalRowZone.Unknown,
+                     line?.InputStartColumn ?? -1,
+                     line?.RowId ?? 0,
+                     line?.Revision ?? 0
+                    );
             }
 
             return new TerminalViewport(_emulator.Columns, _emulator.Rows, lines, _emulator.AlternateScreenActive);
@@ -228,10 +242,7 @@ public sealed class TerminalSession : IAsyncDisposable
     /// <summary>Stops the session: cancels the pumps and hangs up the PTY (idempotent).</summary>
     public async Task CloseAsync()
     {
-        if (Interlocked.Exchange(ref _closed, 1) != 0)
-        {
-            return;
-        }
+        if (Interlocked.Exchange(ref _closed, 1) != 0) return;
 
         _cts.Cancel();
         _inbound.Writer.TryComplete();
@@ -241,14 +252,16 @@ public sealed class TerminalSession : IAsyncDisposable
         }
         catch (Exception e) when (e is IOException or ObjectDisposedException)
         {
-            _log?.LogDebug("terminal pty dispose: {Error}", e.GetType().Name);
+            if (_log is { } log && log.IsEnabled(LogLevel.Debug))
+            {
+                var error = e.GetType().Name;
+                LogPtyDisposeFailed(log, error);
+            }
         }
 
         await Task.WhenAll(_readPump, _drainPump, _resizePump, _exitWatcher).ConfigureAwait(false);
         State = TerminalSessionState.Closed;
     }
-
-    public async ValueTask DisposeAsync() => await CloseAsync().ConfigureAwait(false);
 
     private async Task ReadPumpAsync()
     {
@@ -258,10 +271,7 @@ public sealed class TerminalSession : IAsyncDisposable
             while (!_cts.IsCancellationRequested)
             {
                 var read = await _pty.Stream.ReadAsync(buffer.AsMemory(), _cts.Token).ConfigureAwait(false);
-                if (read <= 0)
-                {
-                    break; // EOF: the shell is gone.
-                }
+                if (read <= 0) break; // EOF: the shell is gone.
 
                 // Copy: the buffer is reused on the next iteration.
                 var chunk = buffer.AsSpan(0, read).ToArray();
@@ -273,7 +283,11 @@ public sealed class TerminalSession : IAsyncDisposable
         }
         catch (Exception e) when (e is IOException or ObjectDisposedException)
         {
-            _log?.LogDebug("terminal read pump ended: {Error}", e.GetType().Name);
+            if (_log is { } log && log.IsEnabled(LogLevel.Debug))
+            {
+                var error = e.GetType().Name;
+                LogReadPumpEnded(log, error);
+            }
         }
         finally
         {
@@ -288,12 +302,10 @@ public sealed class TerminalSession : IAsyncDisposable
             await foreach (var chunk in _inbound.Reader.ReadAllAsync(_cts.Token).ConfigureAwait(false))
             {
                 if (chunk.Length > 0)
-                {
                     lock (_gate)
                     {
                         _emulator.Append(chunk, 0, chunk.Length);
                     }
-                }
 
                 Changed?.Invoke(this);
             }
@@ -312,10 +324,7 @@ public sealed class TerminalSession : IAsyncDisposable
                 await _resizeSignal.WaitAsync(_cts.Token).ConfigureAwait(false);
                 var columns = Interlocked.Exchange(ref _pendingColumns, 0);
                 var rows = Interlocked.Exchange(ref _pendingRows, 0);
-                if (columns <= 0 || rows <= 0)
-                {
-                    continue;
-                }
+                if (columns <= 0 || rows <= 0) continue;
 
                 lock (_gate)
                 {
@@ -328,7 +337,11 @@ public sealed class TerminalSession : IAsyncDisposable
                 }
                 catch (Exception e) when (e is IOException or ObjectDisposedException or OperationCanceledException)
                 {
-                    _log?.LogDebug("terminal resize failed: {Error}", e.GetType().Name);
+                    if (_log is { } log && log.IsEnabled(LogLevel.Debug))
+            {
+                var error = e.GetType().Name;
+                LogResizeFailed(log, error);
+            }
                 }
 
                 Changed?.Invoke(this);
@@ -349,16 +362,32 @@ public sealed class TerminalSession : IAsyncDisposable
                 _exit = exit;
             }
 
-            if (Volatile.Read(ref _closed) == 0)
-            {
-                State = TerminalSessionState.Exited;
-            }
+            if (Volatile.Read(ref _closed) == 0) State = TerminalSessionState.Exited;
 
             Changed?.Invoke(this);
         }
         catch (Exception e) when (e is IOException or ObjectDisposedException)
         {
-            _log?.LogDebug("terminal exit watcher ended: {Error}", e.GetType().Name);
+            if (_log is { } log && log.IsEnabled(LogLevel.Debug))
+            {
+                var error = e.GetType().Name;
+                LogExitWatcherEnded(log, error);
+            }
         }
     }
+
+    [LoggerMessage(EventId = 1, Level = LogLevel.Warning, Message = "terminal write failed: {Error}")]
+    private static partial void LogWriteFailed(ILogger logger, string error);
+
+    [LoggerMessage(EventId = 2, Level = LogLevel.Debug, Message = "terminal pty dispose: {Error}")]
+    private static partial void LogPtyDisposeFailed(ILogger logger, string error);
+
+    [LoggerMessage(EventId = 3, Level = LogLevel.Debug, Message = "terminal read pump ended: {Error}")]
+    private static partial void LogReadPumpEnded(ILogger logger, string error);
+
+    [LoggerMessage(EventId = 4, Level = LogLevel.Debug, Message = "terminal resize failed: {Error}")]
+    private static partial void LogResizeFailed(ILogger logger, string error);
+
+    [LoggerMessage(EventId = 5, Level = LogLevel.Debug, Message = "terminal exit watcher ended: {Error}")]
+    private static partial void LogExitWatcherEnded(ILogger logger, string error);
 }

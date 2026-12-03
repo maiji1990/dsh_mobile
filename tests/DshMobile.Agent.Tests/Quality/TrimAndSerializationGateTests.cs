@@ -1,11 +1,19 @@
+#region
+
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
+
+#endregion
 
 namespace DshMobile.Agent.Tests.Quality;
 
 public sealed partial class TrimAndSerializationGateTests
 {
-    [GeneratedRegex(@"public\s+(?:sealed\s+|readonly\s+)?(?:partial\s+)?(?:record|class|struct)\s+([A-Za-z_][A-Za-z0-9_]*)", RegexOptions.Multiline)]
+    [GeneratedRegex
+        (
+            @"public\s+(?:sealed\s+|readonly\s+)?(?:partial\s+)?(?:record|class|struct)\s+([A-Za-z_][A-Za-z0-9_]*)",
+            RegexOptions.Multiline
+        )]
     private static partial Regex PublicProtocolTypeRegex();
 
     [GeneratedRegex(@"\[JsonSerializable\(\s*typeof\(\s*([A-Za-z0-9_.<>]+)\s*\)\s*\)\]", RegexOptions.Multiline)]
@@ -37,10 +45,7 @@ public sealed partial class TrimAndSerializationGateTests
         {
             var text = File.ReadAllText(file);
 
-            foreach (Match m in JsonSerializableRegex().Matches(text))
-            {
-                registeredTypes.Add(m.Groups[1].Value);
-            }
+            foreach (Match m in JsonSerializableRegex().Matches(text)) registeredTypes.Add(m.Groups[1].Value);
 
             foreach (Match m in PublicProtocolTypeRegex().Matches(text))
             {
@@ -48,28 +53,35 @@ public sealed partial class TrimAndSerializationGateTests
                 if (typeName.EndsWith("JsonContext", StringComparison.Ordinal) ||
                     typeName.EndsWith("Codec", StringComparison.Ordinal) ||
                     typeName.EndsWith("Client", StringComparison.Ordinal))
-                {
                     continue;
-                }
                 declaredDtos.Add((Path.GetFileName(file), typeName));
             }
 
             // Strip single-line comments before checking for untyped `object` / `dynamic`.
-            var withoutComments = string.Join('\n', text.Split('\n').Select(line =>
-            {
-                var idx = line.IndexOf("//", StringComparison.Ordinal);
-                return idx >= 0 ? line[..idx] : line;
-            }));
-            Assert.False(UntypedObjectRegex().IsMatch(withoutComments),
-                $"Protocol file {Path.GetFileName(file)} must not use untyped 'object' or 'dynamic' (Full Trim rule).");
+            var withoutComments = string.Join
+                (
+                 '\n', text.Split('\n').Select
+                     (line =>
+                      {
+                          var idx = line.IndexOf("//", StringComparison.Ordinal);
+                          return idx >= 0 ? line[..idx] : line;
+                      }
+                     )
+                );
+            Assert.False
+                (
+                 UntypedObjectRegex().IsMatch(withoutComments),
+                 $"Protocol file {Path.GetFileName(file)} must not use untyped 'object' or 'dynamic' (Full Trim rule)."
+                );
         }
 
         Assert.NotEmpty(declaredDtos);
         foreach (var (file, typeName) in declaredDtos)
-        {
-            Assert.True(registeredTypes.Contains(typeName),
-                $"Protocol type '{typeName}' in {file} must be registered via [JsonSerializable(typeof({typeName}))].");
-        }
+            Assert.True
+                (
+                 registeredTypes.Contains(typeName),
+                 $"Protocol type '{typeName}' in {file} must be registered via [JsonSerializable(typeof({typeName}))]."
+                );
     }
 
     [Fact]

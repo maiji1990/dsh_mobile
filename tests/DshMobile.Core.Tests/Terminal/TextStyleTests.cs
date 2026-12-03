@@ -1,4 +1,8 @@
+#region
+
 using DshMobile.Core.Terminal;
+
+#endregion
 
 namespace DshMobile.Core.Tests.Terminal;
 
@@ -36,7 +40,7 @@ public sealed class TextStyleTests
     public void EffectBits_DoNotLeakIntoColorFields()
     {
         var allEffects = TextStyle.Bold | TextStyle.Italic | TextStyle.Underline | TextStyle.Blink | TextStyle.Inverse
-            | TextStyle.Invisible | TextStyle.Strikethrough | TextStyle.Protected | TextStyle.Dim;
+                       | TextStyle.Invisible | TextStyle.Strikethrough | TextStyle.Protected | TextStyle.Dim;
         var style = TextStyle.Encode(1, 2, allEffects);
 
         Assert.Equal(1, TextStyle.DecodeForeColor(style));

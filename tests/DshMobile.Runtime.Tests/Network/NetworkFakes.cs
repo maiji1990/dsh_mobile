@@ -1,10 +1,13 @@
-using System.Collections.Concurrent;
-using System.Net;
-using System.Net.Http.Headers;
-using System.Net.Sockets;
-using System.Security.Authentication;
+#region
+
 using DshMobile.Core.Network;
 using DshMobile.Runtime.Network;
+using System.Collections.Concurrent;
+using System.Net;
+using System.Net.Sockets;
+using System.Security.Authentication;
+
+#endregion
 
 namespace DshMobile.Runtime.Tests.Network;
 
@@ -16,10 +19,7 @@ internal sealed class ScriptedHandler(Func<SeenRequest, HttpResponseMessage> res
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
     {
         var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var header in request.Headers)
-        {
-            headers[header.Key] = string.Join(",", header.Value);
-        }
+        foreach (var header in request.Headers) headers[header.Key] = string.Join(",", header.Value);
         var seen = new SeenRequest(request.Method.Method, request.RequestUri?.AbsoluteUri ?? "", headers);
         Requests.Add(seen);
         var response = respond(seen);
@@ -31,10 +31,7 @@ internal sealed class ScriptedHandler(Func<SeenRequest, HttpResponseMessage> res
     {
         var content = new ByteArrayContent([123, 125]);
         content.Headers.TryAddWithoutValidation("Content-Type", type);
-        if (length is { } l)
-        {
-            content.Headers.ContentLength = l;
-        }
+        if (length is { } l) content.Headers.ContentLength = l;
         return new HttpResponseMessage((HttpStatusCode)status) { Content = content };
     }
 
@@ -57,28 +54,45 @@ internal sealed record SeenRequest(string Method, string Url, IReadOnlyDictionar
 
 internal sealed class ThrowingHandler(Exception error) : HttpMessageHandler
 {
-    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
-        Task.FromException<HttpResponseMessage>(error);
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+    {
+        return Task.FromException<HttpResponseMessage>(error);
+    }
 
-    public static HttpRequestException Dns() => new("no host", new SocketException((int)SocketError.HostNotFound));
+    public static HttpRequestException Dns()
+    {
+        return new HttpRequestException("no host", new SocketException((int)SocketError.HostNotFound));
+    }
 
-    public static HttpRequestException Tls() => new("bad cert", new AuthenticationException("cert"));
+    public static HttpRequestException Tls()
+    {
+        return new HttpRequestException("bad cert", new AuthenticationException("cert"));
+    }
 }
 
 /// <summary>A prober whose answers (and timing) a test controls.</summary>
 internal sealed class FakeProber : ISourceProber
 {
-    private readonly Dictionary<string, TaskCompletionSource<ProbeResult>> _gates = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, ProbeResult> _fixed = new(StringComparer.Ordinal);
     private readonly ConcurrentQueue<string> _calls = new();
+    private readonly Dictionary<string, ProbeResult> _fixed = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, TaskCompletionSource<ProbeResult>> _gates = new(StringComparer.Ordinal);
 
     /// <summary>
-    /// Every probed endpoint id, in call order, as a snapshot. <see cref="SourceSelectionService"/> probes the sources of
-    /// one kind in parallel, so a plain <see cref="List{T}"/> would silently lose records (flaky exact-count asserts).
+    ///     Every probed endpoint id, in call order, as a snapshot. <see cref="SourceSelectionService" /> probes the sources of
+    ///     one kind in parallel, so a plain <see cref="List{T}" /> would silently lose records (flaky exact-count asserts).
     /// </summary>
     public IReadOnlyList<string> Calls => _calls.ToArray();
 
     public Func<SourceEndpoint, ProbeResult>? Answer { get; set; }
+
+    public Task<ProbeResult> ProbeAsync(SourceEndpoint endpoint, CancellationToken ct)
+    {
+        _calls.Enqueue(endpoint.Id);
+        if (_gates.TryGetValue(endpoint.Id, out var gate)) return gate.Task;
+        if (_fixed.TryGetValue(endpoint.Id, out var result)) return Task.FromResult(result);
+        if (Answer is not null) return Task.FromResult(Answer(endpoint));
+        return Task.FromResult(ProbeResultOf(endpoint.Id, 50, true) with { Endpoint = endpoint });
+    }
 
     public FakeProber Returns(string id, int latencyMs, bool reachable = true)
     {
@@ -93,38 +107,27 @@ internal sealed class FakeProber : ISourceProber
         return tcs;
     }
 
-    public Task<ProbeResult> ProbeAsync(SourceEndpoint endpoint, CancellationToken ct)
+    public static ProbeResult ProbeResultOf(string id, int latencyMs, bool reachable = true)
     {
-        _calls.Enqueue(endpoint.Id);
-        if (_gates.TryGetValue(endpoint.Id, out var gate))
-        {
-            return gate.Task;
-        }
-        if (_fixed.TryGetValue(endpoint.Id, out var result))
-        {
-            return Task.FromResult(result);
-        }
-        if (Answer is not null)
-        {
-            return Task.FromResult(Answer(endpoint));
-        }
-        return Task.FromResult(ProbeResultOf(endpoint.Id, 50, reachable: true) with { Endpoint = endpoint });
+        return new ProbeResult
+            (
+             new SourceEndpoint(id, id, SourceKind.Npm, "https://example.invalid/", SourceRouteMode.Direct),
+             reachable,
+             latencyMs,
+             reachable ? 200 : null,
+             reachable ? ProbeCodes.Ok : ProbeCodes.Timeout,
+             DateTimeOffset.UnixEpoch
+            );
     }
-
-    public static ProbeResult ProbeResultOf(string id, int latencyMs, bool reachable = true) =>
-        new(
-            new SourceEndpoint(id, id, SourceKind.Npm, "https://example.invalid/", SourceRouteMode.Direct),
-            reachable,
-            latencyMs,
-            reachable ? 200 : null,
-            reachable ? ProbeCodes.Ok : ProbeCodes.Timeout,
-            DateTimeOffset.UnixEpoch);
 }
 
 /// <summary>An isolated files dir for stores.</summary>
 internal sealed class TempFiles : IDisposable
 {
-    public TempFiles() => Dir = Directory.CreateTempSubdirectory("dshm-net-").FullName;
+    public TempFiles()
+    {
+        Dir = Directory.CreateTempSubdirectory("dshm-net-").FullName;
+    }
 
     public string Dir { get; }
 
@@ -134,7 +137,7 @@ internal sealed class TempFiles : IDisposable
     {
         try
         {
-            Directory.Delete(Dir, recursive: true);
+            Directory.Delete(Dir, true);
         }
         catch (IOException)
         {

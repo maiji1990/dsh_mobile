@@ -1,4 +1,8 @@
+#region
+
 using DshMobile.Application.Runtime;
+
+#endregion
 
 namespace DshMobile.Application.Tests;
 
@@ -110,11 +114,13 @@ public sealed class SingleFlightStartCoordinatorTests
         cts.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => hanging.Task);
 
-        var fresh = coordinator.Start(_ =>
-        {
-            Interlocked.Increment(ref calls);
-            return Task.FromResult("fresh");
-        });
+        var fresh = coordinator.Start
+            (_ =>
+             {
+                 Interlocked.Increment(ref calls);
+                 return Task.FromResult("fresh");
+             }
+            );
         Assert.True(fresh.IsOwner);
         Assert.Equal("fresh", await fresh.Task);
         Assert.Equal(2, Volatile.Read(ref calls));

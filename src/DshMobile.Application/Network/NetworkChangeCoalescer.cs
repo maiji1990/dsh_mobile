@@ -1,13 +1,13 @@
 namespace DshMobile.Application.Network;
 
 /// <summary>
-/// Collapses a burst of connectivity events into one probe (ADR-0040 decision 4, 1.5 s). It is pure: the caller owns
-/// the timer, which keeps the debounce testable without an Android looper.
+///     Collapses a burst of connectivity events into one probe (ADR-0040 decision 4, 1.5 s). It is pure: the caller owns
+///     the timer, which keeps the debounce testable without an Android looper.
 /// </summary>
 public sealed class NetworkChangeCoalescer(TimeSpan debounce, TimeProvider? time = null)
 {
-    private readonly TimeProvider _time = time ?? TimeProvider.System;
     private readonly object _gate = new();
+    private readonly TimeProvider _time = time ?? TimeProvider.System;
     private DateTimeOffset? _scheduledAt;
 
     /// <summary>1.5 s is the product value; tests use shorter windows.</summary>
@@ -19,10 +19,7 @@ public sealed class NetworkChangeCoalescer(TimeSpan debounce, TimeProvider? time
         var now = _time.GetUtcNow();
         lock (_gate)
         {
-            if (_scheduledAt is { } at && now - at < debounce)
-            {
-                return false;
-            }
+            if (_scheduledAt is { } at && now - at < debounce) return false;
             _scheduledAt = now;
             return true;
         }

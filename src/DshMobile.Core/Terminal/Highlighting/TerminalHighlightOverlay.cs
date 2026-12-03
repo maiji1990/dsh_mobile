@@ -1,8 +1,9 @@
 namespace DshMobile.Core.Terminal.Highlighting;
 
 /// <summary>
-/// Per-row style overlays produced by <see cref="TerminalHighlightEngine"/>: <c>null</c> means "draw the row exactly as
-/// the emulator stored it". The arrays are owned by the engine's cache and must be treated as read-only by callers.
+///     Per-row style overlays produced by <see cref="TerminalHighlightEngine" />: <c>null</c> means "draw the row exactly
+///     as
+///     the emulator stored it". The arrays are owned by the engine's cache and must be treated as read-only by callers.
 /// </summary>
 public sealed class TerminalHighlightOverlay
 {

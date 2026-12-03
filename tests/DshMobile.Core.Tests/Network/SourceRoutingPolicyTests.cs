@@ -1,24 +1,34 @@
-using System.Net;
+#region
+
 using DshMobile.Core.Network;
+using System.Net;
+
+#endregion
 
 namespace DshMobile.Core.Tests.Network;
 
 public sealed class SourceRoutingPolicyTests
 {
-    private static SourceEndpoint Endpoint(
-        string baseUrl,
-        SourceRouteMode mode = SourceRouteMode.PrefixProxy,
-        bool requiresAuth = false) =>
-        new("s1", "test", SourceKind.GitHub, baseUrl, mode, RequiresAuthentication: requiresAuth);
-
     private static readonly Uri Canonical =
         new("https://github.com/o/r/releases/download/v1/a.zip");
+
+    private static SourceEndpoint Endpoint
+    (
+        string baseUrl,
+        SourceRouteMode mode = SourceRouteMode.PrefixProxy,
+        bool requiresAuth = false
+    )
+    {
+        return new SourceEndpoint("s1", "test", SourceKind.GitHub, baseUrl, mode, RequiresAuthentication: requiresAuth);
+    }
 
     [Fact]
     public void TryBuildUrl_Direct_ReturnsCanonical()
     {
-        var ok = SourceRoutingPolicy.TryBuildUrl(
-            Endpoint("https://github.com/", SourceRouteMode.Direct), Canonical, out var url, out var code);
+        var ok = SourceRoutingPolicy.TryBuildUrl
+            (
+             Endpoint("https://github.com/", SourceRouteMode.Direct), Canonical, out var url, out var code
+            );
         Assert.True(ok);
         Assert.Equal(Canonical, url);
         Assert.Null(code);
@@ -27,8 +37,10 @@ public sealed class SourceRoutingPolicyTests
     [Fact]
     public void TryBuildUrl_Prefix_JoinsBaseAndCanonical()
     {
-        var ok = SourceRoutingPolicy.TryBuildUrl(
-            Endpoint("https://gh.example.com"), Canonical, out var url, out _);
+        var ok = SourceRoutingPolicy.TryBuildUrl
+            (
+             Endpoint("https://gh.example.com"), Canonical, out var url, out _
+            );
         Assert.True(ok);
         Assert.Equal("https://gh.example.com/https://github.com/o/r/releases/download/v1/a.zip", url!.AbsoluteUri);
     }
@@ -36,8 +48,10 @@ public sealed class SourceRoutingPolicyTests
     [Fact]
     public void TryBuildUrl_Prefix_AcceptsBaseWithoutTrailingSlash()
     {
-        var ok = SourceRoutingPolicy.TryBuildUrl(
-            Endpoint("https://gh.example.com/"), Canonical, out var url, out _);
+        var ok = SourceRoutingPolicy.TryBuildUrl
+            (
+             Endpoint("https://gh.example.com/"), Canonical, out var url, out _
+            );
         Assert.True(ok);
         Assert.Equal("https://gh.example.com/https://github.com/o/r/releases/download/v1/a.zip", url!.AbsoluteUri);
     }
@@ -45,8 +59,10 @@ public sealed class SourceRoutingPolicyTests
     [Fact]
     public void TryBuildUrl_Prefix_RejectsHttpBase()
     {
-        var ok = SourceRoutingPolicy.TryBuildUrl(
-            Endpoint("http://gh.example.com/"), Canonical, out var url, out var code);
+        var ok = SourceRoutingPolicy.TryBuildUrl
+            (
+             Endpoint("http://gh.example.com/"), Canonical, out var url, out var code
+            );
         Assert.False(ok);
         Assert.Null(url);
         Assert.Equal(SourceValidationCodes.InvalidUrl, code);
@@ -55,8 +71,10 @@ public sealed class SourceRoutingPolicyTests
     [Fact]
     public void TryBuildUrl_MirrorBase_UsesHostAndPath()
     {
-        var ok = SourceRoutingPolicy.TryBuildUrl(
-            Endpoint("https://mirror.example.com/", SourceRouteMode.MirrorBase), Canonical, out var url, out _);
+        var ok = SourceRoutingPolicy.TryBuildUrl
+            (
+             Endpoint("https://mirror.example.com/", SourceRouteMode.MirrorBase), Canonical, out var url, out _
+            );
         Assert.True(ok);
         Assert.Equal("https://mirror.example.com/github.com/o/r/releases/download/v1/a.zip", url!.AbsoluteUri);
     }
@@ -64,8 +82,10 @@ public sealed class SourceRoutingPolicyTests
     [Fact]
     public void TryBuildUrl_AuthenticatedPrefix_IsForbidden()
     {
-        var ok = SourceRoutingPolicy.TryBuildUrl(
-            Endpoint("https://gh.example.com/", requiresAuth: true), Canonical, out _, out var code);
+        var ok = SourceRoutingPolicy.TryBuildUrl
+            (
+             Endpoint("https://gh.example.com/", requiresAuth: true), Canonical, out _, out var code
+            );
         Assert.False(ok);
         Assert.Equal(SourceValidationCodes.AuthRouteForbidden, code);
     }
@@ -73,11 +93,13 @@ public sealed class SourceRoutingPolicyTests
     [Fact]
     public void TryBuildUrl_CanonicalWithUserInfo_IsRejected()
     {
-        var ok = SourceRoutingPolicy.TryBuildUrl(
-            Endpoint("https://gh.example.com/"),
-            new Uri("https://user:pass@github.com/o/r"),
-            out _,
-            out var code);
+        var ok = SourceRoutingPolicy.TryBuildUrl
+            (
+             Endpoint("https://gh.example.com/"),
+             new Uri("https://user:pass@github.com/o/r"),
+             out _,
+             out var code
+            );
         Assert.False(ok);
         Assert.Equal(SourceValidationCodes.InvalidUrl, code);
     }
@@ -85,11 +107,13 @@ public sealed class SourceRoutingPolicyTests
     [Fact]
     public void TryBuildUrl_CanonicalHttp_IsRejected()
     {
-        var ok = SourceRoutingPolicy.TryBuildUrl(
-            Endpoint("https://gh.example.com/"),
-            new Uri("http://github.com/o/r"),
-            out _,
-            out var code);
+        var ok = SourceRoutingPolicy.TryBuildUrl
+            (
+             Endpoint("https://gh.example.com/"),
+             new Uri("http://github.com/o/r"),
+             out _,
+             out var code
+            );
         Assert.False(ok);
         Assert.Equal(SourceValidationCodes.InvalidUrl, code);
     }
@@ -97,9 +121,16 @@ public sealed class SourceRoutingPolicyTests
     [Fact]
     public void AllowsForAuthenticatedRequest_OnlyDirect()
     {
-        Assert.True(SourceRoutingPolicy.AllowsForAuthenticatedRequest(Endpoint("https://github.com/", SourceRouteMode.Direct)));
+        Assert.True
+            (
+             SourceRoutingPolicy.AllowsForAuthenticatedRequest(Endpoint("https://github.com/", SourceRouteMode.Direct))
+            );
         Assert.False(SourceRoutingPolicy.AllowsForAuthenticatedRequest(Endpoint("https://gh.example.com/")));
-        Assert.False(SourceRoutingPolicy.AllowsForAuthenticatedRequest(Endpoint("https://mirror.example.com/", SourceRouteMode.MirrorBase)));
+        Assert.False
+            (
+             SourceRoutingPolicy.AllowsForAuthenticatedRequest
+                 (Endpoint("https://mirror.example.com/", SourceRouteMode.MirrorBase))
+            );
     }
 
     [Theory]
@@ -128,7 +159,7 @@ public sealed class SourceRoutingPolicyTests
     [Fact]
     public void ValidateCustomEndpoint_AllowsPrivateCleartext_WhenExplicitlyEnabled()
     {
-        var result = SourceRoutingPolicy.ValidateCustomEndpoint("http://192.168.1.10:8080/npm", allowInsecureLan: true);
+        var result = SourceRoutingPolicy.ValidateCustomEndpoint("http://192.168.1.10:8080/npm", true);
         Assert.True(result.Ok, result.Code);
         Assert.Equal("http://192.168.1.10:8080/npm/", result.NormalizedUrl);
     }
@@ -149,7 +180,7 @@ public sealed class SourceRoutingPolicyTests
     [InlineData("", SourceValidationCodes.InvalidUrl)]
     public void ValidateCustomEndpoint_RejectsUnsafeInput(string input, string expected)
     {
-        var result = SourceRoutingPolicy.ValidateCustomEndpoint(input, allowInsecureLan: true);
+        var result = SourceRoutingPolicy.ValidateCustomEndpoint(input, true);
         Assert.False(result.Ok);
         Assert.Equal(expected, result.Code);
     }
@@ -170,8 +201,10 @@ public sealed class SourceRoutingPolicyTests
     [InlineData("172.32.0.1", false)]
     [InlineData("192.168.0.1", true)]
     [InlineData("8.8.8.8", false)]
-    public void IsPrivateAddress_MatchesRfc1918(string text, bool expected) =>
+    public void IsPrivateAddress_MatchesRfc1918(string text, bool expected)
+    {
         Assert.Equal(expected, SourceRoutingPolicy.IsPrivateAddress(IPAddress.Parse(text)));
+    }
 
     [Theory]
     [InlineData("127.0.0.1", true)]
@@ -181,6 +214,8 @@ public sealed class SourceRoutingPolicyTests
     [InlineData("0.0.0.0", true)]
     [InlineData("192.168.1.1", false)]
     [InlineData("10.0.0.1", false)]
-    public void IsLoopbackOrSpecial_ClassifiesSpecialRanges(string text, bool expected) =>
+    public void IsLoopbackOrSpecial_ClassifiesSpecialRanges(string text, bool expected)
+    {
         Assert.Equal(expected, SourceRoutingPolicy.IsLoopbackOrSpecial(IPAddress.Parse(text)));
+    }
 }

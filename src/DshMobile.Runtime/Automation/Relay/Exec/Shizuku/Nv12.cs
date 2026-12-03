@@ -1,22 +1,28 @@
-// Ported from DSHBox pilot/interlock-relay-core (GPL-3.0, v1.5.1 @ 7c9d33c1f29dd2c42dde6c7e2fcdf38814f491c4):
-//   src/main/java/interlock/relay/core/exec/FrameEncoder.kt (convert)
-// Registered in docs/UPSTREAMS.md. The pure pixel step of the background recorder: ARGB → NV12 with nearest-neighbour
-// downscale, BT.601 fixed point, limited range (luma 16..235, chroma 16..240). MediaCodec / MediaMuxer stay in
-// DshMobile.Android behind IVideoEncoder.
-
 namespace DshMobile.Runtime.Automation.Relay.Exec.Shizuku;
 
 public static class Nv12
 {
     /// <summary>Bytes of one NV12 frame with the encoder's own padding.</summary>
-    public static int FrameBytes(int stride, int sliceHeight) => stride * sliceHeight * 3 / 2;
+    public static int FrameBytes(int stride, int sliceHeight)
+    {
+        return stride * sliceHeight * 3 / 2;
+    }
 
     /// <summary>
-    /// Fills <paramref name="plane"/> (at least <see cref="FrameBytes"/>) from <paramref name="argb"/>
-    /// (<c>Bitmap.getPixels</c> layout, row length = <paramref name="sourceWidth"/>).
+    ///     Fills <paramref name="plane" /> (at least <see cref="FrameBytes" />) from <paramref name="argb" />
+    ///     (<c>Bitmap.getPixels</c> layout, row length = <paramref name="sourceWidth" />).
     /// </summary>
-    public static void Convert(ReadOnlySpan<int> argb, int sourceWidth, int sourceHeight, int width, int height, int stride, int sliceHeight,
-        Span<byte> plane)
+    public static void Convert
+    (
+        ReadOnlySpan<int> argb,
+        int sourceWidth,
+        int sourceHeight,
+        int width,
+        int height,
+        int stride,
+        int sliceHeight,
+        Span<byte> plane
+    )
     {
         var rowSize = sourceWidth;
         var stepX = Math.Max(1, sourceWidth / width);
@@ -34,6 +40,7 @@ public static class Nv12
                 plane[at + col] = (byte)Math.Clamp(((66 * r + 129 * g + 25 * b + 128) >> 8) + 16, 16, 235);
             }
         }
+
         var chromaBase = stride * sliceHeight;
         for (var chromaRow = 0; chromaRow < height / 2; chromaRow++)
         {

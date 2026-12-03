@@ -1,20 +1,26 @@
+#region
+
+using DshMobile.Runtime.Layers;
 using System.IO.Compression;
 using System.Text.Json;
-using DshMobile.Runtime.Layers;
-using Xunit.Abstractions;
+
+#endregion
 
 namespace DshMobile.Runtime.Tests;
 
 /// <summary>
-/// C# half of the LayerInstaller contract: tests/TestVectors/install-scenarios.json is also run through the legacy
-/// DSHBox DefaultSandboxManager.importRuntimeBundle (native-bridge LegacyBundleImportParityTest). The whole files/
-/// tree after the import must be identical, including what is (not) kept in runtime-current/previous.
+///     C# half of the LayerInstaller contract: tests/TestVectors/install-scenarios.json is also run through the legacy
+///     DSHBox DefaultSandboxManager.importRuntimeBundle (native-bridge LegacyBundleImportParityTest). The whole files/
+///     tree after the import must be identical, including what is (not) kept in runtime-current/previous.
 /// </summary>
 public sealed class LayerInstallerParityTests(ITestOutputHelper output) : IDisposable
 {
     private readonly string _dir = Directory.CreateTempSubdirectory("dshm-install-").FullName;
 
-    public void Dispose() => LayerInstaller.DeleteTree(_dir);
+    public void Dispose()
+    {
+        LayerInstaller.DeleteTree(_dir);
+    }
 
     private static void Materialize(string root, JsonElement tree)
     {
@@ -42,6 +48,7 @@ public sealed class LayerInstallerParityTests(ITestOutputHelper output) : IDispo
             var rel = Path.GetRelativePath(root, path).Replace(Path.DirectorySeparatorChar, '/');
             map[rel] = Directory.Exists(path) ? "dir" : File.ReadAllText(path);
         }
+
         return map;
     }
 
@@ -57,10 +64,21 @@ public sealed class LayerInstallerParityTests(ITestOutputHelper output) : IDispo
             Directory.CreateDirectory(files);
             Materialize(files, s.GetProperty("before"));
             var installer = new LayerInstaller(new RuntimeLayout(files, null, "/lib"), LayerExtractor.AndroidLikeHost);
-            var r = await installer.InstallAsync(Repo.PathOf("tests", "TestVectors", "bundles", s.GetProperty("bundle").GetString()!), null, CancellationToken.None);
-            Assert.True(s.GetProperty("result").GetString() == r.Code, $"{label}: expected {s.GetProperty("result")}, got {r.Code} {r.Message}");
-            var expected = new SortedDictionary<string, string>(
-                s.GetProperty("after").EnumerateObject().ToDictionary(p => p.Name, p => p.Value.GetString()!), StringComparer.Ordinal);
+            var r = await installer.InstallAsync
+                        (
+                         Repo.PathOf("tests", "TestVectors", "bundles", s.GetProperty("bundle").GetString()!), null,
+                         CancellationToken.None
+                        );
+            Assert.True
+                (
+                 s.GetProperty("result").GetString() == r.Code,
+                 $"{label}: expected {s.GetProperty("result")}, got {r.Code} {r.Message}"
+                );
+            var expected = new SortedDictionary<string, string>
+                (
+                 s.GetProperty("after").EnumerateObject().ToDictionary(p => p.Name, p => p.Value.GetString()!),
+                 StringComparer.Ordinal
+                );
             Assert.Equal(expected, Snapshot(files));
             output.WriteLine($"{label}: {r.Code} in {r.ElapsedMs} ms");
         }
@@ -73,9 +91,14 @@ public sealed class LayerInstallerParityTests(ITestOutputHelper output) : IDispo
         Directory.CreateDirectory(Path.Combine(files, "user-data", ".dsh"));
         await File.WriteAllTextAsync(Path.Combine(files, "user-data", ".dsh", "credentials.yaml"), "secret");
         var r = await new LayerInstaller(new RuntimeLayout(files, null, "/lib"), LayerExtractor.AndroidLikeHost)
-            .InstallAsync(Repo.PathOf("tests", "TestVectors", "bundles", "corrupt-node.zip"), null, CancellationToken.None);
+                   .InstallAsync
+                        (
+                         Repo.PathOf("tests", "TestVectors", "bundles", "corrupt-node.zip"), null,
+                         CancellationToken.None
+                        );
         Assert.False(r.Ok);
-        Assert.Equal("secret", await File.ReadAllTextAsync(Path.Combine(files, "user-data", ".dsh", "credentials.yaml")));
+        Assert.Equal
+            ("secret", await File.ReadAllTextAsync(Path.Combine(files, "user-data", ".dsh", "credentials.yaml")));
         Assert.False(Directory.Exists(Path.Combine(files, "dshmobile-bundle-staging")));
     }
 
@@ -86,7 +109,8 @@ public sealed class LayerInstallerParityTests(ITestOutputHelper output) : IDispo
         Directory.CreateDirectory(files);
         var zip = Path.Combine(_dir, "x.zip");
         await File.WriteAllTextAsync(zip, "nope");
-        var r = await new LayerInstaller(new RuntimeLayout(files, null, "/lib")).InstallAsync(zip, null, CancellationToken.None);
+        var r = await new LayerInstaller(new RuntimeLayout(files, null, "/lib")).InstallAsync
+                    (zip, null, CancellationToken.None);
         Assert.Equal("BUNDLE_NOT_A_ZIP", r.Code);
         Assert.Empty(Directory.EnumerateFileSystemEntries(files));
     }
@@ -101,6 +125,7 @@ public sealed class LayerInstallerParityTests(ITestOutputHelper output) : IDispo
             output.WriteLine($"NOT RUN: {bundle} not fetched");
             return;
         }
+
         if (OperatingSystem.IsWindows())
         {
             // Debian names contain ':' (NTFS alternate data streams) and differ only by case: a rootfs cannot be
@@ -108,25 +133,44 @@ public sealed class LayerInstallerParityTests(ITestOutputHelper output) : IDispo
             output.WriteLine("NOT RUN: a Linux rootfs needs a case-sensitive POSIX filesystem");
             return;
         }
+
         if (!CanCreateSymlinks())
         {
             output.WriteLine("NOT RUN: this host cannot create symlinks (base layer has 768)");
             return;
         }
+
         var files = Path.Combine(_dir, "files");
         var layout = new RuntimeLayout(files, null, "/lib");
-        var r = await new LayerInstaller(layout, LayerExtractor.AndroidLikeHost).InstallAsync(bundle, null, CancellationToken.None);
+        var r = await new LayerInstaller(layout, LayerExtractor.AndroidLikeHost).InstallAsync
+                    (bundle, null, CancellationToken.None);
         Assert.True(r.Ok, $"{r.Code} {r.Message}");
         using var zip = ZipFile.OpenRead(bundle);
         foreach (var layer in r.Inspection!.Layers)
         {
             await using var s = await zip.GetEntry(layer.ZipEntryName!)!.OpenAsync();
-            var dry = await LayerExtractor.ExtractAsync(s, DryRunExtractionTarget.Instance, CancellationToken.None, LayerExtractor.AndroidLikeHost);
-            var installed = await LayerTreeScanner.ScanAsync(layout.LayerDir(layer.Layer), new HashSet<string> { ".dshmobile/layer-" + layer.Layer + ".sha256" }, CancellationToken.None);
-            var diff = LayerManifest.Diff(dry.Entries.Where(e => e.Path != ".dshmobile" || dry.Entries.Any(x => x.Path == ".dshmobile")), installed.Where(e => e.Path != ".dshmobile" || dry.Entries.Any(x => x.Path == ".dshmobile")));
+            var dry = await LayerExtractor.ExtractAsync
+                          (s, DryRunExtractionTarget.Instance, CancellationToken.None, LayerExtractor.AndroidLikeHost);
+            var installed = await LayerTreeScanner.ScanAsync
+                                (
+                                 layout.LayerDir(layer.Layer),
+                                 new HashSet<string> { ".dshmobile/layer-" + layer.Layer + ".sha256" },
+                                 CancellationToken.None
+                                );
+            var diff = LayerManifest.Diff
+                (
+                 dry.Entries.Where(e => e.Path != ".dshmobile" || dry.Entries.Any(x => x.Path == ".dshmobile")),
+                 installed.Where(e => e.Path != ".dshmobile" || dry.Entries.Any(x => x.Path == ".dshmobile"))
+                );
             Assert.True(diff.Count == 0, $"{layer.Layer}: {string.Join("; ", diff)}");
-            Assert.Equal(layer.ExpectedSha256, await File.ReadAllTextAsync(Path.Combine(layout.LayerDir(layer.Layer), ".dshmobile", $"layer-{layer.Layer}.sha256")));
+            Assert.Equal
+                (
+                 layer.ExpectedSha256,
+                 await File.ReadAllTextAsync
+                     (Path.Combine(layout.LayerDir(layer.Layer), ".dshmobile", $"layer-{layer.Layer}.sha256"))
+                );
         }
+
         output.WriteLine($"installed in {r.ElapsedMs} ms");
     }
 

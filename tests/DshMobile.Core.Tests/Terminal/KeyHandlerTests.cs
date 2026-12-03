@@ -1,4 +1,8 @@
+#region
+
 using DshMobile.Core.Terminal;
+
+#endregion
 
 namespace DshMobile.Core.Tests.Terminal;
 
@@ -20,13 +24,16 @@ public sealed class KeyHandlerTests
     [InlineData(TerminalKey.Numpad0, 144)]
     [InlineData(TerminalKey.NumpadEnter, 160)]
     [InlineData(TerminalKey.SysRq, 120)]
-    public void TerminalKeyValues_MatchAospKeyEvent(int actual, int expected) => Assert.Equal(expected, actual);
+    public void TerminalKeyValues_MatchAospKeyEvent(int actual, int expected)
+    {
+        Assert.Equal(expected, actual);
+    }
 
     [Fact]
     public void ArrowKeys_UseNormalOrCursorApplicationForm()
     {
-        Assert.Equal("\u001b[A", KeyHandler.GetCode(TerminalKey.DpadUp, 0, cursorApplication: false, keypadApplication: false));
-        Assert.Equal("\u001bOA", KeyHandler.GetCode(TerminalKey.DpadUp, 0, cursorApplication: true, keypadApplication: false));
+        Assert.Equal("\u001b[A", KeyHandler.GetCode(TerminalKey.DpadUp, 0, false, false));
+        Assert.Equal("\u001bOA", KeyHandler.GetCode(TerminalKey.DpadUp, 0, true, false));
         Assert.Equal("\u001b[B", KeyHandler.GetCode(TerminalKey.DpadDown, 0, false, false));
         Assert.Equal("\u001bOD", KeyHandler.GetCode(TerminalKey.DpadLeft, 0, true, false));
     }
@@ -34,7 +41,7 @@ public sealed class KeyHandlerTests
     [Fact]
     public void CtrlArrow_UsesXtermModifierParameter()
     {
-        var mode = KeyHandler.Modifiers(ctrl: true);
+        var mode = KeyHandler.Modifiers(true);
 
         Assert.Equal("\u001b[1;5A", KeyHandler.GetCode(TerminalKey.DpadUp, mode, false, false));
     }
@@ -42,7 +49,7 @@ public sealed class KeyHandlerTests
     [Fact]
     public void ShiftAltCtrl_AllModifiersGiveEight()
     {
-        var mode = KeyHandler.Modifiers(ctrl: true, alt: true, shift: true);
+        var mode = KeyHandler.Modifiers(true, true, true);
 
         Assert.Equal("\u001b[1;8A", KeyHandler.GetCode(TerminalKey.DpadUp, mode, false, false));
     }

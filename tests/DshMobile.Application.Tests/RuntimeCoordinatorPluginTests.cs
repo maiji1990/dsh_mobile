@@ -1,61 +1,62 @@
+#region
+
 using DshMobile.Application.Runtime;
 using DshMobile.Application.Shadow;
 using DshMobile.Runtime;
 using DshMobile.Runtime.Hosting;
 using DshMobile.Runtime.Journal;
+using DshMobile.Runtime.Layers;
 using DshMobile.Runtime.Plugins;
+
+#endregion
 
 namespace DshMobile.Application.Tests;
 
 public sealed class RuntimeCoordinatorPluginTests : IDisposable
 {
-    private sealed class FakeForeground : IForegroundServiceController
-    {
-        public bool Held;
-        public void Acquire() => Held = true;
-        public void Release() => Held = false;
-    }
-
-    private sealed class ListLog : IDiagnosticsLog, IShadowReportSink
-    {
-        public readonly List<string> Lines = [];
-        public void Note(string line) => Lines.Add(line);
-        public void Report(ShadowReport report) { }
-    }
-
     private readonly string _dir = Directory.CreateTempSubdirectory("dshm-coord-plugin-").FullName;
-    private readonly List<string> _hostCalls = [];
     private readonly FakeForeground _fg = new();
-    private readonly ListLog _log = new();
+    private readonly List<string> _hostCalls = [];
     private readonly InMemoryRuntimeJournal _journal = new();
+    private readonly ListLog _log = new();
 
-    public void Dispose() => Directory.Delete(_dir, recursive: true);
+    public void Dispose()
+    {
+        Directory.Delete(_dir, true);
+    }
 
-    private RuntimeLayout CreateLayout() => new(
-        Path.Combine(_dir, "files"),
-        Path.Combine(_dir, "cache"),
-        Path.Combine(_dir, "native"));
+    private RuntimeLayout CreateLayout()
+    {
+        return new RuntimeLayout
+            (
+             Path.Combine(_dir, "files"),
+             Path.Combine(_dir, "cache"),
+             Path.Combine(_dir, "native")
+            );
+    }
 
     [Fact]
     public async Task InstallAndUninstall_InvalidSpec_RejectsWithZeroProcessSpawn()
     {
         var guestCalls = 0;
         var layout = CreateLayout();
-        using var coordinator = new RuntimeCoordinator(
-            layout,
-            new RuntimeStateMachine(_journal, RuntimeCoordinator.Implementation),
-            _fg,
-            _log,
-            _log,
-            new RuntimeOptions
-            {
-                GuestShellRunner = (_, _, _) =>
-                {
-                    guestCalls++;
-                    return Task.FromResult(new GuestProcessResult(true, 0, "", null));
-                },
-            },
-            hostFactory: (_, _, _) => new FakeDshHost(_hostCalls));
+        using var coordinator = new RuntimeCoordinator
+            (
+             layout,
+             new RuntimeStateMachine(_journal, RuntimeCoordinator.Implementation),
+             _fg,
+             _log,
+             _log,
+             new RuntimeOptions
+             {
+                 GuestShellRunner = (_, _, _) =>
+                 {
+                     guestCalls++;
+                     return Task.FromResult(new GuestProcessResult(true, 0, "", null));
+                 }
+             },
+             hostFactory: (_, _, _) => new FakeDshHost(_hostCalls)
+            );
 
         var badAdd = await coordinator.InstallProfilePluginAsync("foo; rm -rf /", CancellationToken.None);
         Assert.False(badAdd.Ok);
@@ -77,21 +78,30 @@ public sealed class RuntimeCoordinatorPluginTests : IDisposable
     {
         var executedCommands = new List<string>();
         var layout = CreateLayout();
-        using var coordinator = new RuntimeCoordinator(
-            layout,
-            new RuntimeStateMachine(_journal, RuntimeCoordinator.Implementation),
-            _fg,
-            _log,
-            _log,
-            new RuntimeOptions
-            {
-                GuestShellRunner = (cmd, _, _) =>
-                {
-                    executedCommands.Add(cmd);
-                    return Task.FromResult(new GuestProcessResult(false, 1, "network error Authorization: Bearer secret-xyz sk-secret-999", "GUEST_CMD_FAILED"));
-                },
-            },
-            hostFactory: (_, _, _) => new FakeDshHost(_hostCalls));
+        using var coordinator = new RuntimeCoordinator
+            (
+             layout,
+             new RuntimeStateMachine(_journal, RuntimeCoordinator.Implementation),
+             _fg,
+             _log,
+             _log,
+             new RuntimeOptions
+             {
+                 GuestShellRunner = (cmd, _, _) =>
+                 {
+                     executedCommands.Add(cmd);
+                     return Task.FromResult
+                         (
+                          new GuestProcessResult
+                              (
+                               false, 1, "network error Authorization: Bearer secret-xyz sk-secret-999",
+                               "GUEST_CMD_FAILED"
+                              )
+                         );
+                 }
+             },
+             hostFactory: (_, _, _) => new FakeDshHost(_hostCalls)
+            );
 
         var res = await coordinator.InstallProfilePluginAsync("@scope/sample-plugin@1.0.0", CancellationToken.None);
         Assert.False(res.Ok);
@@ -107,14 +117,16 @@ public sealed class RuntimeCoordinatorPluginTests : IDisposable
         var layout = CreateLayout();
         TestRuntime.Install(layout.FilesDir);
         var host = new FakeDshHost(_hostCalls);
-        using var coordinator = new RuntimeCoordinator(
-            layout,
-            new RuntimeStateMachine(_journal, RuntimeCoordinator.Implementation),
-            _fg,
-            _log,
-            _log,
-            new RuntimeOptions { HostPathExists = DshMobile.Runtime.Layers.LayerExtractor.AndroidLikeHost },
-            hostFactory: (_, _, _) => host);
+        using var coordinator = new RuntimeCoordinator
+            (
+             layout,
+             new RuntimeStateMachine(_journal, RuntimeCoordinator.Implementation),
+             _fg,
+             _log,
+             _log,
+             new RuntimeOptions { HostPathExists = LayerExtractor.AndroidLikeHost },
+             hostFactory: (_, _, _) => host
+            );
 
         var started = await coordinator.StartAsync(DshProfile.Web, CancellationToken.None);
         Assert.True(started.Ok);
@@ -135,16 +147,18 @@ public sealed class RuntimeCoordinatorPluginTests : IDisposable
         var host = new FakeDshHost(_hostCalls)
         {
             UseTrimmedWeb = () => preferTrimmed,
-            LaunchToken = "live-session-token-42",
+            LaunchToken = "live-session-token-42"
         };
-        using var coordinator = new RuntimeCoordinator(
-            layout,
-            new RuntimeStateMachine(_journal, RuntimeCoordinator.Implementation),
-            _fg,
-            _log,
-            _log,
-            new RuntimeOptions { HostPathExists = DshMobile.Runtime.Layers.LayerExtractor.AndroidLikeHost },
-            hostFactory: (_, _, _) => host);
+        using var coordinator = new RuntimeCoordinator
+            (
+             layout,
+             new RuntimeStateMachine(_journal, RuntimeCoordinator.Implementation),
+             _fg,
+             _log,
+             _log,
+             new RuntimeOptions { HostPathExists = LayerExtractor.AndroidLikeHost },
+             hostFactory: (_, _, _) => host
+            );
 
         // 启动前：既不是精简运行中也不是完整 WebUI 运行中，URI 为 null。
         Assert.False(coordinator.IsTrimmedWebActive);
@@ -189,26 +203,30 @@ public sealed class RuntimeCoordinatorPluginTests : IDisposable
         var layout = CreateLayout();
         var pkgDir = Path.Combine(GuestPluginService.WebProfileNodeModulesHostDir(layout), "local-doc-plugin");
         Directory.CreateDirectory(pkgDir);
-        await File.WriteAllTextAsync(
-            Path.Combine(pkgDir, "package.json"),
-            """{"name":"local-doc-plugin","version":"1.0.0","description":"Local doc test"}""");
+        await File.WriteAllTextAsync
+            (
+             Path.Combine(pkgDir, "package.json"),
+             """{"name":"local-doc-plugin","version":"1.0.0","description":"Local doc test"}"""
+            );
         await File.WriteAllTextAsync(Path.Combine(pkgDir, "README.md"), "# Local Doc\n\nContent");
 
-        using var coordinator = new RuntimeCoordinator(
-            layout,
-            new RuntimeStateMachine(_journal, RuntimeCoordinator.Implementation),
-            _fg,
-            _log,
-            _log,
-            new RuntimeOptions
-            {
-                GuestShellRunner = (_, _, _) =>
-                {
-                    guestCalls++;
-                    return Task.FromResult(new GuestProcessResult(true, 0, "", null));
-                },
-            },
-            hostFactory: (_, _, _) => new FakeDshHost(_hostCalls));
+        using var coordinator = new RuntimeCoordinator
+            (
+             layout,
+             new RuntimeStateMachine(_journal, RuntimeCoordinator.Implementation),
+             _fg,
+             _log,
+             _log,
+             new RuntimeOptions
+             {
+                 GuestShellRunner = (_, _, _) =>
+                 {
+                     guestCalls++;
+                     return Task.FromResult(new GuestProcessResult(true, 0, "", null));
+                 }
+             },
+             hostFactory: (_, _, _) => new FakeDshHost(_hostCalls)
+            );
 
         var detail = await coordinator.ReadLocalPluginDetailAsync("local-doc-plugin", "zh-CN", CancellationToken.None);
         Assert.True(detail.Ok);
@@ -222,18 +240,20 @@ public sealed class RuntimeCoordinatorPluginTests : IDisposable
     public async Task InstallProfilePluginAsync_PropagatesNonBundleWarning()
     {
         var layout = CreateLayout();
-        using var coordinator = new RuntimeCoordinator(
-            layout,
-            new RuntimeStateMachine(_journal, RuntimeCoordinator.Implementation),
-            _fg,
-            _log,
-            _log,
-            new RuntimeOptions
-            {
-                GuestShellRunner = (_, _, _) =>
-                    Task.FromResult(new GuestProcessResult(true, 0, "notice: pkg declares no dsh.bundle", null)),
-            },
-            hostFactory: (_, _, _) => new FakeDshHost(_hostCalls));
+        using var coordinator = new RuntimeCoordinator
+            (
+             layout,
+             new RuntimeStateMachine(_journal, RuntimeCoordinator.Implementation),
+             _fg,
+             _log,
+             _log,
+             new RuntimeOptions
+             {
+                 GuestShellRunner = (_, _, _) =>
+                     Task.FromResult(new GuestProcessResult(true, 0, "notice: pkg declares no dsh.bundle", null))
+             },
+             hostFactory: (_, _, _) => new FakeDshHost(_hostCalls)
+            );
 
         var res = await coordinator.InstallProfilePluginAsync("plain-pkg@1.0.0", CancellationToken.None);
         Assert.True(res.Ok);
@@ -247,28 +267,32 @@ public sealed class RuntimeCoordinatorPluginTests : IDisposable
     {
         var guestCalls = 0;
         var layout = CreateLayout();
-        using var coordinator = new RuntimeCoordinator(
-            layout,
-            new RuntimeStateMachine(_journal, RuntimeCoordinator.Implementation),
-            _fg,
-            _log,
-            _log,
-            new RuntimeOptions
-            {
-                GuestShellRunner = (_, _, _) =>
-                {
-                    guestCalls++;
-                    return Task.FromResult(new GuestProcessResult(true, 0, "", null));
-                },
-            },
-            hostFactory: (_, _, _) => new FakeDshHost(_hostCalls));
+        using var coordinator = new RuntimeCoordinator
+            (
+             layout,
+             new RuntimeStateMachine(_journal, RuntimeCoordinator.Implementation),
+             _fg,
+             _log,
+             _log,
+             new RuntimeOptions
+             {
+                 GuestShellRunner = (_, _, _) =>
+                 {
+                     guestCalls++;
+                     return Task.FromResult(new GuestProcessResult(true, 0, "", null));
+                 }
+             },
+             hostFactory: (_, _, _) => new FakeDshHost(_hostCalls)
+            );
 
         var badVersion = await coordinator.UpgradeProfilePluginAsync("my-plugin", "^1.2.3", CancellationToken.None);
         Assert.False(badVersion.Ok);
         Assert.Equal(RuntimeErrorCodes.BadRequest, badVersion.Code);
 
-        var protectedPackage = await coordinator.UpgradeProfilePluginAsync(
-            "@deepseek-ai/dsh-web-app", "1.2.3", CancellationToken.None);
+        var protectedPackage = await coordinator.UpgradeProfilePluginAsync
+                                   (
+                                    "@deepseek-ai/dsh-web-app", "1.2.3", CancellationToken.None
+                                   );
         Assert.False(protectedPackage.Ok);
         Assert.Equal(RuntimeErrorCodes.BadRequest, protectedPackage.Code);
 
@@ -280,34 +304,71 @@ public sealed class RuntimeCoordinatorPluginTests : IDisposable
     {
         var executedCommands = new List<string>();
         var layout = CreateLayout();
-        using var coordinator = new RuntimeCoordinator(
-            layout,
-            new RuntimeStateMachine(_journal, RuntimeCoordinator.Implementation),
-            _fg,
-            _log,
-            _log,
-            new RuntimeOptions
-            {
-                GuestShellRunner = (command, _, _) =>
-                {
-                    executedCommands.Add(command);
-                    return Task.FromResult(new GuestProcessResult(true, 0, "", null));
-                },
-            },
-            hostFactory: (_, _, _) => new FakeDshHost(_hostCalls));
+        using var coordinator = new RuntimeCoordinator
+            (
+             layout,
+             new RuntimeStateMachine(_journal, RuntimeCoordinator.Implementation),
+             _fg,
+             _log,
+             _log,
+             new RuntimeOptions
+             {
+                 GuestShellRunner = (command, _, _) =>
+                 {
+                     executedCommands.Add(command);
+                     return Task.FromResult(new GuestProcessResult(true, 0, "", null));
+                 }
+             },
+             hostFactory: (_, _, _) => new FakeDshHost(_hostCalls)
+            );
 
-        var result = await coordinator.UpgradeProfilePluginAsync(
-            "@scope/sample-plugin", "2.0.0", CancellationToken.None);
+        var result = await coordinator.UpgradeProfilePluginAsync
+                         (
+                          "@scope/sample-plugin", "2.0.0", CancellationToken.None
+                         );
 
         Assert.True(result.Ok);
         Assert.Single(executedCommands);
-        Assert.Contains(
-            "'plugin' '--profile' 'web' 'add' '@scope/sample-plugin@2.0.0'",
-            executedCommands[0],
-            StringComparison.Ordinal);
-        Assert.Contains(
-            _log.Lines,
-            line => line.Contains("plugins upgrade @scope/sample-plugin -> 2.0.0", StringComparison.Ordinal) &&
-                    line.Contains("restart required", StringComparison.Ordinal));
+        Assert.Contains
+            (
+             "'plugin' '--profile' 'web' 'add' '@scope/sample-plugin@2.0.0'",
+             executedCommands[0],
+             StringComparison.Ordinal
+            );
+        Assert.Contains
+            (
+             _log.Lines,
+             line => line.Contains("plugins upgrade @scope/sample-plugin -> 2.0.0", StringComparison.Ordinal) &&
+                     line.Contains("restart required", StringComparison.Ordinal)
+            );
+    }
+
+    private sealed class FakeForeground : IForegroundServiceController
+    {
+        public bool Held;
+
+        public void Acquire()
+        {
+            Held = true;
+        }
+
+        public void Release()
+        {
+            Held = false;
+        }
+    }
+
+    private sealed class ListLog : IDiagnosticsLog, IShadowReportSink
+    {
+        public readonly List<string> Lines = [];
+
+        public void Note(string line)
+        {
+            Lines.Add(line);
+        }
+
+        public void Report(ShadowReport report)
+        {
+        }
     }
 }

@@ -1,18 +1,24 @@
-using System.Text.Json;
+#region
+
 using DshMobile.Agent.Domain;
 using DshMobile.Agent.Engines;
+using System.Text.Json;
+
+#endregion
 
 namespace DshMobile.Agent.Tests.Engines;
 
 public sealed class PluginSettingsSchemaParserTests
 {
-    private static SettingsNamespaceView BuildNamespaceView(
+    private static SettingsNamespaceView BuildNamespaceView
+    (
         string schemaJson,
         string valueJson,
         string? baseJson = null,
         string? userJson = null,
         IReadOnlyList<SettingsSecretSlotView>? secrets = null,
-        long revision = 1)
+        long revision = 1
+    )
     {
         using var schemaDoc = JsonDocument.Parse(schemaJson);
         using var valueDoc = JsonDocument.Parse(valueJson);
@@ -22,6 +28,7 @@ public sealed class PluginSettingsSchemaParserTests
             using var baseDoc = JsonDocument.Parse(baseJson);
             baseEl = baseDoc.RootElement.Clone();
         }
+
         JsonElement? userEl = null;
         if (userJson is not null)
         {
@@ -29,119 +36,123 @@ public sealed class PluginSettingsSchemaParserTests
             userEl = userDoc.RootElement.Clone();
         }
 
-        return new SettingsNamespaceView(
-            Namespace: "demo-plugin",
-            AutoGenerate: true,
-            Schema: schemaDoc.RootElement.Clone(),
-            Value: valueDoc.RootElement.Clone(),
-            Base: baseEl,
-            User: userEl,
-            Applies: "live",
-            Secrets: secrets ?? [],
-            Revision: revision);
+        return new SettingsNamespaceView
+            (
+             "demo-plugin",
+             true,
+             schemaDoc.RootElement.Clone(),
+             valueDoc.RootElement.Clone(),
+             baseEl,
+             userEl,
+             "live",
+             secrets ?? [],
+             revision
+            );
     }
 
     [Fact]
     public void ParseFields_MapsAllOfficialSchemasteryKinds_NestedObjects_AndProtectsSecrets()
     {
         var schemaJson = """
-            {
-              "type": "object",
-              "dict": {
-                "enabled": {
-                  "type": "boolean",
-                  "meta": { "description": { "zh": "开启功能", "en": "Enable feature" } }
-                },
-                "maxRetries": {
-                  "type": "natural",
-                  "meta": { "max": 10, "description": { "zh": "最大重试次数", "en": "Max retries" } }
-                },
-                "mode": {
-                  "type": "union",
-                  "meta": { "description": { "zh": "运行模式", "en": "Mode" } },
-                  "list": [
-                    { "type": "const", "value": "fast", "meta": { "description": { "zh": "快速", "en": "Fast" } } },
-                    { "type": "const", "value": "safe", "meta": { "description": { "zh": "安全", "en": "Safe" } } }
-                  ]
-                },
-                "apiKey": {
-                  "type": "string",
-                  "meta": { "role": "secret", "description": { "zh": "接口密钥", "en": "API key" } }
-                },
-                "proxy": {
-                  "type": "object",
-                  "dict": {
-                    "url": {
-                      "type": "string",
-                      "meta": { "description": { "zh": "代理地址", "en": "Proxy URL" } }
-                    },
-                    "nestedL2": {
-                      "type": "object",
-                      "dict": {
-                        "deepObj": {
-                          "type": "object",
-                          "dict": {
-                            "leaf": { "type": "string" }
-                          }
-                        }
-                      }
-                    }
-                  }
-                },
-                "tags": {
-                  "type": "array",
-                  "inner": { "type": "string" },
-                  "meta": { "description": "标签列表" }
-                },
-                "hiddenField": {
-                  "type": "string",
-                  "meta": { "hidden": true }
-                }
-              }
-            }
-            """;
+                         {
+                           "type": "object",
+                           "dict": {
+                             "enabled": {
+                               "type": "boolean",
+                               "meta": { "description": { "zh": "开启功能", "en": "Enable feature" } }
+                             },
+                             "maxRetries": {
+                               "type": "natural",
+                               "meta": { "max": 10, "description": { "zh": "最大重试次数", "en": "Max retries" } }
+                             },
+                             "mode": {
+                               "type": "union",
+                               "meta": { "description": { "zh": "运行模式", "en": "Mode" } },
+                               "list": [
+                                 { "type": "const", "value": "fast", "meta": { "description": { "zh": "快速", "en": "Fast" } } },
+                                 { "type": "const", "value": "safe", "meta": { "description": { "zh": "安全", "en": "Safe" } } }
+                               ]
+                             },
+                             "apiKey": {
+                               "type": "string",
+                               "meta": { "role": "secret", "description": { "zh": "接口密钥", "en": "API key" } }
+                             },
+                             "proxy": {
+                               "type": "object",
+                               "dict": {
+                                 "url": {
+                                   "type": "string",
+                                   "meta": { "description": { "zh": "代理地址", "en": "Proxy URL" } }
+                                 },
+                                 "nestedL2": {
+                                   "type": "object",
+                                   "dict": {
+                                     "deepObj": {
+                                       "type": "object",
+                                       "dict": {
+                                         "leaf": { "type": "string" }
+                                       }
+                                     }
+                                   }
+                                 }
+                               }
+                             },
+                             "tags": {
+                               "type": "array",
+                               "inner": { "type": "string" },
+                               "meta": { "description": "标签列表" }
+                             },
+                             "hiddenField": {
+                               "type": "string",
+                               "meta": { "hidden": true }
+                             }
+                           }
+                         }
+                         """;
 
         var valueJson = """
-            {
-              "enabled": true,
-              "maxRetries": 3,
-              "mode": "fast",
-              "apiKey": "SHOULD_NEVER_BE_SHOWN",
-              "proxy": {
-                "url": "https://proxy.local",
-                "nestedL2": {
-                  "deepObj": { "leaf": "deep" }
-                }
-              },
-              "tags": ["a", "b"]
-            }
-            """;
+                        {
+                          "enabled": true,
+                          "maxRetries": 3,
+                          "mode": "fast",
+                          "apiKey": "SHOULD_NEVER_BE_SHOWN",
+                          "proxy": {
+                            "url": "https://proxy.local",
+                            "nestedL2": {
+                              "deepObj": { "leaf": "deep" }
+                            }
+                          },
+                          "tags": ["a", "b"]
+                        }
+                        """;
 
         var baseJson = """
-            {
-              "enabled": false,
-              "maxRetries": 1,
-              "mode": "safe",
-              "proxy": { "url": "" },
-              "tags": []
-            }
-            """;
+                       {
+                         "enabled": false,
+                         "maxRetries": 1,
+                         "mode": "safe",
+                         "proxy": { "url": "" },
+                         "tags": []
+                       }
+                       """;
 
         var userJson = """
-            {
-              "enabled": true,
-              "proxy": { "url": "https://proxy.local" }
-            }
-            """;
+                       {
+                         "enabled": true,
+                         "proxy": { "url": "https://proxy.local" }
+                       }
+                       """;
 
-        var nsView = BuildNamespaceView(
-            schemaJson,
-            valueJson,
-            baseJson,
-            userJson,
-            secrets: [new SettingsSecretSlotView(["apiKey"], IsSet: true)]);
+        var nsView = BuildNamespaceView
+            (
+             schemaJson,
+             valueJson,
+             baseJson,
+             userJson,
+             [new SettingsSecretSlotView(["apiKey"], true)]
+            );
 
-        var fields = PluginSettingsSchemaParser.ParseFields(nsView, profileWritable: true, preferredLocale: "zh");
+        var fields = PluginSettingsSchemaParser.ParseFields(nsView, true, "zh");
 
         // 跳过 hiddenField，共 7 个字段
         Assert.Equal(7, fields.Count);
@@ -200,9 +211,11 @@ public sealed class PluginSettingsSchemaParserTests
     [Fact]
     public void TryEncodeFieldValue_ValidatesBoundsOptionsSecretsAndJsonFallback()
     {
-        var numField = new PluginConfigFieldView(
-            ["timeout"], "timeout", "Timeout", null, PluginConfigFieldKind.Number,
-            "5", "5", false, false, [], Min: 1, Max: 60, Step: 1, ReadOnly: false);
+        var numField = new PluginConfigFieldView
+            (
+             ["timeout"], "timeout", "Timeout", null, PluginConfigFieldKind.Number,
+             "5", "5", false, false, [], 1, 60, 1, false
+            );
 
         Assert.True(PluginSettingsSchemaParser.TryEncodeFieldValue(numField, "30", out var numVal, out _));
         Assert.Equal(30, numVal.GetDouble());
@@ -213,26 +226,33 @@ public sealed class PluginSettingsSchemaParserTests
         Assert.False(PluginSettingsSchemaParser.TryEncodeFieldValue(numField, "NaN", out _, out var nanErr));
         Assert.Equal("settings.invalid_number", nanErr);
 
-        var selectField = new PluginConfigFieldView(
-            ["mode"], "mode", "Mode", null, PluginConfigFieldKind.SingleSelect,
-            "\"fast\"", null, false, false,
-            [new PluginConfigSelectOptionView("\"fast\"", "快速"), new PluginConfigSelectOptionView("\"safe\"", "安全")]);
+        var selectField = new PluginConfigFieldView
+            (
+             ["mode"], "mode", "Mode", null, PluginConfigFieldKind.SingleSelect,
+             "\"fast\"", null, false, false,
+             [new PluginConfigSelectOptionView("\"fast\"", "快速"), new PluginConfigSelectOptionView("\"safe\"", "安全")]
+            );
         Assert.True(PluginSettingsSchemaParser.TryEncodeFieldValue(selectField, "safe", out var selVal, out _));
         Assert.Equal("safe", selVal.GetString());
         Assert.False(PluginSettingsSchemaParser.TryEncodeFieldValue(selectField, "unknown", out _, out var optErr));
         Assert.Equal("settings.invalid_option", optErr);
 
-        var secretField = new PluginConfigFieldView(
-            ["apiKey"], "apiKey", "API Key", null, PluginConfigFieldKind.Secret,
-            null, null, false, false, []);
+        var secretField = new PluginConfigFieldView
+            (
+             ["apiKey"], "apiKey", "API Key", null, PluginConfigFieldKind.Secret,
+             null, null, false, false, []
+            );
         Assert.False(PluginSettingsSchemaParser.TryEncodeFieldValue(secretField, "   ", out _, out var secErr));
         Assert.Equal("settings.secret_empty", secErr);
-        Assert.True(PluginSettingsSchemaParser.TryEncodeFieldValue(secretField, "sk-new-secret", out var secVal, out _));
+        Assert.True
+            (PluginSettingsSchemaParser.TryEncodeFieldValue(secretField, "sk-new-secret", out var secVal, out _));
         Assert.Equal("sk-new-secret", secVal.GetString());
 
-        var jsonField = new PluginConfigFieldView(
-            ["tags"], "tags", "Tags", null, PluginConfigFieldKind.JsonFallback,
-            "[]", null, false, false, []);
+        var jsonField = new PluginConfigFieldView
+            (
+             ["tags"], "tags", "Tags", null, PluginConfigFieldKind.JsonFallback,
+             "[]", null, false, false, []
+            );
         Assert.True(PluginSettingsSchemaParser.TryEncodeFieldValue(jsonField, """["x","y"]""", out var arrVal, out _));
         Assert.Equal(JsonValueKind.Array, arrVal.ValueKind);
         Assert.False(PluginSettingsSchemaParser.TryEncodeFieldValue(jsonField, "{not-json", out _, out var jsonErr));
@@ -242,11 +262,13 @@ public sealed class PluginSettingsSchemaParserTests
     [Fact]
     public void ParseFields_WhenProfileNotWritable_MarksAllFieldsReadOnly()
     {
-        var nsView = BuildNamespaceView(
-            """{"type":"object","dict":{"flag":{"type":"boolean"}}}""",
-            """{"flag":true}""");
+        var nsView = BuildNamespaceView
+            (
+             """{"type":"object","dict":{"flag":{"type":"boolean"}}}""",
+             """{"flag":true}"""
+            );
 
-        var fields = PluginSettingsSchemaParser.ParseFields(nsView, profileWritable: false);
+        var fields = PluginSettingsSchemaParser.ParseFields(nsView, false);
         var field = Assert.Single(fields);
         Assert.True(field.ReadOnly);
         Assert.False(PluginSettingsSchemaParser.TryEncodeFieldValue(field, "false", out _, out var err));
@@ -258,89 +280,91 @@ public sealed class PluginSettingsSchemaParserTests
     {
         // 对齐官方 @deepseek-ai/schemastery 3.x schema.toJSON() 真实输出的 { uid, refs } 扁平引用表格式
         var envelopeJson = """
-            {
-              "uid": 10,
-              "refs": {
-                "10": {
-                  "uid": 10,
-                  "type": "object",
-                  "dict": {
-                    "maxParallelToolCalls": 11,
-                    "mode": 12,
-                    "nested": 15,
-                    "apiSecret": 17,
-                    "selfCycle": 10
-                  },
-                  "meta": {}
-                },
-                "11": {
-                  "uid": 11,
-                  "type": "number",
-                  "meta": { "min": 1, "step": 1, "default": 10, "description": { "zh": "并发工具调用上限" } }
-                },
-                "12": {
-                  "uid": 12,
-                  "type": "union",
-                  "list": [13, 14],
-                  "meta": { "description": { "zh": "执行模式" } }
-                },
-                "13": {
-                  "uid": 13,
-                  "type": "const",
-                  "value": "one-shot",
-                  "meta": { "description": { "zh": "单次" } }
-                },
-                "14": {
-                  "uid": 14,
-                  "type": "const",
-                  "value": "continuable",
-                  "meta": { "description": { "zh": "可延续" } }
-                },
-                "15": {
-                  "uid": 15,
-                  "type": "transform",
-                  "inner": 16,
-                  "meta": {}
-                },
-                "16": {
-                  "uid": 16,
-                  "type": "object",
-                  "dict": {
-                    "enabled": 18
-                  },
-                  "meta": {}
-                },
-                "17": {
-                  "uid": 17,
-                  "type": "string",
-                  "meta": { "role": "secret", "description": { "zh": "私密令牌" } }
-                },
-                "18": {
-                  "uid": 18,
-                  "type": "boolean",
-                  "meta": { "description": { "zh": "启用子项" } }
-                }
-              }
-            }
-            """;
+                           {
+                             "uid": 10,
+                             "refs": {
+                               "10": {
+                                 "uid": 10,
+                                 "type": "object",
+                                 "dict": {
+                                   "maxParallelToolCalls": 11,
+                                   "mode": 12,
+                                   "nested": 15,
+                                   "apiSecret": 17,
+                                   "selfCycle": 10
+                                 },
+                                 "meta": {}
+                               },
+                               "11": {
+                                 "uid": 11,
+                                 "type": "number",
+                                 "meta": { "min": 1, "step": 1, "default": 10, "description": { "zh": "并发工具调用上限" } }
+                               },
+                               "12": {
+                                 "uid": 12,
+                                 "type": "union",
+                                 "list": [13, 14],
+                                 "meta": { "description": { "zh": "执行模式" } }
+                               },
+                               "13": {
+                                 "uid": 13,
+                                 "type": "const",
+                                 "value": "one-shot",
+                                 "meta": { "description": { "zh": "单次" } }
+                               },
+                               "14": {
+                                 "uid": 14,
+                                 "type": "const",
+                                 "value": "continuable",
+                                 "meta": { "description": { "zh": "可延续" } }
+                               },
+                               "15": {
+                                 "uid": 15,
+                                 "type": "transform",
+                                 "inner": 16,
+                                 "meta": {}
+                               },
+                               "16": {
+                                 "uid": 16,
+                                 "type": "object",
+                                 "dict": {
+                                   "enabled": 18
+                                 },
+                                 "meta": {}
+                               },
+                               "17": {
+                                 "uid": 17,
+                                 "type": "string",
+                                 "meta": { "role": "secret", "description": { "zh": "私密令牌" } }
+                               },
+                               "18": {
+                                 "uid": 18,
+                                 "type": "boolean",
+                                 "meta": { "description": { "zh": "启用子项" } }
+                               }
+                             }
+                           }
+                           """;
 
         var valueJson = """
-            {
-              "maxParallelToolCalls": 10,
-              "mode": "one-shot",
-              "nested": { "enabled": true }
-            }
-            """;
+                        {
+                          "maxParallelToolCalls": 10,
+                          "mode": "one-shot",
+                          "nested": { "enabled": true }
+                        }
+                        """;
 
-        var nsView = BuildNamespaceView(
-            envelopeJson,
-            valueJson,
-            baseJson: """{"maxParallelToolCalls":10,"mode":"one-shot","nested":{"enabled":false}}""",
-            userJson: """{"nested":{"enabled":true}}""",
-            secrets: [new SettingsSecretSlotView(["apiSecret"], IsSet: true)]);
+        var nsView = BuildNamespaceView
+            (
+             envelopeJson,
+             valueJson,
+             """{"maxParallelToolCalls":10,"mode":"one-shot","nested":{"enabled":false}}""",
+             """{"nested":{"enabled":true}}""",
+             [new SettingsSecretSlotView(["apiSecret"], true)]
+            );
 
         Assert.True(PluginSettingsSchemaParser.HasConfigurableFields(nsView));
-        var fields = PluginSettingsSchemaParser.ParseFields(nsView, profileWritable: true, preferredLocale: "zh");
+        var fields = PluginSettingsSchemaParser.ParseFields(nsView, true, "zh");
 
         // 跳过递归环 selfCycle，正确展开 4 个字段
         Assert.Equal(4, fields.Count);

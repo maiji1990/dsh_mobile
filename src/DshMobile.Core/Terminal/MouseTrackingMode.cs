@@ -16,5 +16,5 @@ public enum MouseTrackingMode
     ButtonEvent = 3,
 
     /// <summary>DECSET 1003: every motion event.</summary>
-    AnyEvent = 4,
+    AnyEvent = 4
 }

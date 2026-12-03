@@ -1,13 +1,17 @@
-using System.Text.Json;
+#region
+
 using DshMobile.Agent.Domain;
 using DshMobile.Agent.Sdui;
+using System.Text.Json;
+
+#endregion
 
 namespace DshMobile.Agent.Tests.Sdui;
 
 /// <summary>
-/// ADR-0038 输入 B：<c>.d.ts</c> 受限语法子集解析的单元测试。
-/// 用 <c>dsh-opencode-go@0.5.2</c> 的结构等价声明锁定真实形状，并覆盖畸形、缺失命名空间、
-/// 不可确定类型与 describe/.d.ts 合并边界（describe 的 wire 永远是权威）。
+///     ADR-0038 输入 B：<c>.d.ts</c> 受限语法子集解析的单元测试。
+///     用 <c>dsh-opencode-go@0.5.2</c> 的结构等价声明锁定真实形状，并覆盖畸形、缺失命名空间、
+///     不可确定类型与 describe/.d.ts 合并边界（describe 的 wire 永远是权威）。
 /// </summary>
 public sealed class PluginDtsContractReaderTests
 {
@@ -21,35 +25,42 @@ public sealed class PluginDtsContractReaderTests
 
         Assert.True(result.FoundTypertNamespace);
         Assert.Empty(result.Diagnostics);
-        Assert.Equal(
-            new[]
-            {
-                "opencodeGoModels/read",
-                "opencodeGoModels/probe",
-                "opencodeGoUsage/read",
-                "opencodeGoUsage/readAccount",
-                "opencodeGoAccounts/execute",
-                "opencodeGoAnalytics/read",
-                "opencodeGoAnalytics/exportCsv",
-            },
-            result.Contract.Endpoints.Select(endpoint => endpoint.Endpoint).ToArray());
+        Assert.Equal
+            (
+             new[]
+             {
+                 "opencodeGoModels/read",
+                 "opencodeGoModels/probe",
+                 "opencodeGoUsage/read",
+                 "opencodeGoUsage/readAccount",
+                 "opencodeGoAccounts/execute",
+                 "opencodeGoAnalytics/read",
+                 "opencodeGoAnalytics/exportCsv"
+             },
+             result.Contract.Endpoints.Select(endpoint => endpoint.Endpoint).ToArray()
+            );
 
         Assert.All(result.Contract.Endpoints, endpoint => Assert.NotNull(endpoint.Result));
 
-        var models = Assert.Single(
-            result.Contract.Endpoints,
-            endpoint => endpoint.Endpoint == "opencodeGoModels/read");
+        var models = Assert.Single
+            (
+             result.Contract.Endpoints,
+             endpoint => endpoint.Endpoint == "opencodeGoModels/read"
+            );
         Assert.Equal(JsonValueKind.Object, models.Result!.Value.ValueKind);
         var modelItems = models.Result.Value.GetProperty("properties")
-            .GetProperty("models")
-            .GetProperty("items");
+                               .GetProperty("models")
+                               .GetProperty("items");
         Assert.Equal("object", modelItems.GetProperty("type").GetString());
-        Assert.Equal("string", modelItems.GetProperty("properties").GetProperty("name").GetProperty("type").GetString());
+        Assert.Equal
+            ("string", modelItems.GetProperty("properties").GetProperty("name").GetProperty("type").GetString());
         Assert.Equal("string", modelItems.GetProperty("properties").GetProperty("id").GetProperty("type").GetString());
 
-        var readAccount = Assert.Single(
-            result.Contract.Endpoints,
-            endpoint => endpoint.Endpoint == "opencodeGoUsage/readAccount");
+        var readAccount = Assert.Single
+            (
+             result.Contract.Endpoints,
+             endpoint => endpoint.Endpoint == "opencodeGoUsage/readAccount"
+            );
         var reference = Assert.Single(readAccount.Parameters);
         Assert.Equal("ref", reference.Name);
         Assert.Equal("ref", reference.Wire);
@@ -57,43 +68,59 @@ public sealed class PluginDtsContractReaderTests
         Assert.True(reference.Required);
         Assert.Equal("string", reference.JsonSchema!.Value.GetProperty("type").GetString());
 
-        var analytics = Assert.Single(
-            result.Contract.Endpoints,
-            endpoint => endpoint.Endpoint == "opencodeGoAnalytics/read");
+        var analytics = Assert.Single
+            (
+             result.Contract.Endpoints,
+             endpoint => endpoint.Endpoint == "opencodeGoAnalytics/read"
+            );
         var query = Assert.Single(analytics.Parameters);
         Assert.Equal("query", query.Wire);
         Assert.False(query.Opaque);
         var querySchema = query.JsonSchema!.Value;
-        Assert.Equal(
-            new[] { "accountRef", "range" },
-            querySchema.GetProperty("required").EnumerateArray().Select(item => item.GetString()).ToArray());
-        Assert.Equal(
-            new[] { "today", "7d", "30d", "90d" },
-            querySchema.GetProperty("properties").GetProperty("range").GetProperty("enum")
-                .EnumerateArray().Select(item => item.GetString()).ToArray());
+        Assert.Equal
+            (
+             new[] { "accountRef", "range" },
+             querySchema.GetProperty("required").EnumerateArray().Select(item => item.GetString()).ToArray()
+            );
+        Assert.Equal
+            (
+             new[] { "today", "7d", "30d", "90d" },
+             querySchema.GetProperty("properties").GetProperty("range").GetProperty("enum")
+                        .EnumerateArray().Select(item => item.GetString()).ToArray()
+            );
         Assert.False(querySchema.GetProperty("properties").TryGetProperty("signal", out _));
 
         var analyticsReport = analytics.Result!.Value;
-        Assert.Equal(
-            "object",
-            analyticsReport.GetProperty("properties").GetProperty("totals").GetProperty("type").GetString());
-        Assert.Equal(
-            "array",
-            analyticsReport.GetProperty("properties").GetProperty("byModel").GetProperty("type").GetString());
-        Assert.Equal(
-            "string",
-            analyticsReport.GetProperty("properties").GetProperty("byModel")
-                .GetProperty("items").GetProperty("properties").GetProperty("provider").GetProperty("type").GetString());
+        Assert.Equal
+            (
+             "object",
+             analyticsReport.GetProperty("properties").GetProperty("totals").GetProperty("type").GetString()
+            );
+        Assert.Equal
+            (
+             "array",
+             analyticsReport.GetProperty("properties").GetProperty("byModel").GetProperty("type").GetString()
+            );
+        Assert.Equal
+            (
+             "string",
+             analyticsReport.GetProperty("properties").GetProperty("byModel")
+                            .GetProperty("items").GetProperty("properties").GetProperty("provider").GetProperty
+                                 ("type").GetString()
+            );
     }
 
     [Fact]
     public void Parse_NoTypertNamespace_ReportsMissingPublicDeclaration()
     {
-        var result = Parse("""
-            export interface SomeConfig {
-              enabled: boolean;
-            }
-            """);
+        var result = Parse
+            (
+             """
+             export interface SomeConfig {
+               enabled: boolean;
+             }
+             """
+            );
 
         Assert.False(result.FoundTypertNamespace);
         Assert.Empty(result.Contract.Endpoints);
@@ -103,11 +130,14 @@ public sealed class PluginDtsContractReaderTests
     [Fact]
     public void Parse_MalformedDeclarations_DoesNotThrowOrInventEndpoints()
     {
-        var result = Parse("""
-            declare module '@deepseek-ai/dsh-typert-protocol' {
-              interface TypertRemoteNamespaceMap {
-                opencodeGoModels: {
-            """);
+        var result = Parse
+            (
+             """
+             declare module '@deepseek-ai/dsh-typert-protocol' {
+               interface TypertRemoteNamespaceMap {
+                 opencodeGoModels: {
+             """
+            );
 
         Assert.Contains("dts_parse_incomplete", result.Diagnostics);
         Assert.Empty(result.Contract.Endpoints);
@@ -116,19 +146,22 @@ public sealed class PluginDtsContractReaderTests
     [Fact]
     public void Parse_UnsupportedTypes_KeepEndpointAndParameterOpaque()
     {
-        var result = Parse("""
-            declare module '@deepseek-ai/dsh-typert-protocol' {
-              interface TypertRemoteNamespaceMap {
-                demo: {
-                  read(blob: unknown): Promise<RemoteResult<keyof SomeConfig>>;
-                };
-              }
-            }
+        var result = Parse
+            (
+             """
+             declare module '@deepseek-ai/dsh-typert-protocol' {
+               interface TypertRemoteNamespaceMap {
+                 demo: {
+                   read(blob: unknown): Promise<RemoteResult<keyof SomeConfig>>;
+                 };
+               }
+             }
 
-            interface SomeConfig {
-              enabled: boolean;
-            }
-            """);
+             interface SomeConfig {
+               enabled: boolean;
+             }
+             """
+            );
 
         var endpoint = Assert.Single(result.Contract.Endpoints);
         Assert.Equal("demo/read", endpoint.Endpoint);
@@ -144,24 +177,27 @@ public sealed class PluginDtsContractReaderTests
     [Fact]
     public void Parse_JsDocPatternAndBounds_AreProjectedIntoJsonSchema()
     {
-        var result = Parse("""
-            declare module '@deepseek-ai/dsh-typert-protocol' {
-              interface TypertRemoteNamespaceMap {
-                demo: {
-                  read(): Promise<RemoteResult<DemoResult>>;
-                };
-              }
-            }
+        var result = Parse
+            (
+             """
+             declare module '@deepseek-ai/dsh-typert-protocol' {
+               interface TypertRemoteNamespaceMap {
+                 demo: {
+                   read(): Promise<RemoteResult<DemoResult>>;
+                 };
+               }
+             }
 
-            interface DemoResult {
-              /**
-               * @pattern ^[a-z]+$
-               * @minimum 1
-               * @maximum 9
-               */
-              name: string;
-            }
-            """);
+             interface DemoResult {
+               /**
+                * @pattern ^[a-z]+$
+                * @minimum 1
+                * @maximum 9
+                */
+               name: string;
+             }
+             """
+            );
 
         var endpoint = Assert.Single(result.Contract.Endpoints);
         var name = endpoint.Result!.Value.GetProperty("properties").GetProperty("name");
@@ -192,27 +228,30 @@ public sealed class PluginDtsContractReaderTests
                             Wire = "account",
                             Required = true,
                             Opaque = true,
-                            JsonSchemaError = "codec_has_no_json_schema",
-                        },
-                    ],
-                },
-            ],
+                            JsonSchemaError = "codec_has_no_json_schema"
+                        }
+                    ]
+                }
+            ]
         };
-        var dts = Parse("""
-            declare module '@deepseek-ai/dsh-typert-protocol' {
-              interface TypertRemoteNamespaceMap {
-                opencodeGoUsage: {
-                  readAccount(ref: string): Promise<RemoteResult<Usage>>;
-                };
-                hiddenNamespace: {
-                  read(): Promise<RemoteResult<Hidden>>;
-                };
-              }
-            }
+        var dts = Parse
+            (
+             """
+             declare module '@deepseek-ai/dsh-typert-protocol' {
+               interface TypertRemoteNamespaceMap {
+                 opencodeGoUsage: {
+                   readAccount(ref: string): Promise<RemoteResult<Usage>>;
+                 };
+                 hiddenNamespace: {
+                   read(): Promise<RemoteResult<Hidden>>;
+                 };
+               }
+             }
 
-            interface Usage { percent: number; }
-            interface Hidden { value: string; }
-            """).Contract;
+             interface Usage { percent: number; }
+             interface Hidden { value: string; }
+             """
+            ).Contract;
 
         var enriched = PluginDtsContractReader.Enrich(describe, dts, out var contributed);
 
@@ -228,9 +267,13 @@ public sealed class PluginDtsContractReaderTests
         Assert.DoesNotContain(enriched.Endpoints, item => item.Namespace == "hiddenNamespace");
     }
 
-    private static PluginDtsParseResult Parse(string content) =>
-        PluginDtsContractReader.Parse(
-            [new PluginDtsSourceFile("lib/types/contracts.d.ts", content)],
-            PackageName,
-            PackageVersion);
+    private static PluginDtsParseResult Parse(string content)
+    {
+        return PluginDtsContractReader.Parse
+            (
+             [new PluginDtsSourceFile("lib/types/contracts.d.ts", content)],
+             PackageName,
+             PackageVersion
+            );
+    }
 }

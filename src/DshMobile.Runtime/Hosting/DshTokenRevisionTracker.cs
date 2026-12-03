@@ -1,18 +1,19 @@
-// 移植自 DSHBox v1.5.1 (7c9d33c) dsh-renderer/api DshTokenRevisionTracker.kt (GPL-3.0-or-later)。
-// 向量回归见 tests/DshMobile.Runtime.Tests/TokenRevisionTrackerTests.cs（tests/TestVectors/webview-policy.json#tokenTracker）。
+#region
 
 using System.Globalization;
+
+#endregion
 
 namespace DshMobile.Runtime.Hosting;
 
 /// <summary>
-/// 进程内存态 launch token 可用性与非敏感单调版本号追踪器：
-/// 当同一 token 短暂离线后恢复时保留原版本号，仅在出现真正不同的新 token 时递增；绝不打印 token 原文。
+///     进程内存态 launch token 可用性与非敏感单调版本号追踪器：
+///     当同一 token 短暂离线后恢复时保留原版本号，仅在出现真正不同的新 token 时递增；绝不打印 token 原文。
 /// </summary>
 public sealed class DshTokenRevisionTracker
 {
-    private string? _lastAvailable;
     private long _generation;
+    private string? _lastAvailable;
 
     public DshTokenRevisionTracker(string? initialToken = null)
     {
@@ -29,16 +30,14 @@ public sealed class DshTokenRevisionTracker
     public bool Update(string? value)
     {
         var available = string.IsNullOrEmpty(value) ? null : value;
-        if (string.Equals(available, Token, StringComparison.Ordinal))
-        {
-            return false;
-        }
+        if (string.Equals(available, Token, StringComparison.Ordinal)) return false;
         Token = available;
         if (available is not null && !string.Equals(available, _lastAvailable, StringComparison.Ordinal))
         {
             _generation++;
             _lastAvailable = available;
         }
+
         return true;
     }
 
@@ -50,5 +49,8 @@ public sealed class DshTokenRevisionTracker
         _generation = 0;
     }
 
-    public override string ToString() => $"DshTokenRevisionTracker(revision={Revision?.ToString(CultureInfo.InvariantCulture) ?? "null"})";
+    public override string ToString()
+    {
+        return $"DshTokenRevisionTracker(revision={Revision?.ToString(CultureInfo.InvariantCulture) ?? "null"})";
+    }
 }

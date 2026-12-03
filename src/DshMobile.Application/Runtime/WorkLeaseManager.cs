@@ -7,60 +7,59 @@ public enum WorkLeaseKind
     Approval,
     Setup,
     Update,
-    Reconcile,
+    Reconcile
 }
 
 /// <summary>工作租约时间上限配置（单租约上限与连续忙碌总上限）。</summary>
-public sealed record WorkLeaseOptions(
+public sealed record WorkLeaseOptions
+(
     TimeSpan SingleLeaseCap,
-    TimeSpan ContinuousTotalCap)
+    TimeSpan ContinuousTotalCap
+)
 {
-    public static WorkLeaseOptions Default { get; } = new(
-        SingleLeaseCap: TimeSpan.FromMinutes(10),
-        ContinuousTotalCap: TimeSpan.FromMinutes(30));
+    public static WorkLeaseOptions Default { get; } = new
+        (
+         TimeSpan.FromMinutes(10),
+         TimeSpan.FromMinutes(30)
+        );
 }
 
 /// <summary>活跃租约的只读快照。</summary>
-public sealed record WorkLeaseInfo(
+public sealed record WorkLeaseInfo
+(
     long Id,
     WorkLeaseKind Kind,
     string? Label,
-    TimeSpan Elapsed);
+    TimeSpan Elapsed
+);
 
 /// <summary>
-/// 后台保活与空闲停机仲裁器使用的工作租约管理器（N-08-02）：
-/// 为 <see cref="WorkLeaseKind"/> 各阶段提供单租约上限与连续活跃总上限；若单调时钟出现倒退或负差值，立即清空全部活跃租约并归零计数。
+///     后台保活与空闲停机仲裁器使用的工作租约管理器（N-08-02）：
+///     为 <see cref="WorkLeaseKind" /> 各阶段提供单租约上限与连续活跃总上限；若单调时钟出现倒退或负差值，立即清空全部活跃租约并归零计数。
 /// </summary>
 public sealed class WorkLeaseManager
 {
-    private sealed record ActiveLease(long Id, WorkLeaseKind Kind, string? Label, long AcquiredTimestamp);
+    private readonly Dictionary<long, ActiveLease> _active = [];
+    private readonly Lock _gate = new();
+    private readonly WorkLeaseOptions _options;
 
     private readonly TimeProvider _time;
-    private readonly WorkLeaseOptions _options;
-    private readonly Lock _gate = new();
-    private readonly Dictionary<long, ActiveLease> _active = [];
+    private int _clockRegressionResets;
+    private long? _continuousStartTimestamp;
+    private long _lastTimestamp;
 
     private long _nextId;
-    private long _lastTimestamp;
-    private long? _continuousStartTimestamp;
-    private int _clockRegressionResets;
 
     public WorkLeaseManager(TimeProvider? time = null, WorkLeaseOptions? options = null)
     {
         _time = time ?? TimeProvider.System;
         _options = options ?? WorkLeaseOptions.Default;
         if (_options.SingleLeaseCap <= TimeSpan.Zero)
-        {
             throw new ArgumentOutOfRangeException(nameof(options), "SingleLeaseCap must be positive.");
-        }
         if (_options.ContinuousTotalCap <= TimeSpan.Zero)
-        {
             throw new ArgumentOutOfRangeException(nameof(options), "ContinuousTotalCap must be positive.");
-        }
         _lastTimestamp = _time.GetTimestamp();
     }
-
-    public event EventHandler? LeasesChanged;
 
     /// <summary>累计触发单调时钟倒退/负值归零的次数（便于诊断与测试验证）。</summary>
     public int ClockRegressionResetCount
@@ -86,10 +85,8 @@ public sealed class WorkLeaseManager
                 changed = PruneLocked();
                 active = _active.Count > 0;
             }
-            if (changed)
-            {
-                LeasesChanged?.Invoke(this, EventArgs.Empty);
-            }
+
+            if (changed) LeasesChanged?.Invoke(this, EventArgs.Empty);
             return active;
         }
     }
@@ -106,13 +103,13 @@ public sealed class WorkLeaseManager
                 changed = PruneLocked();
                 count = _active.Count;
             }
-            if (changed)
-            {
-                LeasesChanged?.Invoke(this, EventArgs.Empty);
-            }
+
+            if (changed) LeasesChanged?.Invoke(this, EventArgs.Empty);
             return count;
         }
     }
+
+    public event EventHandler? LeasesChanged;
 
     /// <summary>返回当前仍有效的活跃租约只读快照。</summary>
     public IReadOnlyList<WorkLeaseInfo> Snapshot()
@@ -127,13 +124,15 @@ public sealed class WorkLeaseManager
             foreach (var lease in _active.Values)
             {
                 var elapsed = _time.GetElapsedTime(lease.AcquiredTimestamp, now);
-                items.Add(new WorkLeaseInfo(lease.Id, lease.Kind, lease.Label, elapsed < TimeSpan.Zero ? TimeSpan.Zero : elapsed));
+                items.Add
+                    (
+                     new WorkLeaseInfo
+                         (lease.Id, lease.Kind, lease.Label, elapsed < TimeSpan.Zero ? TimeSpan.Zero : elapsed)
+                    );
             }
         }
-        if (changed)
-        {
-            LeasesChanged?.Invoke(this, EventArgs.Empty);
-        }
+
+        if (changed) LeasesChanged?.Invoke(this, EventArgs.Empty);
         return items;
     }
 
@@ -146,12 +145,10 @@ public sealed class WorkLeaseManager
             PruneLocked();
             var now = _time.GetTimestamp();
             leaseId = ++_nextId;
-            if (_active.Count == 0 || _continuousStartTimestamp is null)
-            {
-                _continuousStartTimestamp = now;
-            }
+            if (_active.Count == 0 || _continuousStartTimestamp is null) _continuousStartTimestamp = now;
             _active[leaseId] = new ActiveLease(leaseId, kind, label, now);
         }
+
         LeasesChanged?.Invoke(this, EventArgs.Empty);
         return new LeaseHandle(this, leaseId);
     }
@@ -166,10 +163,8 @@ public sealed class WorkLeaseManager
             changed = PruneLocked();
             count = _active.Count;
         }
-        if (changed)
-        {
-            LeasesChanged?.Invoke(this, EventArgs.Empty);
-        }
+
+        if (changed) LeasesChanged?.Invoke(this, EventArgs.Empty);
         return count;
     }
 
@@ -184,10 +179,8 @@ public sealed class WorkLeaseManager
             _continuousStartTimestamp = null;
             _lastTimestamp = _time.GetTimestamp();
         }
-        if (changed)
-        {
-            LeasesChanged?.Invoke(this, EventArgs.Empty);
-        }
+
+        if (changed) LeasesChanged?.Invoke(this, EventArgs.Empty);
     }
 
     internal void Release(long leaseId)
@@ -196,16 +189,11 @@ public sealed class WorkLeaseManager
         lock (_gate)
         {
             changed = _active.Remove(leaseId);
-            if (_active.Count == 0)
-            {
-                _continuousStartTimestamp = null;
-            }
+            if (_active.Count == 0) _continuousStartTimestamp = null;
             PruneLocked();
         }
-        if (changed)
-        {
-            LeasesChanged?.Invoke(this, EventArgs.Empty);
-        }
+
+        if (changed) LeasesChanged?.Invoke(this, EventArgs.Empty);
     }
 
     private bool PruneLocked()
@@ -222,6 +210,7 @@ public sealed class WorkLeaseManager
             _clockRegressionResets++;
             return hadAny;
         }
+
         _lastTimestamp = now;
 
         if (_active.Count == 0)
@@ -240,6 +229,7 @@ public sealed class WorkLeaseManager
                 _clockRegressionResets++;
                 return true;
             }
+
             if (continuousElapsed >= _options.ContinuousTotalCap)
             {
                 _active.Clear();
@@ -259,21 +249,14 @@ public sealed class WorkLeaseManager
             }
         }
 
-        if (expired is null)
-        {
-            return false;
-        }
+        if (expired is null) return false;
 
-        foreach (var id in expired)
-        {
-            _active.Remove(id);
-        }
-        if (_active.Count == 0)
-        {
-            _continuousStartTimestamp = null;
-        }
+        foreach (var id in expired) _active.Remove(id);
+        if (_active.Count == 0) _continuousStartTimestamp = null;
         return true;
     }
+
+    private sealed record ActiveLease(long Id, WorkLeaseKind Kind, string? Label, long AcquiredTimestamp);
 
     private sealed class LeaseHandle(WorkLeaseManager owner, long id) : IDisposable
     {
@@ -281,10 +264,7 @@ public sealed class WorkLeaseManager
 
         public void Dispose()
         {
-            if (Interlocked.Exchange(ref _released, 1) == 0)
-            {
-                owner.Release(id);
-            }
+            if (Interlocked.Exchange(ref _released, 1) == 0) owner.Release(id);
         }
     }
 }

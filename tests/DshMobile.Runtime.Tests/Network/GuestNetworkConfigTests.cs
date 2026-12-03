@@ -1,6 +1,10 @@
+#region
+
 using DshMobile.Core.Network;
 using DshMobile.Runtime.Guest;
 using DshMobile.Runtime.Network;
+
+#endregion
 
 namespace DshMobile.Runtime.Tests.Network;
 
@@ -9,11 +13,14 @@ public sealed class GuestNetworkConfigTests : IDisposable
 {
     private readonly TempFiles _files = new();
 
-    public void Dispose() => _files.Dispose();
-
     private RuntimeLayout Layout => _files.Layout;
 
     private string BaseRootfs => Path.Combine(Layout.RuntimeCurrentDir, "base");
+
+    public void Dispose()
+    {
+        _files.Dispose();
+    }
 
     private void CreateRootfs()
     {
@@ -21,16 +28,22 @@ public sealed class GuestNetworkConfigTests : IDisposable
         Directory.CreateDirectory(Path.Combine(BaseRootfs, "etc"));
     }
 
-    private static SourceEndpoint Prefix(string id = "gh-prefix") =>
-        new(id, id, SourceKind.GitHub, "https://gh.example.com/", SourceRouteMode.PrefixProxy);
+    private static SourceEndpoint Prefix(string id = "gh-prefix")
+    {
+        return new SourceEndpoint(id, id, SourceKind.GitHub, "https://gh.example.com/", SourceRouteMode.PrefixProxy);
+    }
 
-    private static SourceEndpoint MirrorEndpoint(string id = "gh-mirror") =>
-        new(id, id, SourceKind.GitHub, "https://mirror.example.com/", SourceRouteMode.MirrorBase);
+    private static SourceEndpoint MirrorEndpoint(string id = "gh-mirror")
+    {
+        return new SourceEndpoint(id, id, SourceKind.GitHub, "https://mirror.example.com/", SourceRouteMode.MirrorBase);
+    }
 
-    private static NetworkMirrorConfig ConfigWith(SourceEndpoint gitHub, SourceKind kind = SourceKind.GitHub) =>
-        kind == SourceKind.GitHub
-            ? NetworkMirrorConfig.Default with { GitHub = [gitHub] }
-            : NetworkMirrorConfig.Default with { Npm = [gitHub] };
+    private static NetworkMirrorConfig ConfigWith(SourceEndpoint gitHub, SourceKind kind = SourceKind.GitHub)
+    {
+        return kind == SourceKind.GitHub
+                   ? NetworkMirrorConfig.Default with { GitHub = [gitHub] }
+                   : NetworkMirrorConfig.Default with { Npm = [gitHub] };
+    }
 
     [Fact]
     public void Sync_WritesBothManagedFiles_ForTheDirectDefault()
@@ -62,10 +75,15 @@ public sealed class GuestNetworkConfigTests : IDisposable
     [Fact]
     public void Sync_WritesMirrorInsteadOf_ForAMirrorBase()
     {
-        var result = GuestNetworkConfigSync.Sync(Layout, ConfigWith(MirrorEndpoint()), gitHubEndpoint: MirrorEndpoint());
+        var result = GuestNetworkConfigSync.Sync
+            (Layout, ConfigWith(MirrorEndpoint()), gitHubEndpoint: MirrorEndpoint());
 
         Assert.Equal("mirror", result.GitMode);
-        Assert.Contains("[url \"https://mirror.example.com/github.com/\"]", File.ReadAllText(GuestNetworkPaths.GitConfigHostPath(Layout)));
+        Assert.Contains
+            (
+             "[url \"https://mirror.example.com/github.com/\"]",
+             File.ReadAllText(GuestNetworkPaths.GitConfigHostPath(Layout))
+            );
     }
 
     [Fact]
@@ -135,7 +153,10 @@ public sealed class GuestNetworkConfigTests : IDisposable
     [Fact]
     public void Environment_Proxy_AddsBothCasesAndForcesLoopbackExclusion()
     {
-        var config = NetworkMirrorConfig.Default with { Proxy = new NetworkProxyConfig(true, "http://192.168.1.2:7890") };
+        var config = NetworkMirrorConfig.Default with
+        {
+            Proxy = new NetworkProxyConfig(true, "http://192.168.1.2:7890")
+        };
 
         var env = GuestNetworkConfigSync.Sync(Layout, config).Environment.Build();
 
@@ -158,17 +179,24 @@ public sealed class GuestNetworkConfigTests : IDisposable
     [Fact]
     public async Task Choose_UsesThePinnedSource_WhenAutoProbeIsOff()
     {
-        var pinned = new SourceEndpoint("npm-tencent", "腾讯云", SourceKind.Npm, "https://mirrors.cloud.tencent.com/npm/", SourceRouteMode.Direct);
-        var config = new NetworkMirrorConfig(
-            AutoProbe: false,
-            Npm: [.. NetworkMirrorConfig.Default.Npm, pinned],
-            GitHub: NetworkMirrorConfig.Default.GitHub,
-            PinnedNpm: "npm-tencent");
+        var pinned = new SourceEndpoint
+            ("npm-tencent", "腾讯云", SourceKind.Npm, "https://mirrors.cloud.tencent.com/npm/", SourceRouteMode.Direct);
+        var config = new NetworkMirrorConfig
+            (
+             false,
+             [.. NetworkMirrorConfig.Default.Npm, pinned],
+             NetworkMirrorConfig.Default.GitHub,
+             PinnedNpm: "npm-tencent"
+            );
 
         var result = GuestNetworkConfigSync.Sync(Layout, config);
 
         Assert.Equal("https://mirrors.cloud.tencent.com/npm/", result.NpmRegistry);
-        Assert.Contains("registry=https://mirrors.cloud.tencent.com/npm/", File.ReadAllText(GuestNetworkPaths.NpmrcHostPath(Layout)));
+        Assert.Contains
+            (
+             "registry=https://mirrors.cloud.tencent.com/npm/",
+             File.ReadAllText(GuestNetworkPaths.NpmrcHostPath(Layout))
+            );
         await Task.CompletedTask;
     }
 

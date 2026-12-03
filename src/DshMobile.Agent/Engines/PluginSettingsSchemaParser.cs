@@ -1,16 +1,20 @@
+#region
+
+using DshMobile.Agent.Domain;
+using DshMobile.Agent.Protocol;
 using System.Buffers;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
-using DshMobile.Agent.Domain;
-using DshMobile.Agent.Protocol;
+
+#endregion
 
 namespace DshMobile.Agent.Engines;
 
 /// <summary>
-/// 纯托管官方 Schemastery 轻量配置视图映射器（ADR-0034，零第三方 Schema 引擎、Trim/AOT 安全）：
-/// 仅消费 DSH 官方 <c>@deepseek-ai/dsh-api-settings-controller</c> 的 <see cref="SettingsNamespaceView"/>，
-/// 展开顶层及最多 3 层嵌套字段，确保 <c>role('secret')</c> 槽位永不回显明文。
+///     纯托管官方 Schemastery 轻量配置视图映射器（ADR-0034，零第三方 Schema 引擎、Trim/AOT 安全）：
+///     仅消费 DSH 官方 <c>@deepseek-ai/dsh-api-settings-controller</c> 的 <see cref="SettingsNamespaceView" />，
+///     展开顶层及最多 3 层嵌套字段，确保 <c>role('secret')</c> 槽位永不回显明文。
 /// </summary>
 public static class PluginSettingsSchemaParser
 {
@@ -18,42 +22,37 @@ public static class PluginSettingsSchemaParser
     private const int MaxFormattedJsonBytes = 32 * 1024;
 
     /// <summary>将单个官方命名空间快照解析为有序的强类型配置字段列表。</summary>
-    public static IReadOnlyList<PluginConfigFieldView> ParseFields(
+    public static IReadOnlyList<PluginConfigFieldView> ParseFields
+    (
         SettingsNamespaceView namespaceView,
         bool profileWritable = true,
-        string preferredLocale = "zh")
+        string preferredLocale = "zh"
+    )
     {
         ArgumentNullException.ThrowIfNull(namespaceView);
-        if (namespaceView.Schema.ValueKind != JsonValueKind.Object)
-        {
-            return [];
-        }
+        if (namespaceView.Schema.ValueKind != JsonValueKind.Object) return [];
 
-        if (!SchemaGraph.TryCreate(namespaceView.Schema, out var graph, out var rootRaw, out var rootUid))
-        {
-            return [];
-        }
+        if (!SchemaGraph.TryCreate(namespaceView.Schema, out var graph, out var rootRaw, out var rootUid)) return [];
 
         var secretMap = BuildSecretLookup(namespaceView.Secrets);
         var fields = new List<PluginConfigFieldView>();
         var rootNode = UnwrapTransform(graph, rootRaw, out _);
         var visitedUids = new HashSet<string>(StringComparer.Ordinal);
-        if (rootUid is not null)
-        {
-            visitedUids.Add(rootUid);
-        }
+        if (rootUid is not null) visitedUids.Add(rootUid);
 
-        WalkContainerNode(
-            graph: graph,
-            containerNode: rootNode,
-            parentPath: [],
-            depth: 0,
-            namespaceView: namespaceView,
-            secretMap: secretMap,
-            profileWritable: profileWritable,
-            preferredLocale: preferredLocale,
-            visitedUids: visitedUids,
-            output: fields);
+        WalkContainerNode
+            (
+             graph,
+             rootNode,
+             [],
+             0,
+             namespaceView,
+             secretMap,
+             profileWritable,
+             preferredLocale,
+             visitedUids,
+             fields
+            );
 
         return fields;
     }
@@ -62,18 +61,20 @@ public static class PluginSettingsSchemaParser
     public static bool HasConfigurableFields(SettingsNamespaceView namespaceView)
     {
         ArgumentNullException.ThrowIfNull(namespaceView);
-        return ParseFields(namespaceView, profileWritable: true).Count > 0;
+        return ParseFields(namespaceView).Count > 0;
     }
 
     /// <summary>
-    /// 校验并将用户在表单中输入的文本/值编码为合法 <see cref="JsonElement"/>，
-    /// 用于组装 <see cref="SettingsPathOp.Set"/>。绝不在错误键中携带用户输入的明文。
+    ///     校验并将用户在表单中输入的文本/值编码为合法 <see cref="JsonElement" />，
+    ///     用于组装 <see cref="SettingsPathOp.Set" />。绝不在错误键中携带用户输入的明文。
     /// </summary>
-    public static bool TryEncodeFieldValue(
+    public static bool TryEncodeFieldValue
+    (
         PluginConfigFieldView field,
         string? rawInput,
         out JsonElement encodedValue,
-        out string? errorKey)
+        out string? errorKey
+    )
     {
         ArgumentNullException.ThrowIfNull(field);
         encodedValue = default;
@@ -95,11 +96,13 @@ public static class PluginSettingsSchemaParser
                     encodedValue = EncodeBoolean(true);
                     return true;
                 }
+
                 if (string.Equals(trimmed, "false", StringComparison.OrdinalIgnoreCase))
                 {
                     encodedValue = EncodeBoolean(false);
                     return true;
                 }
+
                 errorKey = "settings.invalid_boolean";
                 return false;
             }
@@ -114,16 +117,19 @@ public static class PluginSettingsSchemaParser
                     errorKey = "settings.invalid_number";
                     return false;
                 }
+
                 if (field.Min.HasValue && num < field.Min.Value)
                 {
                     errorKey = "settings.number_below_min";
                     return false;
                 }
+
                 if (field.Max.HasValue && num > field.Max.Value)
                 {
                     errorKey = "settings.number_above_max";
                     return false;
                 }
+
                 encodedValue = EncodeNumber(num);
                 return true;
             }
@@ -132,16 +138,11 @@ public static class PluginSettingsSchemaParser
             {
                 var trimmed = rawInput?.Trim() ?? string.Empty;
                 foreach (var option in field.Options)
-                {
                     if (string.Equals(option.RawValueJson, trimmed, StringComparison.Ordinal) ||
                         string.Equals(UnquoteJsonString(option.RawValueJson), trimmed, StringComparison.Ordinal))
-                    {
                         if (TryParseJsonElement(option.RawValueJson, out encodedValue))
-                        {
                             return true;
-                        }
-                    }
-                }
+
                 errorKey = "settings.invalid_option";
                 return false;
             }
@@ -153,6 +154,7 @@ public static class PluginSettingsSchemaParser
                     errorKey = "settings.secret_empty";
                     return false;
                 }
+
                 encodedValue = EncodeString(rawInput);
                 return true;
             }
@@ -170,11 +172,13 @@ public static class PluginSettingsSchemaParser
                     errorKey = "settings.invalid_json";
                     return false;
                 }
+
                 if (!TryParseJsonElement(rawInput, out encodedValue))
                 {
                     errorKey = "settings.invalid_json";
                     return false;
                 }
+
                 return true;
             }
 
@@ -184,19 +188,17 @@ public static class PluginSettingsSchemaParser
         }
     }
 
-    /// <summary>生成安全的非密钥全量重置操作集合（仅对非 <see cref="PluginConfigFieldKind.Secret"/> 且已覆盖的字段发 <c>unset</c>）。</summary>
+    /// <summary>生成安全的非密钥全量重置操作集合（仅对非 <see cref="PluginConfigFieldKind.Secret" /> 且已覆盖的字段发 <c>unset</c>）。</summary>
     public static IReadOnlyList<SettingsPathOp> BuildResetNonSecretOps(IReadOnlyList<PluginConfigFieldView> fields)
     {
         ArgumentNullException.ThrowIfNull(fields);
         var ops = new List<SettingsPathOp>();
         foreach (var field in fields)
         {
-            if (field.Kind == PluginConfigFieldKind.Secret || !field.HasUserOverride)
-            {
-                continue;
-            }
+            if (field.Kind == PluginConfigFieldKind.Secret || !field.HasUserOverride) continue;
             ops.Add(SettingsPathOp.Unset(field.Path));
         }
+
         return ops;
     }
 
@@ -207,14 +209,14 @@ public static class PluginSettingsSchemaParser
         return doc.RootElement.Clone();
     }
 
-    /// <summary>编码布尔值为独立的 <see cref="JsonElement"/>。</summary>
+    /// <summary>编码布尔值为独立的 <see cref="JsonElement" />。</summary>
     public static JsonElement EncodeBoolean(bool value)
     {
         using var doc = JsonDocument.Parse(value ? "true" : "false");
         return doc.RootElement.Clone();
     }
 
-    /// <summary>编码有限浮点数/整数为独立的 <see cref="JsonElement"/>。</summary>
+    /// <summary>编码有限浮点数/整数为独立的 <see cref="JsonElement" />。</summary>
     public static JsonElement EncodeNumber(double value)
     {
         var buffer = new ArrayBufferWriter<byte>(32);
@@ -222,11 +224,12 @@ public static class PluginSettingsSchemaParser
         {
             writer.WriteNumberValue(value);
         }
+
         using var doc = JsonDocument.Parse(buffer.WrittenMemory);
         return doc.RootElement.Clone();
     }
 
-    /// <summary>编码字符串为独立的 <see cref="JsonElement"/>。</summary>
+    /// <summary>编码字符串为独立的 <see cref="JsonElement" />。</summary>
     public static JsonElement EncodeString(string value)
     {
         var buffer = new ArrayBufferWriter<byte>(Math.Max(32, value.Length * 2));
@@ -234,11 +237,13 @@ public static class PluginSettingsSchemaParser
         {
             writer.WriteStringValue(value);
         }
+
         using var doc = JsonDocument.Parse(buffer.WrittenMemory);
         return doc.RootElement.Clone();
     }
 
-    private static void WalkContainerNode(
+    private static void WalkContainerNode
+    (
         SchemaGraph graph,
         JsonElement containerNode,
         IReadOnlyList<string> parentPath,
@@ -248,21 +253,24 @@ public static class PluginSettingsSchemaParser
         bool profileWritable,
         string preferredLocale,
         HashSet<string> visitedUids,
-        List<PluginConfigFieldView> output)
+        List<PluginConfigFieldView> output
+    )
     {
         if (TryGetObjectDict(containerNode, out var dictElement))
         {
-            WalkObjectProperties(
-                graph: graph,
-                dictElement: dictElement,
-                parentPath: parentPath,
-                depth: depth,
-                namespaceView: namespaceView,
-                secretMap: secretMap,
-                profileWritable: profileWritable,
-                preferredLocale: preferredLocale,
-                visitedUids: visitedUids,
-                output: output);
+            WalkObjectProperties
+                (
+                 graph,
+                 dictElement,
+                 parentPath,
+                 depth,
+                 namespaceView,
+                 secretMap,
+                 profileWritable,
+                 preferredLocale,
+                 visitedUids,
+                 output
+                );
             return;
         }
 
@@ -274,46 +282,38 @@ public static class PluginSettingsSchemaParser
             var seenKeys = new HashSet<string>(StringComparer.Ordinal);
             foreach (var item in listEl.EnumerateArray())
             {
-                if (!graph.TryResolveNode(item, out var branchRaw, out var branchUid))
-                {
-                    continue;
-                }
+                if (!graph.TryResolveNode(item, out var branchRaw, out var branchUid)) continue;
                 var addedUid = branchUid is not null && visitedUids.Add(branchUid);
-                if (branchUid is not null && !addedUid)
-                {
-                    continue;
-                }
+                if (branchUid is not null && !addedUid) continue;
                 try
                 {
                     var branch = UnwrapTransform(graph, branchRaw, out _);
                     if (TryGetObjectDict(branch, out var branchDict))
-                    {
-                        WalkObjectProperties(
-                            graph: graph,
-                            dictElement: branchDict,
-                            parentPath: parentPath,
-                            depth: depth,
-                            namespaceView: namespaceView,
-                            secretMap: secretMap,
-                            profileWritable: profileWritable,
-                            preferredLocale: preferredLocale,
-                            visitedUids: visitedUids,
-                            output: output,
-                            dedupeKeys: seenKeys);
-                    }
+                        WalkObjectProperties
+                            (
+                             graph,
+                             branchDict,
+                             parentPath,
+                             depth,
+                             namespaceView,
+                             secretMap,
+                             profileWritable,
+                             preferredLocale,
+                             visitedUids,
+                             output,
+                             seenKeys
+                            );
                 }
                 finally
                 {
-                    if (addedUid && branchUid is not null)
-                    {
-                        visitedUids.Remove(branchUid);
-                    }
+                    if (addedUid && branchUid is not null) visitedUids.Remove(branchUid);
                 }
             }
         }
     }
 
-    private static void WalkObjectProperties(
+    private static void WalkObjectProperties
+    (
         SchemaGraph graph,
         JsonElement dictElement,
         IReadOnlyList<string> parentPath,
@@ -324,25 +324,17 @@ public static class PluginSettingsSchemaParser
         string preferredLocale,
         HashSet<string> visitedUids,
         List<PluginConfigFieldView> output,
-        HashSet<string>? dedupeKeys = null)
+        HashSet<string>? dedupeKeys = null
+    )
     {
         foreach (var prop in dictElement.EnumerateObject())
         {
-            if (dedupeKeys is not null && !dedupeKeys.Add(prop.Name))
-            {
-                continue;
-            }
+            if (dedupeKeys is not null && !dedupeKeys.Add(prop.Name)) continue;
 
-            if (!graph.TryResolveNode(prop.Value, out var resolvedProp, out var propUid))
-            {
-                continue;
-            }
+            if (!graph.TryResolveNode(prop.Value, out var resolvedProp, out var propUid)) continue;
 
             var addedUid = propUid is not null && visitedUids.Add(propUid);
-            if (propUid is not null && !addedUid)
-            {
-                continue;
-            }
+            if (propUid is not null && !addedUid) continue;
 
             try
             {
@@ -350,58 +342,61 @@ public static class PluginSettingsSchemaParser
                 var unwrapped = UnwrapTransform(graph, resolvedProp, out var outerMeta);
                 var effectiveMeta = ResolveEffectiveMeta(unwrapped, outerMeta);
 
-                if (GetMetaBool(effectiveMeta, "hidden") == true)
-                {
-                    continue;
-                }
+                if (GetMetaBool(effectiveMeta, "hidden") == true) continue;
 
                 var pathKey = BuildPathKey(path);
                 var isDeclaredSecret = secretMap.TryGetValue(pathKey, out var secretSlotSet) ||
-                                       string.Equals(GetMetaString(effectiveMeta, "role"), "secret", StringComparison.OrdinalIgnoreCase);
+                                       string.Equals
+                                           (
+                                            GetMetaString(effectiveMeta, "role"), "secret",
+                                            StringComparison.OrdinalIgnoreCase
+                                           );
 
                 if (!isDeclaredSecret &&
                     depth + 1 < MaxNestingDepth &&
                     TryGetObjectDict(unwrapped, out var nestedDict) &&
                     HasAnyProperty(nestedDict))
                 {
-                    WalkObjectProperties(
-                        graph: graph,
-                        dictElement: nestedDict,
-                        parentPath: path,
-                        depth: depth + 1,
-                        namespaceView: namespaceView,
-                        secretMap: secretMap,
-                        profileWritable: profileWritable,
-                        preferredLocale: preferredLocale,
-                        visitedUids: visitedUids,
-                        output: output);
+                    WalkObjectProperties
+                        (
+                         graph,
+                         nestedDict,
+                         path,
+                         depth + 1,
+                         namespaceView,
+                         secretMap,
+                         profileWritable,
+                         preferredLocale,
+                         visitedUids,
+                         output
+                        );
                     continue;
                 }
 
-                var field = BuildLeafField(
-                    graph: graph,
-                    node: unwrapped,
-                    meta: effectiveMeta,
-                    path: path,
-                    namespaceView: namespaceView,
-                    isSecret: isDeclaredSecret,
-                    secretSlotSet: secretSlotSet,
-                    profileWritable: profileWritable,
-                    preferredLocale: preferredLocale);
+                var field = BuildLeafField
+                    (
+                     graph,
+                     unwrapped,
+                     effectiveMeta,
+                     path,
+                     namespaceView,
+                     isDeclaredSecret,
+                     secretSlotSet,
+                     profileWritable,
+                     preferredLocale
+                    );
 
                 output.Add(field);
             }
             finally
             {
-                if (addedUid && propUid is not null)
-                {
-                    visitedUids.Remove(propUid);
-                }
+                if (addedUid && propUid is not null) visitedUids.Remove(propUid);
             }
         }
     }
 
-    private static PluginConfigFieldView BuildLeafField(
+    private static PluginConfigFieldView BuildLeafField
+    (
         SchemaGraph graph,
         JsonElement node,
         JsonElement? meta,
@@ -410,22 +405,25 @@ public static class PluginSettingsSchemaParser
         bool isSecret,
         bool secretSlotSet,
         bool profileWritable,
-        string preferredLocale)
+        string preferredLocale
+    )
     {
         var keyDisplay = string.Join('.', path);
-        var titleText = meta is { ValueKind: JsonValueKind.Object } mTitle && mTitle.TryGetProperty("title", out var titleEl)
-            ? RemoteProtocolCodec.ResolveLocalizedText(titleEl, preferredLocale)
-            : null;
-        var descriptionText = meta is { ValueKind: JsonValueKind.Object } mDesc && mDesc.TryGetProperty("description", out var descEl)
-            ? RemoteProtocolCodec.ResolveLocalizedText(descEl, preferredLocale)
-            : null;
+        var titleText = meta is { ValueKind: JsonValueKind.Object } mTitle && mTitle.TryGetProperty
+                            ("title", out var titleEl)
+                            ? RemoteProtocolCodec.ResolveLocalizedText(titleEl, preferredLocale)
+                            : null;
+        var descriptionText = meta is { ValueKind: JsonValueKind.Object } mDesc && mDesc.TryGetProperty
+                                  ("description", out var descEl)
+                                  ? RemoteProtocolCodec.ResolveLocalizedText(descEl, preferredLocale)
+                                  : null;
 
         var label = !string.IsNullOrWhiteSpace(titleText)
-            ? titleText!.Trim()
-            : FormatFriendlyFieldLabel(path);
+                        ? titleText.Trim()
+                        : FormatFriendlyFieldLabel(path);
         var description = string.IsNullOrWhiteSpace(descriptionText)
-            ? null
-            : SecretRedactor.RedactAndTruncate(descriptionText.Trim(), 300);
+                              ? null
+                              : SecretRedactor.RedactAndTruncate(descriptionText.Trim(), 300);
 
         var readOnly = !profileWritable ||
                        GetMetaBool(meta, "disabled") == true ||
@@ -435,28 +433,29 @@ public static class PluginSettingsSchemaParser
                               TryNavigatePath(userObj, path, out _);
 
         if (isSecret)
-        {
             // 密钥字段单向写入，绝不回显明文或默认值。
-            return new PluginConfigFieldView(
-                Path: path,
-                KeyDisplay: keyDisplay,
-                Label: label,
-                Description: description,
-                Kind: PluginConfigFieldKind.Secret,
-                CurrentValueJson: null,
-                BaseValueJson: null,
-                HasUserOverride: hasUserOverride || secretSlotSet,
-                IsSecretSet: secretSlotSet,
-                Options: [],
-                ReadOnly: readOnly);
-        }
+            return new PluginConfigFieldView
+                (
+                 path,
+                 keyDisplay,
+                 label,
+                 description,
+                 PluginConfigFieldKind.Secret,
+                 null,
+                 null,
+                 hasUserOverride || secretSlotSet,
+                 secretSlotSet,
+                 [],
+                 ReadOnly: readOnly
+                );
 
         var nodeType = TryGetStringProperty(node, "type") ?? string.Empty;
-        var kind = ClassifyNode(graph, node, nodeType, preferredLocale, out var options, out var min, out var max, out var step, out var isConstReadOnly);
-        if (isConstReadOnly)
-        {
-            readOnly = true;
-        }
+        var kind = ClassifyNode
+            (
+             graph, node, nodeType, preferredLocale, out var options, out var min, out var max, out var step,
+             out var isConstReadOnly
+            );
+        if (isConstReadOnly) readOnly = true;
 
         // 读取 meta 上的数值边界（优先 meta，其次节点根级别）
         if (kind == PluginConfigFieldKind.Number)
@@ -467,36 +466,36 @@ public static class PluginSettingsSchemaParser
         }
 
         string? currentJson = null;
-        if (TryNavigatePath(namespaceView.Value, path, out var currentEl))
-        {
+        if (TryNavigatePath
+                (namespaceView.Value, path, out var currentEl))
             currentJson = FormatValueJson(currentEl, kind == PluginConfigFieldKind.JsonFallback);
-        }
 
         string? baseJson = null;
         if (namespaceView.Base is { ValueKind: JsonValueKind.Object } baseObj &&
             TryNavigatePath(baseObj, path, out var baseEl))
-        {
             baseJson = FormatValueJson(baseEl, kind == PluginConfigFieldKind.JsonFallback);
-        }
 
-        return new PluginConfigFieldView(
-            Path: path,
-            KeyDisplay: keyDisplay,
-            Label: label,
-            Description: description,
-            Kind: kind,
-            CurrentValueJson: currentJson,
-            BaseValueJson: baseJson,
-            HasUserOverride: hasUserOverride,
-            IsSecretSet: false,
-            Options: options,
-            Min: min,
-            Max: max,
-            Step: step,
-            ReadOnly: readOnly);
+        return new PluginConfigFieldView
+            (
+             path,
+             keyDisplay,
+             label,
+             description,
+             kind,
+             currentJson,
+             baseJson,
+             hasUserOverride,
+             false,
+             options,
+             min,
+             max,
+             step,
+             readOnly
+            );
     }
 
-    private static PluginConfigFieldKind ClassifyNode(
+    private static PluginConfigFieldKind ClassifyNode
+    (
         SchemaGraph graph,
         JsonElement node,
         string nodeType,
@@ -505,7 +504,8 @@ public static class PluginSettingsSchemaParser
         out double? min,
         out double? max,
         out double? step,
-        out bool isConstReadOnly)
+        out bool isConstReadOnly
+    )
     {
         options = [];
         min = null;
@@ -546,6 +546,7 @@ public static class PluginSettingsSchemaParser
                     options = parsedOptions;
                     return PluginConfigFieldKind.SingleSelect;
                 }
+
                 return PluginConfigFieldKind.JsonFallback;
 
             case "array":
@@ -557,59 +558,50 @@ public static class PluginSettingsSchemaParser
         }
     }
 
-    private static bool TryExtractConstUnionOptions(
+    private static bool TryExtractConstUnionOptions
+    (
         SchemaGraph graph,
         JsonElement unionNode,
         string preferredLocale,
-        out IReadOnlyList<PluginConfigSelectOptionView> options)
+        out IReadOnlyList<PluginConfigSelectOptionView> options
+    )
     {
         options = [];
         if (!unionNode.TryGetProperty("list", out var listEl) ||
             listEl.ValueKind != JsonValueKind.Array ||
             listEl.GetArrayLength() == 0)
-        {
             return false;
-        }
 
         var result = new List<PluginConfigSelectOptionView>(listEl.GetArrayLength());
         foreach (var rawItem in listEl.EnumerateArray())
         {
-            if (!graph.TryResolveNode(rawItem, out var item, out _))
-            {
-                return false;
-            }
+            if (!graph.TryResolveNode(rawItem, out var item, out _)) return false;
             var itemType = TryGetStringProperty(item, "type");
             if (!string.Equals(itemType, "const", StringComparison.Ordinal) ||
                 !item.TryGetProperty("value", out var valEl))
-            {
                 return false;
-            }
 
             var rawValueJson = valEl.GetRawText();
             var literalDisplay = valEl.ValueKind == JsonValueKind.String
-                ? valEl.GetString() ?? rawValueJson
-                : rawValueJson;
+                                     ? valEl.GetString() ?? rawValueJson
+                                     : rawValueJson;
 
             string? optDesc = null;
             if (item.TryGetProperty("meta", out var itemMeta) &&
                 itemMeta.ValueKind == JsonValueKind.Object &&
                 itemMeta.TryGetProperty("description", out var descEl))
-            {
                 optDesc = RemoteProtocolCodec.ResolveLocalizedText(descEl, preferredLocale);
-            }
 
-            var displayLabel = !string.IsNullOrWhiteSpace(optDesc) ? optDesc!.Trim() : literalDisplay;
-            var description = !string.IsNullOrWhiteSpace(optDesc) && !string.Equals(displayLabel, literalDisplay, StringComparison.Ordinal)
-                ? literalDisplay
-                : null;
+            var displayLabel = !string.IsNullOrWhiteSpace(optDesc) ? optDesc.Trim() : literalDisplay;
+            var description = !string.IsNullOrWhiteSpace(optDesc) && !string.Equals
+                                  (displayLabel, literalDisplay, StringComparison.Ordinal)
+                                  ? literalDisplay
+                                  : null;
 
             result.Add(new PluginConfigSelectOptionView(rawValueJson, displayLabel, description));
         }
 
-        if (result.Count == 0)
-        {
-            return false;
-        }
+        if (result.Count == 0) return false;
 
         options = result;
         return true;
@@ -627,17 +619,187 @@ public static class PluginSettingsSchemaParser
                graph.TryResolveNode(innerRef, out var inner, out _))
         {
             if (outerMeta is null && current.TryGetProperty("meta", out var m) && m.ValueKind == JsonValueKind.Object)
-            {
                 outerMeta = m;
-            }
             current = inner;
         }
+
         return current;
     }
 
+    private static JsonElement? ResolveEffectiveMeta(JsonElement unwrapped, JsonElement? outerMeta)
+    {
+        if (unwrapped.ValueKind == JsonValueKind.Object &&
+            unwrapped.TryGetProperty("meta", out var innerMeta) &&
+            innerMeta.ValueKind == JsonValueKind.Object)
+            return innerMeta;
+        return outerMeta;
+    }
+
+    private static bool TryGetObjectDict(JsonElement node, out JsonElement dictEl)
+    {
+        dictEl = default;
+        if (node.ValueKind != JsonValueKind.Object) return false;
+        var type = TryGetStringProperty(node, "type");
+        if (!string.Equals(type, "object", StringComparison.Ordinal)) return false;
+        return node.TryGetProperty("dict", out dictEl) && dictEl.ValueKind == JsonValueKind.Object;
+    }
+
+    private static bool HasAnyProperty(JsonElement obj)
+    {
+        foreach (var _ in obj.EnumerateObject()) return true;
+        return false;
+    }
+
+    private static Dictionary<string, bool> BuildSecretLookup(IReadOnlyList<SettingsSecretSlotView> secrets)
+    {
+        var map = new Dictionary<string, bool>(secrets.Count, StringComparer.Ordinal);
+        foreach (var secret in secrets)
+        {
+            if (secret.Path.Count == 0) continue;
+            var key = BuildPathKey(secret.Path);
+            if (map.TryGetValue(key, out var prev))
+                map[key] = prev || secret.IsSet;
+            else
+                map[key] = secret.IsSet;
+        }
+
+        return map;
+    }
+
+    private static string BuildPathKey(IReadOnlyList<string> path)
+    {
+        return string.Join('\u001f', path);
+    }
+
+    private static string[] AppendPath(IReadOnlyList<string> parentPath, string segment)
+    {
+        var next = new string[parentPath.Count + 1];
+        for (var i = 0; i < parentPath.Count; i++) next[i] = parentPath[i];
+        next[parentPath.Count] = segment;
+        return next;
+    }
+
+    private static bool TryNavigatePath(JsonElement root, IReadOnlyList<string> path, out JsonElement found)
+    {
+        found = root;
+        if (root.ValueKind != JsonValueKind.Object) return false;
+
+        foreach (var segment in path)
+            if (found.ValueKind != JsonValueKind.Object || !found.TryGetProperty(segment, out found))
+            {
+                found = default;
+                return false;
+            }
+
+        return found.ValueKind != JsonValueKind.Undefined;
+    }
+
+    private static string FormatValueJson(JsonElement element, bool indented)
+    {
+        if (!indented) return element.GetRawText();
+
+        var buffer = new ArrayBufferWriter<byte>(256);
+        using (var writer = new Utf8JsonWriter(buffer, new JsonWriterOptions { Indented = true }))
+        {
+            element.WriteTo(writer);
+        }
+
+        var text = Encoding.UTF8.GetString(buffer.WrittenSpan);
+        return text.Length > MaxFormattedJsonBytes
+                   ? text[..MaxFormattedJsonBytes]
+                   : text;
+    }
+
+    private static string FormatFriendlyFieldLabel(string[] path)
+    {
+        var segments = new string[path.Length];
+        for (var i = 0; i < path.Length; i++) segments[i] = HumanizeSegment(path[i]);
+        return string.Join(" / ", segments);
+    }
+
+    private static string HumanizeSegment(string segment)
+    {
+        if (string.IsNullOrWhiteSpace(segment)) return segment;
+
+        var sb = new StringBuilder(segment.Length + 4);
+        for (var i = 0; i < segment.Length; i++)
+        {
+            var ch = segment[i];
+            if (ch is '_' or '-')
+            {
+                sb.Append(' ');
+                continue;
+            }
+
+            if (i > 0 && char.IsUpper(ch) && char.IsLower(segment[i - 1])) sb.Append(' ');
+            sb.Append(i == 0 ? char.ToUpperInvariant(ch) : ch);
+        }
+
+        return sb.ToString();
+    }
+
+    private static string UnquoteJsonString(string rawJson)
+    {
+        if (rawJson.Length >= 2 && rawJson[0] == '"' && rawJson[^1] == '"')
+            if (TryParseJsonElement(rawJson, out var el) && el.ValueKind == JsonValueKind.String)
+                return el.GetString() ?? rawJson;
+
+        return rawJson;
+    }
+
+    private static bool TryParseJsonElement(string rawJson, out JsonElement element)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(rawJson);
+            element = doc.RootElement.Clone();
+            return true;
+        }
+        catch (JsonException)
+        {
+            element = default;
+            return false;
+        }
+    }
+
+    private static string? TryGetStringProperty(JsonElement el, string name)
+    {
+        return el.ValueKind == JsonValueKind.Object && el.TryGetProperty
+                   (name, out var v) && v.ValueKind == JsonValueKind.String
+                   ? v.GetString()
+                   : null;
+    }
+
+    private static double? TryGetDoubleProperty(JsonElement el, string name)
+    {
+        return el.ValueKind == JsonValueKind.Object && el.TryGetProperty
+                   (name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetDouble(out var n)
+                   ? n
+                   : null;
+    }
+
+    private static string? GetMetaString(JsonElement? meta, string name)
+    {
+        return meta is { ValueKind: JsonValueKind.Object } m ? TryGetStringProperty(m, name) : null;
+    }
+
+    private static bool? GetMetaBool(JsonElement? meta, string name)
+    {
+        return meta is { ValueKind: JsonValueKind.Object } m &&
+               m.TryGetProperty(name, out var v) &&
+               v.ValueKind is JsonValueKind.True or JsonValueKind.False
+                   ? v.GetBoolean()
+                   : null;
+    }
+
+    private static double? GetMetaDouble(JsonElement? meta, string name)
+    {
+        return meta is { ValueKind: JsonValueKind.Object } m ? TryGetDoubleProperty(m, name) : null;
+    }
+
     /// <summary>
-    /// 轻量 Schemastery 3.x <c>schema.toJSON()</c> 引用表解析器：
-    /// 兼容带 <c>{ uid, refs }</c> 扁平引用的官方序列化信封，以及直接内联节点树。
+    ///     轻量 Schemastery 3.x <c>schema.toJSON()</c> 引用表解析器：
+    ///     兼容带 <c>{ uid, refs }</c> 扁平引用的官方序列化信封，以及直接内联节点树。
     /// </summary>
     private readonly struct SchemaGraph
     {
@@ -648,15 +810,13 @@ public static class PluginSettingsSchemaParser
             _refs = refs;
         }
 
-        public static bool TryCreate(JsonElement rootSchema, out SchemaGraph graph, out JsonElement rootNode, out string? rootUid)
+        public static bool TryCreate
+            (JsonElement rootSchema, out SchemaGraph graph, out JsonElement rootNode, out string? rootUid)
         {
             graph = default;
             rootNode = default;
             rootUid = null;
-            if (rootSchema.ValueKind != JsonValueKind.Object)
-            {
-                return false;
-            }
+            if (rootSchema.ValueKind != JsonValueKind.Object) return false;
 
             if (rootSchema.TryGetProperty("refs", out var refsEl) &&
                 refsEl.ValueKind == JsonValueKind.Object &&
@@ -664,12 +824,9 @@ public static class PluginSettingsSchemaParser
             {
                 var map = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
                 foreach (var entry in refsEl.EnumerateObject())
-                {
                     if (entry.Value.ValueKind == JsonValueKind.Object)
-                    {
                         map[entry.Name] = entry.Value;
-                    }
-                }
+
                 graph = new SchemaGraph(map);
                 return graph.TryResolveNode(uidEl, out rootNode, out rootUid);
             }
@@ -690,219 +847,19 @@ public static class PluginSettingsSchemaParser
                 return true;
             }
 
-            if (_refs is null)
-            {
-                return false;
-            }
+            if (_refs is null) return false;
 
-            string? key = candidate.ValueKind switch
-            {
-                JsonValueKind.Number => candidate.GetRawText(),
-                JsonValueKind.String => candidate.GetString(),
-                _ => null,
-            };
+            var key = candidate.ValueKind switch
+                      {
+                          JsonValueKind.Number => candidate.GetRawText(),
+                          JsonValueKind.String => candidate.GetString(),
+                          _                    => null
+                      };
 
-            if (string.IsNullOrEmpty(key) || !_refs.TryGetValue(key, out resolved))
-            {
-                return false;
-            }
+            if (string.IsNullOrEmpty(key) || !_refs.TryGetValue(key, out resolved)) return false;
 
             uidKey = key;
             return true;
         }
     }
-
-    private static JsonElement? ResolveEffectiveMeta(JsonElement unwrapped, JsonElement? outerMeta)
-    {
-        if (unwrapped.ValueKind == JsonValueKind.Object &&
-            unwrapped.TryGetProperty("meta", out var innerMeta) &&
-            innerMeta.ValueKind == JsonValueKind.Object)
-        {
-            return innerMeta;
-        }
-        return outerMeta;
-    }
-
-    private static bool TryGetObjectDict(JsonElement node, out JsonElement dictEl)
-    {
-        dictEl = default;
-        if (node.ValueKind != JsonValueKind.Object)
-        {
-            return false;
-        }
-        var type = TryGetStringProperty(node, "type");
-        if (!string.Equals(type, "object", StringComparison.Ordinal))
-        {
-            return false;
-        }
-        return node.TryGetProperty("dict", out dictEl) && dictEl.ValueKind == JsonValueKind.Object;
-    }
-
-    private static bool HasAnyProperty(JsonElement obj)
-    {
-        foreach (var _ in obj.EnumerateObject())
-        {
-            return true;
-        }
-        return false;
-    }
-
-    private static Dictionary<string, bool> BuildSecretLookup(IReadOnlyList<SettingsSecretSlotView> secrets)
-    {
-        var map = new Dictionary<string, bool>(secrets.Count, StringComparer.Ordinal);
-        foreach (var secret in secrets)
-        {
-            if (secret.Path.Count == 0)
-            {
-                continue;
-            }
-            var key = BuildPathKey(secret.Path);
-            if (map.TryGetValue(key, out var prev))
-            {
-                map[key] = prev || secret.IsSet;
-            }
-            else
-            {
-                map[key] = secret.IsSet;
-            }
-        }
-        return map;
-    }
-
-    private static string BuildPathKey(IReadOnlyList<string> path) =>
-        string.Join('\u001f', path);
-
-    private static string[] AppendPath(IReadOnlyList<string> parentPath, string segment)
-    {
-        var next = new string[parentPath.Count + 1];
-        for (var i = 0; i < parentPath.Count; i++)
-        {
-            next[i] = parentPath[i];
-        }
-        next[parentPath.Count] = segment;
-        return next;
-    }
-
-    private static bool TryNavigatePath(JsonElement root, IReadOnlyList<string> path, out JsonElement found)
-    {
-        found = root;
-        if (root.ValueKind != JsonValueKind.Object)
-        {
-            return false;
-        }
-
-        foreach (var segment in path)
-        {
-            if (found.ValueKind != JsonValueKind.Object || !found.TryGetProperty(segment, out found))
-            {
-                found = default;
-                return false;
-            }
-        }
-        return found.ValueKind != JsonValueKind.Undefined;
-    }
-
-    private static string FormatValueJson(JsonElement element, bool indented)
-    {
-        if (!indented)
-        {
-            return element.GetRawText();
-        }
-
-        var buffer = new ArrayBufferWriter<byte>(256);
-        using (var writer = new Utf8JsonWriter(buffer, new JsonWriterOptions { Indented = true }))
-        {
-            element.WriteTo(writer);
-        }
-
-        var text = Encoding.UTF8.GetString(buffer.WrittenSpan);
-        return text.Length > MaxFormattedJsonBytes
-            ? text[..MaxFormattedJsonBytes]
-            : text;
-    }
-
-    private static string FormatFriendlyFieldLabel(string[] path)
-    {
-        var segments = new string[path.Length];
-        for (var i = 0; i < path.Length; i++)
-        {
-            segments[i] = HumanizeSegment(path[i]);
-        }
-        return string.Join(" / ", segments);
-    }
-
-    private static string HumanizeSegment(string segment)
-    {
-        if (string.IsNullOrWhiteSpace(segment))
-        {
-            return segment;
-        }
-
-        var sb = new StringBuilder(segment.Length + 4);
-        for (var i = 0; i < segment.Length; i++)
-        {
-            var ch = segment[i];
-            if (ch is '_' or '-')
-            {
-                sb.Append(' ');
-                continue;
-            }
-            if (i > 0 && char.IsUpper(ch) && char.IsLower(segment[i - 1]))
-            {
-                sb.Append(' ');
-            }
-            sb.Append(i == 0 ? char.ToUpperInvariant(ch) : ch);
-        }
-        return sb.ToString();
-    }
-
-    private static string UnquoteJsonString(string rawJson)
-    {
-        if (rawJson.Length >= 2 && rawJson[0] == '"' && rawJson[^1] == '"')
-        {
-            if (TryParseJsonElement(rawJson, out var el) && el.ValueKind == JsonValueKind.String)
-            {
-                return el.GetString() ?? rawJson;
-            }
-        }
-        return rawJson;
-    }
-
-    private static bool TryParseJsonElement(string rawJson, out JsonElement element)
-    {
-        try
-        {
-            using var doc = JsonDocument.Parse(rawJson);
-            element = doc.RootElement.Clone();
-            return true;
-        }
-        catch (JsonException)
-        {
-            element = default;
-            return false;
-        }
-    }
-
-    private static string? TryGetStringProperty(JsonElement el, string name) =>
-        el.ValueKind == JsonValueKind.Object && el.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String
-            ? v.GetString()
-            : null;
-
-    private static double? TryGetDoubleProperty(JsonElement el, string name) =>
-        el.ValueKind == JsonValueKind.Object && el.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetDouble(out var n)
-            ? n
-            : null;
-
-    private static string? GetMetaString(JsonElement? meta, string name) =>
-        meta is { ValueKind: JsonValueKind.Object } m ? TryGetStringProperty(m, name) : null;
-
-    private static bool? GetMetaBool(JsonElement? meta, string name) =>
-        meta is { ValueKind: JsonValueKind.Object } m &&
-        m.TryGetProperty(name, out var v) &&
-        v.ValueKind is JsonValueKind.True or JsonValueKind.False
-            ? v.GetBoolean()
-            : null;
-
-    private static double? GetMetaDouble(JsonElement? meta, string name) =>
-        meta is { ValueKind: JsonValueKind.Object } m ? TryGetDoubleProperty(m, name) : null;
 }

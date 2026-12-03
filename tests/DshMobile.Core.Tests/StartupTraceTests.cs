@@ -1,23 +1,19 @@
-using System.Text.Json;
+#region
+
 using DshMobile.Core.Diagnostics;
+using System.Collections.Concurrent;
+using System.Text.Json;
+
+#endregion
 
 namespace DshMobile.Core.Tests;
 
 /// <summary>
-/// The startup trace is observability only: one parseable line per span, a monotonic clock, nothing sensitive and no
-/// way for a broken sink to change the outcome of a start (docs/STARTUP_PERF.md).
+///     The startup trace is observability only: one parseable line per span, a monotonic clock, nothing sensitive and no
+///     way for a broken sink to change the outcome of a start (docs/STARTUP_PERF.md).
 /// </summary>
 public sealed class StartupTraceTests
 {
-    private sealed class Clock(double now = 0d)
-    {
-        public double Now { get; set; } = now;
-
-        public double Read() => Now;
-
-        public void Advance(double ms) => Now += ms;
-    }
-
     private static JsonElement Parse(string line)
     {
         Assert.StartsWith(StartupTrace.LogPrefix + " {", line, StringComparison.Ordinal);
@@ -80,6 +76,7 @@ public sealed class StartupTraceTests
         {
             clock.Advance(1);
         }
+
         Assert.Equal("incomplete", Parse(Assert.Single(lines)).GetProperty("result").GetString());
     }
 
@@ -91,8 +88,10 @@ public sealed class StartupTraceTests
         var trace = StartupTrace.Start(lines.Add, "run4", clock.Read);
 
         Assert.True(await trace.TraceAsync("coordinator.sync", () => Task.FromResult(true)));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => trace.TraceAsync("guest_assets.total", () => throw new InvalidOperationException("x")));
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => trace.TraceAsync("host.ready", () => throw new OperationCanceledException()));
+        await Assert.ThrowsAsync<InvalidOperationException>
+            (() => trace.TraceAsync("guest_assets.total", () => throw new InvalidOperationException("x")));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>
+            (() => trace.TraceAsync("host.ready", () => throw new OperationCanceledException()));
 
         var results = lines.Select(l => Parse(l).GetProperty("result").GetString()).ToList();
         Assert.Equal(["ok", "failed", "canceled"], results);
@@ -104,19 +103,22 @@ public sealed class StartupTraceTests
         var clock = new Clock();
         var lines = new List<string>();
         var trace = StartupTrace.Start(lines.Add, "run5", clock.Read);
-        trace.EmitSpan("guest_assets.corepack", 0, StartupTrace.Ok, new Dictionary<string, object?>
-        {
-            ["cacheHit"] = false,
-            ["extracted"] = true,
-            ["written"] = 3,
-            ["stream"] = "stdout",
-            ["code"] = "RUNTIME_NOT_INSTALLED",
-            ["token"] = "eyJhbGciOiJIUzI1NiJ9.payload.signature", // must never appear
-            ["url"] = "http://127.0.0.1:3080/?token=abc",
-            ["prompt"] = "please summarise my notes",
-            ["bad key"] = 1,
-            ["ratio"] = 0.5,
-        });
+        trace.EmitSpan
+            (
+             "guest_assets.corepack", 0, StartupTrace.Ok, new Dictionary<string, object?>
+             {
+                 ["cacheHit"] = false,
+                 ["extracted"] = true,
+                 ["written"] = 3,
+                 ["stream"] = "stdout",
+                 ["code"] = "RUNTIME_NOT_INSTALLED",
+                 ["token"] = "eyJhbGciOiJIUzI1NiJ9.payload.signature", // must never appear
+                 ["url"] = "http://127.0.0.1:3080/?token=abc",
+                 ["prompt"] = "please summarise my notes",
+                 ["bad key"] = 1,
+                 ["ratio"] = 0.5
+             }
+            );
 
         var details = Parse(Assert.Single(lines)).GetProperty("details");
         Assert.False(details.GetProperty("cacheHit").GetBoolean());
@@ -135,11 +137,14 @@ public sealed class StartupTraceTests
     public void DisabledTrace_EmitsNothing_AndStillRunsTheBody()
     {
         var runs = 0;
-        var result = StartupTrace.Disabled.TraceSync("host.preconditions", () =>
-        {
-            runs++;
-            return 42;
-        });
+        var result = StartupTrace.Disabled.TraceSync
+            (
+             "host.preconditions", () =>
+             {
+                 runs++;
+                 return 42;
+             }
+            );
         Assert.Equal(42, result);
         Assert.Equal(1, runs);
         Assert.False(StartupTrace.Disabled.Enabled);
@@ -161,7 +166,8 @@ public sealed class StartupTraceTests
         var lines = new List<string>();
         var trace = StartupTrace.Start(lines.Add, "run6", clock.Read);
         clock.Advance(100);
-        trace.EmitElapsed("dsh.first_output", 40, StartupTrace.Ok, new Dictionary<string, object?> { ["stream"] = "stdout" });
+        trace.EmitElapsed
+            ("dsh.first_output", 40, StartupTrace.Ok, new Dictionary<string, object?> { ["stream"] = "stdout" });
 
         var record = Parse(Assert.Single(lines));
         Assert.Equal(40d, record.GetProperty("elapsedMs").GetDouble(), 3);
@@ -172,7 +178,7 @@ public sealed class StartupTraceTests
     public void SinceStartMs_NeverGoesBackwards_AcrossSpans()
     {
         var clock = new Clock();
-        var lines = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        var lines = new ConcurrentQueue<string>();
         var trace = StartupTrace.Start(l => lines.Enqueue(l), "run7", clock.Read);
         var marks = new List<double>();
         for (var i = 0; i < 5; i++)
@@ -182,6 +188,7 @@ public sealed class StartupTraceTests
             span.End();
             marks.Add(Parse(lines.Last()).GetProperty("sinceStartMs").GetDouble());
         }
+
         clock.Advance(10);
         trace.EmitSpan("bridge.complete", 0);
         marks.Add(Parse(lines.Last()).GetProperty("sinceStartMs").GetDouble());
@@ -192,13 +199,16 @@ public sealed class StartupTraceTests
     [Fact]
     public void ConcurrentSpans_RecordCompleteLines()
     {
-        var lines = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        var lines = new ConcurrentQueue<string>();
         var trace = StartupTrace.Start(l => lines.Enqueue(l), "run8");
-        Parallel.For(0, 64, i =>
-        {
-            var span = trace.Measure(i % 2 == 0 ? "dsh.first_output" : "http.first_response");
-            span.End(StartupTrace.Ok, new Dictionary<string, object?> { ["attempt"] = i });
-        });
+        Parallel.For
+            (
+             0, 64, i =>
+             {
+                 var span = trace.Measure(i % 2 == 0 ? "dsh.first_output" : "http.first_response");
+                 span.End(StartupTrace.Ok, new Dictionary<string, object?> { ["attempt"] = i });
+             }
+            );
 
         Assert.Equal(64, lines.Count);
         Assert.All(lines, line => Assert.Equal(1, Parse(line).GetProperty("schema").GetInt32()));
@@ -214,5 +224,20 @@ public sealed class StartupTraceTests
         Assert.NotEqual(a, b);
         Assert.All(a, ch => Assert.True(char.IsAsciiHexDigitLower(ch)));
         Assert.Equal("fixed", StartupTrace.Start(_ => { }, "fixed").RunId);
+    }
+
+    private sealed class Clock(double now = 0d)
+    {
+        public double Now { get; set; } = now;
+
+        public double Read()
+        {
+            return Now;
+        }
+
+        public void Advance(double ms)
+        {
+            Now += ms;
+        }
     }
 }

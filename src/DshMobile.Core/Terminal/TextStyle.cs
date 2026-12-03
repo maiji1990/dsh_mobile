@@ -1,9 +1,9 @@
 namespace DshMobile.Core.Terminal;
 
 /// <summary>
-/// Encodes effects and foreground/background colours into the 64-bit value stored per cell (ADR-0041 port of
-/// <c>terminal-emulator/.../TextStyle.java</c> @ 5b657c6). Bit layout is byte-compatible with upstream: 16 flag bits,
-/// 24 bits of foreground (9 bits when indexed), 24 bits of background (9 bits when indexed).
+///     Encodes effects and foreground/background colours into the 64-bit value stored per cell (ADR-0041 port of
+///     <c>terminal-emulator/.../TextStyle.java</c> @ 5b657c6). Bit layout is byte-compatible with upstream: 16 flag bits,
+///     24 bits of foreground (9 bits when indexed), 24 bits of background (9 bits when indexed).
 /// </summary>
 public static class TextStyle
 {
@@ -31,24 +31,31 @@ public static class TextStyle
     {
         var result = (long)(effect & 0b1_1111_1111);
         result |= (foreColor & unchecked((int)0xff000000)) == unchecked((int)0xff000000)
-            ? TruecolorForeground | ((long)(foreColor & 0x00ffffff) << 40)
-            : (long)(foreColor & 0b1_1111_1111) << 40;
+                      ? TruecolorForeground | ((long)(foreColor & 0x00ffffff) << 40)
+                      : (long)(foreColor & 0b1_1111_1111) << 40;
         result |= (backColor & unchecked((int)0xff000000)) == unchecked((int)0xff000000)
-            ? TruecolorBackground | ((long)(backColor & 0x00ffffff) << 16)
-            : (long)(backColor & 0b1_1111_1111) << 16;
+                      ? TruecolorBackground | ((long)(backColor & 0x00ffffff) << 16)
+                      : (long)(backColor & 0b1_1111_1111) << 16;
         return result;
     }
 
     /// <summary>Index when the foreground is indexed, otherwise <c>0xff_RR_GGBB</c>.</summary>
-    public static int DecodeForeColor(long style) =>
-        (style & TruecolorForeground) == 0
-            ? (int)((style >> 40) & 0b1_1111_1111)
-            : unchecked((int)0xff000000) | (int)((style >> 40) & 0x00ffffff);
+    public static int DecodeForeColor(long style)
+    {
+        return (style & TruecolorForeground) == 0
+                   ? (int)((style >> 40) & 0b1_1111_1111)
+                   : unchecked((int)0xff000000) | (int)((style >> 40) & 0x00ffffff);
+    }
 
-    public static int DecodeBackColor(long style) =>
-        (style & TruecolorBackground) == 0
-            ? (int)((style >> 16) & 0b1_1111_1111)
-            : unchecked((int)0xff000000) | (int)((style >> 16) & 0x00ffffff);
+    public static int DecodeBackColor(long style)
+    {
+        return (style & TruecolorBackground) == 0
+                   ? (int)((style >> 16) & 0b1_1111_1111)
+                   : unchecked((int)0xff000000) | (int)((style >> 16) & 0x00ffffff);
+    }
 
-    public static int DecodeEffect(long style) => (int)(style & 0b111_1111_1111);
+    public static int DecodeEffect(long style)
+    {
+        return (int)(style & 0b111_1111_1111);
+    }
 }

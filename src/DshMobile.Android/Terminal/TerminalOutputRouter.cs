@@ -1,11 +1,15 @@
+#region
+
 using DshMobile.Application.Terminal;
 using DshMobile.Core.Terminal;
+
+#endregion
 
 namespace DshMobile.App.Terminal;
 
 /// <summary>
-/// Terminal output sink for the Android layer (ADR-0041 PR-TERM-5): DSR/DA replies and other guest-bound bytes go back
-/// through the session PTY; title, clipboard and bell events are surfaced to the Activity.
+///     Terminal output sink for the Android layer (ADR-0041 PR-TERM-5): DSR/DA replies and other guest-bound bytes go back
+///     through the session PTY; title, clipboard and bell events are surfaced to the Activity.
 /// </summary>
 public sealed class TerminalOutputRouter : TerminalOutput
 {
@@ -22,15 +26,24 @@ public sealed class TerminalOutputRouter : TerminalOutput
         Session?.WriteAsync(new ReadOnlyMemory<byte>(data, offset, count));
     }
 
-    public override void TitleChanged(string? oldTitle, string newTitle) => TitleUpdated?.Invoke(newTitle);
+    public override void TitleChanged(string? oldTitle, string newTitle)
+    {
+        TitleUpdated?.Invoke(newTitle);
+    }
 
-    public override void OnCopyTextToClipboard(string text) => ClipboardWriteRequested?.Invoke(text);
+    public override void OnCopyTextToClipboard(string text)
+    {
+        ClipboardWriteRequested?.Invoke(text);
+    }
 
     public override void OnPasteTextFromClipboard()
     {
     }
 
-    public override void OnBell() => BellRung?.Invoke();
+    public override void OnBell()
+    {
+        BellRung?.Invoke();
+    }
 
     public override void OnColorsChanged()
     {

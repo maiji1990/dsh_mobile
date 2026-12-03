@@ -1,14 +1,18 @@
-using System.Diagnostics;
-using System.Text.Json;
+#region
+
 using DshMobile.Agent.Domain;
 using DshMobile.Agent.Sdui;
+using System.Diagnostics;
+using System.Text.Json;
+
+#endregion
 
 namespace DshMobile.Agent.Tests.Sdui;
 
 /// <summary>
-/// ADR-0038 B3/B4：契约派生器、只读试跑与派生编排的单元测试。
-/// 黄金向量使用 dsh-opencode-go 风格的 describe fixture，锁定「describe → PluginContract → SDUI v1 文档」的确定性映射；
-/// 另覆盖单端点失败降级、全失败 fail-closed、describe 缺失/未激活与缓存命中不回源。
+///     ADR-0038 B3/B4：契约派生器、只读试跑与派生编排的单元测试。
+///     黄金向量使用 dsh-opencode-go 风格的 describe fixture，锁定「describe → PluginContract → SDUI v1 文档」的确定性映射；
+///     另覆盖单端点失败降级、全失败 fail-closed、describe 缺失/未激活与缓存命中不回源。
 /// </summary>
 public sealed class PluginSduiDerivationTests : IDisposable
 {
@@ -17,160 +21,157 @@ public sealed class PluginSduiDerivationTests : IDisposable
 
     /// <summary>真实的 describe 响应形状（camelCase，与 Host 插件输出一致）。</summary>
     private const string DescribeFixtureJson = """
-    {
-      "schemaVersion": 1,
-      "package": "dsh-opencode-go",
-      "version": "0.5.2",
-      "services": [ "openCodeGoModels", "openCodeGoUsage", "openCodeGoAccounts" ],
-      "diagnostics": [],
-      "endpoints": [
-        {
-          "namespace": "openCodeGoModels",
-          "method": "probe",
-          "exportName": "probe",
-          "description": "Probe the model catalog.",
-          "parameters": [
-            {
-              "name": "input",
-              "wire": "input",
-              "source": "json",
-              "required": true,
-              "opaque": false,
-              "jsonSchema": {
-                "type": "object",
-                "properties": { "refresh": { "type": "boolean" } }
-              }
-            }
-          ],
-          "result": {
-            "type": "object",
-            "properties": {
-              "items": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "id": { "type": "string" },
-                    "label": { "type": "string" },
-                    "percent": { "type": "number" }
-                  }
-                }
-              }
-            }
-          }
-        },
-        {
-          "namespace": "openCodeGoUsage",
-          "method": "read",
-          "exportName": "read",
-          "description": "Read the current usage snapshot.",
-          "parameters": [],
-          "result": {
-            "type": "object",
-            "properties": {
-              "plan": { "type": "string" },
-              "limitMicros": { "type": "number" },
-              "usedPercent": { "type": "number" },
-              "resetAt": { "type": "number" },
-              "status": { "type": "string" },
-              "items": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "label": { "type": "string" },
-                    "percent": { "type": "number" },
-                    "status": { "type": "string" }
-                  }
-                }
-              }
-            }
-          }
-        },
-        {
-          "namespace": "openCodeGoUsage",
-          "method": "readAccount",
-          "exportName": "readAccount",
-          "description": "Read usage for one account.",
-          "parameters": [
-            {
-              "name": "ref",
-              "wire": "ref",
-              "source": "json",
-              "required": true,
-              "jsonSchema": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" }
-            }
-          ],
-          "result": {
-            "type": "object",
-            "properties": {
-              "plan": { "type": "string" },
-              "usedPercent": { "type": "number" }
-            }
-          }
-        },
-        {
-          "namespace": "openCodeGoAccounts",
-          "method": "addAccount",
-          "exportName": "addAccount",
-          "description": "Add an account and store its API key.",
-          "parameters": [
-            {
-              "name": "input",
-              "wire": "input",
-              "source": "json",
-              "required": true,
-              "jsonSchema": {
-                "type": "object",
-                "required": [ "apiKey", "accountRef" ],
-                "properties": {
-                  "apiKey": {
-                    "type": "string",
-                    "maxLength": 512,
-                    "description": "Provider API key."
-                  },
-                  "accountRef": { "type": "string", "enum": [ "default", "work" ] },
-                  "label": { "type": "string" }
-                }
-              }
-            }
-          ],
-          "result": {
-            "type": "object",
-            "properties": { "message": { "type": "string" } }
-          }
-        },
-        {
-          "namespace": "openCodeGoAccounts",
-          "method": "deleteAccount",
-          "exportName": "deleteAccount",
-          "description": "Delete one account.",
-          "parameters": [
-            {
-              "name": "accountRef",
-              "wire": "accountRef",
-              "source": "json",
-              "required": true,
-              "jsonSchema": { "type": "string" }
-            }
-          ],
-          "result": {
-            "type": "object",
-            "properties": { "message": { "type": "string" } }
-          }
-        }
-      ]
-    }
-    """;
+                                               {
+                                                 "schemaVersion": 1,
+                                                 "package": "dsh-opencode-go",
+                                                 "version": "0.5.2",
+                                                 "services": [ "openCodeGoModels", "openCodeGoUsage", "openCodeGoAccounts" ],
+                                                 "diagnostics": [],
+                                                 "endpoints": [
+                                                   {
+                                                     "namespace": "openCodeGoModels",
+                                                     "method": "probe",
+                                                     "exportName": "probe",
+                                                     "description": "Probe the model catalog.",
+                                                     "parameters": [
+                                                       {
+                                                         "name": "input",
+                                                         "wire": "input",
+                                                         "source": "json",
+                                                         "required": true,
+                                                         "opaque": false,
+                                                         "jsonSchema": {
+                                                           "type": "object",
+                                                           "properties": { "refresh": { "type": "boolean" } }
+                                                         }
+                                                       }
+                                                     ],
+                                                     "result": {
+                                                       "type": "object",
+                                                       "properties": {
+                                                         "items": {
+                                                           "type": "array",
+                                                           "items": {
+                                                             "type": "object",
+                                                             "properties": {
+                                                               "id": { "type": "string" },
+                                                               "label": { "type": "string" },
+                                                               "percent": { "type": "number" }
+                                                             }
+                                                           }
+                                                         }
+                                                       }
+                                                     }
+                                                   },
+                                                   {
+                                                     "namespace": "openCodeGoUsage",
+                                                     "method": "read",
+                                                     "exportName": "read",
+                                                     "description": "Read the current usage snapshot.",
+                                                     "parameters": [],
+                                                     "result": {
+                                                       "type": "object",
+                                                       "properties": {
+                                                         "plan": { "type": "string" },
+                                                         "limitMicros": { "type": "number" },
+                                                         "usedPercent": { "type": "number" },
+                                                         "resetAt": { "type": "number" },
+                                                         "status": { "type": "string" },
+                                                         "items": {
+                                                           "type": "array",
+                                                           "items": {
+                                                             "type": "object",
+                                                             "properties": {
+                                                               "label": { "type": "string" },
+                                                               "percent": { "type": "number" },
+                                                               "status": { "type": "string" }
+                                                             }
+                                                           }
+                                                         }
+                                                       }
+                                                     }
+                                                   },
+                                                   {
+                                                     "namespace": "openCodeGoUsage",
+                                                     "method": "readAccount",
+                                                     "exportName": "readAccount",
+                                                     "description": "Read usage for one account.",
+                                                     "parameters": [
+                                                       {
+                                                         "name": "ref",
+                                                         "wire": "ref",
+                                                         "source": "json",
+                                                         "required": true,
+                                                         "jsonSchema": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" }
+                                                       }
+                                                     ],
+                                                     "result": {
+                                                       "type": "object",
+                                                       "properties": {
+                                                         "plan": { "type": "string" },
+                                                         "usedPercent": { "type": "number" }
+                                                       }
+                                                     }
+                                                   },
+                                                   {
+                                                     "namespace": "openCodeGoAccounts",
+                                                     "method": "addAccount",
+                                                     "exportName": "addAccount",
+                                                     "description": "Add an account and store its API key.",
+                                                     "parameters": [
+                                                       {
+                                                         "name": "input",
+                                                         "wire": "input",
+                                                         "source": "json",
+                                                         "required": true,
+                                                         "jsonSchema": {
+                                                           "type": "object",
+                                                           "required": [ "apiKey", "accountRef" ],
+                                                           "properties": {
+                                                             "apiKey": {
+                                                               "type": "string",
+                                                               "maxLength": 512,
+                                                               "description": "Provider API key."
+                                                             },
+                                                             "accountRef": { "type": "string", "enum": [ "default", "work" ] },
+                                                             "label": { "type": "string" }
+                                                           }
+                                                         }
+                                                       }
+                                                     ],
+                                                     "result": {
+                                                       "type": "object",
+                                                       "properties": { "message": { "type": "string" } }
+                                                     }
+                                                   },
+                                                   {
+                                                     "namespace": "openCodeGoAccounts",
+                                                     "method": "deleteAccount",
+                                                     "exportName": "deleteAccount",
+                                                     "description": "Delete one account.",
+                                                     "parameters": [
+                                                       {
+                                                         "name": "accountRef",
+                                                         "wire": "accountRef",
+                                                         "source": "json",
+                                                         "required": true,
+                                                         "jsonSchema": { "type": "string" }
+                                                       }
+                                                     ],
+                                                     "result": {
+                                                       "type": "object",
+                                                       "properties": { "message": { "type": "string" } }
+                                                     }
+                                                   }
+                                                 ]
+                                               }
+                                               """;
 
     private readonly string _tempDir = Path.Combine(Path.GetTempPath(), $"dshm-sdui-derive-{Guid.NewGuid():N}");
 
     public void Dispose()
     {
-        if (Directory.Exists(_tempDir))
-        {
-            Directory.Delete(_tempDir, recursive: true);
-        }
+        if (Directory.Exists(_tempDir)) Directory.Delete(_tempDir, true);
     }
 
     [Fact]
@@ -190,18 +191,22 @@ public sealed class PluginSduiDerivationTests : IDisposable
         Assert.Equal("opencode-go", document.SettingsNamespace);
 
         // namespace → tab（顺序稳定），settings 数据源照旧挂载，但不再自动追加 settings_bridge 区块。
-        Assert.Equal(
-            new[] { "openCodeGoModels", "openCodeGoUsage", "openCodeGoAccounts" },
-            document.Tabs.Select(tab => tab.Label).ToArray());
-        Assert.Equal(
-            new[]
-            {
-                "openCodeGoModels_probe",
-                "openCodeGoUsage_read",
-                "openCodeGoUsage_readAccount",
-                "settings",
-            },
-            document.Sources.Select(source => source.Id).ToArray());
+        Assert.Equal
+            (
+             new[] { "openCodeGoModels", "openCodeGoUsage", "openCodeGoAccounts" },
+             document.Tabs.Select(tab => tab.Label).ToArray()
+            );
+        Assert.Equal
+            (
+             new[]
+             {
+                 "openCodeGoModels_probe",
+                 "openCodeGoUsage_read",
+                 "openCodeGoUsage_readAccount",
+                 "settings"
+             },
+             document.Sources.Select(source => source.Id).ToArray()
+            );
         Assert.Equal("openCodeGoUsage/read", document.Sources[1].Endpoint);
         Assert.Null(document.Sources[1].ArgsTemplate);
         Assert.Equal("settings", document.Sources[3].Id);
@@ -210,13 +215,17 @@ public sealed class PluginSduiDerivationTests : IDisposable
         var readAccount = document.Sources[2];
         Assert.Equal("openCodeGoUsage/readAccount", readAccount.Endpoint);
         Assert.False(readAccount.AutoLoad);
-        Assert.Equal(
-            """{"ref":{"$bind":"form.ref","$default":""}}""",
-            readAccount.ArgsTemplate!.Value.GetRawText());
-        var queryForm = Assert.Single(
-            document.Actions,
-            action => action.Kind == SduiActionKinds.OpenForm &&
-                      action.SubmitSource == readAccount.Id);
+        Assert.Equal
+            (
+             """{"ref":{"$bind":"form.ref","$default":""}}""",
+             readAccount.ArgsTemplate!.Value.GetRawText()
+            );
+        var queryForm = Assert.Single
+            (
+             document.Actions,
+             action => action.Kind == SduiActionKinds.OpenForm &&
+                       action.SubmitSource == readAccount.Id
+            );
         Assert.Equal(readAccount.Id, queryForm.SubmitSource);
         Assert.Null(queryForm.SubmitAction);
         var refField = Assert.Single(queryForm.Fields!);
@@ -237,15 +246,20 @@ public sealed class PluginSduiDerivationTests : IDisposable
         // 数值 + percent/limit 命名 → quota_bar，并带上同级的 reset/status 绑定。
         // 手动源 readAccount 也有自己的结果区块，这里只看 usage/read 的绑定。
         var quotaBars = usageBlocks
-            .Where(block => block.Type == SduiBlockTypes.QuotaBar &&
-                            block.PercentBind?.StartsWith("sources.openCodeGoUsage_read.", StringComparison.Ordinal) == true)
-            .ToArray();
+                       .Where
+                            (block => block.Type == SduiBlockTypes.QuotaBar &&
+                                      block.PercentBind?.StartsWith
+                                          ("sources.openCodeGoUsage_read.", StringComparison.Ordinal) == true
+                            )
+                       .ToArray();
         Assert.Equal(2, quotaBars.Length);
-        Assert.Contains(
-            quotaBars,
-            block => block.PercentBind == "sources.openCodeGoUsage_read.usedPercent" &&
-                     block.ResetAtBind == "sources.openCodeGoUsage_read.resetAt" &&
-                     block.StatusBind == "sources.openCodeGoUsage_read.status");
+        Assert.Contains
+            (
+             quotaBars,
+             block => block.PercentBind == "sources.openCodeGoUsage_read.usedPercent" &&
+                      block.ResetAtBind == "sources.openCodeGoUsage_read.resetAt" &&
+                      block.StatusBind == "sources.openCodeGoUsage_read.status"
+            );
 
         // 数组 → list_section，行标题/进度取 item.* 相对绑定。
         var list = Assert.Single(usageBlocks.Where(block => block.Type == SduiBlockTypes.ListSection));
@@ -255,23 +269,36 @@ public sealed class PluginSduiDerivationTests : IDisposable
         Assert.Equal("item.status", list.ItemBadgeBind);
 
         // 对象标量 → key_value_list，format 按命名映射（*Micros → microCentsUsd，*At → relativeTime）。
-        var keyValues = Assert.Single(usageBlocks.Where(block =>
-            block.Type == SduiBlockTypes.KeyValueList &&
-            block.Items?.Any(item =>
-                item.ValueBind?.StartsWith("sources.openCodeGoUsage_read.", StringComparison.Ordinal) == true) == true));
+        var keyValues = Assert.Single
+            (
+             usageBlocks.Where
+                 (block =>
+                      block.Type == SduiBlockTypes.KeyValueList &&
+                      block.Items?.Any
+                          (item =>
+                               item.ValueBind?.StartsWith
+                                   ("sources.openCodeGoUsage_read.", StringComparison.Ordinal) == true
+                          ) == true
+                 )
+            );
         var kvItems = keyValues.Items!;
         Assert.Contains(kvItems, item => item.Label == "Plan" && item.ValueBind == "sources.openCodeGoUsage_read.plan");
-        Assert.Contains(
-            kvItems,
-            item => item.ValueBind == "sources.openCodeGoUsage_read.limitMicros" &&
-                    item.Format == SduiValueFormats.MicroCentsUsd);
-        Assert.Contains(
-            kvItems,
-            item => item.ValueBind == "sources.openCodeGoUsage_read.resetAt" &&
-                    item.Format == SduiValueFormats.RelativeTime);
+        Assert.Contains
+            (
+             kvItems,
+             item => item.ValueBind == "sources.openCodeGoUsage_read.limitMicros" &&
+                     item.Format == SduiValueFormats.MicroCentsUsd
+            );
+        Assert.Contains
+            (
+             kvItems,
+             item => item.ValueBind == "sources.openCodeGoUsage_read.resetAt" &&
+                     item.Format == SduiValueFormats.RelativeTime
+            );
 
         // 模型目录：对象里只有数组 → 只有 list_section。
-        var modelsList = Assert.Single(document.Tabs[0].Blocks.Where(block => block.Type == SduiBlockTypes.ListSection));
+        var modelsList = Assert.Single
+            (document.Tabs[0].Blocks.Where(block => block.Type == SduiBlockTypes.ListSection));
         Assert.Equal("sources.openCodeGoModels_probe.items", modelsList.ItemsBind);
         Assert.Equal("item.label", modelsList.ItemTitleBind);
 
@@ -289,8 +316,13 @@ public sealed class PluginSduiDerivationTests : IDisposable
         Assert.Equal("danger", deleteButton.Style);
 
         // 输入对象 → open_form；submitAction 指回同一端点；密码字段 + required 枚举 select。
-        var form = Assert.Single(document.Actions.Where(action =>
-            action.Kind == SduiActionKinds.OpenForm && action.SubmitAction is not null));
+        var form = Assert.Single
+            (
+             document.Actions.Where
+                 (action =>
+                      action.Kind == SduiActionKinds.OpenForm && action.SubmitAction is not null
+                 )
+            );
         Assert.Equal("openCodeGoAccounts_addAccount_form", form.Id);
         Assert.Equal(new[] { "apiKey", "accountRef", "label" }, form.Fields!.Select(field => field.Key).ToArray());
         Assert.Equal(SduiFormFieldTypes.Password, form.Fields![0].Type);
@@ -310,13 +342,17 @@ public sealed class PluginSduiDerivationTests : IDisposable
         Assert.Equal("form.apiKey", inputTemplate.GetProperty("apiKey").GetProperty("$bind").GetString());
 
         // 表单动作与 rpc 动作都指向同一端点；P0 收口后常规派生 Tab 不再追加 settings_bridge。
-        Assert.Contains(
-            document.Actions,
-            action => action.Kind == SduiActionKinds.Rpc &&
-                      action.Endpoint == "openCodeGoAccounts/addAccount");
-        Assert.DoesNotContain(
-            document.Tabs.SelectMany(tab => tab.Blocks),
-            block => block.Type == SduiBlockTypes.SettingsBridge);
+        Assert.Contains
+            (
+             document.Actions,
+             action => action.Kind == SduiActionKinds.Rpc &&
+                       action.Endpoint == "openCodeGoAccounts/addAccount"
+            );
+        Assert.DoesNotContain
+            (
+             document.Tabs.SelectMany(tab => tab.Blocks),
+             block => block.Type == SduiBlockTypes.SettingsBridge
+            );
 
         Assert.Equal(3, document.Tabs.Count);
         Assert.True(document.Sources.Count <= PluginSduiValidator.MaxSources);
@@ -341,10 +377,15 @@ public sealed class PluginSduiDerivationTests : IDisposable
         Assert.Equal(first, second);
         Assert.Matches("^[0-9a-f]{64}$", first);
 
-        var changed = Contract(Endpoint(
-            "openCodeGoUsage",
-            "read",
-            """{ "type": "object", "properties": { "usedPercent": { "type": "number" } } }"""));
+        var changed = Contract
+            (
+             Endpoint
+                 (
+                  "openCodeGoUsage",
+                  "read",
+                  """{ "type": "object", "properties": { "usedPercent": { "type": "number" } } }"""
+                 )
+            );
         Assert.NotEqual(first, PluginContractFingerprint.Compute(changed));
         Assert.DoesNotContain("usedPercent", first, StringComparison.Ordinal);
     }
@@ -352,9 +393,15 @@ public sealed class PluginSduiDerivationTests : IDisposable
     [Fact]
     public void Deriver_UnknownVerbsAndOpaqueSchemas_ProduceEmptyDocumentInsteadOfFakeBlocks()
     {
-        var contract = Contract(
-            Endpoint("openCodeGoMisc", "reroll", result: """{ "type": "object", "properties": { "value": { "type": "string" } } }"""),
-            Endpoint("openCodeGoMisc", "listThings", result: null));
+        var contract = Contract
+            (
+             Endpoint
+                 (
+                  "openCodeGoMisc", "reroll",
+                  """{ "type": "object", "properties": { "value": { "type": "string" } } }"""
+                 ),
+             Endpoint("openCodeGoMisc", "listThings", null)
+            );
 
         var derivation = PluginSduiDeriver.Derive(contract, "opencode-go");
 
@@ -368,35 +415,35 @@ public sealed class PluginSduiDerivationTests : IDisposable
     public void Contract_FromDescribe_DropsReservedNamespacesAndUnsafeSegments()
     {
         const string json = """
-        {
-          "schemaVersion": 1,
-          "package": "dsh-opencode-go",
-          "version": "0.5.2",
-          "services": [],
-          "diagnostics": [ "truncated" ],
-          "truncated": true,
-          "endpoints": [
-            { "namespace": "settings", "method": "mutate", "parameters": [], "result": { "type": "object" } },
-            { "namespace": "bad namespace", "method": "read", "parameters": [], "result": { "type": "object" } },
-            {
-              "namespace": "openCodeGoUsage",
-              "method": "read",
-              "parameters": [
-                { "name": "account", "wire": "account", "source": "lookup", "required": true },
-                {
-                  "name": "query",
-                  "wire": "query",
-                  "source": "json",
-                  "required": true,
-                  "opaque": true,
-                  "jsonSchemaError": "unsupported"
-                }
-              ],
-              "result": { "type": "object", "properties": { "plan": { "type": "string" } } }
-            }
-          ]
-        }
-        """;
+                            {
+                              "schemaVersion": 1,
+                              "package": "dsh-opencode-go",
+                              "version": "0.5.2",
+                              "services": [],
+                              "diagnostics": [ "truncated" ],
+                              "truncated": true,
+                              "endpoints": [
+                                { "namespace": "settings", "method": "mutate", "parameters": [], "result": { "type": "object" } },
+                                { "namespace": "bad namespace", "method": "read", "parameters": [], "result": { "type": "object" } },
+                                {
+                                  "namespace": "openCodeGoUsage",
+                                  "method": "read",
+                                  "parameters": [
+                                    { "name": "account", "wire": "account", "source": "lookup", "required": true },
+                                    {
+                                      "name": "query",
+                                      "wire": "query",
+                                      "source": "json",
+                                      "required": true,
+                                      "opaque": true,
+                                      "jsonSchemaError": "unsupported"
+                                    }
+                                  ],
+                                  "result": { "type": "object", "properties": { "plan": { "type": "string" } } }
+                                }
+                              ]
+                            }
+                            """;
         var describe = JsonSerializer.Deserialize(json, PluginSduiJsonContext.Default.SduiDescribeResult);
         Assert.NotNull(describe);
 
@@ -417,29 +464,36 @@ public sealed class PluginSduiDerivationTests : IDisposable
     [Fact]
     public void Deriver_SkipsUnknownVerbsAndUnsafePropertyNames()
     {
-        var contract = Contract(
-            Endpoint("settings", "mutate", result: """{ "type": "object", "properties": { "ok": { "type": "boolean" } } }"""),
-            Endpoint(
-                "openCodeGoUsage",
-                "read",
-                result: """
-                {
-                  "type": "object",
-                  "properties": {
-                    "plan": { "type": "string" },
-                    "items[0]": { "type": "string" }
+        var contract = Contract
+            (
+             Endpoint("settings", "mutate", """{ "type": "object", "properties": { "ok": { "type": "boolean" } } }"""),
+             Endpoint
+                 (
+                  "openCodeGoUsage",
+                  "read",
+                  """
+                  {
+                    "type": "object",
+                    "properties": {
+                      "plan": { "type": "string" },
+                      "items[0]": { "type": "string" }
+                    }
                   }
-                }
-                """));
+                  """
+                 )
+            );
 
         var derivation = PluginSduiDeriver.Derive(contract);
 
         Assert.False(derivation.IsEmpty);
         Assert.True(derivation.IsValid, string.Join("；", derivation.ValidationErrors));
-        Assert.DoesNotContain(
-            derivation.Document.Sources,
-            source => source.Endpoint is not null && source.Endpoint.StartsWith("settings/", StringComparison.Ordinal));
-        var keyValues = Assert.Single(derivation.Document.Tabs[0].Blocks.Where(block => block.Type == SduiBlockTypes.KeyValueList));
+        Assert.DoesNotContain
+            (
+             derivation.Document.Sources,
+             source => source.Endpoint is not null && source.Endpoint.StartsWith("settings/", StringComparison.Ordinal)
+            );
+        var keyValues = Assert.Single
+            (derivation.Document.Tabs[0].Blocks.Where(block => block.Type == SduiBlockTypes.KeyValueList));
         Assert.Single(keyValues.Items!);
         Assert.Equal("sources.openCodeGoUsage_read.plan", keyValues.Items![0].ValueBind);
     }
@@ -448,9 +502,19 @@ public sealed class PluginSduiDerivationTests : IDisposable
     public void Deriver_VerbBoundaries_DoNotMisfire()
     {
         // settle 不是变更 set、readiness 不是只读 read：没有 camelCase 边界就不算动词命中，必须跳过。
-        var contract = Contract(
-            Endpoint("openCodeGoMisc", "settle", result: """{ "type": "object", "properties": { "value": { "type": "string" } } }"""),
-            Endpoint("openCodeGoMisc", "readiness", result: """{ "type": "object", "properties": { "value": { "type": "string" } } }"""));
+        var contract = Contract
+            (
+             Endpoint
+                 (
+                  "openCodeGoMisc", "settle",
+                  """{ "type": "object", "properties": { "value": { "type": "string" } } }"""
+                 ),
+             Endpoint
+                 (
+                  "openCodeGoMisc", "readiness",
+                  """{ "type": "object", "properties": { "value": { "type": "string" } } }"""
+                 )
+            );
 
         var derivation = PluginSduiDeriver.Derive(contract);
 
@@ -463,20 +527,26 @@ public sealed class PluginSduiDerivationTests : IDisposable
     {
         var endpoints = new List<PluginContractEndpoint>();
         for (var index = 0; index < 12; index++)
-        {
-            endpoints.Add(Endpoint(
-                $"ns{index}",
-                "list",
-                result: """{ "type": "object", "properties": { "value": { "type": "string" } } }"""));
-        }
+            endpoints.Add
+                (
+                 Endpoint
+                     (
+                      $"ns{index}",
+                      "list",
+                      """{ "type": "object", "properties": { "value": { "type": "string" } } }"""
+                     )
+                );
 
-        var derivation = PluginSduiDeriver.Derive(new PluginContract
-        {
-            SchemaVersion = 1,
-            Package = PackageName,
-            Version = PackageVersion,
-            Endpoints = endpoints,
-        });
+        var derivation = PluginSduiDeriver.Derive
+            (
+             new PluginContract
+             {
+                 SchemaVersion = 1,
+                 Package = PackageName,
+                 Version = PackageVersion,
+                 Endpoints = endpoints
+             }
+            );
 
         Assert.True(derivation.IsValid, string.Join("；", derivation.ValidationErrors));
         Assert.Equal(PluginSduiValidator.MaxTabs, derivation.Document.Tabs.Count);
@@ -493,54 +563,64 @@ public sealed class PluginSduiDerivationTests : IDisposable
             Version = PackageVersion,
             Endpoints =
             [
-                Endpoint("ns", "list", result: """{ "type": "object", "properties": { "value": { "type": "string" } } }"""),
-            ],
+                Endpoint("ns", "list", """{ "type": "object", "properties": { "value": { "type": "string" } } }""")
+            ]
         };
 
         var derivation = PluginSduiDeriver.Derive(contract);
 
         Assert.False(derivation.IsEmpty);
         Assert.False(derivation.IsValid);
-        Assert.Contains(derivation.ValidationErrors, error => error.Contains("pluginPackage", StringComparison.Ordinal));
+        Assert.Contains
+            (derivation.ValidationErrors, error => error.Contains("pluginPackage", StringComparison.Ordinal));
     }
 
     [Fact]
     public void Deriver_RequiredObjectWithOnlyOptionalInnerProperties_IsAutoLoaded()
     {
-        var contract = Contract(new PluginContractEndpoint
-        {
-            Namespace = "models",
-            Method = "probe",
-            Parameters =
-            [
-                new PluginContractParameter
-                {
-                    Name = "input",
-                    Wire = "input",
-                    Required = true,
-                    JsonSchema = Parse("""
-                    {
-                      "type": "object",
-                      "properties": {
-                        "baseURL": { "type": "string" },
-                        "refresh": { "type": "boolean" }
+        var contract = Contract
+            (
+             new PluginContractEndpoint
+             {
+                 Namespace = "models",
+                 Method = "probe",
+                 Parameters =
+                 [
+                     new PluginContractParameter
+                     {
+                         Name = "input",
+                         Wire = "input",
+                         Required = true,
+                         JsonSchema = Parse
+                             (
+                              """
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "baseURL": { "type": "string" },
+                                  "refresh": { "type": "boolean" }
+                                }
+                              }
+                              """
+                             )
+                     }
+                 ],
+                 Result = Parse
+                     (
+                      """
+                      {
+                        "type": "object",
+                        "properties": {
+                          "items": {
+                            "type": "array",
+                            "items": { "type": "object", "properties": { "id": { "type": "string" } } }
+                          }
+                        }
                       }
-                    }
-                    """),
-                },
-            ],
-            Result = Parse("""
-            {
-              "type": "object",
-              "properties": {
-                "items": {
-                  "type": "array",
-                  "items": { "type": "object", "properties": { "id": { "type": "string" } } }
-                }
-              }
-            }
-            """),
-        });
+                      """
+                     )
+             }
+            );
 
         var derivation = PluginSduiDeriver.Derive(contract);
 
@@ -554,22 +634,25 @@ public sealed class PluginSduiDerivationTests : IDisposable
     [Fact]
     public void Deriver_RequiredEnum_SynthesizesFirstValue()
     {
-        var contract = Contract(new PluginContractEndpoint
-        {
-            Namespace = "analytics",
-            Method = "read",
-            Parameters =
-            [
-                new PluginContractParameter
-                {
-                    Name = "window",
-                    Wire = "window",
-                    Required = true,
-                    JsonSchema = Parse("""{ "type": "string", "enum": [ "24h", "7d", "30d" ] }"""),
-                },
-            ],
-            Result = Parse("""{ "type": "object", "properties": { "requests": { "type": "number" } } }"""),
-        });
+        var contract = Contract
+            (
+             new PluginContractEndpoint
+             {
+                 Namespace = "analytics",
+                 Method = "read",
+                 Parameters =
+                 [
+                     new PluginContractParameter
+                     {
+                         Name = "window",
+                         Wire = "window",
+                         Required = true,
+                         JsonSchema = Parse("""{ "type": "string", "enum": [ "24h", "7d", "30d" ] }""")
+                     }
+                 ],
+                 Result = Parse("""{ "type": "object", "properties": { "requests": { "type": "number" } } }""")
+             }
+            );
 
         var derivation = PluginSduiDeriver.Derive(contract);
 
@@ -582,22 +665,25 @@ public sealed class PluginSduiDerivationTests : IDisposable
     [Fact]
     public void Deriver_RequiredIdentifierWithoutDefault_CreatesOnDemandForm()
     {
-        var contract = Contract(new PluginContractEndpoint
-        {
-            Namespace = "usage",
-            Method = "readAccount",
-            Parameters =
-            [
-                new PluginContractParameter
-                {
-                    Name = "accountRef",
-                    Wire = "accountRef",
-                    Required = true,
-                    JsonSchema = Parse("""{ "type": "string" }"""),
-                },
-            ],
-            Result = Parse("""{ "type": "object", "properties": { "plan": { "type": "string" } } }"""),
-        });
+        var contract = Contract
+            (
+             new PluginContractEndpoint
+             {
+                 Namespace = "usage",
+                 Method = "readAccount",
+                 Parameters =
+                 [
+                     new PluginContractParameter
+                     {
+                         Name = "accountRef",
+                         Wire = "accountRef",
+                         Required = true,
+                         JsonSchema = Parse("""{ "type": "string" }""")
+                     }
+                 ],
+                 Result = Parse("""{ "type": "object", "properties": { "plan": { "type": "string" } } }""")
+             }
+            );
 
         var derivation = PluginSduiDeriver.Derive(contract);
 
@@ -606,9 +692,11 @@ public sealed class PluginSduiDerivationTests : IDisposable
         // 绝不合成 "" 去自动调用：生成 autoLoad=false 的源，由用户填参数后查询。
         var source = Assert.Single(derivation.Document.Sources);
         Assert.False(source.AutoLoad);
-        Assert.Equal(
-            """{"accountRef":{"$bind":"form.accountRef","$default":""}}""",
-            source.ArgsTemplate!.Value.GetRawText());
+        Assert.Equal
+            (
+             """{"accountRef":{"$bind":"form.accountRef","$default":""}}""",
+             source.ArgsTemplate!.Value.GetRawText()
+            );
 
         var form = Assert.Single(derivation.Document.Actions);
         Assert.Equal(SduiActionKinds.OpenForm, form.Kind);
@@ -627,23 +715,26 @@ public sealed class PluginSduiDerivationTests : IDisposable
     [Fact]
     public void Deriver_OptionalOpaqueParameter_StillAutoLoads()
     {
-        var contract = Contract(new PluginContractEndpoint
-        {
-            Namespace = "usage",
-            Method = "read",
-            Parameters =
-            [
-                new PluginContractParameter
-                {
-                    Name = "ref",
-                    Wire = "ref",
-                    Required = false,
-                    Opaque = true,
-                    JsonSchemaError = "codec_has_no_json_schema",
-                },
-            ],
-            Result = Parse("""{ "type": "object", "properties": { "plan": { "type": "string" } } }"""),
-        });
+        var contract = Contract
+            (
+             new PluginContractEndpoint
+             {
+                 Namespace = "usage",
+                 Method = "read",
+                 Parameters =
+                 [
+                     new PluginContractParameter
+                     {
+                         Name = "ref",
+                         Wire = "ref",
+                         Required = false,
+                         Opaque = true,
+                         JsonSchemaError = "codec_has_no_json_schema"
+                     }
+                 ],
+                 Result = Parse("""{ "type": "object", "properties": { "plan": { "type": "string" } } }""")
+             }
+            );
 
         var derivation = PluginSduiDeriver.Derive(contract);
 
@@ -657,61 +748,69 @@ public sealed class PluginSduiDerivationTests : IDisposable
     [Fact]
     public void Deriver_NamespacesWithOnlyOnDemandEndpoints_CreateFormsInsteadOfExplainer()
     {
-        var contract = Contract(
-            new PluginContractEndpoint
-            {
-                Namespace = "usage",
-                Method = "readAccount",
-                Parameters =
-                [
-                    new PluginContractParameter
-                    {
-                        Name = "ref",
-                        Wire = "ref",
-                        Required = true,
-                        JsonSchema = Parse("""{ "type": "string" }"""),
-                    },
-                ],
-                Result = Parse("""{ "type": "object", "properties": { "plan": { "type": "string" } } }"""),
-            },
-            new PluginContractEndpoint
-            {
-                Namespace = "analytics",
-                Method = "read",
-                Parameters =
-                [
-                    new PluginContractParameter
-                    {
-                        Name = "query",
-                        Wire = "query",
-                        Required = true,
-                        JsonSchema = Parse("""
-                        {
-                          "type": "object",
-                          "required": [ "accountRef" ],
-                          "properties": { "accountRef": { "type": "string" } }
+        var contract = Contract
+            (
+             new PluginContractEndpoint
+             {
+                 Namespace = "usage",
+                 Method = "readAccount",
+                 Parameters =
+                 [
+                     new PluginContractParameter
+                     {
+                         Name = "ref",
+                         Wire = "ref",
+                         Required = true,
+                         JsonSchema = Parse("""{ "type": "string" }""")
+                     }
+                 ],
+                 Result = Parse("""{ "type": "object", "properties": { "plan": { "type": "string" } } }""")
+             },
+             new PluginContractEndpoint
+             {
+                 Namespace = "analytics",
+                 Method = "read",
+                 Parameters =
+                 [
+                     new PluginContractParameter
+                     {
+                         Name = "query",
+                         Wire = "query",
+                         Required = true,
+                         JsonSchema = Parse
+                             (
+                              """
+                              {
+                                "type": "object",
+                                "required": [ "accountRef" ],
+                                "properties": { "accountRef": { "type": "string" } }
+                              }
+                              """
+                             )
+                     }
+                 ],
+                 Result = Parse("""{ "type": "object", "properties": { "requests": { "type": "number" } } }""")
+             },
+             new PluginContractEndpoint
+             {
+                 Namespace = "models",
+                 Method = "read",
+                 Result = Parse
+                     (
+                      """"
+                      {
+                        "type": "object",
+                        "properties": {
+                          "items": {
+                            "type": "array",
+                            "items": { "type": "object", "properties": { "id": { "type": "string" } } }
+                          }
                         }
-                        """),
-                    },
-                ],
-                Result = Parse("""{ "type": "object", "properties": { "requests": { "type": "number" } } }"""),
-            },
-            new PluginContractEndpoint
-            {
-                Namespace = "models",
-                Method = "read",
-                Result = Parse(""""
-                {
-                  "type": "object",
-                  "properties": {
-                    "items": {
-                      "type": "array",
-                      "items": { "type": "object", "properties": { "id": { "type": "string" } } }
-                    }
-                  }
-                }
-                """"),
-            });
+                      }
+                      """"
+                     )
+             }
+            );
 
         var derivation = PluginSduiDeriver.Derive(contract);
 
@@ -725,12 +824,17 @@ public sealed class PluginSduiDerivationTests : IDisposable
         // 两个只有 Tier 2 端点的 namespace 也生成查询表单，而不是只剩一条说明横幅。
         Assert.Equal(3, derivation.Document.Tabs.Count);
         var queryActions = derivation.Document.Actions
-            .Where(action => action.Kind == SduiActionKinds.OpenForm && action.SubmitSource is not null)
-            .ToArray();
+                                     .Where
+                                          (action => action.Kind == SduiActionKinds.OpenForm &&
+                                                     action.SubmitSource is not null
+                                          )
+                                     .ToArray();
         Assert.Equal(2, queryActions.Length);
-        Assert.DoesNotContain(
-            derivation.Document.Tabs.SelectMany(tab => tab.Blocks),
-            block => block.Type == SduiBlockTypes.StatusBanner && block.Title == "此页数据需要额外参数");
+        Assert.DoesNotContain
+            (
+             derivation.Document.Tabs.SelectMany(tab => tab.Blocks),
+             block => block.Type == SduiBlockTypes.StatusBanner && block.Title == "此页数据需要额外参数"
+            );
         Assert.Empty(derivation.NonFatalDiagnostics);
     }
 
@@ -744,18 +848,19 @@ public sealed class PluginSduiDerivationTests : IDisposable
     [Fact]
     public async Task Probe_SkipsManualSources()
     {
-        var document = Document(
-            sources:
-            [
-                RpcSource("auto", "ns/auto"),
-                new SduiDataSource
-                {
-                    Id = "manual",
-                    Kind = SduiDataSourceKinds.Rpc,
-                    Endpoint = "ns/manual",
-                    AutoLoad = false,
-                },
-            ]);
+        var document = Document
+            (
+             [
+                 RpcSource("auto", "ns/auto"),
+                 new SduiDataSource
+                 {
+                     Id = "manual",
+                     Kind = SduiDataSourceKinds.Rpc,
+                     Endpoint = "ns/manual",
+                     AutoLoad = false
+                 }
+             ]
+            );
         var gateway = new FakeDerivationGateway();
 
         var probe = await PluginSduiProbe.ProbeAsync(document, gateway);
@@ -767,15 +872,16 @@ public sealed class PluginSduiDerivationTests : IDisposable
     [Fact]
     public async Task Probe_BoundedConcurrency_ProbesInParallelWithoutExceedingLimit()
     {
-        var document = Document(
-            sources:
-            [
-                RpcSource("s1", "ns/m1"),
-                RpcSource("s2", "ns/m2"),
-                RpcSource("s3", "ns/m3"),
-                RpcSource("s4", "ns/m4"),
-                RpcSource("s5", "ns/m5"),
-            ]);
+        var document = Document
+            (
+             [
+                 RpcSource("s1", "ns/m1"),
+                 RpcSource("s2", "ns/m2"),
+                 RpcSource("s3", "ns/m3"),
+                 RpcSource("s4", "ns/m4"),
+                 RpcSource("s5", "ns/m5")
+             ]
+            );
         var gateway = new ConcurrencyGateway { Delay = TimeSpan.FromMilliseconds(40) };
 
         var probe = await PluginSduiProbe.ProbeAsync(document, gateway, maxConcurrency: 3);
@@ -794,10 +900,10 @@ public sealed class PluginSduiDerivationTests : IDisposable
         var gateway = new FakeDerivationGateway
         {
             DescribeResult = LoadFixtureDescribe(),
-            RpcGate = rpcGate,
+            RpcGate = rpcGate
         };
         using var coordinator = new PluginProbeCoordinator(gateway);
-        var service = new PluginSduiDerivationService(gateway, store, note: null, probeCoordinator: coordinator);
+        var service = new PluginSduiDerivationService(gateway, store, null, coordinator);
 
         var result = await service.DeriveAsync(PackageName, PackageVersion).WaitAsync(TimeSpan.FromSeconds(3));
 
@@ -809,10 +915,10 @@ public sealed class PluginSduiDerivationTests : IDisposable
         Assert.Equal(PluginProbeState.Running, running!.State);
 
         rpcGate.SetResult();
-        for (var attempt = 0; attempt < 100 && coordinator.TryGet(PackageName, PackageVersion)?.State == PluginProbeState.Running; attempt++)
-        {
+        for (var attempt = 0;
+             attempt < 100 && coordinator.TryGet(PackageName, PackageVersion)?.State == PluginProbeState.Running;
+             attempt++)
             await Task.Delay(20);
-        }
 
         var completed = coordinator.TryGet(PackageName, PackageVersion);
         Assert.NotNull(completed);
@@ -822,19 +928,22 @@ public sealed class PluginSduiDerivationTests : IDisposable
     [Fact]
     public async Task Probe_SingleRpcSourceFailure_IsDiagnosticOnly()
     {
-        var document = Document(
-            sources:
-            [
-                RpcSource("usage", "openCodeGoUsage/read"),
-                RpcSource("models", "openCodeGoModels/probe"),
-            ]);
+        var document = Document
+            (
+             [
+                 RpcSource("usage", "openCodeGoUsage/read"),
+                 RpcSource("models", "openCodeGoModels/probe")
+             ]
+            );
         var gateway = new FakeDerivationGateway
         {
-            RpcResults = new Queue<Outcome<JsonElement>>(
-            [
-                Outcome<JsonElement>.Fail(DshFailureCode.ProtocolMismatch, "gateway/input-invalid"),
-                Outcome<JsonElement>.Ok(EmptyObject()),
-            ]),
+            RpcResults = new Queue<Outcome<JsonElement>>
+                (
+                 [
+                     Outcome<JsonElement>.Fail(DshFailureCode.ProtocolMismatch, "gateway/input-invalid"),
+                     Outcome<JsonElement>.Ok(EmptyObject())
+                 ]
+                )
         };
 
         var probe = await PluginSduiProbe.ProbeAsync(document, gateway);
@@ -850,19 +959,22 @@ public sealed class PluginSduiDerivationTests : IDisposable
     [Fact]
     public async Task Probe_AllRpcSourcesFail_FailsClosed()
     {
-        var document = Document(
-            sources:
-            [
-                RpcSource("usage", "openCodeGoUsage/read"),
-                RpcSource("analytics", "openCodeGoAnalytics/read"),
-            ]);
+        var document = Document
+            (
+             [
+                 RpcSource("usage", "openCodeGoUsage/read"),
+                 RpcSource("analytics", "openCodeGoAnalytics/read")
+             ]
+            );
         var gateway = new FakeDerivationGateway
         {
-            RpcResults = new Queue<Outcome<JsonElement>>(
-            [
-                Outcome<JsonElement>.Fail(DshFailureCode.ProtocolMismatch, "gateway/input-invalid"),
-                Outcome<JsonElement>.Fail(DshFailureCode.InvalidState, "typert/input-invalid"),
-            ]),
+            RpcResults = new Queue<Outcome<JsonElement>>
+                (
+                 [
+                     Outcome<JsonElement>.Fail(DshFailureCode.ProtocolMismatch, "gateway/input-invalid"),
+                     Outcome<JsonElement>.Fail(DshFailureCode.InvalidState, "typert/input-invalid")
+                 ]
+                )
         };
 
         var probe = await PluginSduiProbe.ProbeAsync(document, gateway);
@@ -875,25 +987,30 @@ public sealed class PluginSduiDerivationTests : IDisposable
     [Fact]
     public async Task Probe_SlowEndpoints_AreBoundedAndDoNotFailTheDocument()
     {
-        var document = Document(
-            sources:
-            [
-                RpcSource("usage", "openCodeGoUsage/read"),
-                RpcSource("models", "openCodeGoModels/probe"),
-            ]);
+        var document = Document
+            (
+             [
+                 RpcSource("usage", "openCodeGoUsage/read"),
+                 RpcSource("models", "openCodeGoModels/probe")
+             ]
+            );
         var gateway = new FakeDerivationGateway { RpcDelay = TimeSpan.FromSeconds(30) };
         var clock = Stopwatch.GetTimestamp();
 
-        var probe = await PluginSduiProbe.ProbeAsync(
-            document,
-            gateway,
-            perSourceTimeout: TimeSpan.FromMilliseconds(50),
-            totalBudget: TimeSpan.FromMilliseconds(200));
+        var probe = await PluginSduiProbe.ProbeAsync
+                        (
+                         document,
+                         gateway,
+                         TimeSpan.FromMilliseconds(50),
+                         TimeSpan.FromMilliseconds(200)
+                        );
 
         var elapsed = Stopwatch.GetElapsedTime(clock);
-        Assert.True(
-            elapsed < TimeSpan.FromSeconds(5),
-            $"probe took {elapsed.TotalMilliseconds:F0} ms despite a 200 ms budget");
+        Assert.True
+            (
+             elapsed < TimeSpan.FromSeconds(5),
+             $"probe took {elapsed.TotalMilliseconds:F0} ms despite a 200 ms budget"
+            );
         Assert.Equal(2, probe.RpcSourceCount);
         // 超时与传输失败同等对待：只说明端点慢，不代表输入契约有误，文档照常可用。
         Assert.Equal(0, probe.FailureCount);
@@ -904,21 +1021,24 @@ public sealed class PluginSduiDerivationTests : IDisposable
     [Fact]
     public async Task Probe_BusinessAndTransportFailures_AreSilent()
     {
-        var document = Document(
-            sources:
-            [
-                RpcSource("usage", "openCodeGoUsage/read"),
-                RpcSource("models", "openCodeGoModels/probe"),
-            ]);
+        var document = Document
+            (
+             [
+                 RpcSource("usage", "openCodeGoUsage/read"),
+                 RpcSource("models", "openCodeGoModels/probe")
+             ]
+            );
         var gateway = new FakeDerivationGateway
         {
-            RpcResults = new Queue<Outcome<JsonElement>>(
-            [
-                // 业务错误：端点可用但当前没有数据，不算派生契约失败。
-                Outcome<JsonElement>.Fail(DshFailureCode.Unavailable, "opencode-go/usage-unavailable"),
-                // 传输异常：更不代表输入契约有误。
-                Outcome<JsonElement>.Fail(DshFailureCode.TransportLost, "transport.connection_lost"),
-            ]),
+            RpcResults = new Queue<Outcome<JsonElement>>
+                (
+                 [
+                     // 业务错误：端点可用但当前没有数据，不算派生契约失败。
+                     Outcome<JsonElement>.Fail(DshFailureCode.Unavailable, "opencode-go/usage-unavailable"),
+                     // 传输异常：更不代表输入契约有误。
+                     Outcome<JsonElement>.Fail(DshFailureCode.TransportLost, "transport.connection_lost")
+                 ]
+                )
         };
 
         var probe = await PluginSduiProbe.ProbeAsync(document, gateway);
@@ -931,17 +1051,18 @@ public sealed class PluginSduiDerivationTests : IDisposable
     [Fact]
     public async Task Probe_NeverInvokesActionEndpoints()
     {
-        var document = Document(
-            sources: [RpcSource("usage", "openCodeGoUsage/read")],
-            actions:
-            [
-                new SduiActionSpec
-                {
-                    Id = "deleteAccount",
-                    Kind = SduiActionKinds.Rpc,
-                    Endpoint = "openCodeGoAccounts/deleteAccount",
-                },
-            ]);
+        var document = Document
+            (
+             [RpcSource("usage", "openCodeGoUsage/read")],
+             [
+                 new SduiActionSpec
+                 {
+                     Id = "deleteAccount",
+                     Kind = SduiActionKinds.Rpc,
+                     Endpoint = "openCodeGoAccounts/deleteAccount"
+                 }
+             ]
+            );
         var gateway = new FakeDerivationGateway();
 
         var probe = await PluginSduiProbe.ProbeAsync(document, gateway);
@@ -975,7 +1096,7 @@ public sealed class PluginSduiDerivationTests : IDisposable
             Version = describe.Version,
             Endpoints = [],
             Services = [],
-            Diagnostics = ["package_not_active"],
+            Diagnostics = ["package_not_active"]
         };
         var gateway = new FakeDerivationGateway { DescribeResult = describe };
         var service = new PluginSduiDerivationService(gateway, CreateStore());
@@ -997,8 +1118,8 @@ public sealed class PluginSduiDerivationTests : IDisposable
                 Package = PackageName,
                 Version = PackageVersion,
                 Endpoints = [],
-                Diagnostics = [],
-            },
+                Diagnostics = []
+            }
         };
         var service = new PluginSduiDerivationService(gateway, CreateStore());
 
@@ -1028,11 +1149,11 @@ public sealed class PluginSduiDerivationTests : IDisposable
                     {
                         Namespace = "opencodeGoModels",
                         Method = "read",
-                        Parameters = [],
-                    },
+                        Parameters = []
+                    }
                 ],
-                Diagnostics = [],
-            },
+                Diagnostics = []
+            }
         };
         var service = new PluginSduiDerivationService(gateway, CreateStore());
 
@@ -1040,9 +1161,11 @@ public sealed class PluginSduiDerivationTests : IDisposable
 
         Assert.False(result.Found);
         Assert.Equal(PluginSduiStore.DeriveEmptyDiagnostic, result.DiagnosticKey);
-        Assert.Contains(
-            result.ValidationErrors!,
-            detail => detail.Contains("结果 Schema 0 个", StringComparison.Ordinal));
+        Assert.Contains
+            (
+             result.ValidationErrors!,
+             detail => detail.Contains("结果 Schema 0 个", StringComparison.Ordinal)
+            );
     }
 
     [Fact]
@@ -1071,9 +1194,11 @@ public sealed class PluginSduiDerivationTests : IDisposable
         Assert.Equal(PluginSduiDeriver.DeriverVersion, result.Document.DeriverVersion);
         Assert.Equal(64, result.Document.ContractHash!.Length);
         // 试跑只打 rpc 数据源，且绝不执行 actions。
-        Assert.Equal(
-            new[] { "openCodeGoModels/probe", "openCodeGoUsage/read" },
-            gateway.RpcEndpoints.ToArray());
+        Assert.Equal
+            (
+             new[] { "openCodeGoModels/probe", "openCodeGoUsage/read" },
+             gateway.RpcEndpoints.ToArray()
+            );
         var cachePath = store.TryGetCacheFilePath(PackageName, PackageVersion);
         Assert.NotNull(cachePath);
         Assert.True(File.Exists(cachePath));
@@ -1098,11 +1223,13 @@ public sealed class PluginSduiDerivationTests : IDisposable
         var gateway = new FakeDerivationGateway
         {
             DescribeResult = LoadFixtureDescribe(),
-            RpcResults = new Queue<Outcome<JsonElement>>(
-            [
-                Outcome<JsonElement>.Fail(DshFailureCode.ProtocolMismatch, "gateway/input-invalid"),
-                Outcome<JsonElement>.Ok(EmptyObject()),
-            ]),
+            RpcResults = new Queue<Outcome<JsonElement>>
+                (
+                 [
+                     Outcome<JsonElement>.Fail(DshFailureCode.ProtocolMismatch, "gateway/input-invalid"),
+                     Outcome<JsonElement>.Ok(EmptyObject())
+                 ]
+                )
         };
         var service = new PluginSduiDerivationService(gateway, store);
 
@@ -1110,9 +1237,11 @@ public sealed class PluginSduiDerivationTests : IDisposable
 
         Assert.True(result.Found);
         Assert.Equal(PluginSduiStore.DescribeSource, result.Source);
-        Assert.Contains(
-            result.ValidationErrors!,
-            detail => detail.Contains("只读试跑失败", StringComparison.Ordinal));
+        Assert.Contains
+            (
+             result.ValidationErrors!,
+             detail => detail.Contains("只读试跑失败", StringComparison.Ordinal)
+            );
         Assert.True(File.Exists(store.TryGetCacheFilePath(PackageName, PackageVersion)!));
     }
 
@@ -1123,11 +1252,13 @@ public sealed class PluginSduiDerivationTests : IDisposable
         var gateway = new FakeDerivationGateway
         {
             DescribeResult = LoadFixtureDescribe(),
-            RpcResults = new Queue<Outcome<JsonElement>>(
-            [
-                Outcome<JsonElement>.Fail(DshFailureCode.ProtocolMismatch, "gateway/input-invalid"),
-                Outcome<JsonElement>.Fail(DshFailureCode.ProtocolMismatch, "gateway/input-invalid"),
-            ]),
+            RpcResults = new Queue<Outcome<JsonElement>>
+                (
+                 [
+                     Outcome<JsonElement>.Fail(DshFailureCode.ProtocolMismatch, "gateway/input-invalid"),
+                     Outcome<JsonElement>.Fail(DshFailureCode.ProtocolMismatch, "gateway/input-invalid")
+                 ]
+                )
         };
         var service = new PluginSduiDerivationService(gateway, store);
 
@@ -1143,10 +1274,13 @@ public sealed class PluginSduiDerivationTests : IDisposable
     [Fact]
     public async Task Service_SchemaLessDescribe_EnrichesFromDtsAndMarksDerivedDts()
     {
-        var store = CreateStore(dtsFiles:
-        [
-            new PluginDtsSourceFile("lib/types/contracts.d.ts", SduiDtsFixtures.OpenCodeGo052Contracts),
-        ]);
+        var store = CreateStore
+            (
+             dtsFiles:
+             [
+                 new PluginDtsSourceFile("lib/types/contracts.d.ts", SduiDtsFixtures.OpenCodeGo052Contracts)
+             ]
+            );
         var gateway = new FakeDerivationGateway { DescribeResult = SchemaLessDescribe() };
         var service = new PluginSduiDerivationService(gateway, store);
 
@@ -1158,37 +1292,49 @@ public sealed class PluginSduiDerivationTests : IDisposable
         Assert.Equal(PluginSduiStore.DtsSource, result.Document.Source);
         Assert.Equal(PluginSduiDeriver.DeriverVersion, result.Document.DeriverVersion);
         Assert.Equal(64, result.Document.ContractHash!.Length);
-        Assert.Equal(
-            new[] { "opencodeGoModels", "opencodeGoUsage", "opencodeGoAnalytics" },
-            result.Document.Tabs.Select(tab => tab.Label).ToArray());
+        Assert.Equal
+            (
+             new[] { "opencodeGoModels", "opencodeGoUsage", "opencodeGoAnalytics" },
+             result.Document.Tabs.Select(tab => tab.Label).ToArray()
+            );
 
         // 只读试跑只打「入参可确定性合成」的只读端点；需要账号标识的端点被静态拦截，绝不空参硬调。
-        Assert.Equal(
-            new[]
-            {
-                "opencodeGoModels/read",
-                "opencodeGoModels/probe",
-                "opencodeGoUsage/read",
-            },
-            gateway.RpcEndpoints.ToArray());
+        Assert.Equal
+            (
+             new[]
+             {
+                 "opencodeGoModels/read",
+                 "opencodeGoModels/probe",
+                 "opencodeGoUsage/read"
+             },
+             gateway.RpcEndpoints.ToArray()
+            );
 
         // 需要真实账号标识的端点不自动加载，改为手动源 + 查询表单；.d.ts 补齐的 Schema 让 probe 合成为空对象。
-        var readAccountSource = Assert.Single(
-            result.Document.Sources,
-            source => source.Endpoint == "opencodeGoUsage/readAccount");
+        var readAccountSource = Assert.Single
+            (
+             result.Document.Sources,
+             source => source.Endpoint == "opencodeGoUsage/readAccount"
+            );
         Assert.False(readAccountSource.AutoLoad);
-        var analyticsSource = Assert.Single(
-            result.Document.Sources,
-            source => source.Endpoint == "opencodeGoAnalytics/read");
+        var analyticsSource = Assert.Single
+            (
+             result.Document.Sources,
+             source => source.Endpoint == "opencodeGoAnalytics/read"
+            );
         Assert.False(analyticsSource.AutoLoad);
-        Assert.Contains(
-            result.Document.Actions,
-            action => action.Kind == SduiActionKinds.OpenForm &&
-                      action.SubmitSource == readAccountSource.Id);
-        Assert.Contains(
-            result.Document.Actions,
-            action => action.Kind == SduiActionKinds.OpenForm &&
-                      action.SubmitSource == analyticsSource.Id);
+        Assert.Contains
+            (
+             result.Document.Actions,
+             action => action.Kind == SduiActionKinds.OpenForm &&
+                       action.SubmitSource == readAccountSource.Id
+            );
+        Assert.Contains
+            (
+             result.Document.Actions,
+             action => action.Kind == SduiActionKinds.OpenForm &&
+                       action.SubmitSource == analyticsSource.Id
+            );
 
         var cachePath = store.TryGetCacheFilePath(PackageName, PackageVersion);
         Assert.NotNull(cachePath);
@@ -1214,24 +1360,31 @@ public sealed class PluginSduiDerivationTests : IDisposable
 
         Assert.False(result.Found);
         Assert.Equal(PluginSduiStore.DeriveEmptyDiagnostic, result.DiagnosticKey);
-        Assert.Contains(
-            result.ValidationErrors!,
-            detail => detail.Contains("未能读取包内类型声明", StringComparison.Ordinal));
-        Assert.Contains(
-            result.ValidationErrors!,
-            detail => detail.Contains("结果 Schema 0 个", StringComparison.Ordinal));
+        Assert.Contains
+            (
+             result.ValidationErrors!,
+             detail => detail.Contains("未能读取包内类型声明", StringComparison.Ordinal)
+            );
+        Assert.Contains
+            (
+             result.ValidationErrors!,
+             detail => detail.Contains("结果 Schema 0 个", StringComparison.Ordinal)
+            );
     }
 
     [Fact]
     public async Task Service_DescribeUnavailable_FallsBackToDts()
     {
-        var store = CreateStore(dtsFiles:
-        [
-            new PluginDtsSourceFile("lib/types/contracts.d.ts", SduiDtsFixtures.OpenCodeGo052Contracts),
-        ]);
+        var store = CreateStore
+            (
+             dtsFiles:
+             [
+                 new PluginDtsSourceFile("lib/types/contracts.d.ts", SduiDtsFixtures.OpenCodeGo052Contracts)
+             ]
+            );
         var gateway = new FakeDerivationGateway
         {
-            DescribeFailure = new DshFailure(DshFailureCode.Unavailable, "gateway/unavailable"),
+            DescribeFailure = new DshFailure(DshFailureCode.Unavailable, "gateway/unavailable")
         };
         var service = new PluginSduiDerivationService(gateway, store);
 
@@ -1264,12 +1417,12 @@ public sealed class PluginSduiDerivationTests : IDisposable
                             Wire = "ref",
                             Required = true,
                             Opaque = true,
-                            JsonSchemaError = "codec_has_no_json_schema",
-                        },
+                            JsonSchemaError = "codec_has_no_json_schema"
+                        }
                     ],
-                    Result = Parse("""{ "type": "object", "properties": { "source": { "type": "string" } } }"""),
-                },
-            ],
+                    Result = Parse("""{ "type": "object", "properties": { "source": { "type": "string" } } }""")
+                }
+            ]
         };
 
         var derivation = PluginSduiDeriver.Derive(contract);
@@ -1278,18 +1431,23 @@ public sealed class PluginSduiDerivationTests : IDisposable
         Assert.True(derivation.IsEmpty);
         Assert.Empty(derivation.Document.Sources);
         var tab = Assert.Single(derivation.Document.Tabs);
-        Assert.Contains(
-            tab.Blocks,
-            block => block.Type == SduiBlockTypes.StatusBanner && block.Title == "此页数据需要额外参数");
-        Assert.Contains(
-            derivation.NonFatalDiagnostics,
-            detail => detail.Contains("缺少可读 Schema", StringComparison.Ordinal));
+        Assert.Contains
+            (
+             tab.Blocks,
+             block => block.Type == SduiBlockTypes.StatusBanner && block.Title == "此页数据需要额外参数"
+            );
+        Assert.Contains
+            (
+             derivation.NonFatalDiagnostics,
+             detail => detail.Contains("缺少可读 Schema", StringComparison.Ordinal)
+            );
     }
 
     [Fact]
     public async Task Service_ManifestDocument_WinsWithoutCallingDescribe()
     {
-        var manifest = JsonSerializer.Serialize(CreateMinimalDocument(), PluginSduiJsonContext.Default.PluginSduiDocument);
+        var manifest = JsonSerializer.Serialize
+            (CreateMinimalDocument(), PluginSduiJsonContext.Default.PluginSduiDocument);
         var store = new PluginSduiStore(_tempDir, new StubPluginOperations { ManifestJson = manifest });
         var gateway = new FakeDerivationGateway { DescribeResult = LoadFixtureDescribe() };
         var service = new PluginSduiDerivationService(gateway, store);
@@ -1315,112 +1473,120 @@ public sealed class PluginSduiDerivationTests : IDisposable
         Assert.Equal(0, gateway.DescribeCalls);
     }
 
-    private PluginSduiStore CreateStore(
+    private PluginSduiStore CreateStore
+    (
         string? manifestJson = null,
-        IReadOnlyList<PluginDtsSourceFile>? dtsFiles = null) =>
-        new(_tempDir, new StubPluginOperations { ManifestJson = manifestJson, DtsFiles = dtsFiles });
-
-    private static SduiDescribeResult SchemaLessDescribe() => new()
+        IReadOnlyList<PluginDtsSourceFile>? dtsFiles = null
+    )
     {
-        SchemaVersion = 1,
-        Package = PackageName,
-        Version = PackageVersion,
-        Services = ["opencodeGoModels", "opencodeGoUsage", "opencodeGoAccounts", "opencodeGoAnalytics"],
-        Diagnostics = [],
-        Endpoints =
-        [
-            new SduiEndpointContract
-            {
-                Namespace = "opencodeGoModels",
-                Method = "read",
-            },
-            new SduiEndpointContract
-            {
-                Namespace = "opencodeGoModels",
-                Method = "probe",
-                Parameters =
-                [
-                    new SduiParameterContract
-                    {
-                        Name = "input",
-                        Wire = "input",
-                        Required = true,
-                        Opaque = true,
-                        JsonSchemaError = "codec_has_no_json_schema",
-                    },
-                ],
-            },
-            new SduiEndpointContract
-            {
-                Namespace = "opencodeGoUsage",
-                Method = "read",
-            },
-            new SduiEndpointContract
-            {
-                Namespace = "opencodeGoUsage",
-                Method = "readAccount",
-                Parameters =
-                [
-                    new SduiParameterContract
-                    {
-                        Name = "ref",
-                        Wire = "ref",
-                        Required = true,
-                        Opaque = true,
-                        JsonSchemaError = "codec_has_no_json_schema",
-                    },
-                ],
-            },
-            new SduiEndpointContract
-            {
-                Namespace = "opencodeGoAccounts",
-                Method = "execute",
-                Parameters =
-                [
-                    new SduiParameterContract
-                    {
-                        Name = "command",
-                        Wire = "command",
-                        Required = true,
-                        Opaque = true,
-                        JsonSchemaError = "codec_has_no_json_schema",
-                    },
-                ],
-            },
-            new SduiEndpointContract
-            {
-                Namespace = "opencodeGoAnalytics",
-                Method = "read",
-                Parameters =
-                [
-                    new SduiParameterContract
-                    {
-                        Name = "query",
-                        Wire = "query",
-                        Required = true,
-                        Opaque = true,
-                        JsonSchemaError = "codec_has_no_json_schema",
-                    },
-                ],
-            },
-            new SduiEndpointContract
-            {
-                Namespace = "opencodeGoAnalytics",
-                Method = "exportCsv",
-                Parameters =
-                [
-                    new SduiParameterContract
-                    {
-                        Name = "query",
-                        Wire = "query",
-                        Required = true,
-                        Opaque = true,
-                        JsonSchemaError = "codec_has_no_json_schema",
-                    },
-                ],
-            },
-        ],
-    };
+        return new PluginSduiStore
+            (_tempDir, new StubPluginOperations { ManifestJson = manifestJson, DtsFiles = dtsFiles });
+    }
+
+    private static SduiDescribeResult SchemaLessDescribe()
+    {
+        return new SduiDescribeResult
+        {
+            SchemaVersion = 1,
+            Package = PackageName,
+            Version = PackageVersion,
+            Services = ["opencodeGoModels", "opencodeGoUsage", "opencodeGoAccounts", "opencodeGoAnalytics"],
+            Diagnostics = [],
+            Endpoints =
+            [
+                new SduiEndpointContract
+                {
+                    Namespace = "opencodeGoModels",
+                    Method = "read"
+                },
+                new SduiEndpointContract
+                {
+                    Namespace = "opencodeGoModels",
+                    Method = "probe",
+                    Parameters =
+                    [
+                        new SduiParameterContract
+                        {
+                            Name = "input",
+                            Wire = "input",
+                            Required = true,
+                            Opaque = true,
+                            JsonSchemaError = "codec_has_no_json_schema"
+                        }
+                    ]
+                },
+                new SduiEndpointContract
+                {
+                    Namespace = "opencodeGoUsage",
+                    Method = "read"
+                },
+                new SduiEndpointContract
+                {
+                    Namespace = "opencodeGoUsage",
+                    Method = "readAccount",
+                    Parameters =
+                    [
+                        new SduiParameterContract
+                        {
+                            Name = "ref",
+                            Wire = "ref",
+                            Required = true,
+                            Opaque = true,
+                            JsonSchemaError = "codec_has_no_json_schema"
+                        }
+                    ]
+                },
+                new SduiEndpointContract
+                {
+                    Namespace = "opencodeGoAccounts",
+                    Method = "execute",
+                    Parameters =
+                    [
+                        new SduiParameterContract
+                        {
+                            Name = "command",
+                            Wire = "command",
+                            Required = true,
+                            Opaque = true,
+                            JsonSchemaError = "codec_has_no_json_schema"
+                        }
+                    ]
+                },
+                new SduiEndpointContract
+                {
+                    Namespace = "opencodeGoAnalytics",
+                    Method = "read",
+                    Parameters =
+                    [
+                        new SduiParameterContract
+                        {
+                            Name = "query",
+                            Wire = "query",
+                            Required = true,
+                            Opaque = true,
+                            JsonSchemaError = "codec_has_no_json_schema"
+                        }
+                    ]
+                },
+                new SduiEndpointContract
+                {
+                    Namespace = "opencodeGoAnalytics",
+                    Method = "exportCsv",
+                    Parameters =
+                    [
+                        new SduiParameterContract
+                        {
+                            Name = "query",
+                            Wire = "query",
+                            Required = true,
+                            Opaque = true,
+                            JsonSchemaError = "codec_has_no_json_schema"
+                        }
+                    ]
+                }
+            ]
+        };
+    }
 
     private static PluginContract LoadFixtureContract()
     {
@@ -1430,90 +1596,109 @@ public sealed class PluginSduiDerivationTests : IDisposable
 
     private static SduiDescribeResult LoadFixtureDescribe()
     {
-        var describe = JsonSerializer.Deserialize(
-            DescribeFixtureJson,
-            PluginSduiJsonContext.Default.SduiDescribeResult);
+        var describe = JsonSerializer.Deserialize
+            (
+             DescribeFixtureJson,
+             PluginSduiJsonContext.Default.SduiDescribeResult
+            );
         Assert.NotNull(describe);
         return describe!;
     }
 
-    private static PluginContract Contract(params PluginContractEndpoint[] endpoints) => new()
+    private static PluginContract Contract(params PluginContractEndpoint[] endpoints)
     {
-        SchemaVersion = 1,
-        Package = PackageName,
-        Version = PackageVersion,
-        Endpoints = endpoints,
-    };
+        return new PluginContract
+        {
+            SchemaVersion = 1,
+            Package = PackageName,
+            Version = PackageVersion,
+            Endpoints = endpoints
+        };
+    }
 
-    private static PluginContractEndpoint Endpoint(string namespaceName, string method, string? result) => new()
+    private static PluginContractEndpoint Endpoint(string namespaceName, string method, string? result)
     {
-        Namespace = namespaceName,
-        Method = method,
-        Description = null,
-        Parameters = [],
-        Result = result is null ? null : Parse(result),
-    };
+        return new PluginContractEndpoint
+        {
+            Namespace = namespaceName,
+            Method = method,
+            Description = null,
+            Parameters = [],
+            Result = result is null ? null : Parse(result)
+        };
+    }
 
-    private static PluginSduiDocument Document(
+    private static PluginSduiDocument Document
+    (
         IReadOnlyList<SduiDataSource> sources,
-        IReadOnlyList<SduiActionSpec>? actions = null) => new()
+        IReadOnlyList<SduiActionSpec>? actions = null
+    )
     {
-        SchemaVersion = 1,
-        PluginPackage = PackageName,
-        PluginVersion = PackageVersion,
-        Title = PackageName,
-        Sources = sources,
-        Tabs =
-        [
-            new SduiTabSpec
-            {
-                Id = "main",
-                Label = "主面板",
-                Blocks =
-                [
-                    new SduiBlockSpec
-                    {
-                        Type = SduiBlockTypes.ListSection,
-                        ItemsBind = "sources.usage",
-                    },
-                ],
-            },
-        ],
-        Actions = actions ?? [],
-    };
+        return new PluginSduiDocument
+        {
+            SchemaVersion = 1,
+            PluginPackage = PackageName,
+            PluginVersion = PackageVersion,
+            Title = PackageName,
+            Sources = sources,
+            Tabs =
+            [
+                new SduiTabSpec
+                {
+                    Id = "main",
+                    Label = "主面板",
+                    Blocks =
+                    [
+                        new SduiBlockSpec
+                        {
+                            Type = SduiBlockTypes.ListSection,
+                            ItemsBind = "sources.usage"
+                        }
+                    ]
+                }
+            ],
+            Actions = actions ?? []
+        };
+    }
 
-    private static SduiDataSource RpcSource(string id, string endpoint) => new()
+    private static SduiDataSource RpcSource(string id, string endpoint)
     {
-        Id = id,
-        Kind = SduiDataSourceKinds.Rpc,
-        Endpoint = endpoint,
-        AutoLoad = true,
-    };
+        return new SduiDataSource
+        {
+            Id = id,
+            Kind = SduiDataSourceKinds.Rpc,
+            Endpoint = endpoint,
+            AutoLoad = true
+        };
+    }
 
-    private static PluginSduiDocument CreateMinimalDocument() => new()
+    private static PluginSduiDocument CreateMinimalDocument()
     {
-        SchemaVersion = 1,
-        PluginPackage = PackageName,
-        PluginVersion = PackageVersion,
-        Title = "Manifest panel",
-        Sources = [RpcSource("usage", "openCodeGoUsage/read")],
-        Tabs =
-        [
-            new SduiTabSpec
-            {
-                Id = "manifest",
-                Label = "清单面板",
-                Blocks =
-                [
-                    new SduiBlockSpec
-                    {
-                        Type = SduiBlockTypes.ListSection,
-                        ItemsBind = "sources.usage",
-                    },
-                ],
-            },
-        ],
-    };
+        return new PluginSduiDocument
+        {
+            SchemaVersion = 1,
+            PluginPackage = PackageName,
+            PluginVersion = PackageVersion,
+            Title = "Manifest panel",
+            Sources = [RpcSource("usage", "openCodeGoUsage/read")],
+            Tabs =
+            [
+                new SduiTabSpec
+                {
+                    Id = "manifest",
+                    Label = "清单面板",
+                    Blocks =
+                    [
+                        new SduiBlockSpec
+                        {
+                            Type = SduiBlockTypes.ListSection,
+                            ItemsBind = "sources.usage"
+                        }
+                    ]
+                }
+            ]
+        };
+    }
 
     private static JsonElement Parse(string json)
     {
@@ -1521,10 +1706,15 @@ public sealed class PluginSduiDerivationTests : IDisposable
         return document.RootElement.Clone();
     }
 
-    private static JsonElement EmptyObject() => Parse("{}");
+    private static JsonElement EmptyObject()
+    {
+        return Parse("{}");
+    }
 
-    private static string Serialize(PluginSduiDocument document) =>
-        JsonSerializer.Serialize(document, PluginSduiJsonContext.Default.PluginSduiDocument);
+    private static string Serialize(PluginSduiDocument document)
+    {
+        return JsonSerializer.Serialize(document, PluginSduiJsonContext.Default.PluginSduiDocument);
+    }
 
     /// <summary>仅实现本组测试需要的插件操作桥接：可按需返回内置清单。</summary>
     private sealed class StubPluginOperations : IPluginOperations
@@ -1533,34 +1723,60 @@ public sealed class PluginSduiDerivationTests : IDisposable
 
         public IReadOnlyList<PluginDtsSourceFile>? DtsFiles { get; init; }
 
-        public Task<Outcome<string>> ReadLocalSduiManifestAsync(string packageName, CancellationToken ct = default) =>
-            Task.FromResult(ManifestJson is null
-                ? Outcome<string>.Fail(DshFailureCode.Unsupported, "plugins.local_sdui_unavailable")
-                : Outcome<string>.Ok(ManifestJson));
+        public Task<Outcome<string>> ReadLocalSduiManifestAsync(string packageName, CancellationToken ct = default)
+        {
+            return Task.FromResult
+                (
+                 ManifestJson is null
+                     ? Outcome<string>.Fail(DshFailureCode.Unsupported, "plugins.local_sdui_unavailable")
+                     : Outcome<string>.Ok(ManifestJson)
+                );
+        }
 
-        public Task<Outcome<IReadOnlyList<PluginDtsSourceFile>>> ReadLocalDtsContractsAsync(
+        public Task<Outcome<IReadOnlyList<PluginDtsSourceFile>>> ReadLocalDtsContractsAsync
+        (
             string packageName,
-            CancellationToken ct = default) =>
-            Task.FromResult(DtsFiles is null
-                ? Outcome<IReadOnlyList<PluginDtsSourceFile>>.Fail(
-                    DshFailureCode.Unsupported,
-                    "plugins.local_dts_unavailable")
-                : Outcome<IReadOnlyList<PluginDtsSourceFile>>.Ok(DtsFiles));
+            CancellationToken ct = default
+        )
+        {
+            return Task.FromResult
+                (
+                 DtsFiles is null
+                     ? Outcome<IReadOnlyList<PluginDtsSourceFile>>.Fail
+                         (
+                          DshFailureCode.Unsupported,
+                          "plugins.local_dts_unavailable"
+                         )
+                     : Outcome<IReadOnlyList<PluginDtsSourceFile>>.Ok(DtsFiles)
+                );
+        }
 
-        public Task<Outcome<IReadOnlyList<PluginInstalledPackageView>>> ListInstalledPackagesAsync(CancellationToken ct = default) =>
-            Task.FromResult(Outcome<IReadOnlyList<PluginInstalledPackageView>>.Ok([]));
+        public Task<Outcome<IReadOnlyList<PluginInstalledPackageView>>> ListInstalledPackagesAsync
+            (CancellationToken ct = default)
+        {
+            return Task.FromResult(Outcome<IReadOnlyList<PluginInstalledPackageView>>.Ok([]));
+        }
 
-        public Task<Outcome<Unit>> InstallPackageAsync(string packageSpec, CancellationToken ct = default) =>
-            Task.FromResult(Outcome<Unit>.Fail(DshFailureCode.Unsupported, "plugins.install_unavailable"));
+        public Task<Outcome<Unit>> InstallPackageAsync(string packageSpec, CancellationToken ct = default)
+        {
+            return Task.FromResult(Outcome<Unit>.Fail(DshFailureCode.Unsupported, "plugins.install_unavailable"));
+        }
 
-        public Task<Outcome<Unit>> UninstallPackageAsync(string packageName, CancellationToken ct = default) =>
-            Task.FromResult(Outcome<Unit>.Fail(DshFailureCode.Unsupported, "plugins.uninstall_unavailable"));
+        public Task<Outcome<Unit>> UninstallPackageAsync(string packageName, CancellationToken ct = default)
+        {
+            return Task.FromResult(Outcome<Unit>.Fail(DshFailureCode.Unsupported, "plugins.uninstall_unavailable"));
+        }
 
-        public Task<Outcome<Unit>> SetPluginEnabledAsync(string entryId, string moduleName, bool enabled, CancellationToken ct = default) =>
-            Task.FromResult(Outcome<Unit>.Fail(DshFailureCode.Unsupported, "plugins.toggle_unavailable"));
+        public Task<Outcome<Unit>> SetPluginEnabledAsync
+            (string entryId, string moduleName, bool enabled, CancellationToken ct = default)
+        {
+            return Task.FromResult(Outcome<Unit>.Fail(DshFailureCode.Unsupported, "plugins.toggle_unavailable"));
+        }
 
-        public Task<Outcome<Unit>> RestartDshHostAsync(CancellationToken ct = default) =>
-            Task.FromResult(Outcome<Unit>.Fail(DshFailureCode.Unsupported, "plugins.restart_unavailable"));
+        public Task<Outcome<Unit>> RestartDshHostAsync(CancellationToken ct = default)
+        {
+            return Task.FromResult(Outcome<Unit>.Fail(DshFailureCode.Unsupported, "plugins.restart_unavailable"));
+        }
     }
 
     /// <summary>可控的派生网关桩：固定 describe 结果、按序消费试跑响应并记录实际调用的端点。</summary>
@@ -1573,10 +1789,12 @@ public sealed class PluginSduiDerivationTests : IDisposable
 
         public int MaxConcurrent => Volatile.Read(ref _max);
 
-        public override async Task<Outcome<JsonElement>> InvokePluginRpcAsync(
+        public override async Task<Outcome<JsonElement>> InvokePluginRpcAsync
+        (
             string endpoint,
             JsonElement args,
-            CancellationToken ct = default)
+            CancellationToken ct = default
+        )
         {
             var current = Interlocked.Increment(ref _current);
             UpdateMax(current);
@@ -1596,10 +1814,7 @@ public sealed class PluginSduiDerivationTests : IDisposable
             while (true)
             {
                 var observed = Volatile.Read(ref _max);
-                if (current <= observed || Interlocked.CompareExchange(ref _max, current, observed) == observed)
-                {
-                    return;
-                }
+                if (current <= observed || Interlocked.CompareExchange(ref _max, current, observed) == observed) return;
             }
         }
     }
@@ -1621,41 +1836,33 @@ public sealed class PluginSduiDerivationTests : IDisposable
 
         public List<string> RpcEndpoints { get; } = [];
 
-        public override Task<Outcome<SduiDescribeResult>> DescribePluginContractAsync(
+        public override Task<Outcome<SduiDescribeResult>> DescribePluginContractAsync
+        (
             string packageName,
-            CancellationToken ct = default)
+            CancellationToken ct = default
+        )
         {
             DescribeCalls++;
-            if (DescribeFailure is { } failure)
-            {
-                return Task.FromResult(Outcome<SduiDescribeResult>.Fail(failure));
-            }
+            if (DescribeFailure is { } failure) return Task.FromResult(Outcome<SduiDescribeResult>.Fail(failure));
 
             return DescribeResult is { } describe
-                ? Task.FromResult(Outcome<SduiDescribeResult>.Ok(describe))
-                : base.DescribePluginContractAsync(packageName, ct);
+                       ? Task.FromResult(Outcome<SduiDescribeResult>.Ok(describe))
+                       : base.DescribePluginContractAsync(packageName, ct);
         }
 
-        public override async Task<Outcome<JsonElement>> InvokePluginRpcAsync(
+        public override async Task<Outcome<JsonElement>> InvokePluginRpcAsync
+        (
             string endpoint,
             JsonElement args,
-            CancellationToken ct = default)
+            CancellationToken ct = default
+        )
         {
             RpcEndpoints.Add(endpoint);
-            if (RpcDelay > TimeSpan.Zero)
-            {
-                await Task.Delay(RpcDelay, ct).ConfigureAwait(false);
-            }
+            if (RpcDelay > TimeSpan.Zero) await Task.Delay(RpcDelay, ct).ConfigureAwait(false);
 
-            if (RpcGate is { } gate)
-            {
-                await gate.Task.WaitAsync(TimeSpan.FromSeconds(10), ct).ConfigureAwait(false);
-            }
+            if (RpcGate is { } gate) await gate.Task.WaitAsync(TimeSpan.FromSeconds(10), ct).ConfigureAwait(false);
 
-            if (RpcResults is { Count: > 0 } results)
-            {
-                return results.Dequeue();
-            }
+            if (RpcResults is { Count: > 0 } results) return results.Dequeue();
 
             return Outcome<JsonElement>.Ok(EmptyObject());
         }

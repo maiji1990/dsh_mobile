@@ -39,23 +39,35 @@ public sealed class StartupExperimentActivity : DshActivity
         BindSuite(Resource.Id.exp_row_e4, Resource.String.dev_experiments_e4, Resource.String.dev_experiments_e4_sub, [StartupExperiments.SuiteE4]);
 
         var webRow = FindViewById(Resource.Id.exp_row_e5)!;
-        Rows.BindActionRow(webRow, Resource.Drawable.ic_code, GetString(Resource.String.dev_experiments_e5),
-            GetString(Resource.String.dev_experiments_e5_sub), RunWebProfile);
+        Rows.BindActionRow
+            (
+             webRow, Resource.Drawable.ic_code, GetString(Resource.String.dev_experiments_e5),
+             GetString(Resource.String.dev_experiments_e5_sub), RunWebProfile
+            );
         _rows.Add(webRow);
 
         var cacheRow = FindViewById(Resource.Id.exp_row_e5_cache)!;
-        Rows.BindActionRow(cacheRow, Resource.Drawable.ic_code, GetString(Resource.String.dev_experiments_e5_cache),
-            GetString(Resource.String.dev_experiments_e5_cache_sub), RunCompileCacheInventory);
+        Rows.BindActionRow
+            (
+             cacheRow, Resource.Drawable.ic_code, GetString(Resource.String.dev_experiments_e5_cache),
+             GetString(Resource.String.dev_experiments_e5_cache_sub), RunCompileCacheInventory
+            );
         _rows.Add(cacheRow);
 
         BindSuite(Resource.Id.exp_row_e6, Resource.String.dev_experiments_e6, Resource.String.dev_experiments_e6_sub, [StartupExperiments.SuiteE6]);
         BindSuite(Resource.Id.exp_row_e7, Resource.String.dev_experiments_e7, Resource.String.dev_experiments_e7_sub, [StartupExperiments.SuiteE7]);
-        BindSuite(Resource.Id.exp_row_all, Resource.String.dev_experiments_all, Resource.String.dev_experiments_all_sub,
-            [StartupExperiments.SuiteE1E2, StartupExperiments.SuiteE3, StartupExperiments.SuiteE4]);
+        BindSuite
+            (
+             Resource.Id.exp_row_all, Resource.String.dev_experiments_all, Resource.String.dev_experiments_all_sub,
+             [StartupExperiments.SuiteE1E2, StartupExperiments.SuiteE3, StartupExperiments.SuiteE4]
+            );
 
         _cancelRow = FindViewById(Resource.Id.exp_row_cancel)!;
-        Rows.BindActionRow(_cancelRow, Resource.Drawable.ic_close, GetString(Resource.String.dev_experiments_cancel),
-            GetString(Resource.String.dev_experiments_cancel_sub), () => _cts?.Cancel());
+        Rows.BindActionRow
+            (
+             _cancelRow, Resource.Drawable.ic_close, GetString(Resource.String.dev_experiments_cancel),
+             GetString(Resource.String.dev_experiments_cancel_sub), () => _cts?.Cancel()
+            );
         _rows.Add(_cancelRow);
     }
 
@@ -82,6 +94,7 @@ public sealed class StartupExperimentActivity : DshActivity
         {
             return;
         }
+
         var experiments = GetExternalFilesDir("startup-experiments")?.AbsolutePath ?? FilesDir!.AbsolutePath;
         Directory.CreateDirectory(experiments);
         var path = Path.Combine(experiments, $"{DateTime.UtcNow:yyyyMMdd-HHmmss}-E5-CACHE.jsonl");
@@ -105,11 +118,12 @@ public sealed class StartupExperimentActivity : DshActivity
         {
             return;
         }
+
         byte[]? preload;
         try
         {
             using var asset = typeof(StartupExperimentActivity).Assembly
-                .GetManifestResourceStream("DshMobile.Diagnostics.web-profile-preload.mjs");
+                                                               .GetManifestResourceStream("DshMobile.Diagnostics.web-profile-preload.mjs");
             using var buffer = new MemoryStream();
             asset?.CopyTo(buffer);
             preload = asset is null ? null : buffer.ToArray();
@@ -118,14 +132,17 @@ public sealed class StartupExperimentActivity : DshActivity
         {
             preload = null;
         }
+
         if (preload is null || preload.Length == 0)
         {
             _status.Text = "diagnostic preload asset missing (build with -p:DshDiagnostics=true)";
             return;
         }
+
         var experiments = GetExternalFilesDir("startup-experiments")?.AbsolutePath ?? FilesDir!.AbsolutePath;
         var profilesRoot = GetExternalFilesDir("startup-profiles")?.AbsolutePath ?? FilesDir!.AbsolutePath;
-        var profileDir = Path.Combine(profilesRoot, DateTime.UtcNow.ToString("yyyyMMdd-HHmmss", System.Globalization.CultureInfo.InvariantCulture));
+        var profileDir =
+            Path.Combine(profilesRoot, DateTime.UtcNow.ToString("yyyyMMdd-HHmmss", System.Globalization.CultureInfo.InvariantCulture));
         Directory.CreateDirectory(experiments);
         Directory.CreateDirectory(profileDir);
         var path = Path.Combine(experiments, $"{DateTime.UtcNow:yyyyMMdd-HHmmss}-E5.jsonl");
@@ -140,61 +157,71 @@ public sealed class StartupExperimentActivity : DshActivity
         {
             row.Enabled = row == _cancelRow;
         }
+
         _progress.Visibility = ViewStates.Visible;
         _status.Text = GetString(Resource.String.dev_experiments_running) + "\n" + path;
 
-        _ = Task.Run(async () =>
-        {
-            var cacheRuns = 0;
-            var message = "E5: not run";
-            try
-            {
-                // 3 轮独立冷启动：每轮前清空 node-compile-cache，最后一轮 flush 后供 probe 与 10 对 warm 复用。
-                var result = await runner.RunAsync(Reps, preload, profileDir, record =>
-                {
-                    lock (gate)
-                    {
-                        writer.WriteLine(record.ToJsonLine());
-                    }
-                }, cts.Token, record =>
-                {
-                    lock (gate)
-                    {
-                        cacheWriter.WriteLine(record.ToJsonLine());
-                        cacheRuns++;
-                    }
-                }, coldRounds: 3).ConfigureAwait(false);
-                message = $"E5: {(result.Ran ? "ran" : result.Code)} warm-records={result.Runs} cache-records={cacheRuns} not-ok={result.Failures}";
-            }
-            catch (OperationCanceledException)
-            {
-                message = "E5: cancelled";
-            }
-            catch (Exception e)
-            {
-                message = "E5: error " + e.GetType().Name;
-            }
-            finally
-            {
-                lock (gate)
-                {
-                    writer.Dispose();
-                    cacheWriter.Dispose();
-                }
-                cts.Dispose();
-                _cts = null;
-                var snapshot = $"{message}\nprofiles: {profileDir}\njsonl: {path}\ncache: {cachePath}";
-                RunOnUiThread(() =>
-                {
-                    _progress.Visibility = ViewStates.Gone;
-                    _status.Text = snapshot;
-                    foreach (var row in _rows)
-                    {
-                        row.Enabled = true;
-                    }
-                });
-            }
-        });
+        _ = Task.Run
+            (async () =>
+             {
+                 var cacheRuns = 0;
+                 var message = "E5: not run";
+                 try
+                 {
+                     // 3 轮独立冷启动：每轮前清空 node-compile-cache，最后一轮 flush 后供 probe 与 10 对 warm 复用。
+                     var result = await runner.RunAsync
+                                      (
+                                       Reps, preload, profileDir, record =>
+                                       {
+                                           lock (gate)
+                                           {
+                                               writer.WriteLine(record.ToJsonLine());
+                                           }
+                                       }, cts.Token, record =>
+                                       {
+                                           lock (gate)
+                                           {
+                                               cacheWriter.WriteLine(record.ToJsonLine());
+                                               cacheRuns++;
+                                           }
+                                       }, coldRounds: 3
+                                      ).ConfigureAwait(false);
+                     message =
+                         $"E5: {(result.Ran ? "ran" : result.Code)} warm-records={result.Runs} cache-records={cacheRuns} not-ok={result.Failures}";
+                 }
+                 catch (OperationCanceledException)
+                 {
+                     message = "E5: cancelled";
+                 }
+                 catch (Exception e)
+                 {
+                     message = "E5: error " + e.GetType().Name;
+                 }
+                 finally
+                 {
+                     lock (gate)
+                     {
+                         writer.Dispose();
+                         cacheWriter.Dispose();
+                     }
+
+                     cts.Dispose();
+                     _cts = null;
+                     var snapshot = $"{message}\nprofiles: {profileDir}\njsonl: {path}\ncache: {cachePath}";
+                     RunOnUiThread
+                         (() =>
+                          {
+                              _progress.Visibility = ViewStates.Gone;
+                              _status.Text = snapshot;
+                              foreach (var row in _rows)
+                              {
+                                  row.Enabled = true;
+                              }
+                          }
+                         );
+                 }
+             }
+            );
     }
 
     private void Run(string[] suites, int reps)
@@ -203,6 +230,7 @@ public sealed class StartupExperimentActivity : DshActivity
         {
             return;
         }
+
         var dir = GetExternalFilesDir("startup-experiments")?.AbsolutePath ?? FilesDir!.AbsolutePath;
         Directory.CreateDirectory(dir);
         var path = Path.Combine(dir, $"{DateTime.UtcNow:yyyyMMdd-HHmmss}-{string.Join('-', suites)}.jsonl");
@@ -215,64 +243,74 @@ public sealed class StartupExperimentActivity : DshActivity
         {
             row.Enabled = row == _cancelRow;
         }
+
         _progress.Visibility = ViewStates.Visible;
         _status.Text = GetString(Resource.String.dev_experiments_running) + "\n" + path;
 
-        _ = Task.Run(async () =>
-        {
-            var lines = new List<string>();
-            var runs = 0;
-            var failures = 0;
-            try
-            {
-                foreach (var suite in suites)
-                {
-                    var result = await runner.RunAsync(suite, reps, record =>
-                    {
-                        lock (gate)
-                        {
-                            writer.WriteLine(record.ToJsonLine());
-                            runs++;
-                            if (!string.Equals(record.Result, ExperimentRecord.Ok, StringComparison.Ordinal))
-                            {
-                                failures++;
-                            }
-                        }
-                    }, cts.Token).ConfigureAwait(false);
-                    lines.Add($"{suite}: {(result.Ran ? "ran" : result.Code)} runs={result.Runs} not-ok={result.Failures}");
-                    var snapshot = string.Join("\n", lines);
-                    RunOnUiThread(() => _status.Text = snapshot + "\n" + path);
-                }
-                lines.Add($"done runs={runs} not-ok={failures}");
-            }
-            catch (OperationCanceledException)
-            {
-                lines.Add("cancelled");
-            }
-            catch (Exception e)
-            {
-                lines.Add("error " + e.GetType().Name);
-            }
-            finally
-            {
-                lock (gate)
-                {
-                    writer.Dispose();
-                }
-                cts.Dispose();
-                _cts = null;
-                var snapshot = string.Join("\n", lines) + "\n" + path;
-                RunOnUiThread(() =>
-                {
-                    _progress.Visibility = ViewStates.Gone;
-                    _status.Text = snapshot;
-                    foreach (var row in _rows)
-                    {
-                        row.Enabled = true;
-                    }
-                });
-            }
-        });
+        _ = Task.Run
+            (async () =>
+             {
+                 var lines = new List<string>();
+                 var runs = 0;
+                 var failures = 0;
+                 try
+                 {
+                     foreach (var suite in suites)
+                     {
+                         var result = await runner.RunAsync
+                                          (
+                                           suite, reps, record =>
+                                           {
+                                               lock (gate)
+                                               {
+                                                   writer.WriteLine(record.ToJsonLine());
+                                                   runs++;
+                                                   if (!string.Equals(record.Result, ExperimentRecord.Ok, StringComparison.Ordinal))
+                                                   {
+                                                       failures++;
+                                                   }
+                                               }
+                                           }, cts.Token
+                                          ).ConfigureAwait(false);
+                         lines.Add($"{suite}: {(result.Ran ? "ran" : result.Code)} runs={result.Runs} not-ok={result.Failures}");
+                         var snapshot = string.Join("\n", lines);
+                         RunOnUiThread(() => _status.Text = snapshot + "\n" + path);
+                     }
+
+                     lines.Add($"done runs={runs} not-ok={failures}");
+                 }
+                 catch (OperationCanceledException)
+                 {
+                     lines.Add("cancelled");
+                 }
+                 catch (Exception e)
+                 {
+                     lines.Add("error " + e.GetType().Name);
+                 }
+                 finally
+                 {
+                     lock (gate)
+                     {
+                         writer.Dispose();
+                     }
+
+                     cts.Dispose();
+                     _cts = null;
+                     var snapshot = string.Join("\n", lines) + "\n" + path;
+                     RunOnUiThread
+                         (() =>
+                          {
+                              _progress.Visibility = ViewStates.Gone;
+                              _status.Text = snapshot;
+                              foreach (var row in _rows)
+                              {
+                                  row.Enabled = true;
+                              }
+                          }
+                         );
+                 }
+             }
+            );
     }
 }
 #endif

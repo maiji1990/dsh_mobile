@@ -1,35 +1,47 @@
+#region
+
 using Android.AccessibilityServices;
 using Android.Content;
 using Android.Graphics;
 using Android.Runtime;
+using Android.Util;
 using Android.Views;
 using Android.Views.Accessibility;
+using DshMobile.App.Automation.Relay;
 using DshMobile.Runtime.Automation.Relay.A11y;
+using Java.Lang;
+using Action = Android.Views.Accessibility.Action;
+
+#endregion
 
 namespace DshMobile.App.Automation;
 
 /// <summary>
-/// The foreground accessibility tree as the C# reader sees it (PR-07 segment 7), read from this app's own accessibility
-/// service (<see cref="Relay.DshAccessibilityService"/>, ADR-0011) when the user enabled it.
+///     The foreground accessibility tree as the C# reader sees it (PR-07 segment 7), read from this app's own
+///     accessibility
+///     service (<see cref="Relay.DshAccessibilityService" />, ADR-0011) when the user enabled it.
 /// </summary>
 internal static class RelayA11yTreeSource
 {
     /// <summary>This app's own service while the user has it enabled and bound, else null.</summary>
-    public static AccessibilityService? Current() => Relay.DshAccessibilityService.Instance;
+    public static AccessibilityService? Current()
+    {
+        return DshAccessibilityService.Instance;
+    }
 
     /// <summary>Upstream <c>A11yBackend.hostTree</c>: the default display, its real pixel frame, the active window's root.</summary>
     public static A11yTree? HostTree(Context context)
     {
         ArgumentNullException.ThrowIfNull(context);
-        if (Current() is not { } service)
-        {
-            return null;
-        }
+        if (Current() is not { } service) return null;
         var app = context.ApplicationContext!;
         var screen = DisplayBounds(app);
         var density = (int)app.Resources!.DisplayMetrics!.DensityDpi;
-        return new A11yTree(A11yConstants.DefaultDisplay, screen, density,
-            A11yTree.RetryOnce(() => service.RootInActiveWindow is { } root ? new A11yNodeAdapter(root, 0) : null));
+        return new A11yTree
+            (
+             A11yConstants.DefaultDisplay, screen, density,
+             A11yTree.RetryOnce(() => service.RootInActiveWindow is { } root ? new A11yNodeAdapter(root, 0) : null)
+            );
     }
 
     /// <summary>Upstream <c>displayBounds</c>: maximum window metrics (not the app window, which shrinks in split screen).</summary>
@@ -41,7 +53,8 @@ internal static class RelayA11yTreeSource
             var b = wm.MaximumWindowMetrics.Bounds;
             return new Bounds(b.Left, b.Top, b.Right, b.Bottom);
         }
-        var metrics = new Android.Util.DisplayMetrics();
+
+        var metrics = new DisplayMetrics();
 #pragma warning disable CA1422 // the pre-30 way to read the real size
         wm.DefaultDisplay!.GetRealMetrics(metrics);
 #pragma warning restore CA1422
@@ -49,25 +62,19 @@ internal static class RelayA11yTreeSource
     }
 }
 
-/// <summary>One <see cref="AccessibilityNodeInfo"/> as the C# reader's node. Children are fetched once per node.</summary>
+/// <summary>One <see cref="AccessibilityNodeInfo" /> as the C# reader's node. Children are fetched once per node.</summary>
 internal sealed class A11yNodeAdapter(AccessibilityNodeInfo info, int siblingIndex) : IA11yNode
 {
-    private A11yNodeAdapter?[]? _kids;
-
     private A11yNodeAdapter?[] Kids
     {
         get
         {
-            if (_kids is null)
-            {
-                var kids = new A11yNodeAdapter?[info.ChildCount];
-                for (var i = 0; i < kids.Length; i++)
-                {
-                    kids[i] = info.GetChild(i) is { } child ? new A11yNodeAdapter(child, i) : null;
-                }
-                _kids = kids;
-            }
-            return _kids;
+            if (field is not null) return field;
+            var kids = new A11yNodeAdapter?[info.ChildCount];
+            for (var i = 0; i < kids.Length; i++)
+                kids[i] = info.GetChild(i) is { } child ? new A11yNodeAdapter(child, i) : null;
+            field = kids;
+            return field;
         }
     }
 
@@ -97,7 +104,10 @@ internal sealed class A11yNodeAdapter(AccessibilityNodeInfo info, int siblingInd
 
     public int ChildCount => Kids.Length;
 
-    public IA11yNode? GetChild(int index) => Kids[index];
+    public IA11yNode? GetChild(int index)
+    {
+        return Kids[index];
+    }
 
     public bool IsScrollable => info.Scrollable;
 
@@ -121,29 +131,23 @@ internal sealed class A11yNodeAdapter(AccessibilityNodeInfo info, int siblingInd
 
     public IReadOnlyList<int> ActionIds => [.. (info.ActionList ?? []).Select(a => a.Id)];
 
-    public A11yRange? Range => info.GetRangeInfo() is { } r ? new A11yRange((int)r.Type, r.Min, r.Max, r.Current) : null;
+    public A11yRange? Range
+        => info.GetRangeInfo() is { } r ? new A11yRange((int)r.Type, r.Min, r.Max, r.Current) : null;
 
     /// <summary>Upstream <c>performAction(action[, Bundle])</c>; a platform exception counts as refused.</summary>
     public bool PerformAction(int action, A11yActionArgs? args)
     {
         try
         {
-            if (args is null)
-            {
-                return info.PerformAction((Android.Views.Accessibility.Action)action);
-            }
-            using var extras = new Android.OS.Bundle();
+            if (args is null) return info.PerformAction((Action)action);
+            using var extras = new Bundle();
             if (args.SetText is { } text)
-            {
                 extras.PutCharSequence(AccessibilityNodeInfo.ActionArgumentSetTextCharsequence, text);
-            }
             if (args.ProgressValue is { } value)
-            {
                 extras.PutFloat(AccessibilityNodeInfo.ActionArgumentProgressValue, value);
-            }
-            return info.PerformAction((Android.Views.Accessibility.Action)action, extras);
+            return info.PerformAction((Action)action, extras);
         }
-        catch (Java.Lang.Throwable)
+        catch (Throwable)
         {
             return false;
         }
@@ -155,7 +159,7 @@ internal sealed class A11yNodeAdapter(AccessibilityNodeInfo info, int siblingInd
         {
             return info.FindFocus(NodeFocus.Input) is { } focused ? new A11yNodeAdapter(focused, 0) : null;
         }
-        catch (Java.Lang.Throwable)
+        catch (Throwable)
         {
             return null;
         }

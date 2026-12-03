@@ -1,31 +1,42 @@
+#region
+
+using DshMobile.Runtime.Bundle;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
-using DshMobile.Runtime.Bundle;
-using Xunit.Abstractions;
+
+#endregion
 
 namespace DshMobile.Runtime.Tests;
 
 public sealed class RuntimeBundleInspectorTests(ITestOutputHelper output) : IDisposable
 {
-    private readonly string _dir = Directory.CreateTempSubdirectory("dshm-bundle-").FullName;
-
-    public void Dispose() => Directory.Delete(_dir, recursive: true);
-
-    private static string Sha(byte[] b) => Convert.ToHexStringLower(SHA256.HashData(b));
-
     private static readonly byte[] Base = Encoding.UTF8.GetBytes("base-layer-bytes");
     private static readonly byte[] Node = Encoding.UTF8.GetBytes("node-layer-bytes");
     private static readonly byte[] Side = Encoding.UTF8.GetBytes("android-side-bytes");
+    private readonly string _dir = Directory.CreateTempSubdirectory("dshm-bundle-").FullName;
 
-    private static string Profile(string? baseSha = null, string? nodeSha = null, string? sideSha = null) => $$"""
-        {"bundle":{"version":"0.1.0","arch":"arm64","compression":"zstd","zstd_level":19},
-         "layers":[
-          {"name":"base","version":"0.1.0","compression":"zstd","sha256":"{{baseSha ?? Sha(Base)}}","size_bytes":16,"env_file":".dshbox/env.d/base.sh","file":"base.tar.zst","deps":[]},
-          {"name":"node","version":"24.19.0","compression":"zstd","sha256":"{{nodeSha ?? Sha(Node)}}","size_bytes":16,"env_file":".dshbox/env.d/node.sh","file":"node.tar.zst","deps":["base"]},
-          {"name":"android-side","version":"0.1.0","compression":"zstd","sha256":"{{sideSha ?? Sha(Side)}}","size_bytes":18,"env_file":"","file":"android-side.tar.zst","deps":["base"]}],
-         "assembly":["base","node","android-side"]}
-        """;
+    public void Dispose()
+    {
+        Directory.Delete(_dir, true);
+    }
+
+    private static string Sha(byte[] b)
+    {
+        return Convert.ToHexStringLower(SHA256.HashData(b));
+    }
+
+    private static string Profile(string? baseSha = null, string? nodeSha = null, string? sideSha = null)
+    {
+        return $$"""
+                 {"bundle":{"version":"0.1.0","arch":"arm64","compression":"zstd","zstd_level":19},
+                  "layers":[
+                   {"name":"base","version":"0.1.0","compression":"zstd","sha256":"{{baseSha ?? Sha(Base)}}","size_bytes":16,"env_file":".dshbox/env.d/base.sh","file":"base.tar.zst","deps":[]},
+                   {"name":"node","version":"24.19.0","compression":"zstd","sha256":"{{nodeSha ?? Sha(Node)}}","size_bytes":16,"env_file":".dshbox/env.d/node.sh","file":"node.tar.zst","deps":["base"]},
+                   {"name":"android-side","version":"0.1.0","compression":"zstd","sha256":"{{sideSha ?? Sha(Side)}}","size_bytes":18,"env_file":"","file":"android-side.tar.zst","deps":["base"]}],
+                  "assembly":["base","node","android-side"]}
+                 """;
+    }
 
     private string Zip(params (string Name, byte[] Data)[] entries)
     {
@@ -36,20 +47,31 @@ public sealed class RuntimeBundleInspectorTests(ITestOutputHelper output) : IDis
             using var s = zip.CreateEntry(name).Open();
             s.Write(data);
         }
+
         return path;
     }
 
-    private static (string, byte[]) Text(string name, string text) => (name, Encoding.UTF8.GetBytes(text));
+    private static (string, byte[]) Text(string name, string text)
+    {
+        return (name, Encoding.UTF8.GetBytes(text));
+    }
 
-    private (string, byte[])[] Official(string? profile = null) =>
-    [
-        ("base.tar.zst", Base), Text("base.tar.zst.sha256", Sha(Base) + "  build/layers/base.tar.zst\n"),
-        ("node.tar.zst", Node), Text("node.tar.zst.sha256", Sha(Node) + "  build/layers/node.tar.zst\n"),
-        ("android-side.tar.zst", Side), Text("android-side.tar.zst.sha256", Sha(Side) + "  build/layers/android-side.tar.zst\n"),
-        Text("runtime-profile.json", profile ?? Profile()),
-    ];
+    private (string, byte[])[] Official(string? profile = null)
+    {
+        return
+        [
+            ("base.tar.zst", Base), Text("base.tar.zst.sha256", Sha(Base) + "  build/layers/base.tar.zst\n"),
+            ("node.tar.zst", Node), Text("node.tar.zst.sha256", Sha(Node) + "  build/layers/node.tar.zst\n"),
+            ("android-side.tar.zst", Side),
+            Text("android-side.tar.zst.sha256", Sha(Side) + "  build/layers/android-side.tar.zst\n"),
+            Text("runtime-profile.json", profile ?? Profile())
+        ];
+    }
 
-    private static Task<BundleInspection> Inspect(string path) => RuntimeBundleInspector.InspectAsync(path, null, CancellationToken.None);
+    private static Task<BundleInspection> Inspect(string path)
+    {
+        return RuntimeBundleInspector.InspectAsync(path, null, CancellationToken.None);
+    }
 
     [Fact]
     public async Task OfficialLayout_IsAcceptedAndEveryLayerVerified()
@@ -79,7 +101,7 @@ public sealed class RuntimeBundleInspectorTests(ITestOutputHelper output) : IDis
     [Fact]
     public async Task SidecarDisagreeingWithProfile_IsRejectedBeforeHashing()
     {
-        var r = await Inspect(Zip(Official(Profile(baseSha: new string('a', 64)))));
+        var r = await Inspect(Zip(Official(Profile(new string('a', 64)))));
         Assert.Equal(BundleErrorCodes.Sha256Mismatch, r.ErrorCode);
         Assert.Contains("sidecar does not match", r.Message, StringComparison.Ordinal);
         Assert.Empty(r.Layers);
@@ -102,7 +124,8 @@ public sealed class RuntimeBundleInspectorTests(ITestOutputHelper output) : IDis
     [Fact]
     public async Task MissingLayer_IsMissingLayer()
     {
-        var r = await Inspect(Zip([.. Official().Where(e => !e.Item1.StartsWith("android-side", StringComparison.Ordinal))]));
+        var r = await Inspect
+                    (Zip([.. Official().Where(e => !e.Item1.StartsWith("android-side", StringComparison.Ordinal))]));
         Assert.Equal(BundleErrorCodes.MissingLayer, r.ErrorCode);
         Assert.Contains("android-side", r.Message, StringComparison.Ordinal);
     }
@@ -115,7 +138,10 @@ public sealed class RuntimeBundleInspectorTests(ITestOutputHelper output) : IDis
     }
 
     [Fact]
-    public async Task EmptyZip_IsEmpty() => Assert.Equal(BundleErrorCodes.Empty, (await Inspect(Zip())).ErrorCode);
+    public async Task EmptyZip_IsEmpty()
+    {
+        Assert.Equal(BundleErrorCodes.Empty, (await Inspect(Zip())).ErrorCode);
+    }
 
     [Fact]
     public async Task NotAZip_IsReportedNotThrown()
@@ -136,7 +162,8 @@ public sealed class RuntimeBundleInspectorTests(ITestOutputHelper output) : IDis
     public async Task NoSidecarAndNoProfileHash_IsAcceptedButUnverified()
     {
         // Upstream accepts a layer with no declared hash at all; the C# result must say it was not verified.
-        var entries = Official(Profile(baseSha: "", nodeSha: "", sideSha: "")).Where(e => !e.Item1.EndsWith(".sha256", StringComparison.Ordinal)).ToArray();
+        var entries = Official(Profile("", "", "")).Where
+            (e => !e.Item1.EndsWith(".sha256", StringComparison.Ordinal)).ToArray();
         var r = await Inspect(Zip(entries));
         Assert.True(r.Ok, r.Message);
         Assert.All(r.Layers, l => Assert.False(l.Verified));
@@ -151,16 +178,18 @@ public sealed class RuntimeBundleInspectorTests(ITestOutputHelper output) : IDis
     }
 
     /// <summary>
-    /// The pinned real bundle (runtime-bundle/fetch-runtime.ps1) when it has been fetched: the archive digest must match
-    /// runtime-assets.lock and every layer must verify. Reports (does not fake a pass) when the bundle is absent.
+    ///     The pinned real bundle (runtime-bundle/fetch-runtime.ps1) when it has been fetched: the archive digest must match
+    ///     runtime-assets.lock and every layer must verify. Reports (does not fake a pass) when the bundle is absent.
     /// </summary>
     [Fact]
     public async Task PinnedRealBundle_VerifiesWhenFetched()
     {
         var pin = File.ReadLines(Repo.PathOf("runtime-bundle", "runtime-assets.lock"))
-            .Select(line => line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
-            .Single(fields => fields.Length == 3 && fields[0].StartsWith("dsh", StringComparison.Ordinal) &&
-                fields[0].EndsWith(".zip", StringComparison.Ordinal));
+                      .Select(line => line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+                      .Single
+                           (fields => fields.Length == 3 && fields[0].StartsWith("dsh", StringComparison.Ordinal) &&
+                                      fields[0].EndsWith(".zip", StringComparison.Ordinal)
+                           );
         var name = pin[0];
         var path = Repo.PathOf("artifacts", "runtime", "downloads", name);
         if (!File.Exists(path))
@@ -168,11 +197,13 @@ public sealed class RuntimeBundleInspectorTests(ITestOutputHelper output) : IDis
             output.WriteLine($"NOT RUN: {path} not fetched (pwsh runtime-bundle/fetch-runtime.ps1)");
             return;
         }
+
         var locked = pin[1];
         await using (var fs = File.OpenRead(path))
         {
             Assert.Equal(locked, Convert.ToHexStringLower(await SHA256.HashDataAsync(fs)));
         }
+
         var r = await Inspect(path);
         Assert.True(r.Ok, r.Message);
         Assert.Equal(3, r.Layers.Count);

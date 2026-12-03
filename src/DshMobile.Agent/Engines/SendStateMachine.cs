@@ -1,6 +1,10 @@
+#region
+
+using DshMobile.Agent.Domain;
 using System.Collections.Concurrent;
 using System.Text.Json;
-using DshMobile.Agent.Domain;
+
+#endregion
 
 namespace DshMobile.Agent.Engines;
 
@@ -13,32 +17,34 @@ public enum OutboundSendPhase
     SettledSuccess,
     SettledFailure,
     UnknownOutcome,
-    RequiresUserConfirmation,
+    RequiresUserConfirmation
 }
 
-public sealed record OutboundSendEntry(
+public sealed record OutboundSendEntry
+(
     string ClientOpId,
     string RequestId,
     string SessionId,
     string TextPreview,
     OutboundSendPhase Phase,
     DshFailure? Error = null,
-    long? MatchedTurnSeq = null);
+    long? MatchedTurnSeq = null
+);
 
 /// <summary>
-/// Outbound prompt send state machine with atomic per-op claim and duplicate-execution protection (`N-03-06`).
-/// Uses Route B `requestId` server idempotency when supported; blocks direct bypasses when in
-/// <see cref="OutboundSendPhase.UnknownOutcome"/> or <see cref="OutboundSendPhase.RequiresUserConfirmation"/>.
+///     Outbound prompt send state machine with atomic per-op claim and duplicate-execution protection (`N-03-06`).
+///     Uses Route B `requestId` server idempotency when supported; blocks direct bypasses when in
+///     <see cref="OutboundSendPhase.UnknownOutcome" /> or <see cref="OutboundSendPhase.RequiresUserConfirmation" />.
 /// </summary>
 public sealed class SendStateMachine
 {
     public const int MaxRetainedOps = 512;
+    private readonly Lock _evictLock = new();
+    private readonly Queue<string> _opFifo = [];
+    private readonly ConcurrentDictionary<string, ManagedOp> _ops = new(StringComparer.Ordinal);
 
     private readonly IPromptGateway _prompts;
     private readonly ISessionGateway _sessions;
-    private readonly ConcurrentDictionary<string, ManagedOp> _ops = new(StringComparer.Ordinal);
-    private readonly Queue<string> _opFifo = [];
-    private readonly Lock _evictLock = new();
     private long _opSeq;
 
     public SendStateMachine(IPromptGateway prompts, ISessionGateway sessions)
@@ -57,8 +63,10 @@ public sealed class SendStateMachine
             {
                 entry = op.Entry;
             }
+
             return true;
         }
+
         entry = null;
         return false;
     }
@@ -76,20 +84,29 @@ public sealed class SendStateMachine
         return entry;
     }
 
-    public Task<OutboundSendEntry> DispatchAsync(
+    public Task<OutboundSendEntry> DispatchAsync
+    (
         string clientOpId,
         PromptSendRequest request,
-        CancellationToken ct = default)
+        CancellationToken ct = default
+    )
     {
         ArgumentNullException.ThrowIfNull(request);
-        var op = _ops.GetOrAdd(
-            clientOpId,
-            _ => CreateTrackedOp(clientOpId, new OutboundSendEntry(
-                clientOpId,
-                request.RequestId,
-                request.SessionId,
-                SecretRedactor.RedactAndTruncate(request.Text, 80),
-                OutboundSendPhase.Draft)));
+        var op = _ops.GetOrAdd
+            (
+             clientOpId,
+             _ => CreateTrackedOp
+                 (
+                  clientOpId, new OutboundSendEntry
+                      (
+                       clientOpId,
+                       request.RequestId,
+                       request.SessionId,
+                       SecretRedactor.RedactAndTruncate(request.Text, 80),
+                       OutboundSendPhase.Draft
+                      )
+                 )
+            );
 
         Task<OutboundSendEntry> sharedTask;
         OutboundSendEntry? earlyReturn = null;
@@ -98,12 +115,11 @@ public sealed class SendStateMachine
         lock (op.Sync)
         {
             if (op.InFlightDispatch is { } inflight && !inflight.IsCompleted)
-            {
                 // Atomic single-claim: concurrent callers await the exact same in-flight RPC.
                 return inflight.WaitAsync(ct);
-            }
 
-            if (op.Entry.Phase is OutboundSendPhase.Enqueued or OutboundSendPhase.Running or OutboundSendPhase.SettledSuccess)
+            if (op.Entry.Phase is OutboundSendPhase.Enqueued or OutboundSendPhase.Running
+                                                             or OutboundSendPhase.SettledSuccess)
             {
                 earlyReturn = op.Entry;
             }
@@ -122,32 +138,29 @@ public sealed class SendStateMachine
             }
         }
 
-        if (earlyReturn is not null)
-        {
-            return Task.FromResult(earlyReturn);
-        }
+        if (earlyReturn is not null) return Task.FromResult(earlyReturn);
 
         EntryChanged?.Invoke(publishedDispatching!);
         return op.InFlightDispatch!;
     }
 
     /// <summary>
-    /// Recovers a send stuck in <see cref="OutboundSendPhase.UnknownOutcome"/>:
-    /// safely retries same `requestId` when <paramref name="capabilities"/> guarantees server idempotency;
-    /// otherwise inspects session history first and requires explicit confirmation if not found.
+    ///     Recovers a send stuck in <see cref="OutboundSendPhase.UnknownOutcome" />:
+    ///     safely retries same `requestId` when <paramref name="capabilities" /> guarantees server idempotency;
+    ///     otherwise inspects session history first and requires explicit confirmation if not found.
     /// </summary>
-    public async Task<OutboundSendEntry> RecoverUnknownOutcomeAsync(
+    public async Task<OutboundSendEntry> RecoverUnknownOutcomeAsync
+    (
         string clientOpId,
         PromptSendRequest originalRequest,
         DshCapabilities capabilities,
-        CancellationToken ct = default)
+        CancellationToken ct = default
+    )
     {
         ArgumentNullException.ThrowIfNull(originalRequest);
         ArgumentNullException.ThrowIfNull(capabilities);
         if (!_ops.TryGetValue(clientOpId, out var op))
-        {
             throw new KeyNotFoundException($"Unknown clientOpId '{clientOpId}'.");
-        }
 
         await op.RecoveryGate.WaitAsync(ct).ConfigureAwait(false);
         try
@@ -159,10 +172,7 @@ public sealed class SendStateMachine
             lock (op.Sync)
             {
                 snapshot = op.Entry;
-                if (snapshot.Phase != OutboundSendPhase.UnknownOutcome)
-                {
-                    return snapshot;
-                }
+                if (snapshot.Phase != OutboundSendPhase.UnknownOutcome) return snapshot;
                 if (capabilities.ServerPromptIdempotency)
                 {
                     dispatching = snapshot with { Phase = OutboundSendPhase.Dispatching, Error = null };
@@ -179,34 +189,29 @@ public sealed class SendStateMachine
             }
 
             // Non-idempotent transport: must check durable history before ever permitting resend.
-            var page = await _sessions.LoadSessionEventsAsync(snapshot.SessionId, maxMessages: 50, ct: ct).ConfigureAwait(false);
+            var page = await _sessions.LoadSessionEventsAsync
+                           (snapshot.SessionId, maxMessages: 50, ct: ct).ConfigureAwait(false);
             OutboundSendEntry resolved;
             lock (op.Sync)
             {
-                if (op.Entry.Phase != OutboundSendPhase.UnknownOutcome)
-                {
-                    return op.Entry;
-                }
+                if (op.Entry.Phase != OutboundSendPhase.UnknownOutcome) return op.Entry;
 
                 if (page.IsOk && ContainsRequestId(page.Value!, snapshot.RequestId, out var matchedSeq))
-                {
                     resolved = op.Entry with
                     {
                         Phase = OutboundSendPhase.Enqueued,
                         Error = null,
-                        MatchedTurnSeq = matchedSeq,
+                        MatchedTurnSeq = matchedSeq
                     };
-                }
                 else
-                {
                     resolved = op.Entry with
                     {
                         Phase = OutboundSendPhase.RequiresUserConfirmation,
                         Error = page.IsOk
-                            ? new DshFailure(DshFailureCode.Unavailable, "send.unconfirmed_unknown_outcome", Retryable: true)
-                            : page.Error,
+                                    ? new DshFailure
+                                        (DshFailureCode.Unavailable, "send.unconfirmed_unknown_outcome", true)
+                                    : page.Error
                     };
-                }
                 op.Entry = resolved;
             }
 
@@ -219,17 +224,17 @@ public sealed class SendStateMachine
         }
     }
 
-    /// <summary>Explicit user-confirmed resend from <see cref="OutboundSendPhase.RequiresUserConfirmation"/>.</summary>
-    public async Task<OutboundSendEntry> ConfirmResendAsync(
+    /// <summary>Explicit user-confirmed resend from <see cref="OutboundSendPhase.RequiresUserConfirmation" />.</summary>
+    public async Task<OutboundSendEntry> ConfirmResendAsync
+    (
         string clientOpId,
         PromptSendRequest originalRequest,
-        CancellationToken ct = default)
+        CancellationToken ct = default
+    )
     {
         ArgumentNullException.ThrowIfNull(originalRequest);
         if (!_ops.TryGetValue(clientOpId, out var op))
-        {
             throw new KeyNotFoundException($"Unknown clientOpId '{clientOpId}'.");
-        }
 
         await op.RecoveryGate.WaitAsync(ct).ConfigureAwait(false);
         try
@@ -238,10 +243,7 @@ public sealed class SendStateMachine
             OutboundSendEntry dispatching;
             lock (op.Sync)
             {
-                if (op.Entry.Phase != OutboundSendPhase.RequiresUserConfirmation)
-                {
-                    return op.Entry;
-                }
+                if (op.Entry.Phase != OutboundSendPhase.RequiresUserConfirmation) return op.Entry;
                 dispatching = op.Entry with { Phase = OutboundSendPhase.Dispatching, Error = null };
                 op.Entry = dispatching;
                 dispatchTask = ExecuteDispatchAsync(op, originalRequest with { RequestId = dispatching.RequestId }, ct);
@@ -266,16 +268,18 @@ public sealed class SendStateMachine
             {
                 var cur = kv.Value.Entry;
                 if (cur.RequestId == requestId &&
-                    cur.Phase is OutboundSendPhase.Dispatching or OutboundSendPhase.Enqueued or OutboundSendPhase.UnknownOutcome)
+                    cur.Phase is OutboundSendPhase.Dispatching or OutboundSendPhase.Enqueued
+                                                               or OutboundSendPhase.UnknownOutcome)
                 {
-                    next = cur with { Phase = OutboundSendPhase.Running, MatchedTurnSeq = turnSeq ?? cur.MatchedTurnSeq };
+                    next = cur with
+                    {
+                        Phase = OutboundSendPhase.Running, MatchedTurnSeq = turnSeq ?? cur.MatchedTurnSeq
+                    };
                     kv.Value.Entry = next;
                 }
             }
-            if (next is not null)
-            {
-                EntryChanged?.Invoke(next);
-            }
+
+            if (next is not null) EntryChanged?.Invoke(next);
         }
     }
 
@@ -292,22 +296,22 @@ public sealed class SendStateMachine
                     next = cur with
                     {
                         Phase = succeeded ? OutboundSendPhase.SettledSuccess : OutboundSendPhase.SettledFailure,
-                        Error = failure,
+                        Error = failure
                     };
                     kv.Value.Entry = next;
                 }
             }
-            if (next is not null)
-            {
-                EntryChanged?.Invoke(next);
-            }
+
+            if (next is not null) EntryChanged?.Invoke(next);
         }
     }
 
-    private async Task<OutboundSendEntry> ExecuteDispatchAsync(
+    private async Task<OutboundSendEntry> ExecuteDispatchAsync
+    (
         ManagedOp op,
         PromptSendRequest request,
-        CancellationToken ct)
+        CancellationToken ct
+    )
     {
         Outcome<Unit> outcome;
         try
@@ -322,11 +326,12 @@ public sealed class SendStateMachine
                 canceledEntry = op.Entry with
                 {
                     Phase = OutboundSendPhase.SettledFailure,
-                    Error = new DshFailure(DshFailureCode.Unavailable, "send.cancelled"),
+                    Error = new DshFailure(DshFailureCode.Unavailable, "send.cancelled")
                 };
                 op.Entry = canceledEntry;
                 op.InFlightDispatch = null;
             }
+
             EntryChanged?.Invoke(canceledEntry);
             throw;
         }
@@ -339,13 +344,14 @@ public sealed class SendStateMachine
                 exEntry = op.Entry with
                 {
                     Phase = err.Code is DshFailureCode.TransportLost or DshFailureCode.Timeout
-                        ? OutboundSendPhase.UnknownOutcome
-                        : OutboundSendPhase.SettledFailure,
-                    Error = err,
+                                ? OutboundSendPhase.UnknownOutcome
+                                : OutboundSendPhase.SettledFailure,
+                    Error = err
                 };
                 op.Entry = exEntry;
                 op.InFlightDispatch = null;
             }
+
             EntryChanged?.Invoke(exEntry);
             return exEntry;
         }
@@ -361,10 +367,11 @@ public sealed class SendStateMachine
             {
                 var err = outcome.Error!;
                 var nextPhase = err.Code is DshFailureCode.TransportLost or DshFailureCode.Timeout
-                    ? OutboundSendPhase.UnknownOutcome
-                    : OutboundSendPhase.SettledFailure;
+                                    ? OutboundSendPhase.UnknownOutcome
+                                    : OutboundSendPhase.SettledFailure;
                 settled = op.Entry with { Phase = nextPhase, Error = err };
             }
+
             op.Entry = settled;
             op.InFlightDispatch = null;
         }
@@ -386,7 +393,6 @@ public sealed class SendStateMachine
         {
             _opFifo.Enqueue(opId);
             while (_ops.Count >= MaxRetainedOps && _opFifo.TryDequeue(out var oldest))
-            {
                 if (oldest != opId &&
                     _ops.TryGetValue(oldest, out var candidate) &&
                     candidate.Entry.Phase is OutboundSendPhase.SettledSuccess or OutboundSendPhase.SettledFailure)
@@ -394,8 +400,8 @@ public sealed class SendStateMachine
                     _ops.TryRemove(oldest, out _);
                     break;
                 }
-            }
         }
+
         return op;
     }
 
@@ -403,12 +409,11 @@ public sealed class SendStateMachine
     {
         foreach (var ev in page.Events)
         {
-            if (ev.Type != "user/message")
-            {
-                continue;
-            }
+            if (ev.Type != "user/message") continue;
             var data = ev.Data;
-            var msg = data.ValueKind == JsonValueKind.Object && data.TryGetProperty("message", out var nested) ? nested : data;
+            var msg = data.ValueKind == JsonValueKind.Object && data.TryGetProperty("message", out var nested)
+                          ? nested
+                          : data;
             if (msg.ValueKind == JsonValueKind.Object &&
                 msg.TryGetProperty("source", out var src) &&
                 src.ValueKind == JsonValueKind.Object &&
@@ -420,6 +425,7 @@ public sealed class SendStateMachine
                 return true;
             }
         }
+
         matchedSeq = -1;
         return false;
     }

@@ -1,14 +1,18 @@
-using System.Text.Json;
+#region
+
 using DshMobile.Core.Diagnostics;
-using DshMobile.Runtime;
 using DshMobile.Runtime.Diagnostics;
+using System.Text.Json;
+
+#endregion
 
 namespace DshMobile.Runtime.Tests;
 
 /// <summary>
-/// The P0 Web-profile diagnostic surface: fixed variants only, the preload stays inside the isolated guest cache, the
-/// handshake summary can only contribute numbers and allowlisted error codes, and nothing runs while production DSH runs
-/// (docs/WEB_STARTUP_DIAGNOSIS.md).
+///     The P0 Web-profile diagnostic surface: fixed variants only, the preload stays inside the isolated guest cache, the
+///     handshake summary can only contribute numbers and allowlisted error codes, and nothing runs while production DSH
+///     runs
+///     (docs/WEB_STARTUP_DIAGNOSIS.md).
 /// </summary>
 public sealed class WebProfileTests : IDisposable
 {
@@ -16,10 +20,7 @@ public sealed class WebProfileTests : IDisposable
 
     public void Dispose()
     {
-        if (Directory.Exists(_root))
-        {
-            Directory.Delete(_root, recursive: true);
-        }
+        if (Directory.Exists(_root)) Directory.Delete(_root, true);
     }
 
     private RuntimeLayout Layout()
@@ -35,7 +36,11 @@ public sealed class WebProfileTests : IDisposable
         Assert.Equal(["E5-OFF", "E5-PROFILE"], WebProfileExperiments.All.Select(v => v.Id));
         Assert.Equal(["off", "profile"], WebProfileExperiments.All.Select(v => v.Mode));
         Assert.False(WebProfileExperiments.TryGet("E5-OTHER", out _));
-        Assert.StartsWith(RuntimeConstants.GuestCacheDir + "/experiments/e5", WebProfileExperiments.GuestDir, StringComparison.Ordinal);
+        Assert.StartsWith
+            (
+             RuntimeConstants.GuestCacheDir + "/experiments/e5", WebProfileExperiments.GuestDir,
+             StringComparison.Ordinal
+            );
         Assert.Equal("web-profile-preload.mjs", WebProfileExperiments.PreloadName);
     }
 
@@ -54,8 +59,10 @@ public sealed class WebProfileTests : IDisposable
     [Fact]
     public void Summary_ParsesOnlyNumbersAndAllowlistedCodes()
     {
-        var summary = WebProfileSummary.TryParse(
-            """{"schema":1,"mode":"profile","wallMs":16800.5,"nodeUserCpuMs":5800.2,"nodeSystemCpuMs":900.1,"eventLoopActiveMs":6800,"eventLoopIdleMs":9500,"profileSampleCount":1240,"stopLatencyMs":12,"error":null,"token":"secret","url":"/root/projects/x","functionName":"eval"}""");
+        var summary = WebProfileSummary.TryParse
+            (
+             """{"schema":1,"mode":"profile","wallMs":16800.5,"nodeUserCpuMs":5800.2,"nodeSystemCpuMs":900.1,"eventLoopActiveMs":6800,"eventLoopIdleMs":9500,"profileSampleCount":1240,"stopLatencyMs":12,"error":null,"token":"secret","url":"/root/projects/x","functionName":"eval"}"""
+            );
 
         Assert.NotNull(summary);
         Assert.Equal(16800.5, summary!.WallMs);
@@ -67,7 +74,8 @@ public sealed class WebProfileTests : IDisposable
     [Fact]
     public void Summary_RejectsUnknownErrorsAndMalformedPayloads()
     {
-        Assert.Null(WebProfileSummary.TryParse("""{"schema":1,"error":"PROFILE_SOMETHING_ELSE","profileSampleCount":1}"""));
+        Assert.Null
+            (WebProfileSummary.TryParse("""{"schema":1,"error":"PROFILE_SOMETHING_ELSE","profileSampleCount":1}"""));
         Assert.Null(WebProfileSummary.TryParse("""{"schema":2,"wallMs":1}"""));
         Assert.Null(WebProfileSummary.TryParse("not json"));
         Assert.Null(WebProfileSummary.TryParse(""));
@@ -96,7 +104,7 @@ public sealed class WebProfileTests : IDisposable
             StopLatencyMs = 12.0,
             Result = ExperimentRecord.Ok,
             ProfileStoredPrivately = true,
-            StartedAt = new DateTimeOffset(2026, 11, 19, 2, 3, 4, TimeSpan.Zero),
+            StartedAt = new DateTimeOffset(2026, 11, 19, 2, 3, 4, TimeSpan.Zero)
         };
 
         var line = record.ToJsonLine();
@@ -118,8 +126,10 @@ public sealed class WebProfileTests : IDisposable
         var running = new WebProfileRunner(layout, _ => { }, () => true, _ => false);
         var busyPort = new WebProfileRunner(layout, _ => { }, () => false, _ => true);
 
-        var a = await running.RunAsync(1, "x"u8.ToArray(), Path.Combine(_root, "p1"), records.Add, CancellationToken.None);
-        var b = await busyPort.RunAsync(1, "x"u8.ToArray(), Path.Combine(_root, "p2"), records.Add, CancellationToken.None);
+        var a = await running.RunAsync
+                    (1, "x"u8.ToArray(), Path.Combine(_root, "p1"), records.Add, CancellationToken.None);
+        var b = await busyPort.RunAsync
+                    (1, "x"u8.ToArray(), Path.Combine(_root, "p2"), records.Add, CancellationToken.None);
 
         Assert.Equal(WebProfileRunner.DshRunning, a.Code);
         Assert.Equal(WebProfileRunner.PortBusy, b.Code);

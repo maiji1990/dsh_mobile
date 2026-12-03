@@ -1,6 +1,10 @@
-using System.Net;
+#region
+
 using DshMobile.Core.Network;
 using DshMobile.Runtime.Network;
+using System.Net;
+
+#endregion
 
 namespace DshMobile.Runtime.Tests.Network;
 
@@ -18,14 +22,17 @@ public sealed class NetworkHttpClientFactoryTests
     [Fact]
     public void TryCreateProxy_HttpProxy_BypassesLoopback()
     {
-        var ok = NetworkHttpClientFactory.TryCreateProxy(new NetworkProxyConfig(true, "http://192.168.1.2:7890"), out var proxy, out var code);
+        var ok = NetworkHttpClientFactory.TryCreateProxy
+            (new NetworkProxyConfig(true, "http://192.168.1.2:7890"), out var proxy, out var code);
 
         Assert.True(ok);
         Assert.Null(code);
         var web = Assert.IsType<WebProxy>(proxy);
         Assert.True(web.BypassProxyOnLocal);
-        Assert.Contains(web.BypassList, entry => entry != null && entry.Contains("127\\.0\\.0\\.1", StringComparison.Ordinal));
-        Assert.Contains(web.BypassList, entry => entry != null && entry.Contains("localhost", StringComparison.Ordinal));
+        Assert.Contains
+            (web.BypassList, entry => entry != null && entry.Contains("127\\.0\\.0\\.1", StringComparison.Ordinal));
+        Assert.Contains
+            (web.BypassList, entry => entry != null && entry.Contains("localhost", StringComparison.Ordinal));
         Assert.Contains(web.BypassList, entry => entry != null && entry.Contains("::1", StringComparison.Ordinal));
     }
 
@@ -36,7 +43,8 @@ public sealed class NetworkHttpClientFactoryTests
     [InlineData("http://user:pass@proxy.example.com:3128", NetworkProxyCodes.Invalid)]
     public void TryCreateProxy_RejectsUnsupportedOrUnsafeInput(string url, string expected)
     {
-        var ok = NetworkHttpClientFactory.TryCreateProxy(new NetworkProxyConfig(true, url), out var proxy, out var code);
+        var ok = NetworkHttpClientFactory.TryCreateProxy
+            (new NetworkProxyConfig(true, url), out var proxy, out var code);
 
         Assert.False(ok);
         Assert.Null(proxy);

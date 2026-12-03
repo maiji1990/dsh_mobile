@@ -1,8 +1,8 @@
-// Interfaces for the Shizuku backend port (see ShizukuBackend.cs for the upstream reference).
-// Every member is one Android call implemented in DshMobile.Android; the remote half is the in-repo Java
-// ShellService (src/DshMobile.Android/Java/dshmobile/relay/ShellService.java, ADR-0009).
+#region
 
 using DshMobile.Runtime.Automation.Relay.Exec.Direct;
+
+#endregion
 
 namespace DshMobile.Runtime.Automation.Relay.Exec.Shizuku;
 
@@ -12,15 +12,18 @@ public sealed record ShellOutcome(int ExitCode, string Stdout, string Stderr)
     public bool Success => ExitCode == 0;
 }
 
-/// <summary>A display transaction's reply: (code, reason) plus, for a capture, the frame read from the returned descriptor.</summary>
+/// <summary>
+///     A display transaction's reply: (code, reason) plus, for a capture, the frame read from the returned
+///     descriptor.
+/// </summary>
 public sealed record DisplayReply(int Code, string Reason, byte[]? Frame = null);
 
 /// <summary>CODE_SCREENSHOT's answer: the frame (null when none) and the service's own reason line.</summary>
 public sealed record ScreenshotReply(byte[]? Frame, string Note);
 
 /// <summary>
-/// The bound user-service binder. Blocking <c>IBinder.transact</c> calls with ShellService's codes and parcel layout;
-/// ShizukuBackend only calls them on its single remote-transaction thread.
+///     The bound user-service binder. Blocking <c>IBinder.transact</c> calls with ShellService's codes and parcel layout;
+///     ShizukuBackend only calls them on its single remote-transaction thread.
 /// </summary>
 public interface IShellService
 {
@@ -30,7 +33,10 @@ public interface IShellService
     /// <summary>CODE_INSTALL with the vetted upload's descriptor (sent by reference). Null when refused / dead.</summary>
     ShellOutcome? Install(IDisposable descriptor, string stagedName, long timeoutMs);
 
-    /// <summary>CODE_DISPLAY_CREATE: (displayId or &lt;0, reason). Refused → (-1, "service did not answer"), dead → (-1, "service dead").</summary>
+    /// <summary>
+    ///     CODE_DISPLAY_CREATE: (displayId or &lt;0, reason). Refused → (-1, "service did not answer"), dead → (-1,
+    ///     "service dead").
+    /// </summary>
     DisplayReply CreateDisplay(int width, int height, int dpi);
 
     /// <summary>CODE_DISPLAY_RELEASE: (1 released / 0 none / &lt;0 failed, reason).</summary>
@@ -39,7 +45,10 @@ public interface IShellService
     /// <summary>CODE_DISPLAY_QUERY: (displayId or -1, "id=N WxH").</summary>
     DisplayReply QueryDisplay();
 
-    /// <summary>CODE_DISPLAY_CAPTURE (long wait, int jpegQuality, int maxWidth): Frame is the descriptor's bytes, null when none or empty.</summary>
+    /// <summary>
+    ///     CODE_DISPLAY_CAPTURE (long wait, int jpegQuality, int maxWidth): Frame is the descriptor's bytes, null when
+    ///     none or empty.
+    /// </summary>
     DisplayReply CaptureDisplay(long waitMs, int jpegQuality, int maxWidth);
 
     /// <summary>CODE_SCREENSHOT of the user's real screen.</summary>
@@ -84,9 +93,9 @@ public interface IShizukuPlatform
     bool ServerAvailable { get; }
 
     /// <summary>
-    /// <c>ShizukuState.bindUserService(connection)</c> for ShellService. The connection's callbacks call
-    /// <see cref="ShizukuBackend.OnServiceConnected"/>, <see cref="ShizukuBackend.OnServiceDisconnected"/> and
-    /// <see cref="ShizukuBackend.OnBindingDied"/>. False when not yet bindable (not running / not granted) or it threw.
+    ///     <c>ShizukuState.bindUserService(connection)</c> for ShellService. The connection's callbacks call
+    ///     <see cref="ShizukuBackend.OnServiceConnected" />, <see cref="ShizukuBackend.OnServiceDisconnected" /> and
+    ///     <see cref="ShizukuBackend.OnBindingDied" />. False when not yet bindable (not running / not granted) or it threw.
     /// </summary>
     bool BindUserService();
 

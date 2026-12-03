@@ -1,62 +1,63 @@
+#region
+
 using DshMobile.Application.Runtime;
 using DshMobile.Application.Shadow;
 using DshMobile.Runtime;
+using DshMobile.Runtime.Automation;
 using DshMobile.Runtime.Bundle;
+using DshMobile.Runtime.Guest;
 using DshMobile.Runtime.Hosting;
 using DshMobile.Runtime.Journal;
 using DshMobile.Runtime.Layers;
+using ZstdSharp;
+
+#endregion
 
 namespace DshMobile.Application.Tests;
 
 /// <summary>
-/// The C#-only coordinator (PR-10, ADR-0018): state read from disk, start / stop through the C# host (a
-/// <see cref="FakeDshHost"/> here, or the real <see cref="DshHost"/> where its preconditions are the subject), import with the
-/// layer installer and its installed-tree check, DSH layer import from a file (ADR-0027), rollback and self-test.
+///     The C#-only coordinator (PR-10, ADR-0018): state read from disk, start / stop through the C# host (a
+///     <see cref="FakeDshHost" /> here, or the real <see cref="DshHost" /> where its preconditions are the subject),
+///     import with the
+///     layer installer and its installed-tree check, DSH layer import from a file (ADR-0027), rollback and self-test.
 /// </summary>
 public sealed class RuntimeCoordinatorTests : IDisposable
 {
-    private sealed class FakeForeground : IForegroundServiceController
-    {
-        public bool Held;
-
-        public void Acquire() => Held = true;
-
-        public void Release() => Held = false;
-    }
-
-    private sealed class ListLog : IDiagnosticsLog, IShadowReportSink
-    {
-        public readonly List<string> Lines = [];
-        public readonly List<ShadowReport> Reports = [];
-
-        public void Note(string line) => Lines.Add(line);
-
-        public void Report(ShadowReport report) => Reports.Add(report);
-    }
+    private readonly List<string> _calls = [];
 
     private readonly string _dir = Directory.CreateTempSubdirectory("dshm-coord-").FullName;
-    private readonly List<string> _calls = [];
     private readonly FakeForeground _fg = new();
-    private readonly ListLog _log = new();
     private readonly InMemoryRuntimeJournal _journal = new();
-    private FakeDshHost? _host;
+    private readonly ListLog _log = new();
     private RuntimeCoordinator? _coordinator;
+    private FakeDshHost? _host;
 
     public void Dispose()
     {
         _coordinator?.Dispose();
-        Directory.Delete(_dir, recursive: true);
+        Directory.Delete(_dir, true);
     }
 
-    private RuntimeLayout Layout(string? libDir = null) => new(Path.Combine(_dir, "files"), null, libDir ?? Path.Combine(_dir, "nolibs"));
+    private RuntimeLayout Layout(string? libDir = null)
+    {
+        return new RuntimeLayout(Path.Combine(_dir, "files"), null, libDir ?? Path.Combine(_dir, "nolibs"));
+    }
 
-    /// <summary>The coordinator under test; <paramref name="realHost"/> uses the real <see cref="DshHost"/> instead of the fake.</summary>
-    private RuntimeCoordinator Coordinator(RuntimeLayout? layout = null, IBundledAssets? assets = null, bool realHost = false)
+    /// <summary>
+    ///     The coordinator under test; <paramref name="realHost" /> uses the real <see cref="DshHost" /> instead of the
+    ///     fake.
+    /// </summary>
+    private RuntimeCoordinator Coordinator
+        (RuntimeLayout? layout = null, IBundledAssets? assets = null, bool realHost = false)
     {
         _host ??= new FakeDshHost(_calls);
-        return _coordinator ??= new RuntimeCoordinator(layout ?? Layout(), new RuntimeStateMachine(_journal, RuntimeCoordinator.Implementation), _fg, _log, _log,
-            new RuntimeOptions { HostPathExists = LayerExtractor.AndroidLikeHost },
-            hostFactory: realHost ? null : (_, _, _) => _host, bundledAssets: assets);
+        return _coordinator ??= new RuntimeCoordinator
+                   (
+                    layout ?? Layout(), new RuntimeStateMachine(_journal, RuntimeCoordinator.Implementation), _fg, _log,
+                    _log,
+                    new RuntimeOptions { HostPathExists = LayerExtractor.AndroidLikeHost },
+                    hostFactory: realHost ? null : (_, _, _) => _host, bundledAssets: assets
+                   );
     }
 
     /// <summary>An installed runtime on disk and the fake host.</summary>
@@ -67,7 +68,10 @@ public sealed class RuntimeCoordinatorTests : IDisposable
         return Coordinator(layout);
     }
 
-    private static string FixtureBundle(string name) => TestRuntime.RepoPath("tests", "TestVectors", "bundles", name);
+    private static string FixtureBundle(string name)
+    {
+        return TestRuntime.RepoPath("tests", "TestVectors", "bundles", name);
+    }
 
     /// <summary>A nativeLibraryDir holding <c>libproot.so</c>, as on a device (the install check looks for it).</summary>
     private string LibDirWithProot()
@@ -79,8 +83,11 @@ public sealed class RuntimeCoordinatorTests : IDisposable
     }
 
     [Fact]
-    public void Constructor_RequiresALayout() =>
-        Assert.Throws<ArgumentNullException>(() => new RuntimeCoordinator(null!, new RuntimeStateMachine(_journal, "x"), _fg, _log, _log));
+    public void Constructor_RequiresALayout()
+    {
+        Assert.Throws<ArgumentNullException>
+            (() => new RuntimeCoordinator(null!, new RuntimeStateMachine(_journal, "x"), _fg, _log, _log));
+    }
 
     // ------------------------------------------------------------------ state from disk
 
@@ -151,10 +158,7 @@ public sealed class RuntimeCoordinatorTests : IDisposable
         File.WriteAllText(Path.Combine(dsh.AsideDir, DshLayerInstaller.BinJs), "bin");
         Directory.CreateDirectory(Path.Combine(dsh.AsideDir, ".dshmobile"));
         File.WriteAllText(Path.Combine(dsh.AsideDir, DshLayerInstaller.VersionFile), "1.0.0");
-        if (Directory.Exists(dsh.DshDir))
-        {
-            Directory.Delete(dsh.DshDir, recursive: true);
-        }
+        if (Directory.Exists(dsh.DshDir)) Directory.Delete(dsh.DshDir, true);
         Directory.CreateDirectory(Path.Combine(dsh.DshDir, "node_modules"));
         File.WriteAllText(dsh.JournalFile, "phase=begin\nhadOld=true\n");
 
@@ -174,10 +178,12 @@ public sealed class RuntimeCoordinatorTests : IDisposable
         var body = new LayerInstaller(layout);
         Directory.CreateDirectory(body.AsideDir);
         foreach (var item in (string[])["base", "android-side"])
-        {
             Directory.Move(Path.Combine(layout.RuntimeCurrentDir, item), Path.Combine(body.AsideDir, item));
-        }
-        File.Move(Path.Combine(layout.RuntimeCurrentDir, "runtime-profile.json"), Path.Combine(body.AsideDir, "runtime-profile.json"));
+        File.Move
+            (
+             Path.Combine(layout.RuntimeCurrentDir, "runtime-profile.json"),
+             Path.Combine(body.AsideDir, "runtime-profile.json")
+            );
         Directory.CreateDirectory(Path.Combine(layout.RuntimeCurrentDir, "base", "etc"));
         File.WriteAllText(body.JournalFile, "phase=begin\nold=base,android-side,runtime-profile.json\n");
         return body;
@@ -223,7 +229,8 @@ public sealed class RuntimeCoordinatorTests : IDisposable
     public async Task Start_RealHost_FailingPreconditions_IsFailedAndReleasesService()
     {
         var layout = Layout();
-        TestRuntime.Install(layout.FilesDir); // installed (guest PRoot in android-side), but no PRoot in nativeLibraryDir
+        TestRuntime.Install
+            (layout.FilesDir); // installed (guest PRoot in android-side), but no PRoot in nativeLibraryDir
         var r = await Coordinator(layout, realHost: true).StartAsync(DshProfile.Web, CancellationToken.None);
         Assert.False(r.Ok);
         Assert.Equal("EXECUTABLE_NOT_ALLOWED", r.Code);
@@ -237,7 +244,11 @@ public sealed class RuntimeCoordinatorTests : IDisposable
     {
         var c = HostCoordinator();
         var seen = new List<string>();
-        c.HostStopping = _ => { seen.Add("companions"); return Task.CompletedTask; };
+        c.HostStopping = _ =>
+        {
+            seen.Add("companions");
+            return Task.CompletedTask;
+        };
         c.SandboxStopping += () => seen.Add("sandbox-stopping");
         _host!.OnStart = () => new DshHostResult(false, DshHost.NotReady, "not ready");
         var r = await c.StartAsync(DshProfile.Web, CancellationToken.None);
@@ -261,7 +272,11 @@ public sealed class RuntimeCoordinatorTests : IDisposable
     public async Task Stop_RunsCompanionCleanupBeforeSandboxStoppingAndTheHostStop()
     {
         var c = HostCoordinator();
-        c.HostStopping = _ => { _calls.Add("companions"); return Task.CompletedTask; };
+        c.HostStopping = _ =>
+        {
+            _calls.Add("companions");
+            return Task.CompletedTask;
+        };
         c.SandboxStopping += () => _calls.Add("sandbox-stopping");
         await c.StartAsync(DshProfile.Web, CancellationToken.None);
         var r = await c.StopAsync(CancellationToken.None);
@@ -330,7 +345,8 @@ public sealed class RuntimeCoordinatorTests : IDisposable
         await c.StartAsync(DshProfile.Web, CancellationToken.None);
         _host!.GiveUp();
         Assert.Equal((RuntimeState.Running, HarnessState.Failed), (c.State.Current.State, c.State.Current.Harness));
-        Assert.Contains(_journal.ReadTail(20), e => e.Reason == $"host: dsh unhealthy ({RuntimeCoordinator.DshUnhealthy})");
+        Assert.Contains
+            (_journal.ReadTail(20), e => e.Reason == $"host: dsh unhealthy ({RuntimeCoordinator.DshUnhealthy})");
         Assert.True(c.HostOwnsProcesses);
         Assert.True(_fg.Held);
         // The disk says "installed, idle", but while the host owns processes the journal follows the host.
@@ -342,7 +358,11 @@ public sealed class RuntimeCoordinatorTests : IDisposable
     {
         var c = HostCoordinator();
         var companions = 0;
-        c.HostStopping = _ => { companions++; return Task.CompletedTask; };
+        c.HostStopping = _ =>
+        {
+            companions++;
+            return Task.CompletedTask;
+        };
         await c.StartAsync(DshProfile.Web, CancellationToken.None);
         _host!.GiveUp();
         var r = await c.StartAsync(DshProfile.Web, CancellationToken.None);
@@ -389,7 +409,8 @@ public sealed class RuntimeCoordinatorTests : IDisposable
     public async Task Install_CorruptBundle_IsFailedWithTheUpstreamCode()
     {
         var c = Coordinator();
-        var r = await c.InstallAsync(new RuntimePackage(FixtureBundle("corrupt-node.zip")), null, CancellationToken.None);
+        var r = await c.InstallAsync
+                    (new RuntimePackage(FixtureBundle("corrupt-node.zip")), null, CancellationToken.None);
         Assert.False(r.Ok);
         Assert.Equal(RuntimeErrorCodes.Upstream, r.Code);
         Assert.Equal(BundleErrorCodes.Sha256Mismatch, r.UpstreamCode);
@@ -446,11 +467,15 @@ public sealed class RuntimeCoordinatorTests : IDisposable
     {
         var c = HostCoordinator();
         var layout = Layout();
-        TestRuntime.Install(layout.FilesDir, version: "0", sha: "bb", body: Path.Combine(layout.RuntimeCurrentDir, "previous"));
+        TestRuntime.Install(layout.FilesDir, "0", "bb", Path.Combine(layout.RuntimeCurrentDir, "previous"));
         var r = await c.RollbackAsync(CancellationToken.None);
         Assert.True(r.Ok, r.Message);
         Assert.Equal(RuntimeState.Ready, c.State.Current.State);
-        Assert.Contains("\"version\":\"0\"", File.ReadAllText(Path.Combine(layout.RuntimeCurrentDir, "runtime-profile.json")), StringComparison.Ordinal);
+        Assert.Contains
+            (
+             "\"version\":\"0\"", File.ReadAllText(Path.Combine(layout.RuntimeCurrentDir, "runtime-profile.json")),
+             StringComparison.Ordinal
+            );
         Assert.Contains(_journal.ReadTail(20), e => e.Reason == "rolled back");
     }
 
@@ -459,12 +484,16 @@ public sealed class RuntimeCoordinatorTests : IDisposable
     {
         var c = HostCoordinator();
         var layout = Layout();
-        TestRuntime.Install(layout.FilesDir, version: "0", sha: "bb", body: Path.Combine(layout.RuntimeCurrentDir, "previous"));
+        TestRuntime.Install(layout.FilesDir, "0", "bb", Path.Combine(layout.RuntimeCurrentDir, "previous"));
         InterruptImport(layout);
         var r = await c.RollbackAsync(CancellationToken.None);
         Assert.True(r.Ok, r.Message);
         Assert.Contains("runtime body: interrupted import restored", _log.Lines);
-        Assert.Contains("\"version\":\"0\"", File.ReadAllText(Path.Combine(layout.RuntimeCurrentDir, "runtime-profile.json")), StringComparison.Ordinal);
+        Assert.Contains
+            (
+             "\"version\":\"0\"", File.ReadAllText(Path.Combine(layout.RuntimeCurrentDir, "runtime-profile.json")),
+             StringComparison.Ordinal
+            );
         // failed/ holds the body from before the interrupted import, not the half-placed one.
         var failed = LayerRollback.FailedDir(layout);
         Assert.Equal("aa", File.ReadAllText(Path.Combine(failed, "base", ".dshmobile", "layer-base.sha256")));
@@ -482,6 +511,7 @@ public sealed class RuntimeCoordinatorTests : IDisposable
             Directory.CreateDirectory(Path.Combine(layout.LayerDir("dsh"), ".dshmobile"));
             File.WriteAllText(Path.Combine(layout.LayerDir("dsh"), ".dshmobile", "version"), dshVersion);
         }
+
         return layout;
     }
 
@@ -489,7 +519,7 @@ public sealed class RuntimeCoordinatorTests : IDisposable
     private string DshBundle(string name)
     {
         var dest = Path.Combine(_dir, name);
-        using var compressor = new ZstdSharp.Compressor();
+        using var compressor = new Compressor();
         File.WriteAllBytes(dest, compressor.Wrap(File.ReadAllBytes(FixtureBundle("dsh-good.tar"))));
         return dest;
     }
@@ -599,7 +629,7 @@ public sealed class RuntimeCoordinatorTests : IDisposable
         var layout = InstalledLayout();
         var c = Coordinator(layout);
         var path = Path.Combine(_dir, "1.2.0.tar.zst");
-        File.Copy(FixtureBundle("dsh-invalid.tar"), path, overwrite: true);
+        File.Copy(FixtureBundle("dsh-invalid.tar"), path, true);
         var r = await c.InstallDshFromFileAsync(path, CancellationToken.None);
         Assert.False(r.Ok);
         Assert.Equal(DshLayerErrorCodes.BundleInvalid, r.Code);
@@ -643,7 +673,7 @@ public sealed class RuntimeCoordinatorTests : IDisposable
     {
         var o = await HostCoordinator().ProbeProfileAsync("web;id", CancellationToken.None);
         Assert.Null(o.Result);
-        Assert.Equal(DshMobile.Runtime.Guest.DshProbe.UnknownProfile, o.ErrorCode);
+        Assert.Equal(DshProbe.UnknownProfile, o.ErrorCode);
     }
 
     [Fact]
@@ -652,9 +682,40 @@ public sealed class RuntimeCoordinatorTests : IDisposable
         var layout = Layout();
         var c = Coordinator(layout);
         var r = await c.RunRelaySelfTestAsync(TimeSpan.FromSeconds(5), CancellationToken.None);
-        Assert.True(DshMobile.Runtime.Automation.UiFacadeAssets.Intact(layout.GuestCacheDir));
+        Assert.True(UiFacadeAssets.Intact(layout.GuestCacheDir));
         Assert.False(r.Ok); // no PRoot in nativeLibraryDir: a stable error, never a fake pass
         Assert.Null(r.ExitCode);
         Assert.NotNull(r.Error);
+    }
+
+    private sealed class FakeForeground : IForegroundServiceController
+    {
+        public bool Held;
+
+        public void Acquire()
+        {
+            Held = true;
+        }
+
+        public void Release()
+        {
+            Held = false;
+        }
+    }
+
+    private sealed class ListLog : IDiagnosticsLog, IShadowReportSink
+    {
+        public readonly List<string> Lines = [];
+        public readonly List<ShadowReport> Reports = [];
+
+        public void Note(string line)
+        {
+            Lines.Add(line);
+        }
+
+        public void Report(ShadowReport report)
+        {
+            Reports.Add(report);
+        }
     }
 }

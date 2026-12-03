@@ -1,4 +1,8 @@
+#region
+
 using DshMobile.Runtime.Terminal;
+
+#endregion
 
 namespace DshMobile.Runtime.Tests.Terminal;
 
@@ -7,13 +11,16 @@ public sealed class GuestCommandIndexTests : IDisposable
 {
     private readonly string _rootfs = Path.Combine(Path.GetTempPath(), "dsh-cmd-index-" + Guid.NewGuid().ToString("N"));
 
-    public GuestCommandIndexTests() => Directory.CreateDirectory(_rootfs);
+    public GuestCommandIndexTests()
+    {
+        Directory.CreateDirectory(_rootfs);
+    }
 
     public void Dispose()
     {
         try
         {
-            Directory.Delete(_rootfs, recursive: true);
+            Directory.Delete(_rootfs, true);
         }
         catch (IOException)
         {
@@ -23,11 +30,11 @@ public sealed class GuestCommandIndexTests : IDisposable
     [Fact]
     public void Scan_CollectsNamesFromTheDefaultDirectories()
     {
-        WriteFile("usr/bin/git", executable: true);
-        WriteFile("usr/bin/ls", executable: true);
-        WriteFile("bin/sh", executable: true);
-        WriteFile("usr/sbin/htop", executable: true);
-        WriteFile("usr/local/bin/dsh", executable: true);
+        WriteFile("usr/bin/git", true);
+        WriteFile("usr/bin/ls", true);
+        WriteFile("bin/sh", true);
+        WriteFile("usr/sbin/htop", true);
+        WriteFile("usr/local/bin/dsh", true);
 
         var names = GuestCommandIndex.Scan(_rootfs);
 
@@ -41,7 +48,7 @@ public sealed class GuestCommandIndexTests : IDisposable
     [Fact]
     public void Scan_IgnoresDirectoriesThatDoNotExist()
     {
-        WriteFile("usr/bin/git", executable: true);
+        WriteFile("usr/bin/git", true);
 
         var names = GuestCommandIndex.Scan(_rootfs);
 
@@ -66,8 +73,8 @@ public sealed class GuestCommandIndexTests : IDisposable
     [Fact]
     public void Scan_HonoursAnExplicitDirectoryList()
     {
-        WriteFile("usr/bin/git", executable: true);
-        WriteFile("opt/tools/custom", executable: true);
+        WriteFile("usr/bin/git", true);
+        WriteFile("opt/tools/custom", true);
 
         var names = GuestCommandIndex.Scan(_rootfs, ["/opt/tools"]);
 
@@ -77,13 +84,10 @@ public sealed class GuestCommandIndexTests : IDisposable
     [Fact]
     public void Scan_SkipsNonExecutableFilesOnUnix()
     {
-        if (OperatingSystem.IsWindows())
-        {
-            return;
-        }
+        if (OperatingSystem.IsWindows()) return;
 
-        WriteFile("usr/bin/script.sh", executable: false);
-        WriteFile("usr/bin/git", executable: true);
+        WriteFile("usr/bin/script.sh", false);
+        WriteFile("usr/bin/git", true);
 
         var names = GuestCommandIndex.Scan(_rootfs);
 
@@ -97,12 +101,12 @@ public sealed class GuestCommandIndexTests : IDisposable
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         File.WriteAllText(path, string.Empty);
         if (!OperatingSystem.IsWindows())
-        {
-            File.SetUnixFileMode(
-                path,
-                executable
-                    ? UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute
-                    : UnixFileMode.UserRead | UnixFileMode.UserWrite);
-        }
+            File.SetUnixFileMode
+                (
+                 path,
+                 executable
+                     ? UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute
+                     : UnixFileMode.UserRead | UnixFileMode.UserWrite
+                );
     }
 }

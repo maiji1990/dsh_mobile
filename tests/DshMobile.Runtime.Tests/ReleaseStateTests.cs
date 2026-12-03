@@ -1,27 +1,44 @@
+#region
+
 using DshMobile.Runtime.Layers;
 using DshMobile.Runtime.Updates;
+
+#endregion
 
 namespace DshMobile.Runtime.Tests;
 
 /// <summary>
-/// vNext PR-02: fixed channel endpoints, the per-channel anti-replay floor (ADR-0022 decision 4) and the installed
-/// versions the catalog compares against.
+///     vNext PR-02: fixed channel endpoints, the per-channel anti-replay floor (ADR-0022 decision 4) and the installed
+///     versions the catalog compares against.
 /// </summary>
 public sealed class ReleaseStateTests : IDisposable
 {
+    private static readonly DateTimeOffset T1 = new(2026, 11, 16, 0, 0, 0, TimeSpan.Zero);
     private readonly string _dir = Directory.CreateTempSubdirectory("dshm-relstate-").FullName;
 
-    public void Dispose() => LayerInstaller.DeleteTree(_dir);
+    public void Dispose()
+    {
+        LayerInstaller.DeleteTree(_dir);
+    }
 
-    private RuntimeLayout Layout() => new(Path.Combine(_dir, "files"), null, "/lib");
-
-    private static readonly DateTimeOffset T1 = new(2026, 11, 16, 0, 0, 0, TimeSpan.Zero);
+    private RuntimeLayout Layout()
+    {
+        return new RuntimeLayout(Path.Combine(_dir, "files"), null, "/lib");
+    }
 
     [Fact]
     public void Endpoints_AreFixedPerChannel_OnThisPublicRepository()
     {
-        Assert.Equal(new Uri("https://github.com/maiji1990/dsh_mobile/releases/download/channel-stable/release-manifest.json"), ReleaseEndpoints.ManifestUrl("stable"));
-        Assert.Equal(new Uri("https://github.com/maiji1990/dsh_mobile/releases/download/channel-preview/release-manifest.json"), ReleaseEndpoints.ManifestUrl("preview"));
+        Assert.Equal
+            (
+             new Uri("https://github.com/maiji1990/dsh_mobile/releases/download/channel-stable/release-manifest.json"),
+             ReleaseEndpoints.ManifestUrl("stable")
+            );
+        Assert.Equal
+            (
+             new Uri("https://github.com/maiji1990/dsh_mobile/releases/download/channel-preview/release-manifest.json"),
+             ReleaseEndpoints.ManifestUrl("preview")
+            );
         Assert.Throws<ArgumentException>(() => ReleaseEndpoints.ManifestUrl("latest"));
         Assert.Throws<ArgumentException>(() => ReleaseEndpoints.ManifestUrl("../stable"));
         // The URL a check uses is accepted by the source (https, no credentials).
@@ -91,15 +108,23 @@ public sealed class ReleaseStateTests : IDisposable
         Assert.Equal(new InstalledVersions("0.1.0", null, null, null), InstalledVersionsReader.Read(layout, "0.1.0"));
 
         Directory.CreateDirectory(layout.RuntimeCurrentDir);
-        File.WriteAllText(Path.Combine(layout.RuntimeCurrentDir, "runtime-profile.json"),
-            """{"bundle":{"kind":"runtime","name":"dshmobile-runtime-debian-arm64","version":"0.2.0"},"layers":[{"name":"base","version":"0.2.0"},{"name":"node","version":"24.19.0"}]}""");
+        File.WriteAllText
+            (
+             Path.Combine(layout.RuntimeCurrentDir, "runtime-profile.json"),
+             """{"bundle":{"kind":"runtime","name":"dshmobile-runtime-debian-arm64","version":"0.2.0"},"layers":[{"name":"base","version":"0.2.0"},{"name":"node","version":"24.19.0"}]}"""
+            );
         var dshState = Path.Combine(layout.LayerDir("dsh"), ".dshmobile");
         Directory.CreateDirectory(dshState);
         File.WriteAllText(Path.Combine(dshState, "version"), "0.2.1-rc.5");
-        Assert.Equal(new InstalledVersions("0.1.0", "0.2.0", "24.19.0", "0.2.1-rc.5"), InstalledVersionsReader.Read(layout, "0.1.0"));
+        Assert.Equal
+            (
+             new InstalledVersions("0.1.0", "0.2.0", "24.19.0", "0.2.1-rc.5"),
+             InstalledVersionsReader.Read(layout, "0.1.0")
+            );
 
         // An unreadable profile is "unknown", not a crash and not "up to date".
         File.WriteAllText(Path.Combine(layout.RuntimeCurrentDir, "runtime-profile.json"), "{");
-        Assert.Equal(new InstalledVersions("0.1.0", null, null, "0.2.1-rc.5"), InstalledVersionsReader.Read(layout, "0.1.0"));
+        Assert.Equal
+            (new InstalledVersions("0.1.0", null, null, "0.2.1-rc.5"), InstalledVersionsReader.Read(layout, "0.1.0"));
     }
 }

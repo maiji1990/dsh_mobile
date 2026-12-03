@@ -1,12 +1,18 @@
+#region
+
 using DshMobile.Core.Terminal;
+
+#endregion
 
 namespace DshMobile.Core.Tests.Terminal;
 
 /// <summary>选择/按词边界（N-TERM2-04）与剪贴板策略（N-TERM2-05 的 Core 部分）。</summary>
 public sealed class TerminalSelectionTests
 {
-    private static TerminalEmulator Create(int columns = 20, int rows = 4, TerminalClipboardPolicy? policy = null) =>
-        new(new TerminalTestHarness(), columns, rows, 100, policy);
+    private static TerminalEmulator Create(int columns = 20, int rows = 4, TerminalClipboardPolicy? policy = null)
+    {
+        return new TerminalEmulator(new TerminalTestHarness(), columns, rows, 100, policy);
+    }
 
     [Fact]
     public void Selection_WithinOneLine()
@@ -30,17 +36,17 @@ public sealed class TerminalSelectionTests
     [Fact]
     public void Selection_JoinsWrappedRowsByDefault()
     {
-        var emulator = Create(columns: 5);
+        var emulator = Create(5);
         emulator.Append("abcdefghij"); // abcde / fghij, first row wrapped
 
         Assert.Equal("abcdefghij", emulator.GetSelectedText(0, 0, 4, 1));
-        Assert.Equal("abcde\nfghij", emulator.GetSelectedText(0, 0, 4, 1, joinBackLines: false));
+        Assert.Equal("abcde\nfghij", emulator.GetSelectedText(0, 0, 4, 1, false));
     }
 
     [Fact]
     public void Selection_KeepsWideCharactersWhole()
     {
-        var emulator = Create(columns: 10);
+        var emulator = Create(10);
         emulator.Append("中文abc");
 
         Assert.Equal("中文", emulator.GetSelectedText(0, 0, 2, 0));
@@ -61,7 +67,7 @@ public sealed class TerminalSelectionTests
     [Fact]
     public void Selection_CanReachScrollback()
     {
-        var emulator = Create(columns: 10, rows: 2);
+        var emulator = Create(10, 2);
         emulator.Append("one\r\ntwo\r\nthree"); // one scrolls into the transcript
 
         var text = emulator.GetSelectedText(0, -1, 10, 1);
@@ -74,8 +80,10 @@ public sealed class TerminalSelectionTests
     [InlineData(false, 100, false)]
     [InlineData(true, TerminalEmulator.ClipboardMaxBytes + 1, false)]
     [InlineData(true, 0, false)]
-    public void ClipboardPolicy_AppliesEnabledAndSizeBounds(bool enabled, int bytes, bool expected) =>
-        Assert.Equal(expected, new TerminalClipboardPolicy(Enabled: enabled).Allows(bytes));
+    public void ClipboardPolicy_AppliesEnabledAndSizeBounds(bool enabled, int bytes, bool expected)
+    {
+        Assert.Equal(expected, new TerminalClipboardPolicy(enabled).Allows(bytes));
+    }
 
     [Fact]
     public void ClipboardPolicy_RequiresForegroundOnlyWhenAsked()
@@ -90,7 +98,7 @@ public sealed class TerminalSelectionTests
     public void ClipboardPolicy_DisabledBlocksOsc52()
     {
         var output = new TerminalTestHarness();
-        var emulator = new TerminalEmulator(output, 10, 3, 100, new TerminalClipboardPolicy(Enabled: false));
+        var emulator = new TerminalEmulator(output, 10, 3, 100, new TerminalClipboardPolicy(false));
         var payload = Convert.ToBase64String("blocked"u8.ToArray());
 
         emulator.Append("\u001b]52;c;" + payload + "\u0007");

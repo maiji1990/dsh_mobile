@@ -1,10 +1,14 @@
+#region
+
+using DshMobile.Core.Diagnostics;
+using DshMobile.Runtime.Guest;
+using DshMobile.Runtime.Supervision;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.Net.Sockets;
-using DshMobile.Core.Diagnostics;
-using DshMobile.Runtime.Guest;
-using DshMobile.Runtime.Supervision;
+
+#endregion
 
 namespace DshMobile.Runtime.Diagnostics;
 
@@ -12,11 +16,11 @@ namespace DshMobile.Runtime.Diagnostics;
 public sealed record ExperimentSuiteResult(bool Ran, string Code, string Message, int Runs, int Failures);
 
 /// <summary>
-/// Runs the fixed E1-E4 experiments (docs/STARTUP_EXPERIMENTS.md) - observability only. Nothing here is reachable from
-/// production start/stop: it refuses while DSH runs or port 3080 is busy, uses only the variant table, binds isolated
-/// directories for E3/E4, kills only its own process tree, and deletes the experiment tree on the way out.
+///     Runs the fixed E1-E4 experiments (docs/STARTUP_EXPERIMENTS.md) - observability only. Nothing here is reachable from
+///     production start/stop: it refuses while DSH runs or port 3080 is busy, uses only the variant table, binds isolated
+///     directories for E3/E4, kills only its own process tree, and deletes the experiment tree on the way out.
 /// </summary>
-public sealed class StartupExperimentRunner
+public sealed class StartupExperimentRunner : IDisposable
 {
     public const string Busy = "EXPERIMENT_BUSY";
     public const string DshRunning = "EXPERIMENT_DSH_RUNNING";
@@ -27,19 +31,21 @@ public sealed class StartupExperimentRunner
     private const string CompileCacheGuest = RuntimeConstants.GuestCacheDir + "/experiments/node-cache";
     private static readonly TimeSpan PortPollInterval = TimeSpan.FromMilliseconds(100);
     private static readonly TimeSpan PortCloseWait = TimeSpan.FromSeconds(3);
-
-    private readonly RuntimeLayout _layout;
-    private readonly Action<string> _log;
-    private readonly Func<bool> _productionRunning;
-    private readonly Func<int, bool> _portOpen;
     private readonly ProotCommandBuilder _builder;
     private readonly SemaphoreSlim _gate = new(1, 1);
 
-    public StartupExperimentRunner(
+    private readonly RuntimeLayout _layout;
+    private readonly Action<string> _log;
+    private readonly Func<int, bool> _portOpen;
+    private readonly Func<bool> _productionRunning;
+
+    public StartupExperimentRunner
+    (
         RuntimeLayout layout,
         Action<string> log,
         Func<bool> productionRunning,
-        Func<int, bool>? portOpen = null)
+        Func<int, bool>? portOpen = null
+    )
     {
         ArgumentNullException.ThrowIfNull(layout);
         ArgumentNullException.ThrowIfNull(log);
@@ -51,42 +57,44 @@ public sealed class StartupExperimentRunner
         _builder = new ProotCommandBuilder(layout);
     }
 
-    /// <summary>Runs one suite and emits every record to <paramref name="sink"/> (the caller persists them).</summary>
-    public async Task<ExperimentSuiteResult> RunAsync(string suite, int reps, Action<ExperimentRecord> sink, CancellationToken ct)
+    /// <summary>Releases the run gate; the runner is normally owned for the lifetime of the diagnostics screen.</summary>
+    public void Dispose()
+    {
+        _gate.Dispose();
+    }
+
+    /// <summary>Runs one suite and emits every record to <paramref name="sink" /> (the caller persists them).</summary>
+    public async Task<ExperimentSuiteResult> RunAsync
+        (string suite, int reps, Action<ExperimentRecord> sink, CancellationToken ct)
     {
         ArgumentException.ThrowIfNullOrEmpty(suite);
         ArgumentNullException.ThrowIfNull(sink);
         if (reps is < 1 or > 50)
-        {
             return new ExperimentSuiteResult(false, "EXPERIMENT_BAD_REPS", "reps must be 1..50", 0, 0);
-        }
-        if (!_gate.Wait(0))
-        {
-            return new ExperimentSuiteResult(false, Busy, "another experiment is running", 0, 0);
-        }
+        if (!_gate.Wait(0, ct)) return new ExperimentSuiteResult(false, Busy, "another experiment is running", 0, 0);
         try
         {
             if (_productionRunning())
-            {
                 return new ExperimentSuiteResult(false, DshRunning, "stop DSH before running experiments", 0, 0);
-            }
-            if (_portOpen(RuntimeConstants.DshPort))
-            {
+            if (_portOpen
+                    (RuntimeConstants.DshPort))
                 return new ExperimentSuiteResult(false, PortBusy, $"port {RuntimeConstants.DshPort} is in use", 0, 0);
-            }
-            var root = Path.Combine(_layout.FilesDir, "startup-experiments", DateTime.UtcNow.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture));
+            var root = Path.Combine
+                (
+                 _layout.FilesDir, "startup-experiments",
+                 DateTime.UtcNow.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture)
+                );
             Directory.CreateDirectory(root);
             var runs = 0;
             var failures = 0;
+
             void Emit(ExperimentRecord r)
             {
                 runs++;
-                if (!string.Equals(r.Result, ExperimentRecord.Ok, StringComparison.Ordinal))
-                {
-                    failures++;
-                }
+                if (!string.Equals(r.Result, ExperimentRecord.Ok, StringComparison.Ordinal)) failures++;
                 sink(r);
             }
+
             try
             {
                 switch (suite)
@@ -98,7 +106,9 @@ public sealed class StartupExperimentRunner
                         await RunVariantGroupAsync(StartupExperiments.For("E2"), reps, Emit, ct).ConfigureAwait(false);
                         break;
                     case StartupExperiments.SuiteE2Config:
-                        await RunVariantGroupAsync(StartupExperiments.For("E2").Where(v => v.Id == "E2-3").ToList(), reps, Emit, ct).ConfigureAwait(false);
+                        await RunVariantGroupAsync
+                                (StartupExperiments.For("E2").Where(v => v.Id == "E2-3").ToList(), reps, Emit, ct)
+                           .ConfigureAwait(false);
                         break;
                     case StartupExperiments.SuiteE3:
                         await RunE3Async(reps, root, Emit, ct).ConfigureAwait(false);
@@ -115,6 +125,7 @@ public sealed class StartupExperimentRunner
                     default:
                         return new ExperimentSuiteResult(false, UnknownSuite, "unknown suite: " + suite, 0, 0);
                 }
+
                 return new ExperimentSuiteResult(true, "ok", $"{runs} record(s), {failures} not ok", runs, failures);
             }
             finally
@@ -137,38 +148,37 @@ public sealed class StartupExperimentRunner
         _ = root;
     }
 
-    private async Task RunVariantGroupAsync(IReadOnlyList<StartupExperimentVariant> variants, int reps, Action<ExperimentRecord> emit, CancellationToken ct)
+    private async Task RunVariantGroupAsync
+    (
+        IReadOnlyList<StartupExperimentVariant> variants,
+        int reps,
+        Action<ExperimentRecord> emit,
+        CancellationToken ct
+    )
     {
         foreach (var variant in variants)
-        {
             for (var warm = 0; warm < 2; warm++)
             {
                 ct.ThrowIfCancellationRequested();
                 await RunExitAsync(variant, 0, ct).ConfigureAwait(false);
             }
-        }
+
         for (var i = 1; i <= reps; i++)
-        {
             foreach (var variant in variants)
             {
                 ct.ThrowIfCancellationRequested();
                 emit(await RunExitAsync(variant, i, ct).ConfigureAwait(false));
             }
-        }
     }
 
     private async Task RunE3Async(int reps, string root, Action<ExperimentRecord> emit, CancellationToken ct)
     {
         var order = new[] { "E3-P", "E3-0", "E3-1" };
         for (var i = 1; i <= reps; i++)
-        {
             foreach (var id in order)
             {
                 ct.ThrowIfCancellationRequested();
-                if (!StartupExperiments.TryGet(id, out var variant))
-                {
-                    continue;
-                }
+                if (!StartupExperiments.TryGet(id, out var variant)) continue;
                 IsolatedGuestLayout? isolated = null;
                 try
                 {
@@ -176,19 +186,16 @@ public sealed class StartupExperimentRunner
                     if (variant.IsolatedWorkspace)
                     {
                         isolated = IsolatedGuestLayout.Create(_layout, Path.Combine(root, $"iter-{i}-{variant.Id}"));
-                        if (variant.IncludeRegisteredOverlays)
-                        {
-                            overlays = isolated.CopyRegisteredOverlays(_layout);
-                        }
+                        if (variant.IncludeRegisteredOverlays) overlays = isolated.CopyRegisteredOverlays(_layout);
                     }
-                    emit(await RunWebAsync(variant, i, isolated, overlays, cacheHost: null, cacheMode: "unknown", ct).ConfigureAwait(false));
+
+                    emit(await RunWebAsync(variant, i, isolated, overlays, null, "unknown", ct).ConfigureAwait(false));
                 }
                 finally
                 {
                     isolated?.Dispose();
                 }
             }
-        }
     }
 
     private async Task RunE4Async(int reps, string root, Action<ExperimentRecord> emit, CancellationToken ct)
@@ -198,14 +205,12 @@ public sealed class StartupExperimentRunner
 
         // E4-A: no NODE_COMPILE_CACHE at all.
         if (StartupExperiments.TryGet("E4-A", out var off))
-        {
             for (var i = 1; i <= reps; i++)
             {
                 ct.ThrowIfCancellationRequested();
                 using var isolated = IsolatedGuestLayout.Create(_layout, Path.Combine(root, $"A-{i}"));
-                emit(await RunWebAsync(off, i, isolated, [], cacheHost: null, cacheMode: "off", ct).ConfigureAwait(false));
+                emit(await RunWebAsync(off, i, isolated, [], null, "off", ct).ConfigureAwait(false));
             }
-        }
 
         // E4-B: first run against an empty cache directory, then count what Node actually flushed.
         int coldFiles;
@@ -215,7 +220,11 @@ public sealed class StartupExperimentRunner
             ResetDirectory(cacheHost);
             using var isolated = IsolatedGuestLayout.Create(_layout, Path.Combine(root, "B-1"));
             var before = CountFiles(cacheHost);
-            emit(await RunWebAsync(cold, 1, isolated, [], cacheHost, "cold", ct, before.Count, before.Bytes).ConfigureAwait(false));
+            emit
+                (
+                 await RunWebAsync
+                     (cold, 1, isolated, [], cacheHost, "cold", ct, before.Count, before.Bytes).ConfigureAwait(false)
+                );
             var after = CountFiles(cacheHost);
             coldFiles = after.Count;
             coldBytes = after.Bytes;
@@ -231,25 +240,34 @@ public sealed class StartupExperimentRunner
         // flush by itself), then verify files exist before claiming anything about a warm start.
         if (StartupExperiments.TryGet("E4-C", out var warm))
         {
-            if (StartupExperiments.TryGet("E2-1", out var prewarm))
-            {
+            if (StartupExperiments.TryGet
+                    ("E2-1", out var prewarm))
                 await RunExitAsync(prewarm, 0, ct, cacheHost).ConfigureAwait(false);
-            }
             var warmFiles = CountFiles(cacheHost);
             if (warmFiles.Count == 0)
             {
                 using var isolated = IsolatedGuestLayout.Create(_layout, Path.Combine(root, "C-0"));
-                emit(await RunWebAsync(warm, 1, isolated, [], cacheHost, "warm", ct, 0, 0, "CACHE_EMPTY").ConfigureAwait(false));
+                emit
+                    (
+                     await RunWebAsync(warm, 1, isolated, [], cacheHost, "warm", ct, 0, 0, "CACHE_EMPTY").ConfigureAwait
+                         (false)
+                    );
                 _log("experiment E4-C: not-evaluable, the compile cache did not persist");
                 _ = coldFiles;
                 _ = coldBytes;
                 return;
             }
+
             for (var i = 1; i <= reps; i++)
             {
                 ct.ThrowIfCancellationRequested();
                 using var isolated = IsolatedGuestLayout.Create(_layout, Path.Combine(root, $"C-{i}"));
-                emit(await RunWebAsync(warm, i, isolated, [], cacheHost, "warm", ct, warmFiles.Count, warmFiles.Bytes).ConfigureAwait(false));
+                emit
+                    (
+                     await RunWebAsync
+                         (warm, i, isolated, [], cacheHost, "warm", ct, warmFiles.Count, warmFiles.Bytes).ConfigureAwait
+                         (false)
+                    );
             }
         }
     }
@@ -258,41 +276,32 @@ public sealed class StartupExperimentRunner
     {
         var order = new[] { "E6-0", "E6-1", "E6-2", "E6-3" };
         for (var i = 1; i <= reps; i++)
-        {
             foreach (var id in order)
             {
                 ct.ThrowIfCancellationRequested();
-                if (!StartupExperiments.TryGet(id, out var variant))
-                {
-                    continue;
-                }
+                if (!StartupExperiments.TryGet(id, out var variant)) continue;
                 using var isolated = IsolatedGuestLayout.Create(_layout, Path.Combine(root, $"iter-{i}-{variant.Id}"));
-                emit(await RunWebAsync(variant, i, isolated, [], cacheHost: null, cacheMode: "unknown", ct).ConfigureAwait(false));
+                emit(await RunWebAsync(variant, i, isolated, [], null, "unknown", ct).ConfigureAwait(false));
             }
-        }
     }
 
     private async Task RunE7Async(int reps, string root, Action<ExperimentRecord> emit, CancellationToken ct)
     {
         var order = new[] { "E7-0", "E7-1", "E7-2", "E7-3", "E7-4" };
         for (var i = 1; i <= reps; i++)
-        {
             foreach (var id in order)
             {
                 ct.ThrowIfCancellationRequested();
-                if (!StartupExperiments.TryGet(id, out var variant))
-                {
-                    continue;
-                }
+                if (!StartupExperiments.TryGet(id, out var variant)) continue;
                 using var isolated = IsolatedGuestLayout.Create(_layout, Path.Combine(root, $"iter-{i}-{variant.Id}"));
-                emit(await RunWebAsync(variant, i, isolated, [], cacheHost: null, cacheMode: "unknown", ct).ConfigureAwait(false));
+                emit(await RunWebAsync(variant, i, isolated, [], null, "unknown", ct).ConfigureAwait(false));
             }
-        }
     }
 
     // ------------------------------------------------------------------ one process
 
-    private async Task<ExperimentRecord> RunExitAsync(StartupExperimentVariant variant, int iteration, CancellationToken ct, string? cacheHost = null)
+    private async Task<ExperimentRecord> RunExitAsync
+        (StartupExperimentVariant variant, int iteration, CancellationToken ct, string? cacheHost = null)
     {
         var runId = StartupTrace.NewRunId();
         var startedAt = DateTimeOffset.UtcNow;
@@ -301,10 +310,7 @@ public sealed class StartupExperimentRunner
         // 诊断独立于生产：不继承新的 compile cache / 严格只读负缓存开关（保持 E1/E2 口径）。
         env.Remove("NODE_COMPILE_CACHE");
         env.Remove("PROOT_RO_CACHE_NONEXIST_PREFIXES");
-        if (cacheHost is not null)
-        {
-            env["NODE_COMPILE_CACHE"] = CompileCacheGuest;
-        }
+        if (cacheHost is not null) env["NODE_COMPILE_CACHE"] = CompileCacheGuest;
         var psi = StartInfo(argv, env);
         Process process;
         var spawnClock = Stopwatch.GetTimestamp();
@@ -314,10 +320,14 @@ public sealed class StartupExperimentRunner
         }
         catch (Exception e) when (e is Win32Exception or InvalidOperationException or IOException)
         {
-            return Record(variant, runId, iteration, startedAt, ExperimentRecord.Failed, note: "SPAWN", durationMs: null, spawnMs: null,
-                markerMs: null, readyMs: null, status: null, exitCode: null, timedOut: false, cacheMode: variant.CacheMode, cacheFiles: null,
-                cacheBytes: null);
+            return Record
+                (
+                 variant, runId, iteration, startedAt, ExperimentRecord.Failed, "SPAWN", null, null,
+                 null, null, null, null, false, variant.CacheMode, null,
+                 null
+                );
         }
+
         var spawnMs = Stopwatch.GetElapsedTime(spawnClock).TotalMilliseconds;
         var runClock = Stopwatch.GetTimestamp();
         double? markerMs = null;
@@ -327,14 +337,15 @@ public sealed class StartupExperimentRunner
         using (process)
         {
             process.StandardInput.Close();
-            var stdout = PumpAsync(process.StandardOutput, line =>
-            {
-                if (variant.Marker is { } marker && Interlocked.Exchange(ref markerSeen, 1) == 0
-                    && line.Contains(marker, StringComparison.Ordinal))
-                {
-                    Volatile.Write(ref markerTicks, Stopwatch.GetTimestamp());
-                }
-            });
+            var stdout = PumpAsync
+                (
+                 process.StandardOutput, line =>
+                 {
+                     if (variant.Marker is { } marker && Interlocked.Exchange(ref markerSeen, 1) == 0
+                                                      && line.Contains(marker, StringComparison.Ordinal))
+                         Volatile.Write(ref markerTicks, Stopwatch.GetTimestamp());
+                 }
+                );
             var stderr = PumpAsync(process.StandardError, _ => { });
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeout.CancelAfter(TimeSpan.FromSeconds(variant.TimeoutSeconds));
@@ -346,25 +357,33 @@ public sealed class StartupExperimentRunner
             {
                 Kill(process);
                 await WaitExitAsync(process, TimeSpan.FromSeconds(10)).ConfigureAwait(false);
-                await Task.WhenAll(stdout, stderr).WaitAsync(TimeSpan.FromSeconds(2), CancellationToken.None).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                await Task.WhenAll(stdout, stderr).WaitAsync
+                    (TimeSpan.FromSeconds(2), CancellationToken.None).ConfigureAwait
+                    (ConfigureAwaitOptions.SuppressThrowing);
                 ct.ThrowIfCancellationRequested();
                 timedOut = true;
             }
-            await Task.WhenAll(stdout, stderr).WaitAsync(TimeSpan.FromSeconds(2), CancellationToken.None).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+
+            await Task.WhenAll(stdout, stderr).WaitAsync(TimeSpan.FromSeconds(2), CancellationToken.None).ConfigureAwait
+                (ConfigureAwaitOptions.SuppressThrowing);
             if (markerTicks != 0)
-            {
                 markerMs = Stopwatch.GetElapsedTime(runClock, Volatile.Read(ref markerTicks)).TotalMilliseconds;
-            }
             int? code = process.HasExited ? process.ExitCode : null;
             var duration = Stopwatch.GetElapsedTime(runClock).TotalMilliseconds;
-            var result = timedOut ? ExperimentRecord.Timeout : code == 0 ? ExperimentRecord.Ok : ExperimentRecord.Failed;
-            return Record(variant, runId, iteration, startedAt, result, timedOut ? "TIMEOUT" : code == 0 ? null : "EXIT",
-                duration, spawnMs, markerMs, null, null, code, timedOut, variant.CacheMode, cacheHost is null ? null : CountFiles(cacheHost).Count,
-                cacheHost is null ? null : CountFiles(cacheHost).Bytes);
+            var result = timedOut ? ExperimentRecord.Timeout :
+                         code == 0 ? ExperimentRecord.Ok : ExperimentRecord.Failed;
+            return Record
+                (
+                 variant, runId, iteration, startedAt, result, timedOut ? "TIMEOUT" : code == 0 ? null : "EXIT",
+                 duration, spawnMs, markerMs, null, null, code, timedOut, variant.CacheMode,
+                 cacheHost is null ? null : CountFiles(cacheHost).Count,
+                 cacheHost is null ? null : CountFiles(cacheHost).Bytes
+                );
         }
     }
 
-    private async Task<ExperimentRecord> RunWebAsync(
+    private async Task<ExperimentRecord> RunWebAsync
+    (
         StartupExperimentVariant variant,
         int iteration,
         IsolatedGuestLayout? isolated,
@@ -374,7 +393,8 @@ public sealed class StartupExperimentRunner
         CancellationToken ct,
         int? cacheFiles = null,
         long? cacheBytes = null,
-        string? note = null)
+        string? note = null
+    )
     {
         var runId = StartupTrace.NewRunId();
         var startedAt = DateTimeOffset.UtcNow;
@@ -389,10 +409,14 @@ public sealed class StartupExperimentRunner
         }
         catch (Exception e) when (e is Win32Exception or InvalidOperationException or IOException)
         {
-            return Record(variant, runId, iteration, startedAt, ExperimentRecord.Failed, note: "SPAWN", durationMs: null, spawnMs: null,
-                markerMs: null, readyMs: null, status: null, exitCode: null, timedOut: false, cacheMode: cacheMode, cacheFiles: cacheFiles,
-                cacheBytes: cacheBytes);
+            return Record
+                (
+                 variant, runId, iteration, startedAt, ExperimentRecord.Failed, "SPAWN", null, null,
+                 null, null, null, null, false, cacheMode, cacheFiles,
+                 cacheBytes
+                );
         }
+
         var spawnMs = Stopwatch.GetElapsedTime(spawnClock).TotalMilliseconds;
         var runClock = Stopwatch.GetTimestamp();
         double? readyMs = null;
@@ -415,18 +439,25 @@ public sealed class StartupExperimentRunner
                         exitEarly = true;
                         break;
                     }
-                    var health = await HttpHealthProbe.CheckAsync(connectTimeout: TimeSpan.FromMilliseconds(250), readTimeout: TimeSpan.FromMilliseconds(600), ct: ct).ConfigureAwait(false);
+
+                    var health = await HttpHealthProbe.CheckAsync
+                                     (
+                                      connectTimeout: TimeSpan.FromMilliseconds(250),
+                                      readTimeout: TimeSpan.FromMilliseconds(600), ct: ct
+                                     ).ConfigureAwait(false);
                     if (health.HttpStatus is { } s)
                     {
                         status = s;
                         readyMs = Stopwatch.GetElapsedTime(runClock).TotalMilliseconds;
                         break;
                     }
+
                     if (Stopwatch.GetElapsedTime(runClock) > deadline)
                     {
                         timedOut = true;
                         break;
                     }
+
                     await Task.Delay(PortPollInterval, ct).ConfigureAwait(false);
                 }
             }
@@ -434,61 +465,67 @@ public sealed class StartupExperimentRunner
             {
                 Kill(process);
                 await WaitExitAsync(process, TimeSpan.FromSeconds(10)).ConfigureAwait(false);
-                await Task.WhenAll(stdout, stderr).WaitAsync(TimeSpan.FromSeconds(2), CancellationToken.None).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                await Task.WhenAll(stdout, stderr).WaitAsync
+                    (TimeSpan.FromSeconds(2), CancellationToken.None).ConfigureAwait
+                    (ConfigureAwaitOptions.SuppressThrowing);
             }
+
             var duration = Stopwatch.GetElapsedTime(runClock).TotalMilliseconds;
             var portFree = WaitPortClosed(RuntimeConstants.DshPort, PortCloseWait);
             int? code = process.HasExited ? process.ExitCode : null;
             var result = readyMs is not null && portFree
-                ? ExperimentRecord.Ok
-                : timedOut ? ExperimentRecord.Timeout : ExperimentRecord.Failed;
+                             ? ExperimentRecord.Ok
+                             : timedOut
+                                 ? ExperimentRecord.Timeout
+                                 : ExperimentRecord.Failed;
             var reason = note ?? (portFree ? timedOut ? "TIMEOUT" : exitEarly ? "EXIT" : null : "PORT_LEAK");
-            return Record(variant, runId, iteration, startedAt, result, reason, duration, spawnMs, null, readyMs, status, code, timedOut,
-                cacheMode, cacheFiles, cacheBytes);
+            return Record
+                (
+                 variant, runId, iteration, startedAt, result, reason, duration, spawnMs, null, readyMs, status, code,
+                 timedOut,
+                 cacheMode, cacheFiles, cacheBytes
+                );
         }
     }
 
     // ------------------------------------------------------------------ argv / process helpers
 
-    private IReadOnlyList<string> BuildExitArgv(StartupExperimentVariant variant, string? cacheHost)
+    private List<string> BuildExitArgv(StartupExperimentVariant variant, string? cacheHost)
     {
         var argv = new List<string>(_builder.DiagnosticPrefix(_layout.UserDataDir, cacheHost ?? _layout.GuestCacheDir))
         {
             "--cwd=/root/projects",
             "--kill-on-exit",
-            variant.Program,
+            variant.Program
         };
         argv.AddRange(variant.Arguments);
         return argv;
     }
 
-    internal IReadOnlyList<string> BuildWebArgv(StartupExperimentVariant variant, IsolatedGuestLayout? isolated, IReadOnlyList<string> overlays)
+    internal IReadOnlyList<string> BuildWebArgv
+        (StartupExperimentVariant variant, IsolatedGuestLayout? isolated, IReadOnlyList<string> overlays)
     {
-        if (!variant.IsolatedWorkspace)
-        {
-            return _builder.DshCommand();
-        }
+        if (!variant.IsolatedWorkspace) return _builder.DshCommand();
         var argv = new List<string>(_builder.DiagnosticPrefix(isolated!.WorkspaceDir, isolated.CacheDir))
         {
             "--cwd=/root/projects",
             "--kill-on-exit",
             StartupExperiments.Node,
-            "--expose-internals",
+            "--expose-internals"
         };
-        if (variant.PreserveSymlinks)
-        {
-            argv.Add("--preserve-symlinks");
-        }
+        if (variant.PreserveSymlinks) argv.Add("--preserve-symlinks");
         if (File.Exists(_layout.ShimFile))
         {
             argv.Add("--import");
             argv.Add(RuntimeConstants.LinkShimGuestPath);
         }
+
         if (variant.StartupFsCacheShim)
         {
             argv.Add("--import");
             argv.Add(GuestAssetProvisioner.GuestStartupFsCacheShim);
         }
+
         argv.Add(RuntimeConstants.GuestDshBin);
         argv.Add("--profile");
         argv.Add(RuntimeConstants.DshWebProfile);
@@ -497,6 +534,7 @@ public sealed class StartupExperimentRunner
             argv.Add("--patch");
             argv.Add(patch);
         }
+
         return argv;
     }
 
@@ -507,26 +545,15 @@ public sealed class StartupExperimentRunner
         // 生产 env 现在带 compile cache 与严格只读负缓存；诊断必须显式控制这两个键，保持既有 E3/E4/E6/E7 对照口径。
         env.Remove("NODE_COMPILE_CACHE");
         env.Remove("PROOT_RO_CACHE_NONEXIST_PREFIXES");
-        if (cacheHost is not null)
-        {
-            env["NODE_COMPILE_CACHE"] = CompileCacheGuest;
-        }
+        if (cacheHost is not null) env["NODE_COMPILE_CACHE"] = CompileCacheGuest;
         if (variant.ProotSkipCloseIntercept)
-        {
             env["PROOT_NO_CLOSE_INTERCEPT"] = "1";
-        }
         else
-        {
             env.Remove("PROOT_NO_CLOSE_INTERCEPT");
-        }
         if (variant.ProotReadonlyPrefixCache)
-        {
             env["PROOT_RO_CACHE_PREFIXES"] = StartupExperiments.ProotReadonlyCachePrefixes;
-        }
         else
-        {
             env.Remove("PROOT_RO_CACHE_PREFIXES");
-        }
         return env;
     }
 
@@ -537,20 +564,15 @@ public sealed class StartupExperimentRunner
             UseShellExecute = false,
             RedirectStandardInput = true,
             RedirectStandardOutput = true,
-            RedirectStandardError = true,
+            RedirectStandardError = true
         };
-        foreach (var argument in argv.Skip(1))
-        {
-            psi.ArgumentList.Add(argument);
-        }
-        foreach (var (key, value) in env)
-        {
-            psi.Environment[key] = value;
-        }
+        foreach (var argument in argv.Skip(1)) psi.ArgumentList.Add(argument);
+        foreach (var (key, value) in env) psi.Environment[key] = value;
         return psi;
     }
 
-    private static ExperimentRecord Record(
+    private static ExperimentRecord Record
+    (
         StartupExperimentVariant variant,
         string runId,
         int iteration,
@@ -566,8 +588,10 @@ public sealed class StartupExperimentRunner
         bool timedOut,
         string cacheMode,
         int? cacheFiles,
-        long? cacheBytes) =>
-        new()
+        long? cacheBytes
+    )
+    {
+        return new ExperimentRecord
         {
             Experiment = variant.Experiment,
             Variant = variant.Id,
@@ -586,17 +610,15 @@ public sealed class StartupExperimentRunner
             CacheFileCount = cacheFiles,
             CacheBytes = cacheBytes,
             StartedAt = startedAt,
-            Note = note,
+            Note = note
         };
+    }
 
     private static async Task PumpAsync(StreamReader reader, Action<string> onLine)
     {
         try
         {
-            while (await reader.ReadLineAsync().ConfigureAwait(false) is { } line)
-            {
-                onLine(line);
-            }
+            while (await reader.ReadLineAsync().ConfigureAwait(false) is { } line) onLine(line);
         }
         catch (Exception e) when (e is IOException or ObjectDisposedException or InvalidOperationException)
         {
@@ -607,10 +629,7 @@ public sealed class StartupExperimentRunner
     {
         try
         {
-            if (!process.HasExited)
-            {
-                process.Kill(entireProcessTree: true);
-            }
+            if (!process.HasExited) process.Kill(true);
         }
         catch (Exception e) when (e is InvalidOperationException or Win32Exception or NotSupportedException)
         {
@@ -634,12 +653,10 @@ public sealed class StartupExperimentRunner
         var deadline = Stopwatch.GetTimestamp() + (long)(timeout.TotalSeconds * Stopwatch.Frequency);
         while (Stopwatch.GetTimestamp() < deadline)
         {
-            if (!_portOpen(port))
-            {
-                return true;
-            }
+            if (!_portOpen(port)) return true;
             Thread.Sleep(50);
         }
+
         return !_portOpen(port);
     }
 
@@ -659,10 +676,7 @@ public sealed class StartupExperimentRunner
 
     private static (int Count, long Bytes) CountFiles(string directory)
     {
-        if (!Directory.Exists(directory))
-        {
-            return (0, 0);
-        }
+        if (!Directory.Exists(directory)) return (0, 0);
         var files = Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories).ToList();
         return (files.Count, files.Sum(f => new FileInfo(f).Length));
     }
@@ -677,10 +691,7 @@ public sealed class StartupExperimentRunner
     {
         try
         {
-            if (Directory.Exists(directory))
-            {
-                Directory.Delete(directory, recursive: true);
-            }
+            if (Directory.Exists(directory)) Directory.Delete(directory, true);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {

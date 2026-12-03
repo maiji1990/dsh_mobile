@@ -1,7 +1,13 @@
+#region
+
 using DshMobile.Agent.Domain;
 using DshMobile.Agent.Engines;
 using DshMobile.Agent.Presentation;
 using DshMobile.Agent.Tests.Quality;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+#endregion
 
 namespace DshMobile.Agent.Tests.Presentation;
 
@@ -15,13 +21,13 @@ public sealed class PluginInventoryAndViewModelTests
         {
             InstalledPackages =
             [
-                new("@thirdparty/my-ui-plugin", "1.2.3", HasCustomWebUi: true),
-                new("pending-restart-plugin", "0.5.0", HasCustomWebUi: false),
-            ],
+                new PluginInstalledPackageView("@thirdparty/my-ui-plugin", "1.2.3", true),
+                new PluginInstalledPackageView("pending-restart-plugin", "0.5.0")
+            ]
         };
         var service = new PluginInventoryService(gw, ops);
 
-        var outcome = await service.LoadInventoryAsync(includeCliPackages: true);
+        var outcome = await service.LoadInventoryAsync();
         Assert.True(outcome.IsOk);
         var entries = outcome.Value!.Entries;
         Assert.Equal(4, entries.Count);
@@ -91,17 +97,21 @@ public sealed class PluginInventoryAndViewModelTests
         var gw = new StubPluginGateway();
         var ops = new StubPluginOperations
         {
-            NextInstallFailure = Outcome<Unit>.Fail(
-                DshFailureCode.ProcessExited,
-                "npm ERR! token=sk-secret-abc123 Authorization: Bearer leak-token-777"),
-            NextUninstallFailure = Outcome<Unit>.Fail(
-                DshFailureCode.ProcessExited,
-                "{\"apiKey\":\"sk-json-leak-888\"}"),
+            NextInstallFailure = Outcome<Unit>.Fail
+                (
+                 DshFailureCode.ProcessExited,
+                 "npm ERR! token=sk-secret-abc123 Authorization: Bearer leak-token-777"
+                ),
+            NextUninstallFailure = Outcome<Unit>.Fail
+                (
+                 DshFailureCode.ProcessExited,
+                 "{\"apiKey\":\"sk-json-leak-888\"}"
+                )
         };
         var service = new PluginInventoryService(gw, ops);
         await using var vm = new PluginsViewModel(gw, service);
 
-        await vm.RefreshAsync(includeCliPackages: false);
+        await vm.RefreshAsync(false);
         Assert.Equal(3, vm.State.Entries.Count);
 
         var failInstall = await vm.InstallPluginAsync("demo-plugin@1.0.0");
@@ -127,7 +137,7 @@ public sealed class PluginInventoryAndViewModelTests
         var service = new PluginInventoryService(gw, ops);
         await using var vm = new PluginsViewModel(gw, service);
 
-        await vm.RefreshAsync(includeCliPackages: false);
+        await vm.RefreshAsync(false);
         Assert.False(vm.State.RequiresDshRestart);
 
         // 安装成功后置位重启提示
@@ -175,10 +185,12 @@ public sealed class PluginInventoryAndViewModelTests
         Assert.NotEmpty(pluginLayouts);
         foreach (var xml in pluginLayouts)
         {
-            var xmlNoComments = System.Text.RegularExpressions.Regex.Replace(
-                File.ReadAllText(xml),
-                @"<!--[\s\S]*?-->",
-                string.Empty);
+            var xmlNoComments = Regex.Replace
+                (
+                 File.ReadAllText(xml),
+                 @"<!--[\s\S]*?-->",
+                 string.Empty
+                );
             Assert.DoesNotContain("WebView", xmlNoComments, StringComparison.OrdinalIgnoreCase);
         }
 
@@ -190,7 +202,7 @@ public sealed class PluginInventoryAndViewModelTests
             Path.Combine(repoRoot, "src/DshMobile.Agent/Engines/NpmRegistryPluginSearchService.cs"),
             Path.Combine(repoRoot, "src/DshMobile.Agent/Engines/PluginSettingsSchemaParser.cs"),
             Path.Combine(repoRoot, "src/DshMobile.Agent/Presentation/PluginsViewModel.cs"),
-            Path.Combine(repoRoot, "src/DshMobile.Agent/Presentation/PluginDetailViewModel.cs"),
+            Path.Combine(repoRoot, "src/DshMobile.Agent/Presentation/PluginDetailViewModel.cs")
         };
         foreach (var file in agentPluginFiles)
         {
@@ -210,16 +222,17 @@ public sealed class PluginInventoryAndViewModelTests
         {
             InstalledPackages =
             [
-                new("@thirdparty/my-ui-plugin", "1.2.3", HasCustomWebUi: true, HasBundleManifest: true, Description: "UI 面板扩展"),
-                new("plain-npm-lib", "0.1.0", HasCustomWebUi: false, HasBundleManifest: false, Description: "普通库"),
+                new PluginInstalledPackageView
+                    ("@thirdparty/my-ui-plugin", "1.2.3", true, HasBundleManifest: true, Description: "UI 面板扩展"),
+                new PluginInstalledPackageView("plain-npm-lib", "0.1.0", HasBundleManifest: false, Description: "普通库")
             ],
             TrimmedIds = new HashSet<string>(StringComparer.Ordinal) { "custom-ui" },
-            FullWebUiCompat = false,
+            FullWebUiCompat = false
         };
         var service = new PluginInventoryService(gw, ops);
         await using var vm = new PluginsViewModel(gw, service);
 
-        await vm.RefreshAsync(includeCliPackages: true);
+        await vm.RefreshAsync();
         Assert.False(vm.State.IsFullWebUiCompatEnabled);
 
         // 精简模式下被裁剪的条目：标记 IsTrimmedByNativeMode=true 且禁止拨动
@@ -241,7 +254,7 @@ public sealed class PluginInventoryAndViewModelTests
         // 开启完整 WebUI 兼容模式后，不再标记为被精简裁剪且允许切换
         ops.FullWebUiCompat = true;
         vm.SetSearchQuery(string.Empty);
-        await vm.RefreshAsync(includeCliPackages: true);
+        await vm.RefreshAsync();
         Assert.True(vm.State.IsFullWebUiCompatEnabled);
         var restored = Assert.Single(vm.State.Entries, e => e.EntryId == "include:custom-ui");
         Assert.False(restored.IsTrimmedByNativeMode);
@@ -256,14 +269,14 @@ public sealed class PluginInventoryAndViewModelTests
         {
             InstalledPackages =
             [
-                new("@thirdparty/my-ui-plugin", "1.2.3", HasCustomWebUi: true),
-                new("pending-restart-plugin", "0.5.0", HasCustomWebUi: false),
-            ],
+                new PluginInstalledPackageView("@thirdparty/my-ui-plugin", "1.2.3", true),
+                new PluginInstalledPackageView("pending-restart-plugin", "0.5.0")
+            ]
         };
         var service = new PluginInventoryService(gw, ops);
         await using var vm = new PluginsViewModel(gw, service);
 
-        await vm.RefreshAsync(includeCliPackages: true);
+        await vm.RefreshAsync();
         Assert.Equal(4, vm.State.TotalInstalledCount);
         Assert.Equal(4, vm.State.Entries.Count);
 
@@ -300,14 +313,14 @@ public sealed class PluginInventoryAndViewModelTests
         {
             InstalledPackages =
             [
-                new("@thirdparty/my-ui-plugin", "1.2.3", HasCustomWebUi: true),
-                new("pending-restart-plugin", "0.5.0", HasCustomWebUi: false),
-            ],
+                new PluginInstalledPackageView("@thirdparty/my-ui-plugin", "1.2.3", true),
+                new PluginInstalledPackageView("pending-restart-plugin", "0.5.0")
+            ]
         };
         var service = new PluginInventoryService(gw, ops);
         await using var vm = new PluginsViewModel(gw, service);
 
-        await vm.RefreshAsync(includeCliPackages: true);
+        await vm.RefreshAsync();
         Assert.Equal(4, vm.AllEntries.Count);
         var allEntryIds = vm.AllEntries.Select(entry => entry.EntryId).ToArray();
 
@@ -338,16 +351,16 @@ public sealed class PluginInventoryAndViewModelTests
         {
             InstalledPackages =
             [
-                new("@community/extra-notes", "2.4.1"),
-                new("@deepseek-ai/dsh-timer", "1.0.0"),
-                new("@thirdparty/timer-runner", "3.1.0"),
-                new("@deepseek-ai/dsh-hmr", "1.2.0"),
-            ],
+                new PluginInstalledPackageView("@community/extra-notes", "2.4.1"),
+                new PluginInstalledPackageView("@deepseek-ai/dsh-timer", "1.0.0"),
+                new PluginInstalledPackageView("@thirdparty/timer-runner", "3.1.0"),
+                new PluginInstalledPackageView("@deepseek-ai/dsh-hmr", "1.2.0")
+            ]
         };
         var service = new PluginInventoryService(gw, ops);
         await using var vm = new PluginsViewModel(gw, service);
 
-        await vm.RefreshAsync(includeCliPackages: true);
+        await vm.RefreshAsync();
 
         // 1. 多关键词空格分词 AND 匹配（跨短标题与中文描述）
         vm.SetSearchQuery("timer 延时");
@@ -384,40 +397,46 @@ public sealed class PluginInventoryAndViewModelTests
         {
             InstalledPackages =
             [
-                new("@thirdparty/my-ui-plugin", "1.2.3", HasCustomWebUi: true),
-            ],
+                new PluginInstalledPackageView("@thirdparty/my-ui-plugin", "1.2.3", true)
+            ]
         };
-        var catalogSearch = new StubPluginCatalogSearch((query, _, _) =>
-        {
-            IReadOnlyList<PluginCatalogEntryView> items =
-            [
-                new(
-                    PackageName: "@thirdparty/my-ui-plugin",
-                    Version: "1.5.0",
-                    Description: "UI 扩展",
-                    Keywords: ["ui"],
-                    Publisher: "thirdparty",
-                    PublishedAtUnixMs: 1_700_000_000_000,
-                    NpmUrl: "https://www.npmjs.com/package/@thirdparty/my-ui-plugin",
-                    IsOfficialScope: false,
-                    IsInstalled: false,
-                    InstalledVersion: null,
-                    RecommendedInstallSpec: "@thirdparty/my-ui-plugin@1.5.0"),
-                new(
-                    PackageName: "@deepseek-ai/dsh-timer",
-                    Version: "0.9.0",
-                    Description: "官方定时器插件",
-                    Keywords: ["dsh", "timer"],
-                    Publisher: "deepseek",
-                    PublishedAtUnixMs: 1_700_000_100_000,
-                    NpmUrl: "https://www.npmjs.com/package/@deepseek-ai/dsh-timer",
-                    IsOfficialScope: true,
-                    IsInstalled: false,
-                    InstalledVersion: null,
-                    RecommendedInstallSpec: "@deepseek-ai/dsh-timer@0.9.0"),
-            ];
-            return Task.FromResult(Outcome<PluginCatalogSearchResult>.Ok(new PluginCatalogSearchResult(items, TotalCount: 2)));
-        });
+        var catalogSearch = new StubPluginCatalogSearch
+            ((query, _, _) =>
+             {
+                 IReadOnlyList<PluginCatalogEntryView> items =
+                 [
+                     new
+                         (
+                          "@thirdparty/my-ui-plugin",
+                          "1.5.0",
+                          "UI 扩展",
+                          ["ui"],
+                          "thirdparty",
+                          1_700_000_000_000,
+                          "https://www.npmjs.com/package/@thirdparty/my-ui-plugin",
+                          false,
+                          false,
+                          null,
+                          "@thirdparty/my-ui-plugin@1.5.0"
+                         ),
+                     new
+                         (
+                          "@deepseek-ai/dsh-timer",
+                          "0.9.0",
+                          "官方定时器插件",
+                          ["dsh", "timer"],
+                          "deepseek",
+                          1_700_000_100_000,
+                          "https://www.npmjs.com/package/@deepseek-ai/dsh-timer",
+                          true,
+                          false,
+                          null,
+                          "@deepseek-ai/dsh-timer@0.9.0"
+                         )
+                 ];
+                 return Task.FromResult(Outcome<PluginCatalogSearchResult>.Ok(new PluginCatalogSearchResult(items, 2)));
+             }
+            );
 
         var service = new PluginInventoryService(gw, ops);
         await using var vm = new PluginsViewModel(gw, service, catalogSearch);
@@ -426,7 +445,7 @@ public sealed class PluginInventoryAndViewModelTests
         vm.SetActiveTab(PluginTabMode.Discover);
         Assert.Equal(PluginTabMode.Discover, vm.State.ActiveTab);
 
-        await vm.RefreshAsync(includeCliPackages: true);
+        await vm.RefreshAsync();
 
         // 空关键词自动使用默认推荐发现词
         await vm.SearchCatalogAsync(string.Empty);
@@ -447,8 +466,8 @@ public sealed class PluginInventoryAndViewModelTests
         // 安装 dsh-timer 后，CatalogEntries 自动同步变为已装
         ops.InstalledPackages =
         [
-            new("@thirdparty/my-ui-plugin", "1.2.3", HasCustomWebUi: true),
-            new("@deepseek-ai/dsh-timer", "0.9.0"),
+            new PluginInstalledPackageView("@thirdparty/my-ui-plugin", "1.2.3", true),
+            new PluginInstalledPackageView("@deepseek-ai/dsh-timer", "0.9.0")
         ];
         var installOutcome = await vm.InstallPluginAsync("@deepseek-ai/dsh-timer@0.9.0");
         Assert.True(installOutcome.IsOk);
@@ -460,7 +479,7 @@ public sealed class PluginInventoryAndViewModelTests
         // 卸载 dsh-timer 后，CatalogEntries 自动同步恢复未装
         ops.InstalledPackages =
         [
-            new("@thirdparty/my-ui-plugin", "1.2.3", HasCustomWebUi: true),
+            new PluginInstalledPackageView("@thirdparty/my-ui-plugin", "1.2.3", true)
         ];
         var uninstallOutcome = await vm.UninstallPluginAsync("@deepseek-ai/dsh-timer");
         Assert.True(uninstallOutcome.IsOk);
@@ -478,47 +497,55 @@ public sealed class PluginInventoryAndViewModelTests
         var firstStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var firstCancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        var catalogSearch = new StubPluginCatalogSearch(async (query, _, ct) =>
-        {
-            if (query == "first")
-            {
-                firstStarted.TrySetResult();
-                try
-                {
-                    await Task.Delay(TimeSpan.FromSeconds(10), ct);
-                }
-                catch (OperationCanceledException)
-                {
-                    firstCancelled.TrySetResult();
-                    throw;
-                }
-            }
+        var catalogSearch = new StubPluginCatalogSearch
+            (async (query, _, ct) =>
+             {
+                 if (query == "first")
+                 {
+                     firstStarted.TrySetResult();
+                     try
+                     {
+                         await Task.Delay(TimeSpan.FromSeconds(10), ct);
+                     }
+                     catch (OperationCanceledException)
+                     {
+                         firstCancelled.TrySetResult();
+                         throw;
+                     }
+                 }
 
-            if (query == "fail-secret")
-            {
-                return Outcome<PluginCatalogSearchResult>.Fail(
-                    DshFailureCode.TransportLost,
-                    "registry failed with Bearer secret-token-999");
-            }
+                 if (query == "fail-secret")
+                     return Outcome<PluginCatalogSearchResult>.Fail
+                         (
+                          DshFailureCode.TransportLost,
+                          "registry failed with Bearer secret-token-999"
+                         );
 
-            return Outcome<PluginCatalogSearchResult>.Ok(new PluginCatalogSearchResult(
-                Items:
-                [
-                    new(
-                        PackageName: "second-plugin",
-                        Version: "2.0.0",
-                        Description: "第二次搜索命中",
-                        Keywords: [],
-                        Publisher: "bob",
-                        PublishedAtUnixMs: null,
-                        NpmUrl: null,
-                        IsOfficialScope: false,
-                        IsInstalled: false,
-                        InstalledVersion: null,
-                        RecommendedInstallSpec: "second-plugin@2.0.0"),
-                ],
-                TotalCount: 1));
-        });
+                 return Outcome<PluginCatalogSearchResult>.Ok
+                     (
+                      new PluginCatalogSearchResult
+                          (
+                           [
+                               new PluginCatalogEntryView
+                                   (
+                                    "second-plugin",
+                                    "2.0.0",
+                                    "第二次搜索命中",
+                                    [],
+                                    "bob",
+                                    null,
+                                    null,
+                                    false,
+                                    false,
+                                    null,
+                                    "second-plugin@2.0.0"
+                                   )
+                           ],
+                           1
+                          )
+                     );
+             }
+            );
 
         var service = new PluginInventoryService(gw, ops);
         await using var vm = new PluginsViewModel(gw, service, catalogSearch);
@@ -539,7 +566,8 @@ public sealed class PluginInventoryAndViewModelTests
         await vm.SearchCatalogAsync("fail-secret");
         Assert.False(vm.State.IsSearchingCatalog);
         Assert.Equal(DshFailureCode.TransportLost, vm.State.CatalogFailureCode);
-        Assert.DoesNotContain("secret-token-999", vm.State.CatalogDiagnosticSummary ?? string.Empty, StringComparison.Ordinal);
+        Assert.DoesNotContain
+            ("secret-token-999", vm.State.CatalogDiagnosticSummary ?? string.Empty, StringComparison.Ordinal);
         Assert.Single(vm.State.CatalogEntries);
 
         // 默认 Noop 构造下 CanSearchCatalog 为 false，且返回 Unsupported
@@ -554,11 +582,13 @@ public sealed class PluginInventoryAndViewModelTests
     {
         var gw = new StubPluginGateway();
         var ops = new StubPluginOperations();
-        var catalogSearch = new StubPluginCatalogSearch(async (_, _, ct) =>
-        {
-            await Task.Delay(TimeSpan.FromSeconds(10), ct);
-            return Outcome<PluginCatalogSearchResult>.Ok(new PluginCatalogSearchResult([], 0));
-        });
+        var catalogSearch = new StubPluginCatalogSearch
+            (async (_, _, ct) =>
+             {
+                 await Task.Delay(TimeSpan.FromSeconds(10), ct);
+                 return Outcome<PluginCatalogSearchResult>.Ok(new PluginCatalogSearchResult([], 0));
+             }
+            );
 
         var service = new PluginInventoryService(gw, ops);
         await using var vm = new PluginsViewModel(gw, service, catalogSearch);
@@ -568,12 +598,19 @@ public sealed class PluginInventoryAndViewModelTests
         Assert.False(vm.State.IsSearchingCatalog);
     }
 
-    private static string StripCSharpSingleLineComments(string source) =>
-        string.Join('\n', source.Split('\n').Select(line =>
-        {
-            var idx = line.IndexOf("//", StringComparison.Ordinal);
-            return idx >= 0 ? line[..idx] : line;
-        }));
+    private static string StripCSharpSingleLineComments(string source)
+    {
+        return string.Join
+            (
+             '\n', source.Split('\n').Select
+                 (line =>
+                  {
+                      var idx = line.IndexOf("//", StringComparison.Ordinal);
+                      return idx >= 0 ? line[..idx] : line;
+                  }
+                 )
+            );
+    }
 
     [Fact]
     public async Task CheckUpdatesAsync_MarksUpdatableAndFiltersByUpdatableMode()
@@ -582,13 +619,13 @@ public sealed class PluginInventoryAndViewModelTests
         {
             Bundles =
             [
-                CreateBundle("@thirdparty/my-ui-plugin", "profile", removable: true),
-                CreateBundle("@deepseek-ai/dsh-client-connection", "installation", removable: false),
-            ],
+                CreateBundle("@thirdparty/my-ui-plugin", "profile", true),
+                CreateBundle("@deepseek-ai/dsh-client-connection", "installation", false)
+            ]
         };
         var operations = new StubPluginOperations
         {
-            InstalledPackages = [new PluginInstalledPackageView("@thirdparty/my-ui-plugin", "1.0.0")],
+            InstalledPackages = [new PluginInstalledPackageView("@thirdparty/my-ui-plugin", "1.0.0")]
         };
         var catalogSearch = new UpdateCatalogSearch();
         catalogSearch.LatestVersions["@thirdparty/my-ui-plugin"] = "2.0.0";
@@ -601,7 +638,8 @@ public sealed class PluginInventoryAndViewModelTests
         Assert.False(viewModel.State.IsCheckingUpdates);
         Assert.Equal(1, viewModel.State.UpdatableCount);
         Assert.NotNull(viewModel.State.LastUpdateCheckAtUnixMs);
-        var updatable = Assert.Single(viewModel.State.Entries, entry => entry.PackageName == "@thirdparty/my-ui-plugin");
+        var updatable = Assert.Single
+            (viewModel.State.Entries, entry => entry.PackageName == "@thirdparty/my-ui-plugin");
         Assert.Equal("2.0.0", updatable.LatestVersion);
         Assert.True(updatable.HasUpdate);
         Assert.True(updatable.CanUpgrade);
@@ -618,17 +656,19 @@ public sealed class PluginInventoryAndViewModelTests
     {
         var gateway = new StubPluginGateway
         {
-            Bundles = [CreateBundle("@thirdparty/my-ui-plugin", "profile", removable: true)],
+            Bundles = [CreateBundle("@thirdparty/my-ui-plugin", "profile", true)]
         };
         var operations = new StubPluginOperations
         {
-            InstalledPackages = [new PluginInstalledPackageView("@thirdparty/my-ui-plugin", "1.0.0")],
+            InstalledPackages = [new PluginInstalledPackageView("@thirdparty/my-ui-plugin", "1.0.0")]
         };
         var catalogSearch = new UpdateCatalogSearch
         {
-            LatestVersionsOutcome = Outcome<IReadOnlyList<PluginLatestVersionView>>.Fail(
-                DshFailureCode.TransportLost,
-                "plugins.update_check_failed:sk-live-secret-999999"),
+            LatestVersionsOutcome = Outcome<IReadOnlyList<PluginLatestVersionView>>.Fail
+                (
+                 DshFailureCode.TransportLost,
+                 "plugins.update_check_failed:sk-live-secret-999999"
+                )
         };
         var service = new PluginInventoryService(gateway, operations, catalogSearch);
         await using var viewModel = new PluginsViewModel(gateway, service, catalogSearch);
@@ -639,7 +679,8 @@ public sealed class PluginInventoryAndViewModelTests
 
         Assert.Equal(entryCountBeforeCheck, viewModel.State.Entries.Count);
         Assert.Equal(DshFailureCode.TransportLost.ToString(), viewModel.State.UpdateCheckFailureCode);
-        Assert.DoesNotContain("sk-live-secret-999999", viewModel.State.UpdateCheckDiagnostic ?? string.Empty, StringComparison.Ordinal);
+        Assert.DoesNotContain
+            ("sk-live-secret-999999", viewModel.State.UpdateCheckDiagnostic ?? string.Empty, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -647,30 +688,34 @@ public sealed class PluginInventoryAndViewModelTests
     {
         var gateway = new StubPluginGateway
         {
-            Bundles = [CreateBundle("@thirdparty/my-ui-plugin", "profile", removable: true)],
+            Bundles = [CreateBundle("@thirdparty/my-ui-plugin", "profile", true)]
         };
         var operations = new StubPluginOperations
         {
-            InstalledPackages = [new PluginInstalledPackageView("@thirdparty/my-ui-plugin", "1.0.0")],
+            InstalledPackages = [new PluginInstalledPackageView("@thirdparty/my-ui-plugin", "1.0.0")]
         };
         var catalogSearch = new UpdateCatalogSearch
         {
-            SearchResult = new PluginCatalogSearchResult(
-                [
-                    new PluginCatalogEntryView(
-                        PackageName: "@thirdparty/my-ui-plugin",
-                        Version: "2.0.0",
-                        Description: "演示插件",
-                        Keywords: ["dsh"],
-                        Publisher: "tester",
-                        PublishedAtUnixMs: null,
-                        NpmUrl: "https://www.npmjs.com/package/@thirdparty/my-ui-plugin",
-                        IsOfficialScope: false,
-                        IsInstalled: false,
-                        InstalledVersion: null,
-                        RecommendedInstallSpec: "@thirdparty/my-ui-plugin@2.0.0"),
-                ],
-                1),
+            SearchResult = new PluginCatalogSearchResult
+                (
+                 [
+                     new PluginCatalogEntryView
+                         (
+                          "@thirdparty/my-ui-plugin",
+                          "2.0.0",
+                          "演示插件",
+                          ["dsh"],
+                          "tester",
+                          null,
+                          "https://www.npmjs.com/package/@thirdparty/my-ui-plugin",
+                          false,
+                          false,
+                          null,
+                          "@thirdparty/my-ui-plugin@2.0.0"
+                         )
+                 ],
+                 1
+                )
         };
         var service = new PluginInventoryService(gateway, operations, catalogSearch);
         await using var viewModel = new PluginsViewModel(gateway, service, catalogSearch);
@@ -689,11 +734,11 @@ public sealed class PluginInventoryAndViewModelTests
     {
         var gateway = new StubPluginGateway
         {
-            Bundles = [CreateBundle("@thirdparty/my-ui-plugin", "profile", removable: true)],
+            Bundles = [CreateBundle("@thirdparty/my-ui-plugin", "profile", true)]
         };
         var operations = new StubPluginOperations
         {
-            InstalledPackages = [new PluginInstalledPackageView("@thirdparty/my-ui-plugin", "1.0.0")],
+            InstalledPackages = [new PluginInstalledPackageView("@thirdparty/my-ui-plugin", "1.0.0")]
         };
         var catalogSearch = new UpdateCatalogSearch();
         catalogSearch.LatestVersions["@thirdparty/my-ui-plugin"] = "2.0.0";
@@ -719,7 +764,7 @@ public sealed class PluginInventoryAndViewModelTests
     {
         var gateway = new StubPluginGateway
         {
-            Bundles = [CreateBundle("@deepseek-ai/dsh-client-connection", "installation", removable: false)],
+            Bundles = [CreateBundle("@deepseek-ai/dsh-client-connection", "installation", false)]
         };
         var operations = new StubPluginOperations();
         var catalogSearch = new UpdateCatalogSearch();
@@ -734,19 +779,24 @@ public sealed class PluginInventoryAndViewModelTests
         Assert.Equal(0, operations.UpgradeCalls);
     }
 
-    private static PluginBundleInfoView CreateBundle(string name, string availability, bool removable) => new(
-        Name: name,
-        Official: false,
-        Availability: availability,
-        Version: "1.0.0",
-        DisplayName: null,
-        Description: null,
-        Enabled: true,
-        Installed: true,
-        Optional: false,
-        Removable: removable,
-        Rows: [],
-        Overrides: []);
+    private static PluginBundleInfoView CreateBundle(string name, string availability, bool removable)
+    {
+        return new PluginBundleInfoView
+            (
+             name,
+             false,
+             availability,
+             "1.0.0",
+             null,
+             null,
+             true,
+             true,
+             false,
+             removable,
+             [],
+             []
+            );
+    }
 
     private sealed class UpdateCatalogSearch : IPluginCatalogSearch
     {
@@ -754,30 +804,41 @@ public sealed class PluginInventoryAndViewModelTests
         public Outcome<IReadOnlyList<PluginLatestVersionView>>? LatestVersionsOutcome { get; init; }
         public PluginCatalogSearchResult SearchResult { get; init; } = new([], 0);
 
-        public Task<Outcome<PluginCatalogSearchResult>> SearchAsync(
+        public Task<Outcome<PluginCatalogSearchResult>> SearchAsync
+        (
             string query,
             int limit = 25,
-            CancellationToken ct = default) =>
-            Task.FromResult(Outcome<PluginCatalogSearchResult>.Ok(SearchResult));
-
-        public Task<Outcome<PluginCatalogDetailView>> GetPackageDetailAsync(
-            string packageName,
-            CancellationToken ct = default) =>
-            Task.FromResult(Outcome<PluginCatalogDetailView>.Fail(DshFailureCode.Unsupported));
-
-        public Task<Outcome<IReadOnlyList<PluginLatestVersionView>>> GetLatestVersionsAsync(
-            IReadOnlyList<string> packageNames,
-            CancellationToken ct = default)
+            CancellationToken ct = default
+        )
         {
-            if (LatestVersionsOutcome is { } predefined)
-            {
-                return Task.FromResult(predefined);
-            }
+            return Task.FromResult(Outcome<PluginCatalogSearchResult>.Ok(SearchResult));
+        }
+
+        public Task<Outcome<PluginCatalogDetailView>> GetPackageDetailAsync
+        (
+            string packageName,
+            CancellationToken ct = default
+        )
+        {
+            return Task.FromResult(Outcome<PluginCatalogDetailView>.Fail(DshFailureCode.Unsupported));
+        }
+
+        public Task<Outcome<IReadOnlyList<PluginLatestVersionView>>> GetLatestVersionsAsync
+        (
+            IReadOnlyList<string> packageNames,
+            CancellationToken ct = default
+        )
+        {
+            if (LatestVersionsOutcome is { } predefined) return Task.FromResult(predefined);
             IReadOnlyList<PluginLatestVersionView> results = packageNames
-                .Select(packageName => new PluginLatestVersionView(
-                    packageName,
-                    LatestVersions.GetValueOrDefault(packageName)))
-                .ToArray();
+                                                            .Select
+                                                                 (packageName => new PluginLatestVersionView
+                                                                      (
+                                                                       packageName,
+                                                                       LatestVersions.GetValueOrDefault(packageName)
+                                                                      )
+                                                                 )
+                                                            .ToArray();
             return Task.FromResult(Outcome<IReadOnlyList<PluginLatestVersionView>>.Ok(results));
         }
     }
@@ -786,29 +847,36 @@ public sealed class PluginInventoryAndViewModelTests
     {
         public IReadOnlyList<PluginBundleInfoView> Bundles { get; init; } = [];
 
-        public override DshCapabilities Capabilities => new(
-            Prompt: true,
-            PromptImages: true,
-            SlashCommands: true,
-            StreamingEvents: true,
-            Approvals: true,
-            UserQuestions: true,
-            ResumeKnownSession: true,
-            ListSessions: true,
-            HistoryReplay: true,
-            CancelSession: true,
-            SwitchModelInSession: true,
-            ManageCredentials: true,
-            ServerPromptIdempotency: true,
-            PluginInventory: true,
-            PluginMutation: false,
-            GitOperations: false);
+        public override DshCapabilities Capabilities => new
+            (
+             true,
+             true,
+             true,
+             true,
+             true,
+             true,
+             true,
+             true,
+             true,
+             true,
+             true,
+             true,
+             true,
+             true,
+             false,
+             false
+            );
 
-        public override Task<Outcome<DshCapabilities>> ProbeCapabilitiesAsync(CancellationToken ct = default) =>
-            Task.FromResult(Outcome<DshCapabilities>.Ok(Capabilities));
+        public override Task<Outcome<DshCapabilities>> ProbeCapabilitiesAsync(CancellationToken ct = default)
+        {
+            return Task.FromResult(Outcome<DshCapabilities>.Ok(Capabilities));
+        }
 
-        public override Task<Outcome<IReadOnlyList<PluginBundleInfoView>>> ListPluginBundlesAsync(CancellationToken ct = default) =>
-            Task.FromResult(Outcome<IReadOnlyList<PluginBundleInfoView>>.Ok(Bundles));
+        public override Task<Outcome<IReadOnlyList<PluginBundleInfoView>>> ListPluginBundlesAsync
+            (CancellationToken ct = default)
+        {
+            return Task.FromResult(Outcome<IReadOnlyList<PluginBundleInfoView>>.Ok(Bundles));
+        }
 
         public override Task<Outcome<PluginInventoryView>> GetPluginInventoryAsync(CancellationToken ct = default)
         {
@@ -816,8 +884,11 @@ public sealed class PluginInventoryAndViewModelTests
             {
                 new("connection", "@deepseek-ai/dsh-client-connection", true, "active", "Connection"),
                 new("include:custom-ui", "@thirdparty/my-ui-plugin", true, "active", "My UI Plugin"),
-                new("include:broken-plugin", "broken-plugin", true, "failed", "Broken Plugin",
-                    "Boot failed with Bearer my-bearer-jwt-token and key sk-live-secret-999999"),
+                new
+                    (
+                     "include:broken-plugin", "broken-plugin", true, "failed", "Broken Plugin",
+                     "Boot failed with Bearer my-bearer-jwt-token and key sk-live-secret-999999"
+                    )
             };
             return Task.FromResult(Outcome<PluginInventoryView>.Ok(new PluginInventoryView(false, entries)));
         }
@@ -836,8 +907,11 @@ public sealed class PluginInventoryAndViewModelTests
         public string? LastUpgradePackageName { get; private set; }
         public string? LastUpgradeTargetVersion { get; private set; }
 
-        public Task<Outcome<IReadOnlyList<PluginInstalledPackageView>>> ListInstalledPackagesAsync(CancellationToken ct = default) =>
-            Task.FromResult(Outcome<IReadOnlyList<PluginInstalledPackageView>>.Ok(InstalledPackages));
+        public Task<Outcome<IReadOnlyList<PluginInstalledPackageView>>> ListInstalledPackagesAsync
+            (CancellationToken ct = default)
+        {
+            return Task.FromResult(Outcome<IReadOnlyList<PluginInstalledPackageView>>.Ok(InstalledPackages));
+        }
 
         public Task<Outcome<Unit>> InstallPackageAsync(string packageSpec, CancellationToken ct = default)
         {
@@ -851,7 +925,8 @@ public sealed class PluginInventoryAndViewModelTests
             return Task.FromResult(NextUninstallFailure ?? Outcome<Unit>.Ok(Unit.Value));
         }
 
-        public Task<Outcome<Unit>> SetPluginEnabledAsync(string entryId, string moduleName, bool enabled, CancellationToken ct = default)
+        public Task<Outcome<Unit>> SetPluginEnabledAsync
+            (string entryId, string moduleName, bool enabled, CancellationToken ct = default)
         {
             ToggleCalls++;
             return Task.FromResult(Outcome<Unit>.Ok(Unit.Value));
@@ -863,7 +938,8 @@ public sealed class PluginInventoryAndViewModelTests
             return Task.FromResult(Outcome<Unit>.Ok(Unit.Value));
         }
 
-        public Task<Outcome<Unit>> UpgradePackageAsync(string packageName, string targetVersion, CancellationToken ct = default)
+        public Task<Outcome<Unit>> UpgradePackageAsync
+            (string packageName, string targetVersion, CancellationToken ct = default)
         {
             UpgradeCalls++;
             LastUpgradePackageName = packageName;
@@ -874,26 +950,30 @@ public sealed class PluginInventoryAndViewModelTests
 
     private sealed class RichSearchPluginGateway : DefaultDshGateway
     {
-        public override DshCapabilities Capabilities => new(
-            Prompt: true,
-            PromptImages: true,
-            SlashCommands: true,
-            StreamingEvents: true,
-            Approvals: true,
-            UserQuestions: true,
-            ResumeKnownSession: true,
-            ListSessions: true,
-            HistoryReplay: true,
-            CancelSession: true,
-            SwitchModelInSession: true,
-            ManageCredentials: true,
-            ServerPromptIdempotency: true,
-            PluginInventory: true,
-            PluginMutation: false,
-            GitOperations: false);
+        public override DshCapabilities Capabilities => new
+            (
+             true,
+             true,
+             true,
+             true,
+             true,
+             true,
+             true,
+             true,
+             true,
+             true,
+             true,
+             true,
+             true,
+             true,
+             false,
+             false
+            );
 
-        public override Task<Outcome<DshCapabilities>> ProbeCapabilitiesAsync(CancellationToken ct = default) =>
-            Task.FromResult(Outcome<DshCapabilities>.Ok(Capabilities));
+        public override Task<Outcome<DshCapabilities>> ProbeCapabilitiesAsync(CancellationToken ct = default)
+        {
+            return Task.FromResult(Outcome<DshCapabilities>.Ok(Capabilities));
+        }
 
         public override Task<Outcome<PluginInventoryView>> GetPluginInventoryAsync(CancellationToken ct = default)
         {
@@ -902,19 +982,22 @@ public sealed class PluginInventoryAndViewModelTests
                 new("include:notes", "@community/extra-notes", true, "degraded", "附带 timer 提醒的笔记插件", "timer sync lag"),
                 new("include:dsh-timer", "@deepseek-ai/dsh-timer", true, "active", "官方延时触发服务"),
                 new("include:timer-runner", "@thirdparty/timer-runner", true, "active", "支持延时调度"),
-                new("include:hmr", "@deepseek-ai/dsh-hmr", true, "active", "热重载服务"),
+                new("include:hmr", "@deepseek-ai/dsh-hmr", true, "active", "热重载服务")
             };
             return Task.FromResult(Outcome<PluginInventoryView>.Ok(new PluginInventoryView(false, entries)));
         }
     }
 
-    private sealed class StubPluginCatalogSearch(
-        Func<string, int, CancellationToken, Task<Outcome<PluginCatalogSearchResult>>> handler)
+    private sealed class StubPluginCatalogSearch
+    (
+        Func<string, int, CancellationToken, Task<Outcome<PluginCatalogSearchResult>>> handler
+    )
         : IPluginCatalogSearch
     {
         public string? LastQuery { get; private set; }
 
-        public Task<Outcome<PluginCatalogSearchResult>> SearchAsync(string query, int limit = 25, CancellationToken ct = default)
+        public Task<Outcome<PluginCatalogSearchResult>> SearchAsync
+            (string query, int limit = 25, CancellationToken ct = default)
         {
             LastQuery = query;
             return handler(query, limit, ct);
@@ -923,53 +1006,65 @@ public sealed class PluginInventoryAndViewModelTests
 
     private sealed class ConfigurablePluginGateway : DefaultDshGateway
     {
-        public override DshCapabilities Capabilities => new(
-            Prompt: true,
-            PromptImages: true,
-            SlashCommands: true,
-            StreamingEvents: true,
-            Approvals: true,
-            UserQuestions: true,
-            ResumeKnownSession: true,
-            ListSessions: true,
-            HistoryReplay: true,
-            CancelSession: true,
-            SwitchModelInSession: true,
-            ManageCredentials: true,
-            ServerPromptIdempotency: true,
-            PluginInventory: true,
-            PluginMutation: false,
-            GitOperations: false,
-            PluginSettings: true);
+        public override DshCapabilities Capabilities => new
+            (
+             true,
+             true,
+             true,
+             true,
+             true,
+             true,
+             true,
+             true,
+             true,
+             true,
+             true,
+             true,
+             true,
+             true,
+             false,
+             false,
+             PluginSettings: true
+            );
 
-        public override Task<Outcome<DshCapabilities>> ProbeCapabilitiesAsync(CancellationToken ct = default) =>
-            Task.FromResult(Outcome<DshCapabilities>.Ok(Capabilities));
+        public override Task<Outcome<DshCapabilities>> ProbeCapabilitiesAsync(CancellationToken ct = default)
+        {
+            return Task.FromResult(Outcome<DshCapabilities>.Ok(Capabilities));
+        }
 
         public override Task<Outcome<PluginInventoryView>> GetPluginInventoryAsync(CancellationToken ct = default)
         {
             var entries = new PluginInventoryEntryView[]
             {
-                new("include:custom-ui", "@thirdparty/my-ui-plugin", false, null, "My UI Plugin", null, "UI 面板扩展"),
+                new("include:custom-ui", "@thirdparty/my-ui-plugin", false, null, "My UI Plugin", null, "UI 面板扩展")
             };
             return Task.FromResult(Outcome<PluginInventoryView>.Ok(new PluginInventoryView(false, entries)));
         }
 
-        public override Task<Outcome<SettingsDescribeSnapshotView>> DescribeSettingsAsync(CancellationToken ct = default)
+        public override Task<Outcome<SettingsDescribeSnapshotView>> DescribeSettingsAsync
+            (CancellationToken ct = default)
         {
-            using var schemaDoc = System.Text.Json.JsonDocument.Parse("""{"type":"object","dict":{"enabled":{"type":"boolean"}}}""");
-            using var valDoc = System.Text.Json.JsonDocument.Parse("""{"enabled":true}""");
-            var ns = new SettingsNamespaceView(
-                Namespace: "custom-ui",
-                AutoGenerate: true,
-                Schema: schemaDoc.RootElement.Clone(),
-                Value: valDoc.RootElement.Clone(),
-                Base: null,
-                User: null,
-                Applies: "live",
-                Secrets: [],
-                Revision: 1);
-            return Task.FromResult(Outcome<SettingsDescribeSnapshotView>.Ok(
-                new SettingsDescribeSnapshotView(Writable: true, HasDocument: true, [ns])));
+            using var schemaDoc = JsonDocument.Parse("""{"type":"object","dict":{"enabled":{"type":"boolean"}}}""");
+            using var valDoc = JsonDocument.Parse("""{"enabled":true}""");
+            var ns = new SettingsNamespaceView
+                (
+                 "custom-ui",
+                 true,
+                 schemaDoc.RootElement.Clone(),
+                 valDoc.RootElement.Clone(),
+                 null,
+                 null,
+                 "live",
+                 [],
+                 1
+                );
+            return Task.FromResult
+                (
+                 Outcome<SettingsDescribeSnapshotView>.Ok
+                     (
+                      new SettingsDescribeSnapshotView(true, true, [ns])
+                     )
+                );
         }
     }
 
@@ -980,21 +1075,37 @@ public sealed class PluginInventoryAndViewModelTests
         public bool FullWebUiCompat { get; set; }
 
         public bool IsFullWebUiCompatEnabled => FullWebUiCompat;
-        public IReadOnlySet<string> GetNativeTrimmedEntryIds() => TrimmedIds;
 
-        public Task<Outcome<IReadOnlyList<PluginInstalledPackageView>>> ListInstalledPackagesAsync(CancellationToken ct = default) =>
-            Task.FromResult(Outcome<IReadOnlyList<PluginInstalledPackageView>>.Ok(InstalledPackages));
+        public IReadOnlySet<string> GetNativeTrimmedEntryIds()
+        {
+            return TrimmedIds;
+        }
 
-        public Task<Outcome<Unit>> InstallPackageAsync(string packageSpec, CancellationToken ct = default) =>
-            Task.FromResult(Outcome<Unit>.Ok(Unit.Value));
+        public Task<Outcome<IReadOnlyList<PluginInstalledPackageView>>> ListInstalledPackagesAsync
+            (CancellationToken ct = default)
+        {
+            return Task.FromResult(Outcome<IReadOnlyList<PluginInstalledPackageView>>.Ok(InstalledPackages));
+        }
 
-        public Task<Outcome<Unit>> UninstallPackageAsync(string packageName, CancellationToken ct = default) =>
-            Task.FromResult(Outcome<Unit>.Ok(Unit.Value));
+        public Task<Outcome<Unit>> InstallPackageAsync(string packageSpec, CancellationToken ct = default)
+        {
+            return Task.FromResult(Outcome<Unit>.Ok(Unit.Value));
+        }
 
-        public Task<Outcome<Unit>> SetPluginEnabledAsync(string entryId, string moduleName, bool enabled, CancellationToken ct = default) =>
-            Task.FromResult(Outcome<Unit>.Ok(Unit.Value));
+        public Task<Outcome<Unit>> UninstallPackageAsync(string packageName, CancellationToken ct = default)
+        {
+            return Task.FromResult(Outcome<Unit>.Ok(Unit.Value));
+        }
 
-        public Task<Outcome<Unit>> RestartDshHostAsync(CancellationToken ct = default) =>
-            Task.FromResult(Outcome<Unit>.Ok(Unit.Value));
+        public Task<Outcome<Unit>> SetPluginEnabledAsync
+            (string entryId, string moduleName, bool enabled, CancellationToken ct = default)
+        {
+            return Task.FromResult(Outcome<Unit>.Ok(Unit.Value));
+        }
+
+        public Task<Outcome<Unit>> RestartDshHostAsync(CancellationToken ct = default)
+        {
+            return Task.FromResult(Outcome<Unit>.Ok(Unit.Value));
+        }
     }
 }

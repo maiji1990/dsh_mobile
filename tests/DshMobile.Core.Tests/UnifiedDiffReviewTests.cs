@@ -1,24 +1,28 @@
+#region
+
 using DshMobile.Core.Files;
+
+#endregion
 
 namespace DshMobile.Core.Tests;
 
 /// <summary>
-/// UI-S5：Diff 清洗 / <c>+N -M</c> 统计 / Hunk 头去重的回归测试，
-/// 锁定 <c>@@@@ -1 +1 @@</c> 与 hunk 内 <c>---</c>/<c>+++</c> 正文被误删两个缺陷不再出现。
+///     UI-S5：Diff 清洗 / <c>+N -M</c> 统计 / Hunk 头去重的回归测试，
+///     锁定 <c>@@@@ -1 +1 @@</c> 与 hunk 内 <c>---</c>/<c>+++</c> 正文被误删两个缺陷不再出现。
 /// </summary>
 public sealed class UnifiedDiffReviewTests
 {
     private const string SampleDiff = """
-        diff --git a/src/app.cs b/src/app.cs
-        index 1111111..2222222 100644
-        --- a/src/app.cs
-        +++ b/src/app.cs
-        @@ -10,3 +10,4 @@ public class App
-         context line
-        -removed line
-        +added line 1
-        +added line 2
-        """;
+                                      diff --git a/src/app.cs b/src/app.cs
+                                      index 1111111..2222222 100644
+                                      --- a/src/app.cs
+                                      +++ b/src/app.cs
+                                      @@ -10,3 +10,4 @@ public class App
+                                       context line
+                                      -removed line
+                                      +added line 1
+                                      +added line 2
+                                      """;
 
     [Fact]
     public void ParseUnifiedDiff_HunkHeader_HasSinglePrefix_AndEmptyMarker()
@@ -65,21 +69,23 @@ public sealed class UnifiedDiffReviewTests
     public void Build_KeepsInHunkContentLinesStartingWithTripleDashOrPlus()
     {
         const string diff = """
-            diff --git a/notes.txt b/notes.txt
-            index 1111111..2222222 100644
-            --- a/notes.txt
-            +++ b/notes.txt
-            @@ -1,2 +1,2 @@
-            --- marker like removed content
-            +++ marker like added content
-            """;
+                            diff --git a/notes.txt b/notes.txt
+                            index 1111111..2222222 100644
+                            --- a/notes.txt
+                            +++ b/notes.txt
+                            @@ -1,2 +1,2 @@
+                            --- marker like removed content
+                            +++ marker like added content
+                            """;
 
         var doc = WorkspaceGitService.ParseUnifiedDiff("notes.txt", diff);
         var review = UnifiedDiffReview.Build(doc.Lines);
 
         // 仅文件头两行是元数据；Hunk 内以 "--- " / "+++ " 开头的是真实正文
-        Assert.Contains(review.Lines, l => l.Kind == GitDiffLineKind.Removed && l.Content == "-- marker like removed content");
-        Assert.Contains(review.Lines, l => l.Kind == GitDiffLineKind.Added && l.Content == "++ marker like added content");
+        Assert.Contains
+            (review.Lines, l => l.Kind == GitDiffLineKind.Removed && l.Content == "-- marker like removed content");
+        Assert.Contains
+            (review.Lines, l => l.Kind == GitDiffLineKind.Added && l.Content == "++ marker like added content");
         Assert.Equal(1, review.Stats.AddedLines);
         Assert.Equal(1, review.Stats.RemovedLines);
     }
@@ -87,11 +93,13 @@ public sealed class UnifiedDiffReviewTests
     [Fact]
     public void Build_OnMetadataOnlyDiff_IsEmptyWithZeroStats()
     {
-        var review = UnifiedDiffReview.Build(
-        [
-            new GitDiffLine(GitDiffLineKind.Meta, null, null, " ", "diff --git a/a b/a"),
-            new GitDiffLine(GitDiffLineKind.Meta, null, null, " ", "new file mode 100644"),
-        ]);
+        var review = UnifiedDiffReview.Build
+            (
+             [
+                 new GitDiffLine(GitDiffLineKind.Meta, null, null, " ", "diff --git a/a b/a"),
+                 new GitDiffLine(GitDiffLineKind.Meta, null, null, " ", "new file mode 100644")
+             ]
+            );
 
         Assert.True(review.IsEmpty);
         Assert.Equal(0, review.Stats.AddedLines);

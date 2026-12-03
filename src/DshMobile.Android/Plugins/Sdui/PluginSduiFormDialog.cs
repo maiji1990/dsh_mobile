@@ -1,7 +1,9 @@
+#region
+
+using _Microsoft.Android.Resource.Designer;
 using Android.Content;
 using Android.Text;
 using Android.Views;
-using Android.Widget;
 using AndroidX.RecyclerView.Widget;
 using DshMobile.Agent.Domain;
 using DshMobile.Agent.Sdui;
@@ -10,13 +12,17 @@ using Google.Android.Material.Button;
 using Google.Android.Material.Dialog;
 using Google.Android.Material.MaterialSwitch;
 using Google.Android.Material.TextField;
+using AlertDialog = AndroidX.AppCompat.App.AlertDialog;
+using Object = Java.Lang.Object;
+
+#endregion
 
 namespace DshMobile.App.Plugins.Sdui;
 
 /// <summary>
-/// 插件 SDUI 表单弹窗（<c>open_form</c> 动作）：全部控件来自 XML 布局并按字段类型静态复用，
-/// 代码中不实例化任何视图。用户输入只保存在本对象的内存字典中，提交成功或弹窗关闭时立即清空；
-/// 密钥字段永不预填、永不回显，任何路径都不记录用户输入或异常细节。
+///     插件 SDUI 表单弹窗（<c>open_form</c> 动作）：全部控件来自 XML 布局并按字段类型静态复用，
+///     代码中不实例化任何视图。用户输入只保存在本对象的内存字典中，提交成功或弹窗关闭时立即清空；
+///     密钥字段永不预填、永不回显，任何路径都不记录用户输入或异常细节。
 /// </summary>
 internal sealed class PluginSduiFormDialog : IDisposable
 {
@@ -25,25 +31,27 @@ internal sealed class PluginSduiFormDialog : IDisposable
     private const int ViewTypeBool = 2;
 
     private readonly Context _context;
-    private readonly PendingSduiFormRequest _request;
-    private readonly Func<IReadOnlyDictionary<string, string>, Task<Outcome<Unit>>> _onSubmitAsync;
-    private readonly Action _onDismissed;
-    private readonly Dictionary<string, string> _values = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, string> _fieldErrors = new(StringComparer.Ordinal);
-    private readonly List<EditText> _trackedInputs = [];
-    private readonly AndroidX.AppCompat.App.AlertDialog _dialog;
+    private readonly AlertDialog _dialog;
     private readonly TextView _errorView;
+    private readonly Dictionary<string, string> _fieldErrors = new(StringComparer.Ordinal);
     private readonly FormFieldsAdapter _fieldsAdapter;
-
-    private int _isSubmitting;
+    private readonly Action _onDismissed;
+    private readonly Func<IReadOnlyDictionary<string, string>, Task<Outcome<Unit>>> _onSubmitAsync;
+    private readonly PendingSduiFormRequest _request;
+    private readonly List<EditText> _trackedInputs = [];
+    private readonly Dictionary<string, string> _values = new(StringComparer.Ordinal);
     private int _dismissed;
     private int _disposed;
 
-    private PluginSduiFormDialog(
+    private int _isSubmitting;
+
+    private PluginSduiFormDialog
+    (
         Context context,
         PendingSduiFormRequest request,
         Func<IReadOnlyDictionary<string, string>, Task<Outcome<Unit>>> onSubmitAsync,
-        Action onDismissed)
+        Action onDismissed
+    )
     {
         _context = context ?? throw new ArgumentNullException(nameof(context));
         _request = request ?? throw new ArgumentNullException(nameof(request));
@@ -52,23 +60,26 @@ internal sealed class PluginSduiFormDialog : IDisposable
 
         EnsureDefaultValues();
 
-        var content = LayoutInflater.From(context)!.Inflate(Resource.Layout.dialog_sdui_form, null)!;
-        _errorView = content.FindViewById<TextView>(Resource.Id.sdui_form_error)!;
+        var content = LayoutInflater.From(context)!.Inflate(ResourceConstant.Layout.dialog_sdui_form, null)!;
+        _errorView = content.FindViewById<TextView>(ResourceConstant.Id.sdui_form_error)!;
 
-        var list = content.FindViewById<RecyclerView>(Resource.Id.sdui_form_list)!;
+        var list = content.FindViewById<RecyclerView>(ResourceConstant.Id.sdui_form_list)!;
         list.SetLayoutManager(new LinearLayoutManager(context));
         _fieldsAdapter = new FormFieldsAdapter(_request.Fields, _values, _fieldErrors, _trackedInputs);
         list.SetAdapter(_fieldsAdapter);
 
         var builder = new MaterialAlertDialogBuilder(context);
-        builder.SetTitle(string.IsNullOrWhiteSpace(_request.Title)
-            ? context.GetString(Resource.String.plugin_sdui_form_title)
-            : _request.Title);
+        builder.SetTitle
+            (
+             string.IsNullOrWhiteSpace(_request.Title)
+                 ? context.GetString(ResourceConstant.String.plugin_sdui_form_title)
+                 : _request.Title
+            );
         builder.SetView(content);
-        builder.SetNegativeButton(Resource.String.plugin_sdui_form_cancel, (_, _) => { });
-        builder.SetPositiveButton(Resource.String.plugin_sdui_form_submit, (_, _) => { });
+        builder.SetNegativeButton(ResourceConstant.String.plugin_sdui_form_cancel, (_, _) => { });
+        builder.SetPositiveButton(ResourceConstant.String.plugin_sdui_form_submit, (_, _) => { });
 
-        _dialog = builder.Create()!;
+        _dialog = builder.Create();
         _dialog.SetOnDismissListener(new DialogDismissListener(this));
     }
 
@@ -148,15 +159,9 @@ internal sealed class PluginSduiFormDialog : IDisposable
     /// <summary>关闭弹窗并释放内存中的输入；重复调用无副作用。</summary>
     public void Dispose()
     {
-        if (Interlocked.Exchange(ref _disposed, 1) != 0)
-        {
-            return;
-        }
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
 
-        if (_dialog.IsShowing)
-        {
-            _dialog.Dismiss();
-        }
+        if (_dialog.IsShowing) _dialog.Dismiss();
 
         ClearSensitiveValues();
         SecretInputProtection.ClearSecureWindowFlag(_dialog);
@@ -167,26 +172,18 @@ internal sealed class PluginSduiFormDialog : IDisposable
     private void ShowCore()
     {
         // 含密钥字段时先给窗口加安全标志，避免弹窗内容进入截图或最近任务预览。
-        if (_request.Fields.Any(IsSecretField))
-        {
-            SecretInputProtection.ApplySecureWindowFlag(_dialog);
-        }
+        if (_request.Fields.Any(IsSecretField)) SecretInputProtection.ApplySecureWindowFlag(_dialog);
 
         _dialog.Show();
 
         // 用自定义监听替换默认「点后即关」行为：校验失败或提交失败时必须保持弹窗打开。
         if (_dialog.GetButton((int)DialogButtonType.Positive) is { } submit)
-        {
             submit.Click += (_, _) => _ = SubmitAsync();
-        }
     }
 
     private async Task SubmitAsync()
     {
-        if (Interlocked.CompareExchange(ref _isSubmitting, 1, 0) != 0)
-        {
-            return;
-        }
+        if (Interlocked.CompareExchange(ref _isSubmitting, 1, 0) != 0) return;
 
         ApplyFieldErrors(null);
 
@@ -201,18 +198,12 @@ internal sealed class PluginSduiFormDialog : IDisposable
         var succeeded = false;
         var snapshot = new Dictionary<string, string>(_values, StringComparer.Ordinal);
 
-        if (submit is not null)
-        {
-            submit.Enabled = false;
-        }
+        if (submit is not null) submit.Enabled = false;
 
         try
         {
             var outcome = await _onSubmitAsync(snapshot);
-            if (Volatile.Read(ref _disposed) != 0 || !_dialog.IsShowing)
-            {
-                return;
-            }
+            if (Volatile.Read(ref _disposed) != 0 || !_dialog.IsShowing) return;
 
             if (outcome.IsOk)
             {
@@ -227,39 +218,31 @@ internal sealed class PluginSduiFormDialog : IDisposable
         catch (Exception)
         {
             // 异常文本可能夹带用户输入；这里只展示稳定错误码，绝不记录或回显异常内容。
-            if (Volatile.Read(ref _disposed) == 0 && _dialog.IsShowing)
-            {
-                ShowError(DescribeFailure(failure: null));
-            }
+            if (Volatile.Read(ref _disposed) == 0 && _dialog.IsShowing) ShowError(DescribeFailure(null));
         }
         finally
         {
             // 提交用的临时快照立即丢弃；主字典在成功关闭或弹窗销毁时统一清空。
             snapshot.Clear();
-            if (succeeded)
-            {
-                ClearSensitiveValues();
-            }
+            if (succeeded) ClearSensitiveValues();
 
             Interlocked.Exchange(ref _isSubmitting, 0);
             if (submit is not null &&
                 Volatile.Read(ref _disposed) == 0 &&
                 _dialog.IsShowing)
-            {
                 submit.Enabled = true;
-            }
         }
     }
 
     /// <summary>
-    /// 失败提示必须带稳定错误码（AGENTS 规则 5）：展示语义码 + 诊断键，绝不回显异常文本或用户输入。
+    ///     失败提示必须带稳定错误码（AGENTS 规则 5）：展示语义码 + 诊断键，绝不回显异常文本或用户输入。
     /// </summary>
     private string DescribeFailure(DshFailure? failure)
     {
         var code = failure?.Code.ToString() ?? nameof(DshFailureCode.Unavailable);
         var diagnostic = failure?.DiagnosticKey;
         var detail = string.IsNullOrWhiteSpace(diagnostic) ? code : code + " · " + diagnostic;
-        return _context.GetString(Resource.String.plugin_sdui_action_failed_detail, detail);
+        return _context.GetString(ResourceConstant.String.plugin_sdui_action_failed_detail, new Java.Lang.String(detail));
     }
 
     private bool TryValidate(out string? errorMessage)
@@ -270,13 +253,13 @@ internal sealed class PluginSduiFormDialog : IDisposable
 
             if (field.Required && string.IsNullOrWhiteSpace(value))
             {
-                errorMessage = _context.GetString(Resource.String.plugin_sdui_form_required);
+                errorMessage = _context.GetString(ResourceConstant.String.plugin_sdui_form_required);
                 return false;
             }
 
             if (field.MaxLength is { } maxLength && maxLength >= 0 && value.Length > maxLength)
             {
-                errorMessage = _context.GetString(Resource.String.plugin_sdui_form_invalid);
+                errorMessage = _context.GetString(ResourceConstant.String.plugin_sdui_form_invalid);
                 return false;
             }
         }
@@ -293,10 +276,7 @@ internal sealed class PluginSduiFormDialog : IDisposable
 
     private void HandleDismissed()
     {
-        if (Interlocked.Exchange(ref _dismissed, 1) != 0)
-        {
-            return;
-        }
+        if (Interlocked.Exchange(ref _dismissed, 1) != 0) return;
 
         ClearSensitiveValues();
         SecretInputProtection.ClearSecureWindowFlag(_dialog);
@@ -306,10 +286,7 @@ internal sealed class PluginSduiFormDialog : IDisposable
     private void ClearSensitiveValues()
     {
         // 先清空输入框：TextChanged 会把空串写回字典，最后再清字典避免残留键。
-        foreach (var edit in _trackedInputs)
-        {
-            SecretInputProtection.ClearEditText(edit);
-        }
+        foreach (var edit in _trackedInputs) SecretInputProtection.ClearEditText(edit);
 
         _values.Clear();
         _fieldErrors.Clear();
@@ -318,61 +295,57 @@ internal sealed class PluginSduiFormDialog : IDisposable
     private void EnsureDefaultValues()
     {
         foreach (var field in _request.Fields)
-        {
             _values[field.Key] = NormalizeType(field) switch
-            {
-                "bool" => ParseBoolean(field.DefaultValue) ? "true" : "false",
-                "select" => ResolveSelectValue(field),
-                "secret_input" => string.Empty,
-                _ => field.DefaultValue ?? string.Empty,
-            };
-        }
+                                 {
+                                     "bool"         => ParseBoolean(field.DefaultValue) ? "true" : "false",
+                                     "select"       => ResolveSelectValue(field),
+                                     "secret_input" => string.Empty,
+                                     _              => field.DefaultValue ?? string.Empty
+                                 };
     }
 
-    private static int GetViewType(PendingSduiFormFieldView field) => NormalizeType(field) switch
+    private static int GetViewType(PendingSduiFormFieldView field)
     {
-        "select" => ViewTypeSelect,
-        "bool" => ViewTypeBool,
-        _ => ViewTypeText,
-    };
+        return NormalizeType(field) switch
+               {
+                   "select" => ViewTypeSelect,
+                   "bool"   => ViewTypeBool,
+                   _        => ViewTypeText
+               };
+    }
 
     private static string NormalizeType(PendingSduiFormFieldView field)
     {
         var raw = field.Type?.Trim() ?? string.Empty;
-        if (raw.Length == 0)
-        {
-            return field.IsSecret ? "secret_input" : "text";
-        }
+        if (raw.Length == 0) return field.IsSecret ? "secret_input" : "text";
 
         return raw.ToLowerInvariant() switch
-        {
-            "select" => "select",
-            "bool" or "boolean" or "switch" => "bool",
-            "number" or "integer" or "numeric" => "number",
-            "secret_input" or "password" or "secret" => "secret_input",
-            _ => field.IsSecret ? "secret_input" : "text",
-        };
+               {
+                   "select"                                 => "select",
+                   "bool" or "boolean" or "switch"          => "bool",
+                   "number" or "integer" or "numeric"       => "number",
+                   "secret_input" or "password" or "secret" => "secret_input",
+                   _                                        => field.IsSecret ? "secret_input" : "text"
+               };
     }
 
-    private static bool IsSecretField(PendingSduiFormFieldView field) =>
-        field.IsSecret || string.Equals(NormalizeType(field), "secret_input", StringComparison.Ordinal);
+    private static bool IsSecretField(PendingSduiFormFieldView field)
+    {
+        return field.IsSecret || string.Equals(NormalizeType(field), "secret_input", StringComparison.Ordinal);
+    }
 
-    private static bool ParseBoolean(string? raw) => bool.TryParse(raw, out var parsed) && parsed;
+    private static bool ParseBoolean(string? raw)
+    {
+        return bool.TryParse(raw, out var parsed) && parsed;
+    }
 
     private static string ResolveSelectValue(PendingSduiFormFieldView field)
     {
-        if (string.IsNullOrEmpty(field.DefaultValue))
-        {
-            return string.Empty;
-        }
+        if (string.IsNullOrEmpty(field.DefaultValue)) return string.Empty;
 
         foreach (var option in field.Options)
-        {
             if (string.Equals(option.Value, field.DefaultValue, StringComparison.Ordinal))
-            {
                 return option.Value;
-            }
-        }
 
         return string.Empty;
     }
@@ -380,23 +353,25 @@ internal sealed class PluginSduiFormDialog : IDisposable
     private static string ResolveSelectText(PendingSduiFormFieldView field, string value)
     {
         foreach (var option in field.Options)
-        {
             if (string.Equals(option.Value, value, StringComparison.Ordinal))
-            {
                 return string.IsNullOrWhiteSpace(option.Label) ? option.Value : option.Label;
-            }
-        }
 
         return string.IsNullOrWhiteSpace(field.Placeholder) ? field.Label : field.Placeholder;
     }
 
-    private sealed class DialogDismissListener : Java.Lang.Object, IDialogInterfaceOnDismissListener
+    private sealed class DialogDismissListener : Object, IDialogInterfaceOnDismissListener
     {
         private readonly PluginSduiFormDialog _owner;
 
-        public DialogDismissListener(PluginSduiFormDialog owner) => _owner = owner;
+        public DialogDismissListener(PluginSduiFormDialog owner)
+        {
+            _owner = owner;
+        }
 
-        public void OnDismiss(IDialogInterface? dialog) => _owner.HandleDismissed();
+        public void OnDismiss(IDialogInterface? dialog)
+        {
+            _owner.HandleDismissed();
+        }
     }
 
     /// <summary>字段错误局部刷新载荷：命中后只更新错误提示，绝不重绑输入内容。</summary>
@@ -406,33 +381,44 @@ internal sealed class PluginSduiFormDialog : IDisposable
     }
 
     /// <summary>按字段类型复用三种行视图；所有值变更直接写回弹窗持有的输入字典。</summary>
-    private sealed class FormFieldsAdapter(
+    private sealed class FormFieldsAdapter
+    (
         IReadOnlyList<PendingSduiFormFieldView> fields,
         Dictionary<string, string> values,
         Dictionary<string, string> fieldErrors,
-        List<EditText> trackedInputs) : RecyclerView.Adapter
+        List<EditText> trackedInputs
+    ) : RecyclerView.Adapter
     {
         public override int ItemCount => fields.Count;
 
-        public override int GetItemViewType(int position) => GetViewType(fields[position]);
+        public override int GetItemViewType(int position)
+        {
+            return GetViewType(fields[position]);
+        }
 
         public override RecyclerView.ViewHolder OnCreateViewHolder(ViewGroup parent, int viewType)
         {
             var inflater = LayoutInflater.From(parent.Context)!;
             return viewType switch
-            {
-                ViewTypeSelect => new SelectHolder(
-                    inflater.Inflate(Resource.Layout.item_sdui_form_select, parent, false)!,
-                    values),
-                ViewTypeBool => new BoolHolder(
-                    inflater.Inflate(Resource.Layout.item_sdui_form_bool, parent, false)!,
-                    values),
-                _ => new TextHolder(
-                    inflater.Inflate(Resource.Layout.item_sdui_form_text, parent, false)!,
-                    values,
-                    fieldErrors,
-                    trackedInputs),
-            };
+                   {
+                       ViewTypeSelect => new SelectHolder
+                           (
+                            inflater.Inflate(ResourceConstant.Layout.item_sdui_form_select, parent, false)!,
+                            values
+                           ),
+                       ViewTypeBool => new BoolHolder
+                           (
+                            inflater.Inflate(ResourceConstant.Layout.item_sdui_form_bool, parent, false)!,
+                            values
+                           ),
+                       _ => new TextHolder
+                           (
+                            inflater.Inflate(ResourceConstant.Layout.item_sdui_form_text, parent, false)!,
+                            values,
+                            fieldErrors,
+                            trackedInputs
+                           )
+                   };
         }
 
         public override void OnBindViewHolder(RecyclerView.ViewHolder holder, int position)
@@ -470,21 +456,23 @@ internal sealed class PluginSduiFormDialog : IDisposable
 
     private sealed class TextHolder : RecyclerView.ViewHolder
     {
-        private readonly TextInputLayout _layout;
         private readonly TextInputEditText _edit;
+        private readonly TextInputLayout _layout;
         private readonly Dictionary<string, string> _values;
         private readonly Dictionary<string, string> _fieldErrors;
         private PendingSduiFormFieldView? _field;
         private bool _binding;
 
-        public TextHolder(
-            View itemView,
-            Dictionary<string, string> values,
-            Dictionary<string, string> fieldErrors,
-            List<EditText> trackedInputs) : base(itemView)
+        public TextHolder
+            (
+             View itemView,
+             Dictionary<string, string> values,
+             Dictionary<string, string> fieldErrors,
+             List<EditText> trackedInputs
+            ) : base(itemView)
         {
-            _layout = itemView.FindViewById<TextInputLayout>(Resource.Id.sdui_form_input_layout)!;
-            _edit = itemView.FindViewById<TextInputEditText>(Resource.Id.sdui_form_input_edit)!;
+            _layout = itemView.FindViewById<TextInputLayout>(ResourceConstant.Id.sdui_form_input_layout)!;
+            _edit = itemView.FindViewById<TextInputEditText>(ResourceConstant.Id.sdui_form_input_edit)!;
             _values = values;
             _fieldErrors = fieldErrors;
             trackedInputs.Add(_edit);
@@ -572,15 +560,15 @@ internal sealed class PluginSduiFormDialog : IDisposable
 
     private sealed class SelectHolder : RecyclerView.ViewHolder
     {
-        private readonly TextView _label;
         private readonly MaterialButton _button;
+        private readonly TextView _label;
         private readonly Dictionary<string, string> _values;
         private PendingSduiFormFieldView? _field;
 
         public SelectHolder(View itemView, Dictionary<string, string> values) : base(itemView)
         {
-            _label = itemView.FindViewById<TextView>(Resource.Id.sdui_form_select_label)!;
-            _button = itemView.FindViewById<MaterialButton>(Resource.Id.sdui_form_select_btn)!;
+            _label = itemView.FindViewById<TextView>(ResourceConstant.Id.sdui_form_select_label)!;
+            _button = itemView.FindViewById<MaterialButton>(ResourceConstant.Id.sdui_form_select_btn)!;
             _values = values;
             _button.Click += (_, _) => ShowOptions();
         }
@@ -595,10 +583,7 @@ internal sealed class PluginSduiFormDialog : IDisposable
 
         private void ShowOptions()
         {
-            if (_field is not { } field || field.Options.Count == 0)
-            {
-                return;
-            }
+            if (_field is not { } field || field.Options.Count == 0) return;
 
             var labels = new string[field.Options.Count];
             var checkedIndex = -1;
@@ -610,34 +595,35 @@ internal sealed class PluginSduiFormDialog : IDisposable
                 labels[i] = string.IsNullOrWhiteSpace(option.Label) ? option.Value : option.Label;
                 if (checkedIndex < 0 &&
                     string.Equals(option.Value, currentValue, StringComparison.Ordinal))
-                {
                     checkedIndex = i;
-                }
             }
 
             var context = ItemView.Context;
-            if (context is null)
-            {
-                return;
-            }
+            if (context is null) return;
 
             var builder = new MaterialAlertDialogBuilder(context);
-            builder.SetTitle(string.IsNullOrWhiteSpace(field.Label)
-                ? context.GetString(Resource.String.plugin_sdui_form_title)
-                : field.Label);
-            builder.SetSingleChoiceItems(labels, checkedIndex, (sender, args) =>
-            {
-                var index = args.Which;
-                if (index >= 0 && index < field.Options.Count)
-                {
-                    var option = field.Options[index];
-                    _values[field.Key] = option.Value;
-                    _button.Text = ResolveSelectText(field, option.Value);
-                }
+            builder.SetTitle
+                (
+                 string.IsNullOrWhiteSpace(field.Label)
+                     ? context.GetString(ResourceConstant.String.plugin_sdui_form_title)
+                     : field.Label
+                );
+            builder.SetSingleChoiceItems
+                (
+                 labels, checkedIndex, (sender, args) =>
+                 {
+                     var index = args.Which;
+                     if (index >= 0 && index < field.Options.Count)
+                     {
+                         var option = field.Options[index];
+                         _values[field.Key] = option.Value;
+                         _button.Text = ResolveSelectText(field, option.Value);
+                     }
 
-                (sender as IDialogInterface)?.Dismiss();
-            });
-            builder.SetNegativeButton(Resource.String.plugin_sdui_form_cancel, (_, _) => { });
+                     (sender as IDialogInterface)?.Dismiss();
+                 }
+                );
+            builder.SetNegativeButton(ResourceConstant.String.plugin_sdui_form_cancel, (_, _) => { });
             builder.Show();
         }
     }
@@ -647,20 +633,17 @@ internal sealed class PluginSduiFormDialog : IDisposable
         private readonly TextView _label;
         private readonly MaterialSwitch _toggle;
         private readonly Dictionary<string, string> _values;
-        private PendingSduiFormFieldView? _field;
         private bool _binding;
+        private PendingSduiFormFieldView? _field;
 
         public BoolHolder(View itemView, Dictionary<string, string> values) : base(itemView)
         {
-            _label = itemView.FindViewById<TextView>(Resource.Id.sdui_form_bool_label)!;
-            _toggle = itemView.FindViewById<MaterialSwitch>(Resource.Id.sdui_form_bool_switch)!;
+            _label = itemView.FindViewById<TextView>(ResourceConstant.Id.sdui_form_bool_label)!;
+            _toggle = itemView.FindViewById<MaterialSwitch>(ResourceConstant.Id.sdui_form_bool_switch)!;
             _values = values;
             _toggle.CheckedChange += (_, args) =>
             {
-                if (_binding || _field is not { } field)
-                {
-                    return;
-                }
+                if (_binding || _field is not { } field) return;
 
                 _values[field.Key] = args.IsChecked ? "true" : "false";
             };

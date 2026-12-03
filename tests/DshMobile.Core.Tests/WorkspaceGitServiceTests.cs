@@ -1,14 +1,18 @@
-using System.Diagnostics;
+#region
+
 using DshMobile.Core.Files;
+using System.Diagnostics;
+
+#endregion
 
 namespace DshMobile.Core.Tests;
 
 public sealed class WorkspaceGitServiceTests : IDisposable
 {
     private readonly string _base = Path.Combine(Path.GetTempPath(), "dshm-git-" + Guid.NewGuid().ToString("N"));
-    private readonly string _root;
-    private readonly string _outside;
     private readonly WorkspaceFileSystem _fs;
+    private readonly string _outside;
+    private readonly string _root;
 
     public WorkspaceGitServiceTests()
     {
@@ -26,7 +30,7 @@ public sealed class WorkspaceGitServiceTests : IDisposable
     {
         try
         {
-            Directory.Delete(_base, recursive: true);
+            Directory.Delete(_base, true);
         }
         catch (IOException)
         {
@@ -43,57 +47,47 @@ public sealed class WorkspaceGitServiceTests : IDisposable
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
         }
-        if (!OperatingSystem.IsWindows())
-        {
-            return false;
-        }
-        using var p = Process.Start(new ProcessStartInfo("cmd.exe", $"/c mklink /J \"{link}\" \"{target}\"")
-        {
-            CreateNoWindow = true,
-            UseShellExecute = false,
-            RedirectStandardOutput = true,
-        });
+
+        if (!OperatingSystem.IsWindows()) return false;
+        using var p = Process.Start
+            (
+             new ProcessStartInfo("cmd.exe", $"/c mklink /J \"{link}\" \"{target}\"")
+             {
+                 CreateNoWindow = true,
+                 UseShellExecute = false,
+                 RedirectStandardOutput = true
+             }
+            );
         p!.WaitForExit();
         return p.ExitCode == 0 && new DirectoryInfo(link).LinkTarget is not null;
-    }
-
-    private sealed class FakeGitRunner(Func<GitCommandRequest, GitCommandOutput> handler) : IWorkspaceGitCommandRunner
-    {
-        public List<GitCommandRequest> Requests { get; } = [];
-
-        public Task<GitCommandOutput> RunAsync(GitCommandRequest request, CancellationToken ct)
-        {
-            Requests.Add(request);
-            return Task.FromResult(handler(request));
-        }
     }
 
     [Fact]
     public async Task GetStatusAsync_ReturnsBranchAndChanges_AndStrictlyFiltersDotDsh()
     {
-        var runner = new FakeGitRunner(req =>
-        {
-            if (req.Arguments.Contains("rev-parse"))
-            {
-                return new GitCommandOutput(true, 0, "/root/projects/repo\n");
-            }
-            if (req.Arguments.Contains("symbolic-ref"))
-            {
-                return new GitCommandOutput(true, 0, "feat/pr06\n");
-            }
-            if (req.Arguments.Contains("status"))
-            {
-                // 混合 .dsh/ 保护条目、修改、重命名与未跟踪文件
-                var payload = string.Join('\0',
-                    " M .dsh/credentials.yaml",
-                    " M src/app.cs",
-                    "R  new.cs",
-                    "old.cs",
-                    "?? README.md") + "\0";
-                return new GitCommandOutput(true, 0, payload);
-            }
-            return new GitCommandOutput(false, 1, "unexpected");
-        });
+        var runner = new FakeGitRunner
+            (req =>
+             {
+                 if (req.Arguments.Contains("rev-parse")) return new GitCommandOutput(true, 0, "/root/projects/repo\n");
+                 if (req.Arguments.Contains("symbolic-ref")) return new GitCommandOutput(true, 0, "feat/pr06\n");
+                 if (req.Arguments.Contains("status"))
+                 {
+                     // 混合 .dsh/ 保护条目、修改、重命名与未跟踪文件
+                     var payload = string.Join
+                                       (
+                                        '\0',
+                                        " M .dsh/credentials.yaml",
+                                        " M src/app.cs",
+                                        "R  new.cs",
+                                        "old.cs",
+                                        "?? README.md"
+                                       ) + "\0";
+                     return new GitCommandOutput(true, 0, payload);
+                 }
+
+                 return new GitCommandOutput(false, 1, "unexpected");
+             }
+            );
 
         var svc = new WorkspaceGitService(_fs, runner);
         var status = await svc.GetStatusAsync("repo");
@@ -119,7 +113,8 @@ public sealed class WorkspaceGitServiceTests : IDisposable
     [InlineData("../outside", WorkspaceErrors.OutsideRoot)]
     [InlineData("repo/../../outside", WorkspaceErrors.OutsideRoot)]
     [InlineData("/etc", WorkspaceErrors.OutsideRoot)]
-    public async Task GetStatusAsync_RejectsProtectedOrEscapingDirectory_BeforeRunningCommand(string dir, string expectedCode)
+    public async Task GetStatusAsync_RejectsProtectedOrEscapingDirectory_BeforeRunningCommand
+        (string dir, string expectedCode)
     {
         var runner = new FakeGitRunner(_ => throw new InvalidOperationException("runner must not be called"));
         var svc = new WorkspaceGitService(_fs, runner);
@@ -165,10 +160,12 @@ public sealed class WorkspaceGitServiceTests : IDisposable
     [InlineData("/etc/passwd", WorkspaceErrors.OutsideRoot)]
     public async Task GetFileDiffAsync_RejectsProtectedAndEscapingPaths(string file, string expectedCode)
     {
-        var runner = new FakeGitRunner(req =>
-            req.Arguments.Contains("rev-parse")
-                ? new GitCommandOutput(true, 0, "/root/projects/repo\n")
-                : throw new InvalidOperationException("diff must not be called"));
+        var runner = new FakeGitRunner
+            (req =>
+                 req.Arguments.Contains("rev-parse")
+                     ? new GitCommandOutput(true, 0, "/root/projects/repo\n")
+                     : throw new InvalidOperationException("diff must not be called")
+            );
         var svc = new WorkspaceGitService(_fs, runner);
 
         var ex = await Assert.ThrowsAsync<WorkspaceException>(() => svc.GetFileDiffAsync("repo", file));
@@ -181,10 +178,12 @@ public sealed class WorkspaceGitServiceTests : IDisposable
         var linkDir = Path.Combine(_root, "repo", "linked");
         Assert.True(TryLinkDirectory(linkDir, _outside));
 
-        var runner = new FakeGitRunner(req =>
-            req.Arguments.Contains("rev-parse")
-                ? new GitCommandOutput(true, 0, "/root/projects/repo\n")
-                : throw new InvalidOperationException("diff must not be called"));
+        var runner = new FakeGitRunner
+            (req =>
+                 req.Arguments.Contains("rev-parse")
+                     ? new GitCommandOutput(true, 0, "/root/projects/repo\n")
+                     : throw new InvalidOperationException("diff must not be called")
+            );
         var svc = new WorkspaceGitService(_fs, runner);
 
         var ex = await Assert.ThrowsAsync<WorkspaceException>(() => svc.GetFileDiffAsync("repo", "linked/secret.txt"));
@@ -195,16 +194,16 @@ public sealed class WorkspaceGitServiceTests : IDisposable
     public void ParseUnifiedDiff_ComputesLineNumbers_AndDetectsBinary()
     {
         const string diff = """
-            diff --git a/src/app.cs b/src/app.cs
-            index 1111111..2222222 100644
-            --- a/src/app.cs
-            +++ b/src/app.cs
-            @@ -10,3 +10,4 @@
-             context
-            -removed
-            +added1
-            +added2
-            """;
+                            diff --git a/src/app.cs b/src/app.cs
+                            index 1111111..2222222 100644
+                            --- a/src/app.cs
+                            +++ b/src/app.cs
+                            @@ -10,3 +10,4 @@
+                             context
+                            -removed
+                            +added1
+                            +added2
+                            """;
 
         var doc = WorkspaceGitService.ParseUnifiedDiff("src/app.cs", diff);
         Assert.False(doc.IsBinary);
@@ -242,12 +241,12 @@ public sealed class WorkspaceGitServiceTests : IDisposable
         var manyLines = string.Join('\n', Enumerable.Range(1, 50).Select(i => $"+line {i}"));
         var raw = "@@ -0,0 +1,50 @@\n" + manyLines + "\n";
 
-        var lineLimited = WorkspaceGitService.ParseUnifiedDiff("big.txt", raw, new GitDiffLimits(MaxBytes: 1024 * 1024, MaxLines: 10));
+        var lineLimited = WorkspaceGitService.ParseUnifiedDiff("big.txt", raw, new GitDiffLimits(1024 * 1024, 10));
         Assert.True(lineLimited.IsTruncated);
         Assert.Equal(10, lineLimited.DisplayedLines);
         Assert.Equal(GitDiffLineKind.TruncationNotice, lineLimited.Lines[^1].Kind);
 
-        var byteLimited = WorkspaceGitService.ParseUnifiedDiff("big.txt", raw, new GitDiffLimits(MaxBytes: 64, MaxLines: 500));
+        var byteLimited = WorkspaceGitService.ParseUnifiedDiff("big.txt", raw, new GitDiffLimits(64, 500));
         Assert.True(byteLimited.IsTruncated);
         Assert.True(byteLimited.DisplayedLines < 51);
         Assert.Equal(GitDiffLineKind.TruncationNotice, byteLimited.Lines[^1].Kind);
@@ -259,29 +258,34 @@ public sealed class WorkspaceGitServiceTests : IDisposable
         var bigPath = Path.Combine(_root, "repo", "notes.txt");
         File.WriteAllLines(bigPath, Enumerable.Range(1, 30).Select(i => $"note line {i}"));
 
-        var runner = new FakeGitRunner(req =>
-        {
-            if (req.Arguments.Contains("rev-parse"))
-            {
-                return new GitCommandOutput(true, 0, "/root/projects/repo\n");
-            }
-            if (req.Arguments.Contains("diff"))
-            {
-                return new GitCommandOutput(true, 0, string.Empty);
-            }
-            if (req.Arguments.Contains("status"))
-            {
-                return new GitCommandOutput(true, 0, "?? notes.txt\0");
-            }
-            return new GitCommandOutput(false, 1, "unexpected");
-        });
+        var runner = new FakeGitRunner
+            (req =>
+             {
+                 if (req.Arguments.Contains("rev-parse")) return new GitCommandOutput(true, 0, "/root/projects/repo\n");
+                 if (req.Arguments.Contains("diff")) return new GitCommandOutput(true, 0, string.Empty);
+                 if (req.Arguments.Contains("status")) return new GitCommandOutput(true, 0, "?? notes.txt\0");
+                 return new GitCommandOutput(false, 1, "unexpected");
+             }
+            );
 
-        var svc = new WorkspaceGitService(_fs, runner, limits: new GitDiffLimits(MaxBytes: 64 * 1024, MaxLines: 12));
+        var svc = new WorkspaceGitService(_fs, runner, limits: new GitDiffLimits(64 * 1024, 12));
         var doc = await svc.GetFileDiffAsync("repo", "notes.txt");
 
         Assert.False(doc.IsBinary);
         Assert.True(doc.IsTruncated);
         Assert.Equal(GitDiffLineKind.TruncationNotice, doc.Lines[^1].Kind);
-        Assert.Contains(doc.Lines, l => l.Kind == GitDiffLineKind.Added && l.Content == "note line 1" && l.NewLineNumber == 1);
+        Assert.Contains
+            (doc.Lines, l => l.Kind == GitDiffLineKind.Added && l.Content == "note line 1" && l.NewLineNumber == 1);
+    }
+
+    private sealed class FakeGitRunner(Func<GitCommandRequest, GitCommandOutput> handler) : IWorkspaceGitCommandRunner
+    {
+        public List<GitCommandRequest> Requests { get; } = [];
+
+        public Task<GitCommandOutput> RunAsync(GitCommandRequest request, CancellationToken ct)
+        {
+            Requests.Add(request);
+            return Task.FromResult(handler(request));
+        }
     }
 }

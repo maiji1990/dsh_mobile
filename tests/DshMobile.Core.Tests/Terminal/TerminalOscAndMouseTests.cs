@@ -1,15 +1,21 @@
-using System.Text;
+#region
+
 using DshMobile.Core.Terminal;
+using System.Text;
+
+#endregion
 
 namespace DshMobile.Core.Tests.Terminal;
 
 /// <summary>PR-TERM-2 第三段：OSC（颜色/标题/剪贴板）、DA1、APC/DCS 消费与鼠标模式/编码。</summary>
 public sealed class TerminalOscAndMouseTests
 {
-    private static (TerminalEmulator Emulator, TerminalTestHarness Output) Create(
+    private static (TerminalEmulator Emulator, TerminalTestHarness Output) Create
+    (
         int columns = 20,
         int rows = 5,
-        TerminalClipboardPolicy? clipboardPolicy = null)
+        TerminalClipboardPolicy? clipboardPolicy = null
+    )
     {
         var output = new TerminalTestHarness();
         var emulator = new TerminalEmulator(output, columns, rows, 100, clipboardPolicy);
@@ -147,11 +153,11 @@ public sealed class TerminalOscAndMouseTests
     [Fact]
     public void MouseEncoding_SgrAndX10Forms()
     {
-        var (emulator, _) = Create(columns: 80, rows: 24);
-        Assert.Null(emulator.EncodeMouseEvent(0, 0, 0, pressed: true));
+        var (emulator, _) = Create(80, 24);
+        Assert.Null(emulator.EncodeMouseEvent(0, 0, 0, true));
 
         emulator.Append("\u001b[?1000h");
-        var x10 = emulator.EncodeMouseEvent(0, 0, 0, pressed: true)!;
+        var x10 = emulator.EncodeMouseEvent(0, 0, 0, true)!;
         Assert.Equal(6, x10.Length);
         Assert.Equal("\u001b[M", x10[..3]);
         Assert.Equal((char)32, x10[3]);
@@ -159,7 +165,7 @@ public sealed class TerminalOscAndMouseTests
         Assert.Equal((char)33, x10[5]);
 
         emulator.Append("\u001b[?1006h");
-        Assert.Equal("\u001b[<0;1;1M", emulator.EncodeMouseEvent(0, 0, 0, pressed: true));
-        Assert.Equal("\u001b[<0;1;1m", emulator.EncodeMouseEvent(0, 0, 0, pressed: false));
+        Assert.Equal("\u001b[<0;1;1M", emulator.EncodeMouseEvent(0, 0, 0, true));
+        Assert.Equal("\u001b[<0;1;1m", emulator.EncodeMouseEvent(0, 0, 0, false));
     }
 }

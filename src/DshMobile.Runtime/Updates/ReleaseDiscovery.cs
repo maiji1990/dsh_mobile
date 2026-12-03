@@ -1,4 +1,8 @@
+#region
+
 using System.Net.Http.Headers;
+
+#endregion
 
 namespace DshMobile.Runtime.Updates;
 
@@ -7,7 +11,7 @@ public sealed record ReleaseFiles(byte[] Manifest, byte[] Signature);
 
 public interface IReleaseSource
 {
-    /// <summary>Fetches both files; failures are <see cref="ReleaseSourceException"/> with a stable code.</summary>
+    /// <summary>Fetches both files; failures are <see cref="ReleaseSourceException" /> with a stable code.</summary>
     Task<ReleaseFiles> FetchAsync(CancellationToken ct);
 }
 
@@ -17,9 +21,10 @@ public sealed class ReleaseSourceException(string code, string message) : Except
 }
 
 /// <summary>
-/// Fetches <c>&lt;manifest url&gt;</c> and <c>&lt;manifest url&gt;.sig</c> anonymously over https (ADR-0022: binaries and
-/// manifests live on a public release host; the private source repository is never contacted and no token, PAT or
-/// GitHub credential is sent or embedded). Each file is capped at <see cref="MaxBytes"/>.
+///     Fetches <c>&lt;manifest url&gt;</c> and <c>&lt;manifest url&gt;.sig</c> anonymously over https (ADR-0022: binaries
+///     and
+///     manifests live on a public release host; the private source repository is never contacted and no token, PAT or
+///     GitHub credential is sent or embedded). Each file is capped at <see cref="MaxBytes" />.
 /// </summary>
 public sealed class HttpReleaseSource : IReleaseSource
 {
@@ -33,9 +38,7 @@ public sealed class HttpReleaseSource : IReleaseSource
         ArgumentNullException.ThrowIfNull(http);
         ArgumentNullException.ThrowIfNull(manifest);
         if (!manifest.IsAbsoluteUri || manifest.Scheme != Uri.UriSchemeHttps || manifest.UserInfo.Length > 0)
-        {
             throw new ArgumentException("the release manifest URL must be https without credentials", nameof(manifest));
-        }
         _http = http;
         _manifest = manifest;
     }
@@ -60,24 +63,27 @@ public sealed class HttpReleaseSource : IReleaseSource
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            throw new ReleaseSourceException(UpdateErrorCodes.FetchFailed,
-                $"{uri.Host}: timed out after {GitHubAssetResolver.DirectAttemptTimeout.TotalSeconds:F0} s and the api.github.com fallback did not answer");
+            throw new ReleaseSourceException
+                (
+                 UpdateErrorCodes.FetchFailed,
+                 $"{uri.Host}: timed out after {GitHubAssetResolver.DirectAttemptTimeout.TotalSeconds:F0} s and the api.github.com fallback did not answer"
+                );
         }
+
         using (response)
         {
             if (response.RequestMessage?.RequestUri is { } final && final.Scheme != Uri.UriSchemeHttps)
-            {
                 throw new ReleaseSourceException(UpdateErrorCodes.FetchFailed, $"redirected off https: {final}");
-            }
             if (!response.IsSuccessStatusCode)
-            {
-                throw new ReleaseSourceException(UpdateErrorCodes.FetchFailed, $"{uri}: HTTP {(int)response.StatusCode}");
-            }
+                throw new ReleaseSourceException
+                    (UpdateErrorCodes.FetchFailed, $"{uri}: HTTP {(int)response.StatusCode}");
             // the API asset endpoint redirects to the CDN; the bytes are verified by the caller, so only https matters.
             if (response.Content.Headers.ContentLength > MaxBytes)
-            {
-                throw new ReleaseSourceException(UpdateErrorCodes.TooLarge, $"{uri}: {response.Content.Headers.ContentLength} bytes (max {MaxBytes})");
-            }
+                throw new ReleaseSourceException
+                    (
+                     UpdateErrorCodes.TooLarge,
+                     $"{uri}: {response.Content.Headers.ContentLength} bytes (max {MaxBytes})"
+                    );
             var body = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
             await using (body.ConfigureAwait(false))
             {
@@ -87,69 +93,73 @@ public sealed class HttpReleaseSource : IReleaseSource
                 while ((n = await body.ReadAsync(chunk, ct).ConfigureAwait(false)) > 0)
                 {
                     if (buffer.Length + n > MaxBytes)
-                    {
-                        throw new ReleaseSourceException(UpdateErrorCodes.TooLarge, $"{uri}: more than {MaxBytes} bytes");
-                    }
+                        throw new ReleaseSourceException
+                            (UpdateErrorCodes.TooLarge, $"{uri}: more than {MaxBytes} bytes");
                     buffer.Write(chunk, 0, n);
                 }
+
                 return buffer.ToArray();
             }
         }
     }
 
     /// <summary>
-    /// Direct attempt (short timeout) then, if the canonical release-download host is unreachable, the same asset through
-    /// <see cref="GitHubAssetResolver"/> (ADR-0022 amendment: some networks block github.com but not api.github.com).
+    ///     Direct attempt (short timeout) then, if the canonical release-download host is unreachable, the same asset through
+    ///     <see cref="GitHubAssetResolver" /> (ADR-0022 amendment: some networks block github.com but not api.github.com).
     /// </summary>
     private async Task<HttpResponseMessage> SendAsync(Uri uri, CancellationToken ct)
     {
         try
         {
-            return await SendOnceAsync(uri, ct, direct: true, assetMediaType: false).ConfigureAwait(false);
+            return await SendOnceAsync(uri, true, false, ct).ConfigureAwait(false);
         }
-        catch (Exception e) when (e is HttpRequestException || (e is OperationCanceledException && !ct.IsCancellationRequested))
+        catch (Exception e) when (e is HttpRequestException ||
+                                  (e is OperationCanceledException && !ct.IsCancellationRequested))
         {
             var viaApi = await GitHubAssetResolver.ResolveAsync(_http, uri, ct).ConfigureAwait(false);
-            if (viaApi is null)
-            {
-                throw;
-            }
-            return await SendOnceAsync(viaApi, ct, direct: false, assetMediaType: true).ConfigureAwait(false);
+            if (viaApi is null) throw;
+            return await SendOnceAsync(viaApi, false, true, ct).ConfigureAwait(false);
         }
     }
 
-    private async Task<HttpResponseMessage> SendOnceAsync(Uri uri, CancellationToken ct, bool direct, bool assetMediaType)
+    private async Task<HttpResponseMessage> SendOnceAsync
+        (Uri uri, bool direct, bool assetMediaType, CancellationToken ct)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, uri);
         request.Headers.CacheControl = new CacheControlHeaderValue { NoCache = true };
-        if (assetMediaType)
-        {
-            GitHubAssetResolver.UseAssetMediaType(request);
-        }
+        if (assetMediaType) GitHubAssetResolver.UseAssetMediaType(request);
         using var budget = direct ? CancellationTokenSource.CreateLinkedTokenSource(ct) : null;
-        if (budget is not null)
-        {
-            budget.CancelAfter(GitHubAssetResolver.DirectAttemptTimeout);
-        }
-        return await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, budget?.Token ?? ct).ConfigureAwait(false);
+        if (budget is not null) budget.CancelAfter(GitHubAssetResolver.DirectAttemptTimeout);
+        return await _http.SendAsync
+                   (request, HttpCompletionOption.ResponseHeadersRead, budget?.Token ?? ct).ConfigureAwait(false);
     }
 }
 
-/// <summary>Outcome of a discovery run; <see cref="Choices"/> is empty unless <see cref="Ok"/>.</summary>
-public sealed record ReleaseDiscoveryResult(bool Ok, string Code, string? Message, ReleaseManifest? Manifest, string? KeyId, IReadOnlyList<ReleaseChoice> Choices)
+/// <summary>Outcome of a discovery run; <see cref="Choices" /> is empty unless <see cref="Ok" />.</summary>
+public sealed record ReleaseDiscoveryResult
+(
+    bool Ok,
+    string Code,
+    string? Message,
+    ReleaseManifest? Manifest,
+    string? KeyId,
+    IReadOnlyList<ReleaseChoice> Choices
+)
 {
-    /// <summary>Set only on success: what the artifact downloader accepts (<see cref="VerifiedRelease"/>).</summary>
+    /// <summary>Set only on success: what the artifact downloader accepts (<see cref="VerifiedRelease" />).</summary>
     public VerifiedRelease? Release { get; init; }
 }
 
 /// <summary>
-/// Read-only "what could I update to?" (P0-03): fetch → verify signature and content → evaluate the catalog. Nothing is
-/// downloaded besides the two small files, nothing is installed, and no state is written: the caller persists
-/// <see cref="ReleaseManifest.GeneratedAt"/> of an accepted manifest and passes it back as <c>notOlderThan</c>.
+///     Read-only "what could I update to?" (P0-03): fetch → verify signature and content → evaluate the catalog. Nothing
+///     is
+///     downloaded besides the two small files, nothing is installed, and no state is written: the caller persists
+///     <see cref="ReleaseManifest.GeneratedAt" /> of an accepted manifest and passes it back as <c>notOlderThan</c>.
 /// </summary>
 public static class ReleaseDiscovery
 {
-    public static async Task<ReleaseDiscoveryResult> CheckAsync(
+    public static async Task<ReleaseDiscoveryResult> CheckAsync
+    (
         IReleaseSource source,
         ReleaseTrust trust,
         string channel,
@@ -157,16 +167,19 @@ public static class ReleaseDiscovery
         string deviceAbi,
         DateTimeOffset? notOlderThan,
         TimeProvider time,
-        CancellationToken ct)
+        CancellationToken ct
+    )
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(trust);
         ArgumentNullException.ThrowIfNull(time);
         if (trust.IsEmpty)
-        {
             // Do not even contact the host: there is nothing we could trust in the answer.
-            return new(false, UpdateErrorCodes.NoTrustedKeys, "this build pins no release public key; online updates are unavailable", null, null, []);
-        }
+            return new ReleaseDiscoveryResult
+                (
+                 false, UpdateErrorCodes.NoTrustedKeys,
+                 "this build pins no release public key; online updates are unavailable", null, null, []
+                );
         ReleaseFiles files;
         try
         {
@@ -174,13 +187,16 @@ public static class ReleaseDiscovery
         }
         catch (ReleaseSourceException e)
         {
-            return new(false, e.Code, e.Message, null, null, []);
+            return new ReleaseDiscoveryResult(false, e.Code, e.Message, null, null, []);
         }
-        var v = ReleaseManifestVerifier.Verify(files.Manifest, files.Signature, trust, channel, time.GetUtcNow(), notOlderThan);
-        if (!v.Ok)
-        {
-            return new(false, v.Code, v.Message, null, null, []);
-        }
-        return new(true, RuntimeErrorCodes.Ok, null, v.Manifest, v.KeyId, ReleaseCatalog.Evaluate(v.Manifest!, installed, deviceAbi)) { Release = v.Release };
+
+        var v = ReleaseManifestVerifier.Verify
+            (files.Manifest, files.Signature, trust, channel, time.GetUtcNow(), notOlderThan);
+        if (!v.Ok) return new ReleaseDiscoveryResult(false, v.Code, v.Message, null, null, []);
+        return new ReleaseDiscoveryResult
+            (
+             true, RuntimeErrorCodes.Ok, null, v.Manifest, v.KeyId,
+             ReleaseCatalog.Evaluate(v.Manifest!, installed, deviceAbi)
+            ) { Release = v.Release };
     }
 }

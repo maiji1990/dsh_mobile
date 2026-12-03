@@ -1,6 +1,10 @@
+#region
+
 using DshMobile.Agent.Domain;
 using DshMobile.Agent.Engines;
 using Microsoft.Extensions.Time.Testing;
+
+#endregion
 
 namespace DshMobile.Agent.Tests.Engines;
 
@@ -28,7 +32,7 @@ public sealed class PluginCatalogCacheTests
     {
         var time = new FakeTimeProvider();
         var cache = new PluginCatalogCache(timeProvider: time);
-        var timeout = new DshFailure(DshFailureCode.Timeout, "plugins.catalog_detail_timeout", Retryable: true);
+        var timeout = new DshFailure(DshFailureCode.Timeout, "plugins.catalog_detail_timeout", true);
 
         cache.SetFailure(PackageName, timeout);
 
@@ -47,7 +51,7 @@ public sealed class PluginCatalogCacheTests
     {
         var time = new FakeTimeProvider();
         var cache = new PluginCatalogCache(timeProvider: time);
-        var timeout = new DshFailure(DshFailureCode.Timeout, "plugins.catalog_detail_timeout", Retryable: true);
+        var timeout = new DshFailure(DshFailureCode.Timeout, "plugins.catalog_detail_timeout", true);
 
         cache.Set(PackageName, Detail(PackageName));
         cache.SetFailure(PackageName, timeout);
@@ -70,31 +74,33 @@ public sealed class PluginCatalogCacheTests
     {
         var time = new FakeTimeProvider();
         var cache = new PluginCatalogCache(timeProvider: time);
-        var timeout = new DshFailure(DshFailureCode.Timeout, "plugins.catalog_detail_timeout", Retryable: true);
+        var timeout = new DshFailure(DshFailureCode.Timeout, "plugins.catalog_detail_timeout", true);
 
-        for (var index = 0; index < 65; index++)
-        {
-            cache.SetFailure($"pkg-{index}", timeout);
-        }
+        for (var index = 0; index < 65; index++) cache.SetFailure($"pkg-{index}", timeout);
 
         Assert.Null(cache.TryGetFailure("pkg-0"));
         Assert.NotNull(cache.TryGetFailure("pkg-64"));
     }
 
-    private static PluginCatalogDetailView Detail(string packageName) => new(
-        PackageName: packageName,
-        LatestVersion: "1.0.0",
-        Description: "demo",
-        ReadmeMarkdown: null,
-        Keywords: [],
-        License: "MIT",
-        Author: null,
-        HomepageUrl: null,
-        RepositoryUrl: null,
-        NpmUrl: null,
-        AvailableVersions: ["1.0.0"],
-        IsOfficialScope: false,
-        HasBundleManifest: true,
-        HasCustomWebUi: false,
-        RecommendedInstallSpec: $"{packageName}@1.0.0");
+    private static PluginCatalogDetailView Detail(string packageName)
+    {
+        return new PluginCatalogDetailView
+            (
+             packageName,
+             "1.0.0",
+             "demo",
+             null,
+             [],
+             "MIT",
+             null,
+             null,
+             null,
+             null,
+             ["1.0.0"],
+             false,
+             true,
+             false,
+             $"{packageName}@1.0.0"
+            );
+    }
 }

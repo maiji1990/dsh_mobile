@@ -1,5 +1,9 @@
+#region
+
 using DshMobile.Application.Terminal;
 using DshMobile.Core.Terminal;
+
+#endregion
 
 namespace DshMobile.Application.Tests.Terminal;
 
@@ -102,7 +106,7 @@ public sealed class TerminalSessionTests
         pty.Emit("bye");
         await WaitAsync(() => session.CopyViewport().Lines[0].Text.TrimEnd() == "bye");
 
-        pty.Exit(0);
+        pty.Exit();
         await WaitAsync(() => session.State == TerminalSessionState.Exited);
 
         Assert.Equal("bye", session.CopyViewport().Lines[0].Text.TrimEnd());
@@ -127,10 +131,7 @@ public sealed class TerminalSessionTests
         var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(5);
         while (!condition())
         {
-            if (DateTime.UtcNow > deadline)
-            {
-                Assert.Fail("condition was not met within 5 s");
-            }
+            if (DateTime.UtcNow > deadline) Assert.Fail("condition was not met within 5 s");
 
             await Task.Delay(10);
         }

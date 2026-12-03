@@ -1,16 +1,24 @@
+#region
+
 using DshMobile.Agent.Domain;
+
+#endregion
 
 namespace DshMobile.Agent.Engines;
 
 /// <summary>强作用域标识，防止跨运行时 / profile / 会话的事件串流（N-03-01）。</summary>
-public readonly record struct SessionKey(
+public readonly record struct SessionKey
+(
     string RuntimeId,
     string ProfileId,
-    string SessionId);
+    string SessionId
+);
 
-public readonly record struct MessageKey(
+public readonly record struct MessageKey
+(
     SessionKey Session,
-    string MessageId);
+    string MessageId
+);
 
 public enum ToolPhase
 {
@@ -18,7 +26,7 @@ public enum ToolPhase
     Running,
     Completed,
     Error,
-    Cancelled,
+    Cancelled
 }
 
 public enum RunPhase
@@ -30,21 +38,20 @@ public enum RunPhase
     WaitingQuestion,
     Completed,
     Failed,
-    Cancelled,
+    Cancelled
 }
 
 public static class ToolPhaseTransitions
 {
-    public static bool IsTerminal(this ToolPhase phase) =>
-        phase is ToolPhase.Completed or ToolPhase.Error or ToolPhase.Cancelled;
+    public static bool IsTerminal(this ToolPhase phase)
+    {
+        return phase is ToolPhase.Completed or ToolPhase.Error or ToolPhase.Cancelled;
+    }
 
     /// <summary>强制严格单调的状态迁移；终态不可回退。</summary>
     public static ToolPhase Advance(ToolPhase current, ToolPhase target)
     {
-        if (current.IsTerminal())
-        {
-            return current;
-        }
+        if (current.IsTerminal()) return current;
         return (int)target >= (int)current ? target : current;
     }
 }
@@ -55,13 +62,15 @@ public sealed record TextMessagePart(string Text, bool IsSettled) : MessagePart;
 
 public sealed record ReasoningMessagePart(string Text, bool IsSettled) : MessagePart;
 
-public sealed record ToolCallMessagePart(
+public sealed record ToolCallMessagePart
+(
     string CallId,
     string ToolName,
     string ArgumentsJson,
     ToolPhase Phase,
     string? OutputSummary = null,
-    bool IsError = false) : MessagePart;
+    bool IsError = false
+) : MessagePart;
 
 public sealed record ImageMessagePart(PromptAttachmentImage Image) : MessagePart;
 
@@ -69,15 +78,18 @@ public sealed record UnknownMessagePart(string RawType, string DiagnosticKey) : 
 
 public abstract record ChatRow(string ItemId, long TurnSeq);
 
-public sealed record UserMessageRow(
+public sealed record UserMessageRow
+(
     string ItemId,
     long TurnSeq,
     string MessageId,
     string Text,
     int ImageCount,
-    bool IsPending) : ChatRow(ItemId, TurnSeq);
+    bool IsPending
+) : ChatRow(ItemId, TurnSeq);
 
-public sealed record MarkdownBlockRow(
+public sealed record MarkdownBlockRow
+(
     string ItemId,
     long TurnSeq,
     string MessageId,
@@ -87,9 +99,11 @@ public sealed record MarkdownBlockRow(
     bool IsSettled,
     int ListDepth,
     bool ContinuedFromPrevious,
-    bool ContinuesToNext) : ChatRow(ItemId, TurnSeq);
+    bool ContinuesToNext
+) : ChatRow(ItemId, TurnSeq);
 
-public sealed record ReasoningBlockRow(
+public sealed record ReasoningBlockRow
+(
     string ItemId,
     long TurnSeq,
     string MessageId,
@@ -97,7 +111,8 @@ public sealed record ReasoningBlockRow(
     string Text,
     bool IsSettled,
     long? StartedAtUnixMs = null,
-    long? CompletedAtUnixMs = null) : ChatRow(ItemId, TurnSeq)
+    long? CompletedAtUnixMs = null
+) : ChatRow(ItemId, TurnSeq)
 {
     /// <summary>真实耗时；仅当开始与完成时间均存在且顺序合理时返回，否则返回 <c>null</c>。</summary>
     public long? DurationMs =>
@@ -106,7 +121,8 @@ public sealed record ReasoningBlockRow(
             : null;
 }
 
-public sealed record ToolCallRow(
+public sealed record ToolCallRow
+(
     string ItemId,
     long TurnSeq,
     string CallId,
@@ -116,7 +132,8 @@ public sealed record ToolCallRow(
     string? OutputSummary,
     bool IsError,
     long? StartedAtUnixMs = null,
-    long? CompletedAtUnixMs = null) : ChatRow(ItemId, TurnSeq)
+    long? CompletedAtUnixMs = null
+) : ChatRow(ItemId, TurnSeq)
 {
     /// <summary>真实耗时；仅当开始与完成时间均存在且顺序合理时返回，否则返回 <c>null</c>。</summary>
     public long? DurationMs =>
@@ -125,29 +142,36 @@ public sealed record ToolCallRow(
             : null;
 }
 
-public sealed record CommandRow(
+public sealed record CommandRow
+(
     string ItemId,
     long TurnSeq,
     string CommandId,
     string Name,
     string? Args,
     bool? Succeeded,
-    string? ResultText) : ChatRow(ItemId, TurnSeq);
+    string? ResultText
+) : ChatRow(ItemId, TurnSeq);
 
-public sealed record NoticeRow(
+public sealed record NoticeRow
+(
     string ItemId,
     long TurnSeq,
     string Code,
     string DiagnosticKey,
-    bool IsError) : ChatRow(ItemId, TurnSeq);
+    bool IsError
+) : ChatRow(ItemId, TurnSeq);
 
-public sealed record UnknownEventRow(
+public sealed record UnknownEventRow
+(
     string ItemId,
     long TurnSeq,
-    string EventType) : ChatRow(ItemId, TurnSeq);
+    string EventType
+) : ChatRow(ItemId, TurnSeq);
 
 /// <summary>由 `Stream6000` 锁定的确定性性能与不变量计数器（N-03-08）。</summary>
-public sealed record TranscriptCounters(
+public sealed record TranscriptCounters
+(
     long Publishes,
     long Derives,
     long TailReparses,
@@ -157,12 +181,14 @@ public sealed record TranscriptCounters(
     long SkippedWhileHidden,
     long DeferredOverflowCount,
     long DroppedOutOfScopeCount,
-    long PrefixTurnReuseHits)
+    long PrefixTurnReuseHits
+)
 {
     public static readonly TranscriptCounters Zero = new(0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
 }
 
-public sealed record ChatSnapshot(
+public sealed record ChatSnapshot
+(
     long Revision,
     SessionKey Session,
     long CursorSeq,
@@ -174,4 +200,5 @@ public sealed record ChatSnapshot(
     TranscriptCounters Counters,
     string? SessionTitle = null,
     long? EarliestSeq = null,
-    IReadOnlyDictionary<long, long>? TurnDurationsMs = null);
+    IReadOnlyDictionary<long, long>? TurnDurationsMs = null
+);

@@ -1,10 +1,15 @@
+#region
+
 using DshMobile.Agent.Domain;
 using DshMobile.Agent.Engines;
+
+#endregion
 
 namespace DshMobile.Agent.Presentation;
 
 /// <summary>原生插件目录与 L0/L1 管理页不可变状态快照（PR-07, N-07-02 / ADR-0033）。</summary>
-public sealed record PluginsUiState(
+public sealed record PluginsUiState
+(
     bool IsLoading,
     bool IsMutating,
     bool IsRestarting,
@@ -32,7 +37,8 @@ public sealed record PluginsUiState(
     string? UpdateCheckStatusKey = null,
     string? UpdateCheckFailureCode = null,
     string? UpdateCheckDiagnostic = null,
-    bool CanCheckUpdates = false)
+    bool CanCheckUpdates = false
+)
 {
     /// <summary>远端发现页搜索到的插件条目（已实时对齐本地已安装状态）。</summary>
     public IReadOnlyList<PluginCatalogEntryView> CatalogEntries { get; init; } = [];
@@ -49,22 +55,26 @@ public interface IPluginsActions
     Task SearchCatalogAsync(string? query, CancellationToken ct = default);
     Task<Outcome<PluginMutationResult>> InstallPluginAsync(string packageSpec, CancellationToken ct = default);
     Task<Outcome<PluginMutationResult>> UninstallPluginAsync(string packageName, CancellationToken ct = default);
-    Task<Outcome<PluginMutationResult>> SetPluginEnabledAsync(string entryId, string moduleName, bool enabled, CancellationToken ct = default);
+
+    Task<Outcome<PluginMutationResult>> SetPluginEnabledAsync
+        (string entryId, string moduleName, bool enabled, CancellationToken ct = default);
+
     Task<Outcome<Unit>> RestartDshAsync(CancellationToken ct = default);
 
     /// <summary>检查用户第三方插件是否有新版本；失败时保留既有列表并记录脱敏诊断。</summary>
     Task CheckUpdatesAsync(CancellationToken ct = default);
 
     /// <summary>将指定插件升级到精确版本；成功后保留“需要重启 DSH 生效”提示。</summary>
-    Task<Outcome<PluginMutationResult>> UpgradePluginAsync(string packageName, string targetVersion, CancellationToken ct = default);
+    Task<Outcome<PluginMutationResult>> UpgradePluginAsync
+        (string packageName, string targetVersion, CancellationToken ct = default);
 
     void ClearFeedback();
 }
 
 /// <summary>
-/// 纯托管插件目录与受控管理 ViewModel（PR-07, N-07-01 ～ N-07-02）：
-/// 协调 <see cref="PluginInventoryService"/>、远端发现搜索 <see cref="IPluginCatalogSearch"/> 与连接状态，
-/// 确保本地多维搜索与排序准确、并发远端搜索可取消、失败恢复不断链、错误信息全脱敏、零异常消息透传。
+///     纯托管插件目录与受控管理 ViewModel（PR-07, N-07-01 ～ N-07-02）：
+///     协调 <see cref="PluginInventoryService" />、远端发现搜索 <see cref="IPluginCatalogSearch" /> 与连接状态，
+///     确保本地多维搜索与排序准确、并发远端搜索可取消、失败恢复不断链、错误信息全脱敏、零异常消息透传。
 /// </summary>
 public sealed class PluginsViewModel : IPluginsActions, IAsyncDisposable
 {
@@ -72,59 +82,63 @@ public sealed class PluginsViewModel : IPluginsActions, IAsyncDisposable
     public const string DefaultCatalogDiscoveryQuery = NpmRegistryPluginSearchService.DefaultDiscoveryQuery;
 
     private const int DefaultCatalogSearchLimit = 25;
+    private readonly bool _canCheckUpdates;
+    private readonly bool _canSearchCatalog;
+    private readonly IPluginCatalogSearch _catalogSearch;
 
     private readonly IDshGateway _gateway;
-    private readonly PluginInventoryService _service;
-    private readonly IPluginCatalogSearch _catalogSearch;
-    private readonly bool _canSearchCatalog;
-    private readonly bool _canCheckUpdates;
-    private readonly Lock _stateLock = new();
+    private readonly Dictionary<string, string> _latestVersionsByPackage = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim _opGate = new(1, 1);
+    private readonly PluginInventoryService _service;
+    private readonly Lock _stateLock = new();
     private readonly SemaphoreSlim _updateGate = new(1, 1);
 
     private IReadOnlyList<PluginEntryView> _allEntries = [];
-    private IReadOnlyList<PluginCatalogEntryView> _rawCatalogEntries = [];
-    private readonly Dictionary<string, string> _latestVersionsByPackage = new(StringComparer.Ordinal);
     private CancellationTokenSource? _catalogSearchCts;
-    private CancellationTokenSource? _updateCts;
     private long _catalogSearchSequence;
-    private long _updateSequence;
-    private PluginsUiState _state;
     private int _disposed;
+    private IReadOnlyList<PluginCatalogEntryView> _rawCatalogEntries = [];
+    private PluginsUiState _state;
+    private CancellationTokenSource? _updateCts;
+    private long _updateSequence;
 
-    public PluginsViewModel(
+    public PluginsViewModel
+    (
         IDshGateway gateway,
         PluginInventoryService service,
-        IPluginCatalogSearch? catalogSearch = null)
+        IPluginCatalogSearch? catalogSearch = null
+    )
     {
         _gateway = gateway ?? throw new ArgumentNullException(nameof(gateway));
         _service = service ?? throw new ArgumentNullException(nameof(service));
         _catalogSearch = catalogSearch ?? NoopPluginCatalogSearch.Instance;
         _canSearchCatalog = _catalogSearch is not NoopPluginCatalogSearch;
         _canCheckUpdates = _canSearchCatalog;
-        _state = new PluginsUiState(
-            IsLoading: false,
-            IsMutating: false,
-            IsRestarting: false,
-            IsHostReady: false,
-            CanListPlugins: gateway.Capabilities.PluginInventory,
-            RequiresDshRestart: service.RequiresDshRestart,
-            SearchQuery: string.Empty,
-            Entries: [],
-            FailureCode: null,
-            DiagnosticSummary: null,
-            StatusKey: null,
-            ActiveTab: PluginTabMode.Installed,
-            FilterMode: PluginFilterMode.All,
-            TotalInstalledCount: 0,
-            CatalogQuery: string.Empty,
-            IsSearchingCatalog: false,
-            CanSearchCatalog: _canSearchCatalog,
-            CatalogTotalCount: 0,
-            CatalogFailureCode: null,
-            CatalogDiagnosticSummary: null,
-            IsFullWebUiCompatEnabled: service.IsFullWebUiCompatEnabled,
-            CanCheckUpdates: _canCheckUpdates);
+        _state = new PluginsUiState
+            (
+             false,
+             false,
+             false,
+             false,
+             gateway.Capabilities.PluginInventory,
+             service.RequiresDshRestart,
+             string.Empty,
+             [],
+             null,
+             null,
+             null,
+             PluginTabMode.Installed,
+             PluginFilterMode.All,
+             0,
+             string.Empty,
+             false,
+             _canSearchCatalog,
+             0,
+             null,
+             null,
+             service.IsFullWebUiCompatEnabled,
+             CanCheckUpdates: _canCheckUpdates
+            );
     }
 
     public PluginsUiState State
@@ -139,8 +153,8 @@ public sealed class PluginsViewModel : IPluginsActions, IAsyncDisposable
     }
 
     /// <summary>
-    /// 未受搜索关键词与筛选模式影响的全量已安装条目快照。
-    /// 供对话页插件槽等非 UI 消费方使用，避免插件目录页筛选出 0 条时被误判为“没有已安装插件”。
+    ///     未受搜索关键词与筛选模式影响的全量已安装条目快照。
+    ///     供对话页插件槽等非 UI 消费方使用，避免插件目录页筛选出 0 条时被误判为“没有已安装插件”。
     /// </summary>
     public IReadOnlyList<PluginEntryView> AllEntries
     {
@@ -153,41 +167,41 @@ public sealed class PluginsViewModel : IPluginsActions, IAsyncDisposable
         }
     }
 
-    public event Action<PluginsUiState>? StateChanged;
-
-    /// <summary>宿主停机时刷新连接标志，保留既有列表与待重启提示状态。</summary>
-    public void NotifyHostStopping()
+    public ValueTask DisposeAsync()
     {
-        PublishState(s => s with
-        {
-            IsHostReady = false,
-            IsLoading = false,
-        });
-    }
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return ValueTask.CompletedTask;
 
-    /// <summary>宿主完成新一轮启动并握手成功后调用，清除「需要重启 DSH 生效」提示。</summary>
-    public void NotifyHostStarted()
-    {
-        _service.NotifyHostRestarted();
-        PublishState(s => s with
+        CancellationTokenSource? pendingSearchCts;
+        CancellationTokenSource? pendingUpdateCts;
+        lock (_stateLock)
         {
-            IsHostReady = true,
-            CanListPlugins = _gateway.Capabilities.PluginInventory,
-            RequiresDshRestart = _service.RequiresDshRestart,
-            IsFullWebUiCompatEnabled = _service.IsFullWebUiCompatEnabled,
-        });
+            _catalogSearchSequence++;
+            _updateSequence++;
+            pendingSearchCts = _catalogSearchCts;
+            _catalogSearchCts = null;
+            pendingUpdateCts = _updateCts;
+            _updateCts = null;
+        }
+
+        CancelAndDisposeCts(pendingSearchCts);
+        CancelAndDisposeCts(pendingUpdateCts);
+        _opGate.Dispose();
+        _updateGate.Dispose();
+        return ValueTask.CompletedTask;
     }
 
     public void ClearFeedback()
     {
-        PublishState(s => s with
-        {
-            FailureCode = null,
-            DiagnosticSummary = null,
-            StatusKey = null,
-            CatalogFailureCode = null,
-            CatalogDiagnosticSummary = null,
-        });
+        PublishState
+            (s => s with
+             {
+                 FailureCode = null,
+                 DiagnosticSummary = null,
+                 StatusKey = null,
+                 CatalogFailureCode = null,
+                 CatalogDiagnosticSummary = null
+             }
+            );
     }
 
     public async Task RefreshAsync(bool includeCliPackages = true, CancellationToken ct = default)
@@ -196,13 +210,15 @@ public sealed class PluginsViewModel : IPluginsActions, IAsyncDisposable
         await _opGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            PublishState(s => s with
-            {
-                IsLoading = true,
-                FailureCode = null,
-                DiagnosticSummary = null,
-            });
-            await RefreshCoreAsync(includeCliPackages, statusKeyOnSuccess: null, ct).ConfigureAwait(false);
+            PublishState
+                (s => s with
+                 {
+                     IsLoading = true,
+                     FailureCode = null,
+                     DiagnosticSummary = null
+                 }
+                );
+            await RefreshCoreAsync(includeCliPackages, null, ct).ConfigureAwait(false);
         }
         finally
         {
@@ -215,27 +231,23 @@ public sealed class PluginsViewModel : IPluginsActions, IAsyncDisposable
         var normalized = query ?? string.Empty;
         lock (_stateLock)
         {
-            if (string.Equals(_state.SearchQuery, normalized, StringComparison.Ordinal))
-            {
-                return;
-            }
+            if (string.Equals(_state.SearchQuery, normalized, StringComparison.Ordinal)) return;
             _state = _state with { SearchQuery = normalized };
         }
+
         RebuildFilteredStateFromCurrentFlags();
     }
 
     public void SetActiveTab(PluginTabMode tab)
     {
-        PluginsUiState? snapshot = null;
+        PluginsUiState? snapshot;
         lock (_stateLock)
         {
-            if (_state.ActiveTab == tab)
-            {
-                return;
-            }
+            if (_state.ActiveTab == tab) return;
             snapshot = _state with { ActiveTab = tab };
             _state = snapshot;
         }
+
         StateChanged?.Invoke(snapshot);
     }
 
@@ -243,28 +255,24 @@ public sealed class PluginsViewModel : IPluginsActions, IAsyncDisposable
     {
         lock (_stateLock)
         {
-            if (_state.FilterMode == filter)
-            {
-                return;
-            }
+            if (_state.FilterMode == filter) return;
             _state = _state with { FilterMode = filter };
         }
+
         RebuildFilteredStateFromCurrentFlags();
     }
 
     public void SetCatalogQuery(string? query)
     {
         var normalized = query ?? string.Empty;
-        PluginsUiState? snapshot = null;
+        PluginsUiState? snapshot;
         lock (_stateLock)
         {
-            if (string.Equals(_state.CatalogQuery, normalized, StringComparison.Ordinal))
-            {
-                return;
-            }
+            if (string.Equals(_state.CatalogQuery, normalized, StringComparison.Ordinal)) return;
             snapshot = _state with { CatalogQuery = normalized };
             _state = snapshot;
         }
+
         StateChanged?.Invoke(snapshot);
     }
 
@@ -282,11 +290,11 @@ public sealed class PluginsViewModel : IPluginsActions, IAsyncDisposable
         lock (_stateLock)
         {
             displayQuery = query is not null
-                ? query.Trim()
-                : _state.CatalogQuery.Trim();
+                               ? query.Trim()
+                               : _state.CatalogQuery.Trim();
             effectiveQuery = string.IsNullOrEmpty(displayQuery)
-                ? DefaultCatalogDiscoveryQuery
-                : displayQuery;
+                                 ? DefaultCatalogDiscoveryQuery
+                                 : displayQuery;
 
             requestSequence = ++_catalogSearchSequence;
             previousCts = _catalogSearchCts;
@@ -300,65 +308,72 @@ public sealed class PluginsViewModel : IPluginsActions, IAsyncDisposable
         {
             try
             {
-                PublishCatalogResultIfLatest(requestSequence, state => state with
-                {
-                    CatalogQuery = displayQuery,
-                    IsSearchingCatalog = false,
-                    CatalogEntries = [],
-                    CatalogTotalCount = 0,
-                    CatalogFailureCode = DshFailureCode.Unsupported,
-                    CatalogDiagnosticSummary = "plugins.catalog_search_unavailable",
-                });
+                PublishCatalogResultIfLatest
+                    (
+                     requestSequence, state => state with
+                     {
+                         CatalogQuery = displayQuery,
+                         IsSearchingCatalog = false,
+                         CatalogEntries = [],
+                         CatalogTotalCount = 0,
+                         CatalogFailureCode = DshFailureCode.Unsupported,
+                         CatalogDiagnosticSummary = "plugins.catalog_search_unavailable"
+                     }
+                    );
             }
             finally
             {
                 ReleaseCatalogSearchCts(currentCts);
             }
+
             return;
         }
 
-        PublishCatalogResultIfLatest(requestSequence, state => state with
-        {
-            CatalogQuery = displayQuery,
-            IsSearchingCatalog = true,
-            CatalogFailureCode = null,
-            CatalogDiagnosticSummary = null,
-        });
+        PublishCatalogResultIfLatest
+            (
+             requestSequence, state => state with
+             {
+                 CatalogQuery = displayQuery,
+                 IsSearchingCatalog = true,
+                 CatalogFailureCode = null,
+                 CatalogDiagnosticSummary = null
+             }
+            );
 
         try
         {
             var outcome = await _catalogSearch
-                .SearchAsync(effectiveQuery, DefaultCatalogSearchLimit, currentCts.Token)
-                .ConfigureAwait(false);
+                               .SearchAsync(effectiveQuery, DefaultCatalogSearchLimit, currentCts.Token)
+                               .ConfigureAwait(false);
 
             if (!outcome.IsOk)
             {
                 var failure = outcome.Error!;
                 var redactedDiagnostic = string.IsNullOrWhiteSpace(failure.DiagnosticKey)
-                    ? null
-                    : SecretRedactor.RedactAndTruncate(failure.DiagnosticKey!, 240);
+                                             ? null
+                                             : SecretRedactor.RedactAndTruncate(failure.DiagnosticKey!, 240);
 
-                PublishCatalogResultIfLatest(requestSequence, state => state with
-                {
-                    IsSearchingCatalog = false,
-                    CatalogFailureCode = failure.Code,
-                    CatalogDiagnosticSummary = redactedDiagnostic,
-                });
+                PublishCatalogResultIfLatest
+                    (
+                     requestSequence, state => state with
+                     {
+                         IsSearchingCatalog = false,
+                         CatalogFailureCode = failure.Code,
+                         CatalogDiagnosticSummary = redactedDiagnostic
+                     }
+                    );
                 return;
             }
 
             var result = outcome.Value!;
             var warning = string.IsNullOrWhiteSpace(result.DiagnosticWarning)
-                ? null
-                : SecretRedactor.RedactAndTruncate(result.DiagnosticWarning!, 240);
+                              ? null
+                              : SecretRedactor.RedactAndTruncate(result.DiagnosticWarning!, 240);
 
-            PluginsUiState? updatedSnapshot = null;
+            PluginsUiState? updatedSnapshot;
             lock (_stateLock)
             {
-                if (requestSequence != _catalogSearchSequence)
-                {
-                    return;
-                }
+                if (requestSequence != _catalogSearchSequence) return;
                 _rawCatalogEntries = result.Items;
                 var alignedEntries = AlignCatalogEntriesLocked(result.Items);
                 updatedSnapshot = _state with
@@ -367,10 +382,11 @@ public sealed class PluginsViewModel : IPluginsActions, IAsyncDisposable
                     CatalogEntries = alignedEntries,
                     CatalogTotalCount = result.TotalCount,
                     CatalogFailureCode = null,
-                    CatalogDiagnosticSummary = warning,
+                    CatalogDiagnosticSummary = warning
                 };
                 _state = updatedSnapshot;
             }
+
             StateChanged?.Invoke(updatedSnapshot);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested && currentCts.IsCancellationRequested)
@@ -379,9 +395,12 @@ public sealed class PluginsViewModel : IPluginsActions, IAsyncDisposable
         }
         catch (OperationCanceledException)
         {
-            PublishCatalogResultIfLatest(requestSequence, state => state.IsSearchingCatalog
-                ? state with { IsSearchingCatalog = false }
-                : state);
+            PublishCatalogResultIfLatest
+                (
+                 requestSequence, state => state.IsSearchingCatalog
+                                               ? state with { IsSearchingCatalog = false }
+                                               : state
+                );
             throw;
         }
         finally
@@ -390,42 +409,48 @@ public sealed class PluginsViewModel : IPluginsActions, IAsyncDisposable
         }
     }
 
-    public async Task<Outcome<PluginMutationResult>> InstallPluginAsync(string packageSpec, CancellationToken ct = default)
+    public async Task<Outcome<PluginMutationResult>> InstallPluginAsync
+        (string packageSpec, CancellationToken ct = default)
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         var trimmedSpec = packageSpec?.Trim(' ');
         if (!PluginPackageValidator.IsValidInstallSpec(trimmedSpec))
         {
-            PublishState(s => s with
-            {
-                IsMutating = false,
-                FailureCode = DshFailureCode.InvalidState.ToString(),
-                DiagnosticSummary = "plugin.invalid_package_spec",
-                StatusKey = null,
-            });
+            PublishState
+                (s => s with
+                 {
+                     IsMutating = false,
+                     FailureCode = nameof(DshFailureCode.InvalidState),
+                     DiagnosticSummary = "plugin.invalid_package_spec",
+                     StatusKey = null
+                 }
+                );
             return Outcome<PluginMutationResult>.Fail(DshFailureCode.InvalidState, "plugin.invalid_package_spec");
         }
 
         await _opGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            PublishState(s => s with { IsMutating = true, FailureCode = null, DiagnosticSummary = null, StatusKey = null });
+            PublishState
+                (s => s with { IsMutating = true, FailureCode = null, DiagnosticSummary = null, StatusKey = null });
             var res = await _service.InstallPluginAsync(trimmedSpec, ct).ConfigureAwait(false);
             if (!res.IsOk)
             {
                 var failure = res.Error!;
-                PublishState(s => s with
-                {
-                    IsMutating = false,
-                    RequiresDshRestart = _service.RequiresDshRestart,
-                    FailureCode = failure.Code.ToString(),
-                    DiagnosticSummary = failure.DiagnosticKey,
-                    StatusKey = null,
-                });
+                PublishState
+                    (s => s with
+                     {
+                         IsMutating = false,
+                         RequiresDshRestart = _service.RequiresDshRestart,
+                         FailureCode = failure.Code.ToString(),
+                         DiagnosticSummary = failure.DiagnosticKey,
+                         StatusKey = null
+                     }
+                    );
                 return res;
             }
 
-            await RefreshCoreAsync(includeCliPackages: true, statusKeyOnSuccess: "plugins.status.installed", ct).ConfigureAwait(false);
+            await RefreshCoreAsync(true, "plugins.status.installed", ct).ConfigureAwait(false);
             return res;
         }
         finally
@@ -435,42 +460,48 @@ public sealed class PluginsViewModel : IPluginsActions, IAsyncDisposable
         }
     }
 
-    public async Task<Outcome<PluginMutationResult>> UninstallPluginAsync(string packageName, CancellationToken ct = default)
+    public async Task<Outcome<PluginMutationResult>> UninstallPluginAsync
+        (string packageName, CancellationToken ct = default)
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         var trimmed = packageName?.Trim(' ');
         if (!PluginPackageValidator.IsValidPackageName(trimmed) || PluginPackageValidator.IsProtectedPackage(trimmed!))
         {
-            PublishState(s => s with
-            {
-                IsMutating = false,
-                FailureCode = DshFailureCode.InvalidState.ToString(),
-                DiagnosticSummary = "plugin.invalid_package_name",
-                StatusKey = null,
-            });
+            PublishState
+                (s => s with
+                 {
+                     IsMutating = false,
+                     FailureCode = nameof(DshFailureCode.InvalidState),
+                     DiagnosticSummary = "plugin.invalid_package_name",
+                     StatusKey = null
+                 }
+                );
             return Outcome<PluginMutationResult>.Fail(DshFailureCode.InvalidState, "plugin.invalid_package_name");
         }
 
         await _opGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            PublishState(s => s with { IsMutating = true, FailureCode = null, DiagnosticSummary = null, StatusKey = null });
+            PublishState
+                (s => s with { IsMutating = true, FailureCode = null, DiagnosticSummary = null, StatusKey = null });
             var res = await _service.UninstallPluginAsync(trimmed, ct).ConfigureAwait(false);
             if (!res.IsOk)
             {
                 var failure = res.Error!;
-                PublishState(s => s with
-                {
-                    IsMutating = false,
-                    RequiresDshRestart = _service.RequiresDshRestart,
-                    FailureCode = failure.Code.ToString(),
-                    DiagnosticSummary = failure.DiagnosticKey,
-                    StatusKey = null,
-                });
+                PublishState
+                    (s => s with
+                     {
+                         IsMutating = false,
+                         RequiresDshRestart = _service.RequiresDshRestart,
+                         FailureCode = failure.Code.ToString(),
+                         DiagnosticSummary = failure.DiagnosticKey,
+                         StatusKey = null
+                     }
+                    );
                 return res;
             }
 
-            await RefreshCoreAsync(includeCliPackages: true, statusKeyOnSuccess: "plugins.status.uninstalled", ct).ConfigureAwait(false);
+            await RefreshCoreAsync(true, "plugins.status.uninstalled", ct).ConfigureAwait(false);
             return res;
         }
         finally
@@ -480,42 +511,49 @@ public sealed class PluginsViewModel : IPluginsActions, IAsyncDisposable
         }
     }
 
-    public async Task<Outcome<PluginMutationResult>> SetPluginEnabledAsync(
+    public async Task<Outcome<PluginMutationResult>> SetPluginEnabledAsync
+    (
         string entryId,
         string moduleName,
         bool enabled,
-        CancellationToken ct = default)
+        CancellationToken ct = default
+    )
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         if (!PluginPackageValidator.IsValidEntryId(entryId?.Trim()) ||
             PluginPackageValidator.IsProtectedEntry(entryId!.Trim(), moduleName))
         {
-            PublishState(s => s with
-            {
-                IsMutating = false,
-                FailureCode = DshFailureCode.InvalidState.ToString(),
-                DiagnosticSummary = "plugin.protected_entry",
-                StatusKey = null,
-            });
+            PublishState
+                (s => s with
+                 {
+                     IsMutating = false,
+                     FailureCode = nameof(DshFailureCode.InvalidState),
+                     DiagnosticSummary = "plugin.protected_entry",
+                     StatusKey = null
+                 }
+                );
             return Outcome<PluginMutationResult>.Fail(DshFailureCode.InvalidState, "plugin.protected_entry");
         }
 
         await _opGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            PublishState(s => s with { IsMutating = true, FailureCode = null, DiagnosticSummary = null, StatusKey = null });
+            PublishState
+                (s => s with { IsMutating = true, FailureCode = null, DiagnosticSummary = null, StatusKey = null });
             var res = await _service.SetPluginEnabledAsync(entryId, moduleName, enabled, ct).ConfigureAwait(false);
             if (!res.IsOk)
             {
                 var failure = res.Error!;
-                PublishState(s => s with
-                {
-                    IsMutating = false,
-                    RequiresDshRestart = _service.RequiresDshRestart,
-                    FailureCode = failure.Code.ToString(),
-                    DiagnosticSummary = failure.DiagnosticKey,
-                    StatusKey = null,
-                });
+                PublishState
+                    (s => s with
+                     {
+                         IsMutating = false,
+                         RequiresDshRestart = _service.RequiresDshRestart,
+                         FailureCode = failure.Code.ToString(),
+                         DiagnosticSummary = failure.DiagnosticKey,
+                         StatusKey = null
+                     }
+                    );
                 return res;
             }
 
@@ -523,20 +561,25 @@ public sealed class PluginsViewModel : IPluginsActions, IAsyncDisposable
             lock (_stateLock)
             {
                 _allEntries = _allEntries
-                    .Select(e => string.Equals(e.EntryId, entryId.Trim(), StringComparison.Ordinal)
-                        ? e with { Enabled = enabled }
-                        : e)
-                    .ToArray();
+                             .Select
+                                  (e => string.Equals(e.EntryId, entryId.Trim(), StringComparison.Ordinal)
+                                            ? e with { Enabled = enabled }
+                                            : e
+                                  )
+                             .ToArray();
             }
-            RebuildFilteredState(
-                isLoading: false,
-                isMutating: false,
-                isRestarting: false,
-                isHostReady: State.IsHostReady,
-                canList: State.CanListPlugins,
-                failureCode: null,
-                diagnosticSummary: null,
-                statusKey: enabled ? "plugins.status.enabled" : "plugins.status.disabled");
+
+            RebuildFilteredState
+                (
+                 false,
+                 false,
+                 false,
+                 State.IsHostReady,
+                 State.CanListPlugins,
+                 null,
+                 null,
+                 enabled ? "plugins.status.enabled" : "plugins.status.disabled"
+                );
             return res;
         }
         finally
@@ -547,8 +590,8 @@ public sealed class PluginsViewModel : IPluginsActions, IAsyncDisposable
     }
 
     /// <summary>
-    /// 检查用户第三方插件是否有新版本：并发防重入、取消上一轮检查，成功后更新最新版本缓存并重建列表；
-    /// 失败时保留既有列表，只记录经脱敏的稳定失败码与诊断；调用方取消必须原样抛出。
+    ///     检查用户第三方插件是否有新版本：并发防重入、取消上一轮检查，成功后更新最新版本缓存并重建列表；
+    ///     失败时保留既有列表，只记录经脱敏的稳定失败码与诊断；调用方取消必须原样抛出。
     /// </summary>
     public async Task CheckUpdatesAsync(CancellationToken ct = default)
     {
@@ -557,14 +600,16 @@ public sealed class PluginsViewModel : IPluginsActions, IAsyncDisposable
 
         if (!_canCheckUpdates)
         {
-            PublishState(s => s with
-            {
-                IsCheckingUpdates = false,
-                UpdatableCount = 0,
-                UpdateCheckStatusKey = null,
-                UpdateCheckFailureCode = DshFailureCode.Unsupported.ToString(),
-                UpdateCheckDiagnostic = "plugins.update_check_unavailable",
-            });
+            PublishState
+                (s => s with
+                 {
+                     IsCheckingUpdates = false,
+                     UpdatableCount = 0,
+                     UpdateCheckStatusKey = null,
+                     UpdateCheckFailureCode = nameof(DshFailureCode.Unsupported),
+                     UpdateCheckDiagnostic = "plugins.update_check_unavailable"
+                 }
+                );
             return;
         }
 
@@ -578,6 +623,7 @@ public sealed class PluginsViewModel : IPluginsActions, IAsyncDisposable
             currentCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             _updateCts = currentCts;
         }
+
         CancelAndDisposeCts(previousCts);
 
         try
@@ -594,18 +640,18 @@ public sealed class PluginsViewModel : IPluginsActions, IAsyncDisposable
         try
         {
             if (requestSequence != Volatile.Read(ref _updateSequence))
-            {
                 // 已有更新的一轮检查接管，本轮不再发布任何结果。
                 return;
-            }
 
-            PublishState(s => s with
-            {
-                IsCheckingUpdates = true,
-                UpdateCheckStatusKey = "plugins.status.checking_updates",
-                UpdateCheckFailureCode = null,
-                UpdateCheckDiagnostic = null,
-            });
+            PublishState
+                (s => s with
+                 {
+                     IsCheckingUpdates = true,
+                     UpdateCheckStatusKey = "plugins.status.checking_updates",
+                     UpdateCheckFailureCode = null,
+                     UpdateCheckDiagnostic = null
+                 }
+                );
 
             PluginEntryView[] sourceEntries;
             lock (_stateLock)
@@ -614,22 +660,21 @@ public sealed class PluginsViewModel : IPluginsActions, IAsyncDisposable
             }
 
             var outcome = await _service.CheckForUpdatesAsync(sourceEntries, currentCts.Token).ConfigureAwait(false);
-            if (requestSequence != Volatile.Read(ref _updateSequence))
-            {
-                return;
-            }
+            if (requestSequence != Volatile.Read(ref _updateSequence)) return;
             if (!outcome.IsOk)
             {
                 var failure = outcome.Error!;
-                PublishState(s => s with
-                {
-                    IsCheckingUpdates = false,
-                    UpdateCheckStatusKey = null,
-                    UpdateCheckFailureCode = failure.Code.ToString(),
-                    UpdateCheckDiagnostic = string.IsNullOrWhiteSpace(failure.DiagnosticKey)
-                        ? null
-                        : SecretRedactor.RedactAndTruncate(failure.DiagnosticKey!, 240),
-                });
+                PublishState
+                    (s => s with
+                     {
+                         IsCheckingUpdates = false,
+                         UpdateCheckStatusKey = null,
+                         UpdateCheckFailureCode = failure.Code.ToString(),
+                         UpdateCheckDiagnostic = string.IsNullOrWhiteSpace(failure.DiagnosticKey)
+                                                     ? null
+                                                     : SecretRedactor.RedactAndTruncate(failure.DiagnosticKey!, 240)
+                     }
+                    );
                 return;
             }
 
@@ -640,32 +685,33 @@ public sealed class PluginsViewModel : IPluginsActions, IAsyncDisposable
                 // 每轮检查都以本轮结果为准重建缓存，避免上一轮的最新版在查询失败后残留为“可更新”。
                 _latestVersionsByPackage.Clear();
                 foreach (var entry in result.Entries)
-                {
                     if (!string.IsNullOrWhiteSpace(entry.LatestVersion))
-                    {
                         _latestVersionsByPackage[entry.PackageName] = entry.LatestVersion;
-                    }
-                }
             }
-            PublishState(s => s with
-            {
-                IsCheckingUpdates = false,
-                LastUpdateCheckAtUnixMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
-                UpdateCheckStatusKey = result.FailedCount > 0
-                    ? "plugins.status.updates_partial"
-                    : "plugins.status.updates_checked",
-                UpdateCheckFailureCode = null,
-                UpdateCheckDiagnostic = result.DiagnosticWarning,
-            });
-            RebuildFilteredState(
-                isLoading: State.IsLoading,
-                isMutating: State.IsMutating,
-                isRestarting: State.IsRestarting,
-                isHostReady: State.IsHostReady,
-                canList: State.CanListPlugins,
-                failureCode: State.FailureCode,
-                diagnosticSummary: State.DiagnosticSummary,
-                statusKey: State.UpdateCheckStatusKey);
+
+            PublishState
+                (s => s with
+                 {
+                     IsCheckingUpdates = false,
+                     LastUpdateCheckAtUnixMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                     UpdateCheckStatusKey = result.FailedCount > 0
+                                                ? "plugins.status.updates_partial"
+                                                : "plugins.status.updates_checked",
+                     UpdateCheckFailureCode = null,
+                     UpdateCheckDiagnostic = result.DiagnosticWarning
+                 }
+                );
+            RebuildFilteredState
+                (
+                 State.IsLoading,
+                 State.IsMutating,
+                 State.IsRestarting,
+                 State.IsHostReady,
+                 State.CanListPlugins,
+                 State.FailureCode,
+                 State.DiagnosticSummary,
+                 State.UpdateCheckStatusKey
+                );
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested && currentCts.IsCancellationRequested)
         {
@@ -674,13 +720,15 @@ public sealed class PluginsViewModel : IPluginsActions, IAsyncDisposable
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             var diagnostic = SecretRedactor.RedactAndTruncate($"plugins.update_check_failed:{ex.GetType().Name}", 160);
-            PublishState(s => s with
-            {
-                IsCheckingUpdates = false,
-                UpdateCheckStatusKey = null,
-                UpdateCheckFailureCode = DshFailureCode.TransportLost.ToString(),
-                UpdateCheckDiagnostic = diagnostic,
-            });
+            PublishState
+                (s => s with
+                 {
+                     IsCheckingUpdates = false,
+                     UpdateCheckStatusKey = null,
+                     UpdateCheckFailureCode = nameof(DshFailureCode.TransportLost),
+                     UpdateCheckDiagnostic = diagnostic
+                 }
+                );
         }
         finally
         {
@@ -690,13 +738,15 @@ public sealed class PluginsViewModel : IPluginsActions, IAsyncDisposable
     }
 
     /// <summary>
-    /// 将指定插件升级到精确版本：前置校验包名、精确 SemVer 与内置/核心保护限制，与安装/卸载共用
-    /// <see cref="_opGate"/> 串行执行；成功后刷新列表并保留“需要重启 DSH 生效”提示。
+    ///     将指定插件升级到精确版本：前置校验包名、精确 SemVer 与内置/核心保护限制，与安装/卸载共用
+    ///     <see cref="_opGate" /> 串行执行；成功后刷新列表并保留“需要重启 DSH 生效”提示。
     /// </summary>
-    public async Task<Outcome<PluginMutationResult>> UpgradePluginAsync(
+    public async Task<Outcome<PluginMutationResult>> UpgradePluginAsync
+    (
         string packageName,
         string targetVersion,
-        CancellationToken ct = default)
+        CancellationToken ct = default
+    )
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         ct.ThrowIfCancellationRequested();
@@ -707,68 +757,81 @@ public sealed class PluginsViewModel : IPluginsActions, IAsyncDisposable
             string.IsNullOrEmpty(trimmedTargetVersion) ||
             !PluginPackageValidator.IsValidInstallSpec($"{trimmedPackageName}@{trimmedTargetVersion}"))
         {
-            PublishState(s => s with
-            {
-                FailureCode = DshFailureCode.InvalidState.ToString(),
-                DiagnosticSummary = "plugin.invalid_upgrade_spec",
-                StatusKey = null,
-            });
+            PublishState
+                (s => s with
+                 {
+                     FailureCode = nameof(DshFailureCode.InvalidState),
+                     DiagnosticSummary = "plugin.invalid_upgrade_spec",
+                     StatusKey = null
+                 }
+                );
             return Outcome<PluginMutationResult>.Fail(DshFailureCode.InvalidState, "plugin.invalid_upgrade_spec");
         }
 
         PluginEntryView? knownEntry;
         lock (_stateLock)
         {
-            knownEntry = _allEntries.FirstOrDefault(entry =>
-                string.Equals(entry.PackageName, trimmedPackageName, StringComparison.Ordinal));
+            knownEntry = _allEntries.FirstOrDefault
+                (entry =>
+                     string.Equals(entry.PackageName, trimmedPackageName, StringComparison.Ordinal)
+                );
         }
+
         if (knownEntry is not null &&
             (knownEntry.IsProtected ||
              string.Equals(knownEntry.Availability, "installation", StringComparison.OrdinalIgnoreCase)))
         {
-            PublishState(s => s with
-            {
-                FailureCode = DshFailureCode.InvalidState.ToString(),
-                DiagnosticSummary = "plugin.upgrade_requires_dsh_layer",
-                StatusKey = null,
-            });
+            PublishState
+                (s => s with
+                 {
+                     FailureCode = nameof(DshFailureCode.InvalidState),
+                     DiagnosticSummary = "plugin.upgrade_requires_dsh_layer",
+                     StatusKey = null
+                 }
+                );
             return Outcome<PluginMutationResult>.Fail(DshFailureCode.InvalidState, "plugin.upgrade_requires_dsh_layer");
         }
 
         await _opGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            PublishState(s => s with
-            {
-                IsMutating = true,
-                FailureCode = null,
-                DiagnosticSummary = null,
-                StatusKey = null,
-            });
+            PublishState
+                (s => s with
+                 {
+                     IsMutating = true,
+                     FailureCode = null,
+                     DiagnosticSummary = null,
+                     StatusKey = null
+                 }
+                );
 
             var result = await _service
-                .UpgradePluginAsync(trimmedPackageName, trimmedTargetVersion, ct)
-                .ConfigureAwait(false);
+                              .UpgradePluginAsync(trimmedPackageName, trimmedTargetVersion, ct)
+                              .ConfigureAwait(false);
             if (!result.IsOk)
             {
                 var failure = result.Error!;
-                PublishState(s => s with
-                {
-                    IsMutating = false,
-                    RequiresDshRestart = _service.RequiresDshRestart,
-                    FailureCode = failure.Code.ToString(),
-                    DiagnosticSummary = string.IsNullOrWhiteSpace(failure.DiagnosticKey)
-                        ? null
-                        : SecretRedactor.RedactAndTruncate(failure.DiagnosticKey!, 240),
-                    StatusKey = null,
-                });
+                PublishState
+                    (s => s with
+                     {
+                         IsMutating = false,
+                         RequiresDshRestart = _service.RequiresDshRestart,
+                         FailureCode = failure.Code.ToString(),
+                         DiagnosticSummary = string.IsNullOrWhiteSpace(failure.DiagnosticKey)
+                                                 ? null
+                                                 : SecretRedactor.RedactAndTruncate(failure.DiagnosticKey!, 240),
+                         StatusKey = null
+                     }
+                    );
                 return result;
             }
 
-            await RefreshCoreAsync(
-                includeCliPackages: true,
-                statusKeyOnSuccess: "plugins.status.upgraded",
-                ct).ConfigureAwait(false);
+            await RefreshCoreAsync
+                (
+                 true,
+                 "plugins.status.upgraded",
+                 ct
+                ).ConfigureAwait(false);
             return result;
         }
         finally
@@ -784,23 +847,26 @@ public sealed class PluginsViewModel : IPluginsActions, IAsyncDisposable
         await _opGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            PublishState(s => s with { IsRestarting = true, FailureCode = null, DiagnosticSummary = null, StatusKey = null });
+            PublishState
+                (s => s with { IsRestarting = true, FailureCode = null, DiagnosticSummary = null, StatusKey = null });
             var res = await _service.RestartDshHostAsync(ct).ConfigureAwait(false);
             if (!res.IsOk)
             {
                 var failure = res.Error!;
-                PublishState(s => s with
-                {
-                    IsRestarting = false,
-                    RequiresDshRestart = _service.RequiresDshRestart,
-                    FailureCode = failure.Code.ToString(),
-                    DiagnosticSummary = failure.DiagnosticKey,
-                    StatusKey = null,
-                });
+                PublishState
+                    (s => s with
+                     {
+                         IsRestarting = false,
+                         RequiresDshRestart = _service.RequiresDshRestart,
+                         FailureCode = failure.Code.ToString(),
+                         DiagnosticSummary = failure.DiagnosticKey,
+                         StatusKey = null
+                     }
+                    );
                 return res;
             }
 
-            await RefreshCoreAsync(includeCliPackages: true, statusKeyOnSuccess: "plugins.status.restarted", ct).ConfigureAwait(false);
+            await RefreshCoreAsync(true, "plugins.status.restarted", ct).ConfigureAwait(false);
             return Outcome<Unit>.Ok(Unit.Value);
         }
         finally
@@ -808,6 +874,35 @@ public sealed class PluginsViewModel : IPluginsActions, IAsyncDisposable
             PublishState(s => s.IsRestarting ? s with { IsRestarting = false } : s);
             _opGate.Release();
         }
+    }
+
+    public event Action<PluginsUiState>? StateChanged;
+
+    /// <summary>宿主停机时刷新连接标志，保留既有列表与待重启提示状态。</summary>
+    public void NotifyHostStopping()
+    {
+        PublishState
+            (s => s with
+             {
+                 IsHostReady = false,
+                 IsLoading = false
+             }
+            );
+    }
+
+    /// <summary>宿主完成新一轮启动并握手成功后调用，清除「需要重启 DSH 生效」提示。</summary>
+    public void NotifyHostStarted()
+    {
+        _service.NotifyHostRestarted();
+        PublishState
+            (s => s with
+             {
+                 IsHostReady = true,
+                 CanListPlugins = _gateway.Capabilities.PluginInventory,
+                 RequiresDshRestart = _service.RequiresDshRestart,
+                 IsFullWebUiCompatEnabled = _service.IsFullWebUiCompatEnabled
+             }
+            );
     }
 
     private async Task RefreshCoreAsync(bool includeCliPackages, string? statusKeyOnSuccess, CancellationToken ct)
@@ -818,31 +913,36 @@ public sealed class PluginsViewModel : IPluginsActions, IAsyncDisposable
             if (!probed.IsOk)
             {
                 var failure = probed.Error!;
-                PublishState(s => s with
-                {
-                    IsLoading = false,
-                    IsMutating = false,
-                    IsRestarting = false,
-                    IsHostReady = false,
-                    RequiresDshRestart = _service.RequiresDshRestart,
-                    FailureCode = failure.Code.ToString(),
-                    DiagnosticSummary = failure.DiagnosticKey,
-                });
+                PublishState
+                    (s => s with
+                     {
+                         IsLoading = false,
+                         IsMutating = false,
+                         IsRestarting = false,
+                         IsHostReady = false,
+                         RequiresDshRestart = _service.RequiresDshRestart,
+                         FailureCode = failure.Code.ToString(),
+                         DiagnosticSummary = failure.DiagnosticKey
+                     }
+                    );
                 return;
             }
+
             if (!probed.Value!.PluginInventory)
             {
-                PublishState(s => s with
-                {
-                    IsLoading = false,
-                    IsMutating = false,
-                    IsRestarting = false,
-                    IsHostReady = true,
-                    CanListPlugins = false,
-                    RequiresDshRestart = _service.RequiresDshRestart,
-                    FailureCode = DshFailureCode.Unsupported.ToString(),
-                    DiagnosticSummary = "plugins.unsupported",
-                });
+                PublishState
+                    (s => s with
+                     {
+                         IsLoading = false,
+                         IsMutating = false,
+                         IsRestarting = false,
+                         IsHostReady = true,
+                         CanListPlugins = false,
+                         RequiresDshRestart = _service.RequiresDshRestart,
+                         FailureCode = nameof(DshFailureCode.Unsupported),
+                         DiagnosticSummary = "plugins.unsupported"
+                     }
+                    );
                 return;
             }
         }
@@ -851,17 +951,19 @@ public sealed class PluginsViewModel : IPluginsActions, IAsyncDisposable
         if (!invOutcome.IsOk)
         {
             var failure = invOutcome.Error!;
-            PublishState(s => s with
-            {
-                IsLoading = false,
-                IsMutating = false,
-                IsRestarting = false,
-                IsHostReady = true,
-                CanListPlugins = _gateway.Capabilities.PluginInventory,
-                RequiresDshRestart = _service.RequiresDshRestart,
-                FailureCode = failure.Code.ToString(),
-                DiagnosticSummary = failure.DiagnosticKey,
-            });
+            PublishState
+                (s => s with
+                 {
+                     IsLoading = false,
+                     IsMutating = false,
+                     IsRestarting = false,
+                     IsHostReady = true,
+                     CanListPlugins = _gateway.Capabilities.PluginInventory,
+                     RequiresDshRestart = _service.RequiresDshRestart,
+                     FailureCode = failure.Code.ToString(),
+                     DiagnosticSummary = failure.DiagnosticKey
+                 }
+                );
             return;
         }
 
@@ -871,32 +973,38 @@ public sealed class PluginsViewModel : IPluginsActions, IAsyncDisposable
             _allEntries = snapshot.Entries;
             // 最新版本缓存统一在 RebuildFilteredState → ApplyLatestVersion 中合并，避免两处口径不一致。
         }
-        RebuildFilteredState(
-            isLoading: false,
-            isMutating: false,
-            isRestarting: false,
-            isHostReady: true,
-            canList: true,
-            failureCode: null,
-            diagnosticSummary: snapshot.DiagnosticWarning,
-            statusKey: statusKeyOnSuccess);
+
+        RebuildFilteredState
+            (
+             false,
+             false,
+             false,
+             true,
+             true,
+             null,
+             snapshot.DiagnosticWarning,
+             statusKeyOnSuccess
+            );
     }
 
     private void RebuildFilteredStateFromCurrentFlags()
     {
         var current = State;
-        RebuildFilteredState(
-            isLoading: current.IsLoading,
-            isMutating: current.IsMutating,
-            isRestarting: current.IsRestarting,
-            isHostReady: current.IsHostReady,
-            canList: current.CanListPlugins,
-            failureCode: current.FailureCode,
-            diagnosticSummary: current.DiagnosticSummary,
-            statusKey: current.StatusKey);
+        RebuildFilteredState
+            (
+             current.IsLoading,
+             current.IsMutating,
+             current.IsRestarting,
+             current.IsHostReady,
+             current.CanListPlugins,
+             current.FailureCode,
+             current.DiagnosticSummary,
+             current.StatusKey
+            );
     }
 
-    private void RebuildFilteredState(
+    private void RebuildFilteredState
+    (
         bool isLoading,
         bool isMutating,
         bool isRestarting,
@@ -904,7 +1012,8 @@ public sealed class PluginsViewModel : IPluginsActions, IAsyncDisposable
         bool canList,
         string? failureCode,
         string? diagnosticSummary,
-        string? statusKey)
+        string? statusKey
+    )
     {
         PluginsUiState snapshot;
         lock (_stateLock)
@@ -912,8 +1021,8 @@ public sealed class PluginsViewModel : IPluginsActions, IAsyncDisposable
             var mergedEntries = _allEntries.Select(ApplyLatestVersion).ToArray();
             var filtered = FilterAndRankEntries(mergedEntries, _state.FilterMode, _state.SearchQuery);
             var alignedCatalog = _rawCatalogEntries.Count == 0
-                ? _state.CatalogEntries
-                : AlignCatalogEntriesLocked(_rawCatalogEntries);
+                                     ? _state.CatalogEntries
+                                     : AlignCatalogEntriesLocked(_rawCatalogEntries);
 
             snapshot = _state with
             {
@@ -930,63 +1039,61 @@ public sealed class PluginsViewModel : IPluginsActions, IAsyncDisposable
                 FailureCode = failureCode,
                 DiagnosticSummary = diagnosticSummary,
                 StatusKey = statusKey,
-                IsFullWebUiCompatEnabled = _service.IsFullWebUiCompatEnabled,
+                IsFullWebUiCompatEnabled = _service.IsFullWebUiCompatEnabled
             };
             _state = snapshot;
         }
+
         StateChanged?.Invoke(snapshot);
     }
 
     /// <summary>
-    /// 把远端最新版本缓存合并进单条插件视图，并计算 <c>HasUpdate</c>/<c>CanUpgrade</c>：
-    /// 仅用户第三方插件（已装于 profile、非核心保护、可用性不是 installation）且规格可精确安装时才允许升级。
+    ///     把远端最新版本缓存合并进单条插件视图，并计算 <c>HasUpdate</c>/<c>CanUpgrade</c>：
+    ///     仅用户第三方插件（已装于 profile、非核心保护、可用性不是 installation）且规格可精确安装时才允许升级。
     /// </summary>
     private PluginEntryView ApplyLatestVersion(PluginEntryView entry)
     {
         if (!_latestVersionsByPackage.TryGetValue(entry.PackageName, out var latestVersion) ||
             string.IsNullOrWhiteSpace(latestVersion))
-        {
             return entry;
-        }
 
         var hasUpdate = PluginVersionComparer.IsUpdateAvailable(entry.Version, latestVersion);
         var canUpgrade = hasUpdate
-            && entry.IsInstalledInProfile
-            && !entry.IsProtected
-            && !string.Equals(entry.Availability, "installation", StringComparison.OrdinalIgnoreCase)
-            && PluginPackageValidator.IsValidInstallSpec($"{entry.PackageName}@{latestVersion}");
+                      && entry.IsInstalledInProfile
+                      && !entry.IsProtected
+                      && !string.Equals(entry.Availability, "installation", StringComparison.OrdinalIgnoreCase)
+                      && PluginPackageValidator.IsValidInstallSpec($"{entry.PackageName}@{latestVersion}");
         return entry with
         {
             LatestVersion = latestVersion,
             HasUpdate = hasUpdate,
-            CanUpgrade = canUpgrade,
+            CanUpgrade = canUpgrade
         };
     }
 
-    private static IReadOnlyList<PluginEntryView> FilterAndRankEntries(
+    private static IReadOnlyList<PluginEntryView> FilterAndRankEntries
+    (
         PluginEntryView[] sourceEntries,
         PluginFilterMode filterMode,
-        string rawQuery)
+        string rawQuery
+    )
     {
         var queryTokens = string.IsNullOrWhiteSpace(rawQuery)
-            ? []
-            : rawQuery.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                              ? []
+                              : rawQuery.Split
+                                  (
+                                   (char[]?)null, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries
+                                  );
 
         if (queryTokens.Length == 0)
         {
-            if (filterMode == PluginFilterMode.All)
-            {
-                return sourceEntries;
-            }
+            if (filterMode == PluginFilterMode.All) return sourceEntries;
 
             var filtered = new List<PluginEntryView>(sourceEntries.Length);
             foreach (var entry in sourceEntries)
-            {
                 if (MatchesFilterMode(entry, filterMode))
-                {
                     filtered.Add(entry);
-                }
-            }
+
             return filtered;
         }
 
@@ -994,42 +1101,37 @@ public sealed class PluginsViewModel : IPluginsActions, IAsyncDisposable
         for (var index = 0; index < sourceEntries.Length; index++)
         {
             var entry = sourceEntries[index];
-            if (!MatchesFilterMode(entry, filterMode))
-            {
-                continue;
-            }
+            if (!MatchesFilterMode(entry, filterMode)) continue;
 
             var score = ComputeMultiTokenScore(entry, queryTokens);
-            if (score > 0)
-            {
-                scored.Add((entry, score, index));
-            }
+            if (score > 0) scored.Add((entry, score, index));
         }
 
-        scored.Sort(static (left, right) =>
-        {
-            var scoreComparison = right.Score.CompareTo(left.Score);
-            return scoreComparison != 0 ? scoreComparison : left.OriginalIndex.CompareTo(right.OriginalIndex);
-        });
+        scored.Sort
+            (static (left, right) =>
+             {
+                 var scoreComparison = right.Score.CompareTo(left.Score);
+                 return scoreComparison != 0 ? scoreComparison : left.OriginalIndex.CompareTo(right.OriginalIndex);
+             }
+            );
 
         var ranked = new PluginEntryView[scored.Count];
-        for (var i = 0; i < scored.Count; i++)
-        {
-            ranked[i] = scored[i].Entry;
-        }
+        for (var i = 0; i < scored.Count; i++) ranked[i] = scored[i].Entry;
         return ranked;
     }
 
-    private static bool MatchesFilterMode(PluginEntryView entry, PluginFilterMode filterMode) =>
-        filterMode switch
-        {
-            PluginFilterMode.Manageable => !entry.IsProtected && (entry.CanToggle || entry.CanUninstall),
-            PluginFilterMode.Enabled => entry.Enabled,
-            PluginFilterMode.Protected => entry.IsProtected,
-            PluginFilterMode.Issues => PluginPackageValidator.HasIssue(entry),
-            PluginFilterMode.Updatable => entry.HasUpdate || entry.CanUpgrade,
-            _ => true,
-        };
+    private static bool MatchesFilterMode(PluginEntryView entry, PluginFilterMode filterMode)
+    {
+        return filterMode switch
+               {
+                   PluginFilterMode.Manageable => !entry.IsProtected && (entry.CanToggle || entry.CanUninstall),
+                   PluginFilterMode.Enabled    => entry.Enabled,
+                   PluginFilterMode.Protected  => entry.IsProtected,
+                   PluginFilterMode.Issues     => PluginPackageValidator.HasIssue(entry),
+                   PluginFilterMode.Updatable  => entry.HasUpdate || entry.CanUpgrade,
+                   _                           => true
+               };
+    }
 
     private static int ComputeMultiTokenScore(PluginEntryView entry, string[] tokens)
     {
@@ -1039,10 +1141,7 @@ public sealed class PluginsViewModel : IPluginsActions, IAsyncDisposable
         foreach (var token in tokens)
         {
             var tokenScore = ComputeSingleTokenScore(entry, formatted.ShortTitle, token);
-            if (tokenScore <= 0)
-            {
-                return 0;
-            }
+            if (tokenScore <= 0) return 0;
             totalScore += tokenScore;
         }
 
@@ -1052,82 +1151,60 @@ public sealed class PluginsViewModel : IPluginsActions, IAsyncDisposable
     private static int ComputeSingleTokenScore(PluginEntryView entry, string shortTitle, string token)
     {
         // 相关性权重层级：短标题精确/前缀命中 > 模块/包名/入口 ID 命中 > 展示名/描述命中 > 版本/诊断/运行阶段命中。
-        if (string.Equals(shortTitle, token, StringComparison.OrdinalIgnoreCase))
-        {
-            return 120;
-        }
-        if (shortTitle.StartsWith(token, StringComparison.OrdinalIgnoreCase))
-        {
-            return 90;
-        }
-        if (shortTitle.Contains(token, StringComparison.OrdinalIgnoreCase))
-        {
-            return 70;
-        }
+        if (string.Equals(shortTitle, token, StringComparison.OrdinalIgnoreCase)) return 120;
+        if (shortTitle.StartsWith(token, StringComparison.OrdinalIgnoreCase)) return 90;
+        if (shortTitle.Contains(token, StringComparison.OrdinalIgnoreCase)) return 70;
 
         if (StartsWithOrEqualsIgnoreCase(entry.ModuleName, token) ||
             StartsWithOrEqualsIgnoreCase(entry.PackageName, token) ||
             StartsWithOrEqualsIgnoreCase(entry.EntryId, token))
-        {
             return 55;
-        }
         if (ContainsIgnoreCase(entry.ModuleName, token) ||
             ContainsIgnoreCase(entry.PackageName, token) ||
             ContainsIgnoreCase(entry.EntryId, token))
-        {
             return 40;
-        }
 
         if (ContainsIgnoreCase(entry.DisplayName, token) ||
             ContainsIgnoreCase(entry.Description, token))
-        {
             return 25;
-        }
 
         if (ContainsIgnoreCase(entry.Version, token) ||
             ContainsIgnoreCase(entry.DiagnosticSummary, token) ||
             ContainsIgnoreCase(entry.FiberPhase, token))
-        {
             return 10;
-        }
 
         return 0;
     }
 
-    private static bool StartsWithOrEqualsIgnoreCase(string? field, string token) =>
-        !string.IsNullOrEmpty(field) && field.StartsWith(token, StringComparison.OrdinalIgnoreCase);
-
-    private static bool ContainsIgnoreCase(string? field, string token) =>
-        !string.IsNullOrEmpty(field) && field.Contains(token, StringComparison.OrdinalIgnoreCase);
-
-    private PluginCatalogEntryView[] AlignCatalogEntriesLocked(
-        IReadOnlyList<PluginCatalogEntryView> rawCatalogEntries)
+    private static bool StartsWithOrEqualsIgnoreCase(string? field, string token)
     {
-        if (rawCatalogEntries.Count == 0)
-        {
-            return [];
-        }
+        return !string.IsNullOrEmpty(field) && field.StartsWith(token, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool ContainsIgnoreCase(string? field, string token)
+    {
+        return !string.IsNullOrEmpty(field) && field.Contains(token, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private PluginCatalogEntryView[] AlignCatalogEntriesLocked(IReadOnlyList<PluginCatalogEntryView> rawCatalogEntries)
+    {
+        if (rawCatalogEntries.Count == 0) return [];
 
         var installedMap = new Dictionary<string, (bool FromProfile, string? Version)>(StringComparer.Ordinal);
         foreach (var localEntry in _allEntries)
         {
             var packageName = localEntry.PackageName;
-            if (string.IsNullOrWhiteSpace(packageName))
-            {
-                continue;
-            }
+            if (string.IsNullOrWhiteSpace(packageName)) continue;
 
             if (!installedMap.TryGetValue(packageName, out var existing))
-            {
                 installedMap[packageName] = (localEntry.IsInstalledInProfile, localEntry.Version);
-            }
             else if ((!existing.FromProfile && localEntry.IsInstalledInProfile) ||
                      (string.IsNullOrWhiteSpace(existing.Version) && !string.IsNullOrWhiteSpace(localEntry.Version)))
-            {
                 installedMap[packageName] = (
-                    existing.FromProfile || localEntry.IsInstalledInProfile,
-                    !string.IsNullOrWhiteSpace(localEntry.Version) ? localEntry.Version : existing.Version);
-            }
+                                                existing.FromProfile || localEntry.IsInstalledInProfile,
+                                                !string.IsNullOrWhiteSpace(localEntry.Version)
+                                                    ? localEntry.Version
+                                                    : existing.Version);
         }
 
         var aligned = new PluginCatalogEntryView[rawCatalogEntries.Count];
@@ -1139,15 +1216,15 @@ public sealed class PluginsViewModel : IPluginsActions, IAsyncDisposable
                 // 目录条目的 Version 是 registry 最新版；若缓存已有更新结果则优先使用缓存，避免两处口径漂移。
                 var latestVersion = _latestVersionsByPackage.TryGetValue(item.PackageName, out var cachedLatest) &&
                                     !string.IsNullOrWhiteSpace(cachedLatest)
-                    ? cachedLatest
-                    : item.Version;
+                                        ? cachedLatest
+                                        : item.Version;
                 var hasUpdate = installedInfo.FromProfile &&
                                 PluginVersionComparer.IsUpdateAvailable(installedInfo.Version, latestVersion);
                 aligned[i] = item with
                 {
                     IsInstalled = true,
                     InstalledVersion = installedInfo.Version,
-                    HasUpdate = hasUpdate,
+                    HasUpdate = hasUpdate
                 };
             }
             else
@@ -1156,10 +1233,11 @@ public sealed class PluginsViewModel : IPluginsActions, IAsyncDisposable
                 {
                     IsInstalled = false,
                     InstalledVersion = null,
-                    HasUpdate = false,
+                    HasUpdate = false
                 };
             }
         }
+
         return aligned;
     }
 
@@ -1168,13 +1246,11 @@ public sealed class PluginsViewModel : IPluginsActions, IAsyncDisposable
         PluginsUiState? snapshot = null;
         lock (_stateLock)
         {
-            if (requestSequence != _catalogSearchSequence)
-            {
-                return;
-            }
+            if (requestSequence != _catalogSearchSequence) return;
             snapshot = transform(_state);
             _state = snapshot;
         }
+
         StateChanged?.Invoke(snapshot);
     }
 
@@ -1189,10 +1265,8 @@ public sealed class PluginsViewModel : IPluginsActions, IAsyncDisposable
                 shouldDispose = true;
             }
         }
-        if (shouldDispose)
-        {
-            target.Dispose();
-        }
+
+        if (shouldDispose) target.Dispose();
     }
 
     private void ReleaseUpdateCts(CancellationTokenSource target)
@@ -1206,18 +1280,13 @@ public sealed class PluginsViewModel : IPluginsActions, IAsyncDisposable
                 shouldDispose = true;
             }
         }
-        if (shouldDispose)
-        {
-            target.Dispose();
-        }
+
+        if (shouldDispose) target.Dispose();
     }
 
     private static void CancelAndDisposeCts(CancellationTokenSource? cts)
     {
-        if (cts is null)
-        {
-            return;
-        }
+        if (cts is null) return;
         try
         {
             cts.Cancel();
@@ -1239,31 +1308,7 @@ public sealed class PluginsViewModel : IPluginsActions, IAsyncDisposable
             snapshot = transform(_state);
             _state = snapshot;
         }
+
         StateChanged?.Invoke(snapshot);
-    }
-
-    public ValueTask DisposeAsync()
-    {
-        if (Interlocked.Exchange(ref _disposed, 1) != 0)
-        {
-            return ValueTask.CompletedTask;
-        }
-
-        CancellationTokenSource? pendingSearchCts;
-        CancellationTokenSource? pendingUpdateCts;
-        lock (_stateLock)
-        {
-            _catalogSearchSequence++;
-            _updateSequence++;
-            pendingSearchCts = _catalogSearchCts;
-            _catalogSearchCts = null;
-            pendingUpdateCts = _updateCts;
-            _updateCts = null;
-        }
-        CancelAndDisposeCts(pendingSearchCts);
-        CancelAndDisposeCts(pendingUpdateCts);
-        _opGate.Dispose();
-        _updateGate.Dispose();
-        return ValueTask.CompletedTask;
     }
 }

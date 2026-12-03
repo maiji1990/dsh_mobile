@@ -1,4 +1,8 @@
+#region
+
 using DshMobile.Application.Terminal;
+
+#endregion
 
 namespace DshMobile.Application.Tests.Terminal;
 
@@ -26,9 +30,7 @@ public sealed class TerminalSessionsTests
     {
         await using var sessions = new TerminalSessions();
         for (var i = 0; i < TerminalSessions.MaxSessions; i++)
-        {
             Assert.True(sessions.Open(new FakePty($"pty-{i}"), new NullTerminalOutput()).Session is not null);
-        }
 
         var overflow = sessions.Open(new FakePty("pty-overflow"), new NullTerminalOutput());
 

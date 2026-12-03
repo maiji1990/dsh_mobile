@@ -1,21 +1,28 @@
+#region
+
+using DshMobile.Core.Diagnostics;
+using DshMobile.Runtime.Guest;
+using DshMobile.Runtime.Supervision;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.Net.Sockets;
-using DshMobile.Core.Diagnostics;
-using DshMobile.Runtime.Guest;
-using DshMobile.Runtime.Supervision;
+
+#endregion
 
 namespace DshMobile.Runtime.Diagnostics;
 
 /// <summary>
-/// P0 Web-profile diagnostic (docs/WEB_STARTUP_DIAGNOSIS.md). E5 now runs the exact production argv/env inside one isolated
-/// cache root: a cold start flushes the Node compile cache after HTTP readiness, a dedicated warm round samples the
-/// COMPILE_CACHE debug counters, and only then do the E5-OFF / E5-PROFILE timing rounds run (without the debug flag, so
-/// timings are not polluted). Diagnostics only: no production code path calls it, no inspector port is opened, and the raw
-/// profile is copied to a caller-owned private directory.
+///     P0 Web-profile diagnostic (docs/WEB_STARTUP_DIAGNOSIS.md). E5 now runs the exact production argv/env inside one
+///     isolated
+///     cache root: a cold start flushes the Node compile cache after HTTP readiness, a dedicated warm round samples the
+///     COMPILE_CACHE debug counters, and only then do the E5-OFF / E5-PROFILE timing rounds run (without the debug flag,
+///     so
+///     timings are not polluted). Diagnostics only: no production code path calls it, no inspector port is opened, and the
+///     raw
+///     profile is copied to a caller-owned private directory.
 /// </summary>
-public sealed class WebProfileRunner
+public sealed class WebProfileRunner : IDisposable
 {
     public const string Busy = "EXPERIMENT_BUSY";
     public const string DshRunning = "EXPERIMENT_DSH_RUNNING";
@@ -24,20 +31,28 @@ public sealed class WebProfileRunner
     public const string NoPreload = "EXPERIMENT_NO_PRELOAD";
 
     private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(100);
-    private static readonly TimeSpan PortCloseWait = TimeSpan.FromSeconds(3);
 
-    private readonly RuntimeLayout _layout;
-    private readonly Action<string> _log;
-    private readonly Func<bool> _productionRunning;
-    private readonly Func<int, bool> _portOpen;
+    /// <summary>Releases the run gate; the runner is normally owned for the lifetime of the diagnostics screen.</summary>
+    public void Dispose()
+    {
+        _gate.Dispose();
+    }
+    private static readonly TimeSpan PortCloseWait = TimeSpan.FromSeconds(3);
     private readonly ProotCommandBuilder _builder;
     private readonly SemaphoreSlim _gate = new(1, 1);
 
-    public WebProfileRunner(
+    private readonly RuntimeLayout _layout;
+    private readonly Action<string> _log;
+    private readonly Func<int, bool> _portOpen;
+    private readonly Func<bool> _productionRunning;
+
+    public WebProfileRunner
+    (
         RuntimeLayout layout,
         Action<string> log,
         Func<bool> productionRunning,
-        Func<int, bool>? portOpen = null)
+        Func<int, bool>? portOpen = null
+    )
     {
         ArgumentNullException.ThrowIfNull(layout);
         ArgumentNullException.ThrowIfNull(log);
@@ -53,10 +68,7 @@ public sealed class WebProfileRunner
     public static string StagePreload(IsolatedGuestLayout isolated, ReadOnlySpan<byte> preload)
     {
         ArgumentNullException.ThrowIfNull(isolated);
-        if (preload.Length == 0)
-        {
-            throw new ArgumentException("preload is empty", nameof(preload));
-        }
+        if (preload.Length == 0) throw new ArgumentException("preload is empty", nameof(preload));
         var hostDir = Path.Combine(isolated.CacheDir, "experiments", "e5");
         Directory.CreateDirectory(hostDir);
         File.WriteAllBytes(Path.Combine(hostDir, WebProfileExperiments.PreloadName), preload.ToArray());
@@ -64,10 +76,11 @@ public sealed class WebProfileRunner
     }
 
     /// <summary>
-    /// 能力 A：只读盘点生产 <c>_layout.GuestCacheDir/node-compile-cache</c>，返回只含计数、版本/架构前缀与固定错误码的
-    /// 结构化记录。调用方只把 <see cref="CompileCacheRecord.Summary"/> 写日志、把 JSONL 写入 App 私有目录。
+    ///     能力 A：只读盘点生产 <c>_layout.GuestCacheDir/node-compile-cache</c>，返回只含计数、版本/架构前缀与固定错误码的
+    ///     结构化记录。调用方只把 <see cref="CompileCacheRecord.Summary" /> 写日志、把 JSONL 写入 App 私有目录。
     /// </summary>
-    public static CompileCacheRecord InspectProductionCompileCache(RuntimeLayout layout, DateTimeOffset? startedAt = null)
+    public static CompileCacheRecord InspectProductionCompileCache
+        (RuntimeLayout layout, DateTimeOffset? startedAt = null)
     {
         ArgumentNullException.ThrowIfNull(layout);
         var inventory = CompileCacheInventory.Inspect(Path.Combine(layout.GuestCacheDir, "node-compile-cache"));
@@ -75,72 +88,61 @@ public sealed class WebProfileRunner
     }
 
     /// <summary>
-    /// 运行一轮与生产同口径的 E5 套件。<paramref name="reps"/> 是热轮 E5-OFF / E5-PROFILE 的配对数；
-    /// 先执行 <paramref name="coldRounds"/> 轮独立冷启动（每轮前清空 node-compile-cache），再执行一次命中率采样，
-    /// 最后一轮冷启动落盘的缓存由 probe 与所有 warm 轮复用。
+    ///     运行一轮与生产同口径的 E5 套件。<paramref name="reps" /> 是热轮 E5-OFF / E5-PROFILE 的配对数；
+    ///     先执行 <paramref name="coldRounds" /> 轮独立冷启动（每轮前清空 node-compile-cache），再执行一次命中率采样，
+    ///     最后一轮冷启动落盘的缓存由 probe 与所有 warm 轮复用。
     /// </summary>
-    public async Task<ExperimentSuiteResult> RunAsync(
+    public async Task<ExperimentSuiteResult> RunAsync
+    (
         int reps,
         byte[] preload,
         string profilesDir,
         Action<WebProfileRecord> sink,
         CancellationToken ct,
         Action<CompileCacheRecord>? cacheSink = null,
-        int coldRounds = 1)
+        int coldRounds = 1
+    )
     {
         ArgumentNullException.ThrowIfNull(preload);
         ArgumentNullException.ThrowIfNull(profilesDir);
         ArgumentNullException.ThrowIfNull(sink);
-        if (coldRounds < 1 || coldRounds > 50)
-        {
-            throw new ArgumentOutOfRangeException(nameof(coldRounds));
-        }
+        if (coldRounds < 1 || coldRounds > 50) throw new ArgumentOutOfRangeException(nameof(coldRounds));
         cacheSink ??= static _ => { };
-        if (reps is < 1 or > 50)
-        {
-            return new ExperimentSuiteResult(false, BadReps, "reps must be 1..50", 0, 0);
-        }
+        if (reps is < 1 or > 50) return new ExperimentSuiteResult(false, BadReps, "reps must be 1..50", 0, 0);
         if (preload.Length == 0)
-        {
             return new ExperimentSuiteResult(false, NoPreload, "the diagnostic preload asset is empty", 0, 0);
-        }
-        if (!_gate.Wait(0))
-        {
-            return new ExperimentSuiteResult(false, Busy, "another experiment is running", 0, 0);
-        }
+        if (!_gate.Wait(0)) return new ExperimentSuiteResult(false, Busy, "another experiment is running", 0, 0);
         try
         {
             if (_productionRunning())
-            {
                 return new ExperimentSuiteResult(false, DshRunning, "stop DSH before running experiments", 0, 0);
-            }
-            if (_portOpen(RuntimeConstants.DshPort))
-            {
+            if (_portOpen
+                    (RuntimeConstants.DshPort))
                 return new ExperimentSuiteResult(false, PortBusy, $"port {RuntimeConstants.DshPort} is in use", 0, 0);
-            }
             Directory.CreateDirectory(profilesDir);
-            var root = Path.Combine(_layout.FilesDir, "startup-experiments", DateTime.UtcNow.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + "-E5");
+            var root = Path.Combine
+                (
+                 _layout.FilesDir, "startup-experiments",
+                 DateTime.UtcNow.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + "-E5"
+                );
             var isolated = IsolatedGuestLayout.Create(_layout, Path.Combine(root, "e5"));
             var runs = 0;
             var failures = 0;
+
             void Emit(WebProfileRecord record)
             {
                 runs++;
-                if (!string.Equals(record.Result, ExperimentRecord.Ok, StringComparison.Ordinal))
-                {
-                    failures++;
-                }
+                if (!string.Equals(record.Result, ExperimentRecord.Ok, StringComparison.Ordinal)) failures++;
                 sink(record);
             }
+
             void EmitCache(CompileCacheRecord record)
             {
-                if (!string.Equals(record.Result, ExperimentRecord.Ok, StringComparison.Ordinal))
-                {
-                    failures++;
-                }
+                if (!string.Equals(record.Result, ExperimentRecord.Ok, StringComparison.Ordinal)) failures++;
                 cacheSink(record);
                 _log("web-profile cache: " + record.Summary);
             }
+
             try
             {
                 var stateDir = StagePreload(isolated, preload);
@@ -154,47 +156,53 @@ public sealed class WebProfileRunner
                     if (c > 1)
                     {
                         // 不留上一轮的缓存文件，否则本轮就不是冷启动。
-                        if (Directory.Exists(isolated.NodeCompileCacheDir))
-                        {
-                            Directory.Delete(isolated.NodeCompileCacheDir, recursive: true);
-                        }
+                        if (Directory.Exists
+                                (isolated.NodeCompileCacheDir))
+                            Directory.Delete(isolated.NodeCompileCacheDir, true);
                         Directory.CreateDirectory(isolated.NodeCompileCacheDir);
                     }
-                    var cold = await RunOneAsync(
-                        WebProfileExperiments.All[0], c, isolated, stateDir, preload, profilesDir,
-                        cacheMode: "cold", debugCompileCache: false, flushOnStop: true, ct).ConfigureAwait(false);
+
+                    var cold = await RunOneAsync
+                                   (
+                                    WebProfileExperiments.All[0], c, isolated, stateDir, preload, profilesDir,
+                                    "cold", false, true, ct
+                                   ).ConfigureAwait(false);
                     var coldInventory = CompileCacheInventory.Inspect(isolated.NodeCompileCacheDir);
-                    EmitCache(CompileCacheRecord.ForCold(cold.Record, coldInventory, cold.Flush, cold.Record.StartedAt, c));
+                    EmitCache
+                        (CompileCacheRecord.ForCold(cold.Record, coldInventory, cold.Flush, cold.Record.StartedAt, c));
                 }
 
                 // 单独的命中率采样轮：开启 NODE_DEBUG_NATIVE，但不进入 E5 计时样本，避免 stderr 输出污染 httpReadyMs / CPU。
-                var probe = await RunOneAsync(
-                    WebProfileExperiments.All[0], 1, isolated, stateDir, preload, profilesDir,
-                    cacheMode: "probe", debugCompileCache: true, flushOnStop: false, ct).ConfigureAwait(false);
+                var probe = await RunOneAsync
+                                (
+                                 WebProfileExperiments.All[0], 1, isolated, stateDir, preload, profilesDir,
+                                 "probe", true, false, ct
+                                ).ConfigureAwait(false);
                 var probeInventory = CompileCacheInventory.Inspect(isolated.NodeCompileCacheDir);
                 var debugCounts = probe.Debug?.Counts() ?? new CompileCacheDebugCounts(0, 0, 0, 0, 0, 0, null);
-                EmitCache(CompileCacheRecord.ForProbe(probe.Record, probeInventory, debugCounts, probe.Record.StartedAt, 1));
+                EmitCache
+                    (CompileCacheRecord.ForProbe(probe.Record, probeInventory, debugCounts, probe.Record.StartedAt, 1));
 
                 // 热缓存计时轮：不开启 NODE_DEBUG_NATIVE；OFF/PROFILE 按参数交错。
                 for (var i = 1; i <= reps; i++)
                 {
                     ct.ThrowIfCancellationRequested();
                     var order = i % 2 == 1
-                        ? new[] { WebProfileExperiments.Off, WebProfileExperiments.Profile }
-                        : new[] { WebProfileExperiments.Profile, WebProfileExperiments.Off };
+                                    ? new[] { WebProfileExperiments.Off, WebProfileExperiments.Profile }
+                                    : new[] { WebProfileExperiments.Profile, WebProfileExperiments.Off };
                     foreach (var id in order)
                     {
                         ct.ThrowIfCancellationRequested();
-                        if (!WebProfileExperiments.TryGet(id, out var variant))
-                        {
-                            continue;
-                        }
-                        var run = await RunOneAsync(
-                            variant, i, isolated, stateDir, preload, profilesDir,
-                            cacheMode: "warm", debugCompileCache: false, flushOnStop: false, ct).ConfigureAwait(false);
+                        if (!WebProfileExperiments.TryGet(id, out var variant)) continue;
+                        var run = await RunOneAsync
+                                      (
+                                       variant, i, isolated, stateDir, preload, profilesDir,
+                                       "warm", false, false, ct
+                                      ).ConfigureAwait(false);
                         Emit(run.Record);
                     }
                 }
+
                 return new ExperimentSuiteResult(true, "ok", $"{runs} E5 record(s), {failures} not ok", runs, failures);
             }
             finally
@@ -210,8 +218,8 @@ public sealed class WebProfileRunner
     }
 
     /// <summary>
-    /// 构造与当前生产 <see cref="ProotCommandBuilder.DshCommand"/> 一致的 E5 argv：生产完整前缀 + --preserve-symlinks +
-    /// preload/link/startup-fs-cache 三个 import + bin.js --profile web --patch ... --no-open。仅固定诊断代码调用。
+    ///     构造与当前生产 <see cref="ProotCommandBuilder.DshCommand" /> 一致的 E5 argv：生产完整前缀 + --preserve-symlinks +
+    ///     preload/link/startup-fs-cache 三个 import + bin.js --profile web --patch ... --no-open。仅固定诊断代码调用。
     /// </summary>
     internal IReadOnlyList<string> BuildArgv(IsolatedGuestLayout isolated)
     {
@@ -224,13 +232,14 @@ public sealed class WebProfileRunner
             "--expose-internals",
             "--preserve-symlinks",
             "--import",
-            WebProfileExperiments.GuestDir + "/" + WebProfileExperiments.PreloadName,
+            WebProfileExperiments.GuestDir + "/" + WebProfileExperiments.PreloadName
         };
         if (File.Exists(_layout.ShimFile))
         {
             argv.Add("--import");
             argv.Add(RuntimeConstants.LinkShimGuestPath);
         }
+
         argv.Add("--import");
         argv.Add(GuestAssetProvisioner.GuestStartupFsCacheShim);
         argv.Add(RuntimeConstants.GuestDshBin);
@@ -243,14 +252,16 @@ public sealed class WebProfileRunner
     }
 
     /// <summary>
-    /// 生产同口径 env：隔离 <c>NODE_COMPILE_CACHE</c>、ADR-0030 的只读前缀缓存三个键；只有命中率采样轮才加
-    /// <c>NODE_DEBUG_NATIVE=COMPILE_CACHE</c>，只有冷启动轮才要求 preload 在 stop 时主动 flush。
+    ///     生产同口径 env：隔离 <c>NODE_COMPILE_CACHE</c>、ADR-0030 的只读前缀缓存三个键；只有命中率采样轮才加
+    ///     <c>NODE_DEBUG_NATIVE=COMPILE_CACHE</c>，只有冷启动轮才要求 preload 在 stop 时主动 flush。
     /// </summary>
-    internal IReadOnlyDictionary<string, string> BuildEnv(
+    internal IReadOnlyDictionary<string, string> BuildEnv
+    (
         IsolatedGuestLayout isolated,
         WebProfileVariant variant,
         bool debugCompileCache,
-        bool flushOnStop)
+        bool flushOnStop
+    )
     {
         ArgumentNullException.ThrowIfNull(isolated);
         ArgumentNullException.ThrowIfNull(variant);
@@ -261,28 +272,21 @@ public sealed class WebProfileRunner
             ["NODE_COMPILE_CACHE"] = WebProfileExperiments.NodeCompileCacheGuest,
             ["PROOT_RO_CACHE_PREFIXES"] = ProotCommandBuilder.ReadonlyPrefixCachePaths,
             ["PROOT_RO_CACHE_NONEXIST"] = "0",
-            ["PROOT_RO_CACHE_NONEXIST_PREFIXES"] = ProotCommandBuilder.ReadonlyNonexistCachePaths,
+            ["PROOT_RO_CACHE_NONEXIST_PREFIXES"] = ProotCommandBuilder.ReadonlyNonexistCachePaths
         };
         if (flushOnStop)
-        {
             env["DSHM_COMPILE_CACHE_FLUSH_ON_STOP"] = "1";
-        }
         else
-        {
             env.Remove("DSHM_COMPILE_CACHE_FLUSH_ON_STOP");
-        }
         if (debugCompileCache)
-        {
             env["NODE_DEBUG_NATIVE"] = CompileCacheDebugAggregator.DebugFlag;
-        }
         else
-        {
             env.Remove("NODE_DEBUG_NATIVE");
-        }
         return env;
     }
 
-    private async Task<RunOneResult> RunOneAsync(
+    private async Task<RunOneResult> RunOneAsync
+    (
         WebProfileVariant variant,
         int iteration,
         IsolatedGuestLayout isolated,
@@ -292,7 +296,8 @@ public sealed class WebProfileRunner
         string cacheMode,
         bool debugCompileCache,
         bool flushOnStop,
-        CancellationToken ct)
+        CancellationToken ct
+    )
     {
         _ = preload;
         var runId = StartupTrace.NewRunId();
@@ -303,11 +308,9 @@ public sealed class WebProfileRunner
                      WebProfileExperiments.Done,
                      WebProfileExperiments.Summary,
                      WebProfileExperiments.ProfileFile,
-                     WebProfileExperiments.CompileCacheFlush,
+                     WebProfileExperiments.CompileCacheFlush
                  })
-        {
             TryDelete(Path.Combine(stateDir, name));
-        }
 
         var env = BuildEnv(isolated, variant, debugCompileCache, flushOnStop);
         var argv = BuildArgv(isolated);
@@ -320,15 +323,19 @@ public sealed class WebProfileRunner
         catch (Exception e) when (e is Win32Exception or InvalidOperationException or IOException)
         {
             _log($"web-profile {variant.Id}: spawn failed: {e.GetType().Name}");
-            var failed = Record(variant, runId, iteration, startedAt, null, null, null, null, null, null, null, null,
-                ExperimentRecord.Failed, null, false) with
-            {
-                CacheMode = cacheMode,
-                CompileCacheFileCount = 0,
-                CompileCacheBytes = 0,
-            };
+            var failed = Record
+                    (
+                     variant, runId, iteration, startedAt, null, null, null, null, null, null, null, null,
+                     ExperimentRecord.Failed, null, false
+                    ) with
+                {
+                    CacheMode = cacheMode,
+                    CompileCacheFileCount = 0,
+                    CompileCacheBytes = 0
+                };
             return new RunOneResult(failed, null, null);
         }
+
         var runClock = Stopwatch.GetTimestamp();
         double? httpReadyMs = null;
         var timedOut = false;
@@ -343,45 +350,51 @@ public sealed class WebProfileRunner
             process.StandardInput.Close();
             var stdout = PumpAsync(process.StandardOutput, _ => { });
             var stderr = aggregator is null
-                ? PumpAsync(process.StandardError, _ => { })
-                : PumpAsync(process.StandardError, aggregator.Observe);
+                             ? PumpAsync(process.StandardError, _ => { })
+                             : PumpAsync(process.StandardError, aggregator.Observe);
             try
             {
                 var deadline = TimeSpan.FromSeconds(120);
                 while (true)
                 {
                     ct.ThrowIfCancellationRequested();
-                    if (process.HasExited)
-                    {
-                        break;
-                    }
-                    var health = await HttpHealthProbe.CheckAsync(
-                        connectTimeout: TimeSpan.FromMilliseconds(250),
-                        readTimeout: TimeSpan.FromMilliseconds(600),
-                        ct: ct).ConfigureAwait(false);
+                    if (process.HasExited) break;
+                    var health = await HttpHealthProbe.CheckAsync
+                                     (
+                                      connectTimeout: TimeSpan.FromMilliseconds(250),
+                                      readTimeout: TimeSpan.FromMilliseconds(600),
+                                      ct: ct
+                                     ).ConfigureAwait(false);
                     if (health.HttpStatus is not null)
                     {
                         httpReadyMs = Stopwatch.GetElapsedTime(runClock).TotalMilliseconds;
                         break;
                     }
+
                     if (Stopwatch.GetElapsedTime(runClock) > deadline)
                     {
                         timedOut = true;
                         break;
                     }
+
                     await Task.Delay(PollInterval, ct).ConfigureAwait(false);
                 }
+
                 if (httpReadyMs is not null)
                 {
                     var requestClock = Stopwatch.GetTimestamp();
-                    await File.WriteAllTextAsync(Path.Combine(stateDir, WebProfileExperiments.StopRequest), "stop", ct).ConfigureAwait(false);
+                    await File.WriteAllTextAsync
+                        (Path.Combine(stateDir, WebProfileExperiments.StopRequest), "stop", ct).ConfigureAwait(false);
                     var donePath = Path.Combine(stateDir, WebProfileExperiments.Done);
-                    var captureDeadline = requestClock + (long)(WebProfileExperiments.CaptureTimeout.TotalSeconds * Stopwatch.Frequency);
+                    var captureDeadline = requestClock +
+                                          (long)(WebProfileExperiments.CaptureTimeout.TotalSeconds *
+                                                 Stopwatch.Frequency);
                     while (!File.Exists(donePath) && Stopwatch.GetTimestamp() < captureDeadline)
                     {
                         ct.ThrowIfCancellationRequested();
                         await Task.Delay(25, ct).ConfigureAwait(false);
                     }
+
                     doneSeen = File.Exists(donePath);
                     captureMs = Stopwatch.GetElapsedTime(requestClock).TotalMilliseconds;
                     if (doneSeen)
@@ -389,9 +402,7 @@ public sealed class WebProfileRunner
                         summary = ReadSummary(Path.Combine(stateDir, WebProfileExperiments.Summary));
                         flush = ReadFlush(Path.Combine(stateDir, WebProfileExperiments.CompileCacheFlush));
                         if (variant.Mode == "profile" && TryCopyProfile(stateDir, profilesDir, runId))
-                        {
                             profileCopied = true;
-                        }
                     }
                 }
             }
@@ -399,60 +410,49 @@ public sealed class WebProfileRunner
             {
                 Kill(process);
                 await WaitExitAsync(process, TimeSpan.FromSeconds(10)).ConfigureAwait(false);
-                await Task.WhenAll(stdout, stderr).WaitAsync(TimeSpan.FromSeconds(2), CancellationToken.None).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                await Task.WhenAll(stdout, stderr).WaitAsync
+                    (TimeSpan.FromSeconds(2), CancellationToken.None).ConfigureAwait
+                    (ConfigureAwaitOptions.SuppressThrowing);
             }
+
             var portFree = WaitPortClosed(RuntimeConstants.DshPort, PortCloseWait);
-            if (!portFree)
-            {
-                _log($"web-profile {variant.Id}: port {RuntimeConstants.DshPort} still open after the run");
-            }
+            if (!portFree) _log($"web-profile {variant.Id}: port {RuntimeConstants.DshPort} still open after the run");
             var (result, error) = Outcome(variant, httpReadyMs, timedOut, doneSeen, summary, profileCopied);
             if (!portFree && string.Equals(result, ExperimentRecord.Ok, StringComparison.Ordinal))
-            {
                 result = ExperimentRecord.Failed;
-            }
             var cache = CompileCacheInventory.Count(isolated.NodeCompileCacheDir);
-            var record = Record(variant, runId, iteration, startedAt, httpReadyMs, captureMs,
-                summary?.ProfileSampleCount, summary?.NodeUserCpuMs, summary?.NodeSystemCpuMs,
-                summary?.EventLoopActiveMs, summary?.EventLoopIdleMs, summary?.StopLatencyMs,
-                result, error, profileCopied) with
-            {
-                CacheMode = cacheMode,
-                CompileCacheFileCount = cache.Files,
-                CompileCacheBytes = cache.Bytes,
-            };
+            var record = Record
+                    (
+                     variant, runId, iteration, startedAt, httpReadyMs, captureMs,
+                     summary?.ProfileSampleCount, summary?.NodeUserCpuMs, summary?.NodeSystemCpuMs,
+                     summary?.EventLoopActiveMs, summary?.EventLoopIdleMs, summary?.StopLatencyMs,
+                     result, error, profileCopied
+                    ) with
+                {
+                    CacheMode = cacheMode,
+                    CompileCacheFileCount = cache.Files,
+                    CompileCacheBytes = cache.Bytes
+                };
             return new RunOneResult(record, flush, aggregator);
         }
     }
 
-    private static (string Result, string? Error) Outcome(
+    private static (string Result, string? Error) Outcome
+    (
         WebProfileVariant variant,
         double? readyMs,
         bool timedOut,
         bool doneSeen,
         WebProfileSummary? summary,
-        bool profileCopied)
+        bool profileCopied
+    )
     {
-        if (readyMs is null)
-        {
-            return (timedOut ? ExperimentRecord.Timeout : ExperimentRecord.Failed, null);
-        }
-        if (!doneSeen)
-        {
-            return (ExperimentRecord.Failed, WebProfileExperiments.ProfileTimeout);
-        }
-        if (summary is null)
-        {
-            return (ExperimentRecord.Failed, WebProfileExperiments.ProfileWriteFailed);
-        }
-        if (summary.Error is { } error)
-        {
-            return (ExperimentRecord.Failed, error);
-        }
+        if (readyMs is null) return (timedOut ? ExperimentRecord.Timeout : ExperimentRecord.Failed, null);
+        if (!doneSeen) return (ExperimentRecord.Failed, WebProfileExperiments.ProfileTimeout);
+        if (summary is null) return (ExperimentRecord.Failed, WebProfileExperiments.ProfileWriteFailed);
+        if (summary.Error is { } error) return (ExperimentRecord.Failed, error);
         if (variant.Mode == "profile" && !profileCopied)
-        {
             return (ExperimentRecord.Failed, WebProfileExperiments.ProfileEmpty);
-        }
         return (ExperimentRecord.Ok, null);
     }
 
@@ -462,31 +462,31 @@ public sealed class WebProfileRunner
         try
         {
             var info = new FileInfo(source);
-            if (!info.Exists || info.Length < 2)
-            {
-                return false;
-            }
+            if (!info.Exists || info.Length < 2) return false;
             using (var probe = File.OpenRead(source))
             {
                 var first = probe.ReadByte();
-                if (first != '{')
-                {
-                    return false;
-                }
+                if (first != '{') return false;
             }
+
             Directory.CreateDirectory(profilesDir);
             var destination = Path.Combine(profilesDir, runId + ".cpuprofile");
-            File.Copy(source, destination, overwrite: true);
+            File.Copy(source, destination, true);
             try
             {
                 // The app's own files are 0600; make the copy group-readable so a developer can adb pull it from the
                 // app's external files dir (the same mode the JSONL records get). Never widens to world-readable.
-                File.SetUnixFileMode(destination,
-                    UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead | UnixFileMode.GroupWrite);
+                if (!OperatingSystem.IsWindows())
+                    File.SetUnixFileMode
+                        (
+                         destination,
+                     UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead | UnixFileMode.GroupWrite
+                    );
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
             {
             }
+
             return true;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -519,7 +519,8 @@ public sealed class WebProfileRunner
         }
     }
 
-    private static WebProfileRecord Record(
+    private static WebProfileRecord Record
+    (
         WebProfileVariant variant,
         string runId,
         int iteration,
@@ -534,8 +535,10 @@ public sealed class WebProfileRunner
         double? stopLatencyMs,
         string result,
         string? error,
-        bool profileStored) =>
-        new()
+        bool profileStored
+    )
+    {
+        return new WebProfileRecord
         {
             Variant = variant.Id,
             RunId = runId,
@@ -551,8 +554,9 @@ public sealed class WebProfileRunner
             Result = result,
             ErrorCode = error,
             ProfileStoredPrivately = profileStored,
-            StartedAt = startedAt,
+            StartedAt = startedAt
         };
+    }
 
     private static ProcessStartInfo StartInfo(IReadOnlyList<string> argv, IReadOnlyDictionary<string, string> env)
     {
@@ -561,16 +565,10 @@ public sealed class WebProfileRunner
             UseShellExecute = false,
             RedirectStandardInput = true,
             RedirectStandardOutput = true,
-            RedirectStandardError = true,
+            RedirectStandardError = true
         };
-        foreach (var argument in argv.Skip(1))
-        {
-            psi.ArgumentList.Add(argument);
-        }
-        foreach (var (key, value) in env)
-        {
-            psi.Environment[key] = value;
-        }
+        foreach (var argument in argv.Skip(1)) psi.ArgumentList.Add(argument);
+        foreach (var (key, value) in env) psi.Environment[key] = value;
         return psi;
     }
 
@@ -578,10 +576,7 @@ public sealed class WebProfileRunner
     {
         try
         {
-            while (await reader.ReadLineAsync().ConfigureAwait(false) is { } line)
-            {
-                onLine(line);
-            }
+            while (await reader.ReadLineAsync().ConfigureAwait(false) is { } line) onLine(line);
         }
         catch (Exception e) when (e is IOException or ObjectDisposedException or InvalidOperationException)
         {
@@ -592,10 +587,7 @@ public sealed class WebProfileRunner
     {
         try
         {
-            if (!process.HasExited)
-            {
-                process.Kill(entireProcessTree: true);
-            }
+            if (!process.HasExited) process.Kill(true);
         }
         catch (Exception e) when (e is InvalidOperationException or Win32Exception or NotSupportedException)
         {
@@ -619,12 +611,10 @@ public sealed class WebProfileRunner
         var deadline = Stopwatch.GetTimestamp() + (long)(timeout.TotalSeconds * Stopwatch.Frequency);
         while (Stopwatch.GetTimestamp() < deadline)
         {
-            if (!_portOpen(port))
-            {
-                return true;
-            }
+            if (!_portOpen(port)) return true;
             Thread.Sleep(50);
         }
+
         return !_portOpen(port);
     }
 
@@ -646,10 +636,7 @@ public sealed class WebProfileRunner
     {
         try
         {
-            if (File.Exists(path))
-            {
-                File.Delete(path);
-            }
+            if (File.Exists(path)) File.Delete(path);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -660,18 +647,17 @@ public sealed class WebProfileRunner
     {
         try
         {
-            if (Directory.Exists(directory))
-            {
-                Directory.Delete(directory, recursive: true);
-            }
+            if (Directory.Exists(directory)) Directory.Delete(directory, true);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
         }
     }
 
-    private sealed record RunOneResult(
+    private sealed record RunOneResult
+    (
         WebProfileRecord Record,
         CompileCacheFlushSummary? Flush,
-        CompileCacheDebugAggregator? Debug);
+        CompileCacheDebugAggregator? Debug
+    );
 }

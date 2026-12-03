@@ -1,5 +1,9 @@
+#region
+
 using DshMobile.Runtime;
 using DshMobile.Runtime.Hosting;
+
+#endregion
 
 namespace DshMobile.Application;
 
@@ -18,8 +22,8 @@ public interface IDiagnosticsLog
 }
 
 /// <summary>
-/// Runtime options. Since PR-10 (ADR-0018) every slice runs in C# only; the per-slice <c>SliceMode</c> /
-/// <c>MigrationOptions</c> of the migration were removed together with the legacy bridge.
+///     Runtime options. Since PR-10 (ADR-0018) every slice runs in C# only; the per-slice <c>SliceMode</c> /
+///     <c>MigrationOptions</c> of the migration were removed together with the legacy bridge.
 /// </summary>
 public sealed class RuntimeOptions
 {
@@ -30,5 +34,9 @@ public sealed class RuntimeOptions
     public DshHostOptions? HostOptions { get; set; }
 
     /// <summary>可选的 guest shell 执行注入点（仅供测试替换 PRoot 进程调用；生产为 null）。</summary>
-    public Func<string, GuestExecutionOptions, CancellationToken, Task<GuestProcessResult>>? GuestShellRunner { get; set; }
+    public Func<string, GuestExecutionOptions, CancellationToken, Task<GuestProcessResult>>? GuestShellRunner
+    {
+        get;
+        set;
+    }
 }

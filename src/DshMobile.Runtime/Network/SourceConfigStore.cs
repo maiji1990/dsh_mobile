@@ -1,5 +1,10 @@
-using System.Text.Json;
+#region
+
 using DshMobile.Core.Network;
+using System.Globalization;
+using System.Text.Json;
+
+#endregion
 
 namespace DshMobile.Runtime.Network;
 
@@ -11,76 +16,71 @@ public static class SourceConfigCodes
     public const string WriteFailed = "NET_CONFIG_WRITE_FAILED";
 }
 
-/// <summary>What <see cref="SourceConfigStore.Read"/> found: the usable config and, when it had to recover, why.</summary>
+/// <summary>What <see cref="SourceConfigStore.Read" /> found: the usable config and, when it had to recover, why.</summary>
 public sealed record SourceConfigReadResult(NetworkMirrorConfig Config, string? Code)
 {
     public bool Recovered => Code is not null;
 }
 
 /// <summary>
-/// Durable source configuration (<c>files/dshmobile-runtime/network-sources.json</c>, schema 1). It is a cache of user
-/// choices, never a trust anchor: a corrupt file falls back to the built-in defaults and is kept aside as
-/// <c>.corrupt</c> instead of being silently discarded.
+///     Durable source configuration (<c>files/dshmobile-runtime/network-sources.json</c>, schema 1). It is a cache of user
+///     choices, never a trust anchor: a corrupt file falls back to the built-in defaults and is kept aside as
+///     <c>.corrupt</c> instead of being silently discarded.
 /// </summary>
 public sealed class SourceConfigStore(RuntimeLayout layout)
 {
     public const string FileName = "network-sources.json";
 
-    public string FilePath => Path.Combine(layout.HostStateDir, FileName);
-
-    public string CorruptPath => FilePath + ".corrupt";
+    /// <summary>Attempts of one atomic write before giving up (a reader can hold the target open for a few ms).</summary>
+    private const int WriteAttempts = 3;
 
     /// <summary>
-    /// One process-wide gate for this file: the settings coordinator (user edits) and the probe run (latencies) write
-    /// from different threads and different store instances, and a shared <c>.tmp</c> + rename would otherwise fail
-    /// with a sharing violation (<see cref="SourceConfigCodes.WriteFailed"/> on a perfectly valid edit).
+    ///     One process-wide gate for this file: the settings coordinator (user edits) and the probe run (latencies) write
+    ///     from different threads and different store instances, and a shared <c>.tmp</c> + rename would otherwise fail
+    ///     with a sharing violation (<see cref="SourceConfigCodes.WriteFailed" /> on a perfectly valid edit).
     /// </summary>
     private static readonly object WriteGate = new();
 
-    /// <summary>Attempts of one atomic write before giving up (a reader can hold the target open for a few ms).</summary>
-    private const int WriteAttempts = 3;
+    public string FilePath => Path.Combine(layout.HostStateDir, FileName);
+
+    public string CorruptPath => FilePath + ".corrupt";
 
     /// <summary>Reads the config; never throws. Unknown fields are ignored, unknown schema falls back to defaults.</summary>
     public SourceConfigReadResult Read()
     {
         var path = FilePath;
-        if (!File.Exists(path))
-        {
-            return new SourceConfigReadResult(NetworkMirrorConfig.Default, null);
-        }
+        if (!File.Exists(path)) return new SourceConfigReadResult(NetworkMirrorConfig.Default, null);
         try
         {
             // Share write/delete so an atomic replace can land while this read is in flight; the parser then sees
             // either the old or the new bytes, never a truncated file.
-            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var stream = new FileStream
+                (path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             using var doc = JsonDocument.Parse(stream);
             var root = doc.RootElement;
-            if (root.ValueKind != JsonValueKind.Object)
-            {
-                throw new JsonException("root is not an object");
-            }
+            if (root.ValueKind != JsonValueKind.Object) throw new JsonException("root is not an object");
             var schema = Int(root, "schema") ?? 0;
-            if (schema != NetworkMirrorConfig.CurrentSchema)
-            {
-                throw new JsonException("unsupported schema " + schema);
-            }
+            if (schema != NetworkMirrorConfig.CurrentSchema) throw new JsonException("unsupported schema " + schema);
             var allowLan = Bool(root, "allowInsecureLan") ?? false;
             var auto = Bool(root, "autoProbe") ?? true;
             var proxy = ReadProxy(root);
             var npm = ReadSources(root, "npm", SourceKind.Npm, allowLan);
             var github = ReadSources(root, "github", SourceKind.GitHub, allowLan);
-            var config = new NetworkMirrorConfig(
-                AutoProbe: auto,
-                Npm: npm.Count > 0 ? npm : BuiltInSources.Npm,
-                GitHub: github.Count > 0 ? github : BuiltInSources.GitHub,
-                Proxy: proxy,
-                PinnedNpm: Str(root, "pinnedNpm"),
-                PinnedGitHub: Str(root, "pinnedGitHub"),
-                LastProbeUtc: Time(root, "lastProbeUtc"),
-                AllowInsecureLan: allowLan);
+            var config = new NetworkMirrorConfig
+                (
+                 auto,
+                 npm.Count > 0 ? npm : BuiltInSources.Npm,
+                 github.Count > 0 ? github : BuiltInSources.GitHub,
+                 proxy,
+                 Str(root, "pinnedNpm"),
+                 Str(root, "pinnedGitHub"),
+                 Time(root, "lastProbeUtc"),
+                 allowLan
+                );
             return new SourceConfigReadResult(config, null);
         }
-        catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException or FormatException or InvalidOperationException)
+        catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException or FormatException
+                                    or InvalidOperationException)
         {
             SetAsideCorrupt(path);
             return new SourceConfigReadResult(NetworkMirrorConfig.Default, SourceConfigCodes.Corrupt);
@@ -104,29 +104,25 @@ public sealed class SourceConfigStore(RuntimeLayout layout)
 
         lock (WriteGate)
         {
-            for (var attempt = 1; ; attempt++)
-            {
+            for (var attempt = 1;; attempt++)
                 try
                 {
                     var tmp = FilePath + ".tmp";
                     using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
                     {
                         fs.Write(payload);
-                        fs.Flush(flushToDisk: true);
+                        fs.Flush(true);
                     }
-                    File.Move(tmp, FilePath, overwrite: true);
+
+                    File.Move(tmp, FilePath, true);
                     return null;
                 }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException)
                 {
                     // A reader may hold the target open for a few milliseconds; retry instead of failing the edit.
-                    if (attempt >= WriteAttempts)
-                    {
-                        return SourceConfigCodes.WriteFailed;
-                    }
+                    if (attempt >= WriteAttempts) return SourceConfigCodes.WriteFailed;
                     Thread.Sleep(10 * attempt);
                 }
-            }
         }
     }
 
@@ -145,26 +141,17 @@ public sealed class SourceConfigStore(RuntimeLayout layout)
             {
                 w.WriteStartObject("proxy");
                 w.WriteBoolean("enabled", proxy.Enabled);
-                if (proxy.Url is not null)
-                {
-                    w.WriteString("url", proxy.Url);
-                }
+                if (proxy.Url is not null) w.WriteString("url", proxy.Url);
                 w.WriteEndObject();
             }
-            if (config.PinnedNpm is not null)
-            {
-                w.WriteString("pinnedNpm", config.PinnedNpm);
-            }
-            if (config.PinnedGitHub is not null)
-            {
-                w.WriteString("pinnedGitHub", config.PinnedGitHub);
-            }
+
+            if (config.PinnedNpm is not null) w.WriteString("pinnedNpm", config.PinnedNpm);
+            if (config.PinnedGitHub is not null) w.WriteString("pinnedGitHub", config.PinnedGitHub);
             if (config.LastProbeUtc is { } at)
-            {
-                w.WriteString("lastProbeUtc", at.ToUniversalTime().ToString("O", System.Globalization.CultureInfo.InvariantCulture));
-            }
+                w.WriteString("lastProbeUtc", at.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture));
             w.WriteEndObject();
         }
+
         return ms.ToArray();
     }
 
@@ -172,7 +159,7 @@ public sealed class SourceConfigStore(RuntimeLayout layout)
     {
         try
         {
-            File.Move(path, CorruptPath, overwrite: true);
+            File.Move(path, CorruptPath, true);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -189,77 +176,66 @@ public sealed class SourceConfigStore(RuntimeLayout layout)
             w.WriteString("name", s.Name);
             w.WriteString("kind", s.Kind == SourceKind.Npm ? "npm" : "github");
             w.WriteString("baseUrl", s.BaseUrl);
-            w.WriteString("mode", s.Mode switch
-            {
-                SourceRouteMode.PrefixProxy => "prefix",
-                SourceRouteMode.MirrorBase => "mirror",
-                _ => "direct",
-            });
+            w.WriteString
+                (
+                 "mode", s.Mode switch
+                         {
+                             SourceRouteMode.PrefixProxy => "prefix",
+                             SourceRouteMode.MirrorBase  => "mirror",
+                             _                           => "direct"
+                         }
+                );
             w.WriteBoolean("official", s.IsOfficial);
             w.WriteBoolean("builtIn", s.IsBuiltIn);
             w.WriteBoolean("enabled", s.Enabled);
             w.WriteBoolean("requiresAuthentication", s.RequiresAuthentication);
-            if (s.LastKnownLatencyMs is { } latency)
-            {
-                w.WriteNumber("lastKnownLatencyMs", latency);
-            }
+            if (s.LastKnownLatencyMs is { } latency) w.WriteNumber("lastKnownLatencyMs", latency);
             w.WriteEndObject();
         }
+
         w.WriteEndArray();
     }
 
     private static NetworkProxyConfig? ReadProxy(JsonElement root)
     {
-        if (!root.TryGetProperty("proxy", out var p) || p.ValueKind != JsonValueKind.Object)
-        {
-            return null;
-        }
+        if (!root.TryGetProperty("proxy", out var p) || p.ValueKind != JsonValueKind.Object) return null;
         return new NetworkProxyConfig(Bool(p, "enabled") ?? false, Str(p, "url"));
     }
 
     private static List<SourceEndpoint> ReadSources(JsonElement root, string name, SourceKind kind, bool allowLan)
     {
         var list = new List<SourceEndpoint>();
-        if (!root.TryGetProperty(name, out var array) || array.ValueKind != JsonValueKind.Array)
-        {
-            return list;
-        }
+        if (!root.TryGetProperty(name, out var array) || array.ValueKind != JsonValueKind.Array) return list;
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var item in array.EnumerateArray())
         {
-            if (item.ValueKind != JsonValueKind.Object)
-            {
-                continue;
-            }
+            if (item.ValueKind != JsonValueKind.Object) continue;
             var id = Str(item, "id");
             var baseUrl = Str(item, "baseUrl");
-            if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(baseUrl) || !seen.Add(id))
-            {
-                continue;
-            }
-            if (!TryParseMode(Str(item, "mode"), out var mode))
-            {
-                continue;
-            }
+            if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(baseUrl) || !seen.Add(id)) continue;
+            if (!TryParseMode(Str(item, "mode"), out var mode)) continue;
             var validation = SourceRoutingPolicy.ValidateCustomEndpoint(baseUrl, allowLan);
-            if (!validation.Ok)
-            {
-                continue;
-            }
-            list.Add(new SourceEndpoint(
-                id!,
-                Str(item, "name") ?? id!,
-                kind,
-                validation.NormalizedUrl ?? baseUrl!,
-                mode,
-                IsOfficial: Bool(item, "official") ?? false,
-                IsBuiltIn: Bool(item, "builtIn") ?? false,
-                Enabled: Bool(item, "enabled") ?? true,
-                RequiresAuthentication: Bool(item, "requiresAuthentication") ?? false)
-            {
-                LastKnownLatencyMs = Int(item, "lastKnownLatencyMs"),
-            });
+            if (!validation.Ok) continue;
+            list.Add
+                (
+                 new SourceEndpoint
+                     (
+                      id,
+                      Str(item, "name") ?? id,
+                      kind,
+                      validation.NormalizedUrl ?? baseUrl,
+                      mode,
+                      Bool(item, "official") ?? false,
+                      Bool(item, "builtIn") ?? false,
+                      Bool(item, "enabled") ?? true,
+                      Bool(item, "requiresAuthentication") ?? false
+                     )
+                     {
+                         LastKnownLatencyMs = Int(item, "lastKnownLatencyMs")
+                     }
+                );
         }
+
         return list;
     }
 
@@ -282,18 +258,35 @@ public sealed class SourceConfigStore(RuntimeLayout layout)
         }
     }
 
-    private static string? Str(JsonElement element, string name) =>
-        element.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+    private static string? Str(JsonElement element, string name)
+    {
+        return element.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+    }
 
-    private static bool? Bool(JsonElement element, string name) =>
-        element.TryGetProperty(name, out var v) && v.ValueKind is JsonValueKind.True or JsonValueKind.False ? v.GetBoolean() : null;
+    private static bool? Bool(JsonElement element, string name)
+    {
+        return element.TryGetProperty(name, out var v) && v.ValueKind is JsonValueKind.True or JsonValueKind.False
+                   ? v.GetBoolean()
+                   : null;
+    }
 
-    private static int? Int(JsonElement element, string name) =>
-        element.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var n) ? n : null;
+    private static int? Int(JsonElement element, string name)
+    {
+        return element.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32
+                   (out var n)
+                   ? n
+                   : null;
+    }
 
-    private static DateTimeOffset? Time(JsonElement element, string name) =>
-        Str(element, name) is { } text
-        && DateTimeOffset.TryParse(text, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind, out var at)
-            ? at
-            : null;
+    private static DateTimeOffset? Time(JsonElement element, string name)
+    {
+        return Str(element, name) is { } text
+            && DateTimeOffset.TryParse
+                   (
+                    text, CultureInfo.InvariantCulture,
+                    DateTimeStyles.RoundtripKind, out var at
+                   )
+                   ? at
+                   : null;
+    }
 }

@@ -1,3 +1,5 @@
+#region
+
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Net;
@@ -6,41 +8,20 @@ using System.Net.WebSockets;
 using System.Security.Cryptography;
 using System.Text;
 
+#endregion
+
 namespace DshMobile.Agent.Tests.Transport;
 
 /// <summary>
-/// Lightweight in-process loopback HTTP/1.1 + RFC 6455 WebSocket fake Route B server for
-/// <see cref="DshRemoteConnectionTests"/> (N-01B-03).
+///     Lightweight in-process loopback HTTP/1.1 + RFC 6455 WebSocket fake Route B server for
+///     <see cref="DshRemoteConnectionTests" /> (N-01B-03).
 /// </summary>
 internal sealed class FakeRemoteServer : IAsyncDisposable
 {
-    public sealed record HttpRequestContext(
-        string Method,
-        string Path,
-        string Query,
-        IReadOnlyDictionary<string, string> Headers,
-        byte[] Body);
-
-    public sealed record HttpResponseData(
-        int StatusCode,
-        string ReasonPhrase,
-        IReadOnlyList<(string Name, string Value)> Headers,
-        byte[] Body)
-    {
-        public static HttpResponseData Json(int statusCode, string json, params (string Name, string Value)[] headers) =>
-            new(statusCode, statusCode == 200 ? "OK" : "Error",
-                [("Content-Type", "application/json; charset=utf-8"), .. headers],
-                Encoding.UTF8.GetBytes(json));
-
-        public static HttpResponseData Bytes(int statusCode, string contentType, byte[] body, params (string Name, string Value)[] headers) =>
-            new(statusCode, statusCode == 200 ? "OK" : "Error",
-                [("Content-Type", contentType), .. headers],
-                body);
-    }
+    private readonly ConcurrentBag<Task> _clients = [];
+    private readonly CancellationTokenSource _cts = new();
 
     private readonly TcpListener _listener;
-    private readonly CancellationTokenSource _cts = new();
-    private readonly ConcurrentBag<Task> _clients = [];
     private readonly ConcurrentBag<WebSocket> _openSockets = [];
 
     public FakeRemoteServer()
@@ -57,6 +38,15 @@ internal sealed class FakeRemoteServer : IAsyncDisposable
 
     public Func<HttpRequestContext, Task<HttpResponseData>>? OnHttpRequest { get; set; }
     public Func<HttpRequestContext, WebSocket, CancellationToken, Task>? OnWebSocketConnected { get; set; }
+
+    public async ValueTask DisposeAsync()
+    {
+        await _cts.CancelAsync().ConfigureAwait(false);
+        _listener.Stop();
+        foreach (var ws in _openSockets) ws.Dispose();
+        await Task.WhenAll(_clients).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        _cts.Dispose();
+    }
 
     private async Task AcceptLoopAsync(CancellationToken ct)
     {
@@ -91,18 +81,18 @@ internal sealed class FakeRemoteServer : IAsyncDisposable
                 while (!ct.IsCancellationRequested)
                 {
                     var req = await ReadHttpRequestAsync(stream, ct).ConfigureAwait(false);
-                    if (req is null)
-                    {
-                        return;
-                    }
+                    if (req is null) return;
 
                     if (req.Headers.TryGetValue("Upgrade", out var upgrade) &&
                         string.Equals(upgrade, "websocket", StringComparison.OrdinalIgnoreCase))
                     {
                         if (!req.Headers.TryGetValue("Sec-WebSocket-Key", out var wsKey))
                         {
-                            await WriteHttpResponseAsync(stream,
-                                new HttpResponseData(400, "Bad Request", [], []), keepAlive: false, ct).ConfigureAwait(false);
+                            await WriteHttpResponseAsync
+                                (
+                                 stream,
+                                 new HttpResponseData(400, "Bad Request", [], []), false, ct
+                                ).ConfigureAwait(false);
                             return;
                         }
 
@@ -115,30 +105,27 @@ internal sealed class FakeRemoteServer : IAsyncDisposable
                         await stream.WriteAsync(Encoding.ASCII.GetBytes(handshake), ct).ConfigureAwait(false);
                         await stream.FlushAsync(ct).ConfigureAwait(false);
 
-                        using var ws = WebSocket.CreateFromStream(stream, new WebSocketCreationOptions
-                        {
-                            IsServer = true,
-                            KeepAliveInterval = Timeout.InfiniteTimeSpan,
-                        });
+                        using var ws = WebSocket.CreateFromStream
+                            (
+                             stream, new WebSocketCreationOptions
+                             {
+                                 IsServer = true,
+                                 KeepAliveInterval = Timeout.InfiniteTimeSpan
+                             }
+                            );
                         _openSockets.Add(ws);
-                        if (OnWebSocketConnected is { } handler)
-                        {
-                            await handler(req, ws, ct).ConfigureAwait(false);
-                        }
+                        if (OnWebSocketConnected is { } handler) await handler(req, ws, ct).ConfigureAwait(false);
                         return;
                     }
 
                     var response = OnHttpRequest is not null
-                        ? await OnHttpRequest(req).ConfigureAwait(false)
-                        : HttpResponseData.Json(404, "{\"ok\":false}");
+                                       ? await OnHttpRequest(req).ConfigureAwait(false)
+                                       : HttpResponseData.Json(404, "{\"ok\":false}");
 
                     var closeRequested = req.Headers.TryGetValue("Connection", out var conn) &&
                                          string.Equals(conn, "close", StringComparison.OrdinalIgnoreCase);
-                    await WriteHttpResponseAsync(stream, response, keepAlive: !closeRequested, ct).ConfigureAwait(false);
-                    if (closeRequested)
-                    {
-                        return;
-                    }
+                    await WriteHttpResponseAsync(stream, response, !closeRequested, ct).ConfigureAwait(false);
+                    if (closeRequested) return;
                 }
             }
             catch (OperationCanceledException)
@@ -159,26 +146,17 @@ internal sealed class FakeRemoteServer : IAsyncDisposable
     private static async Task<HttpRequestContext?> ReadHttpRequestAsync(NetworkStream stream, CancellationToken ct)
     {
         using var headerBuf = new MemoryStream();
-        int headerEnd = -1;
+        var headerEnd = -1;
         while (true)
         {
             var chunk = new byte[1];
             var read = await stream.ReadAsync(chunk, ct).ConfigureAwait(false);
-            if (read == 0)
-            {
-                return headerBuf.Length == 0 ? null : throw new EndOfStreamException();
-            }
+            if (read == 0) return headerBuf.Length == 0 ? null : throw new EndOfStreamException();
             headerBuf.WriteByte(chunk[0]);
             var current = headerBuf.GetBuffer().AsSpan(0, (int)headerBuf.Length);
             headerEnd = current.IndexOf("\r\n\r\n"u8);
-            if (headerEnd >= 0)
-            {
-                break;
-            }
-            if (headerBuf.Length > 64 * 1024)
-            {
-                throw new InvalidDataException("HTTP headers exceeded 64 KiB");
-            }
+            if (headerEnd >= 0) break;
+            if (headerBuf.Length > 64 * 1024) throw new InvalidDataException("HTTP headers exceeded 64 KiB");
         }
 
         var rawHeader = Encoding.ASCII.GetString(headerBuf.GetBuffer(), 0, headerEnd);
@@ -194,53 +172,41 @@ internal sealed class FakeRemoteServer : IAsyncDisposable
         for (var i = 1; i < lines.Length; i++)
         {
             var colon = lines[i].IndexOf(':', StringComparison.Ordinal);
-            if (colon <= 0)
-            {
-                continue;
-            }
+            if (colon <= 0) continue;
             var name = lines[i][..colon].Trim();
             var val = lines[i][(colon + 1)..].Trim();
             headers[name] = headers.TryGetValue(name, out var existing) ? $"{existing}; {val}" : val;
         }
 
         var contentLength = 0;
-        if (headers.TryGetValue("Content-Length", out var lenStr))
-        {
+        if (headers.TryGetValue
+                ("Content-Length", out var lenStr))
             contentLength = int.Parse(lenStr, CultureInfo.InvariantCulture);
-        }
 
         var body = new byte[contentLength];
         var offset = 0;
         while (offset < contentLength)
         {
             var n = await stream.ReadAsync(body.AsMemory(offset, contentLength - offset), ct).ConfigureAwait(false);
-            if (n == 0)
-            {
-                throw new EndOfStreamException();
-            }
+            if (n == 0) throw new EndOfStreamException();
             offset += n;
         }
 
         return new HttpRequestContext(method, path, query, headers, body);
     }
 
-    private static async Task WriteHttpResponseAsync(NetworkStream stream, HttpResponseData res, bool keepAlive, CancellationToken ct)
+    private static async Task WriteHttpResponseAsync
+        (NetworkStream stream, HttpResponseData res, bool keepAlive, CancellationToken ct)
     {
         var sb = new StringBuilder();
         sb.Append(CultureInfo.InvariantCulture, $"HTTP/1.1 {res.StatusCode} {res.ReasonPhrase}\r\n");
         sb.Append(CultureInfo.InvariantCulture, $"Content-Length: {res.Body.Length}\r\n");
         sb.Append(keepAlive ? "Connection: keep-alive\r\n" : "Connection: close\r\n");
-        foreach (var (name, value) in res.Headers)
-        {
-            sb.Append(CultureInfo.InvariantCulture, $"{name}: {value}\r\n");
-        }
+        foreach (var (name, value) in res.Headers) sb.Append(CultureInfo.InvariantCulture, $"{name}: {value}\r\n");
         sb.Append("\r\n");
         var headBytes = Encoding.ASCII.GetBytes(sb.ToString());
         await stream.WriteAsync(headBytes, ct).ConfigureAwait(false);
-        if (res.Body.Length > 0)
-        {
-            await stream.WriteAsync(res.Body, ct).ConfigureAwait(false);
-        }
+        if (res.Body.Length > 0) await stream.WriteAsync(res.Body, ct).ConfigureAwait(false);
         await stream.FlushAsync(ct).ConfigureAwait(false);
     }
 
@@ -259,33 +225,54 @@ internal sealed class FakeRemoteServer : IAsyncDisposable
         while (true)
         {
             var res = await ws.ReceiveAsync(buf, ct).ConfigureAwait(false);
-            if (res.MessageType == WebSocketMessageType.Close)
-            {
-                return null;
-            }
+            if (res.MessageType == WebSocketMessageType.Close) return null;
             ms.Write(buf, 0, res.Count);
-            if (res.EndOfMessage)
-            {
-                return Encoding.UTF8.GetString(ms.GetBuffer(), 0, (int)ms.Length);
-            }
+            if (res.EndOfMessage) return Encoding.UTF8.GetString(ms.GetBuffer(), 0, (int)ms.Length);
         }
     }
 
     public static ValueTask SendTextAsync(WebSocket ws, string text, CancellationToken ct)
     {
         var bytes = Encoding.UTF8.GetBytes(text);
-        return ws.SendAsync(bytes.AsMemory(), WebSocketMessageType.Text, endOfMessage: true, ct);
+        return ws.SendAsync(bytes.AsMemory(), WebSocketMessageType.Text, true, ct);
     }
 
-    public async ValueTask DisposeAsync()
+    public sealed record HttpRequestContext
+    (
+        string Method,
+        string Path,
+        string Query,
+        IReadOnlyDictionary<string, string> Headers,
+        byte[] Body
+    );
+
+    public sealed record HttpResponseData
+    (
+        int StatusCode,
+        string ReasonPhrase,
+        IReadOnlyList<(string Name, string Value)> Headers,
+        byte[] Body
+    )
     {
-        await _cts.CancelAsync().ConfigureAwait(false);
-        _listener.Stop();
-        foreach (var ws in _openSockets)
+        public static HttpResponseData Json(int statusCode, string json, params (string Name, string Value)[] headers)
         {
-            ws.Dispose();
+            return new HttpResponseData
+                (
+                 statusCode, statusCode == 200 ? "OK" : "Error",
+                 [("Content-Type", "application/json; charset=utf-8"), .. headers],
+                 Encoding.UTF8.GetBytes(json)
+                );
         }
-        await Task.WhenAll(_clients).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-        _cts.Dispose();
+
+        public static HttpResponseData Bytes
+            (int statusCode, string contentType, byte[] body, params (string Name, string Value)[] headers)
+        {
+            return new HttpResponseData
+                (
+                 statusCode, statusCode == 200 ? "OK" : "Error",
+                 [("Content-Type", contentType), .. headers],
+                 body
+                );
+        }
     }
 }

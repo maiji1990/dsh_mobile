@@ -1,14 +1,21 @@
-using System.Threading.Channels;
+#region
+
 using DshMobile.Core.Terminal;
 using DshMobile.Runtime;
+using System.Text;
+using System.Threading.Channels;
+
+#endregion
 
 namespace DshMobile.Application.Tests.Terminal;
 
 /// <summary>Scriptable PTY: bytes are pushed by the test, writes are captured, exit is a promise.</summary>
 internal sealed class FakePty : ITerminalPty
 {
+    private readonly TaskCompletionSource<TerminalExit> _completion = new
+        (TaskCreationOptions.RunContinuationsAsynchronously);
+
     private readonly Channel<byte[]> _output = Channel.CreateUnbounded<byte[]>();
-    private readonly TaskCompletionSource<TerminalExit> _completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly FakePtyStream _stream;
 
     public FakePty(string id = "pty-1", int pid = 4242)
@@ -18,14 +25,6 @@ internal sealed class FakePty : ITerminalPty
         _stream = new FakePtyStream(this);
     }
 
-    public string Id { get; }
-
-    public int Pid { get; }
-
-    public Stream Stream => _stream;
-
-    public Task<TerminalExit> Completion => _completion.Task;
-
     public List<byte> Written { get; } = [];
 
     public List<(int Columns, int Rows)> Resizes { get; } = [];
@@ -34,11 +33,13 @@ internal sealed class FakePty : ITerminalPty
 
     public bool FailWrites { get; set; }
 
-    public void Emit(string text) => _output.Writer.TryWrite(System.Text.Encoding.UTF8.GetBytes(text));
+    public string Id { get; }
 
-    public void CompleteInput() => _output.Writer.TryComplete();
+    public int Pid { get; }
 
-    public void Exit(int code = 0) => _completion.TrySetResult(new TerminalExit(code, null, false));
+    public Stream Stream => _stream;
+
+    public Task<TerminalExit> Completion => _completion.Task;
 
     public Task ResizeAsync(int columns, int rows, CancellationToken ct)
     {
@@ -50,12 +51,24 @@ internal sealed class FakePty : ITerminalPty
     {
         DisposeCount++;
         CompleteInput();
-        if (!_completion.Task.IsCompleted)
-        {
-            _completion.TrySetResult(new TerminalExit(-1, 15, true));
-        }
+        if (!_completion.Task.IsCompleted) _completion.TrySetResult(new TerminalExit(-1, 15, true));
 
         return ValueTask.CompletedTask;
+    }
+
+    public void Emit(string text)
+    {
+        _output.Writer.TryWrite(Encoding.UTF8.GetBytes(text));
+    }
+
+    public void CompleteInput()
+    {
+        _output.Writer.TryComplete();
+    }
+
+    public void Exit(int code = 0)
+    {
+        _completion.TrySetResult(new TerminalExit(code, null, false));
     }
 
     private sealed class FakePtyStream(FakePty owner) : Stream
@@ -78,11 +91,18 @@ internal sealed class FakePty : ITerminalPty
         {
         }
 
-        public override Task FlushAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+        public override Task FlushAsync(CancellationToken cancellationToken)
+        {
+            return Task.CompletedTask;
+        }
 
-        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            throw new NotSupportedException();
+        }
 
-        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        public override async ValueTask<int> ReadAsync
+            (Memory<byte> buffer, CancellationToken cancellationToken = default)
         {
             try
             {
@@ -98,20 +118,26 @@ internal sealed class FakePty : ITerminalPty
 
         public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
         {
-            if (owner.FailWrites)
-            {
-                throw new IOException("broken pipe");
-            }
+            if (owner.FailWrites) throw new IOException("broken pipe");
 
             owner.Written.AddRange(buffer.ToArray());
             return ValueTask.CompletedTask;
         }
 
-        public override void Write(byte[] buffer, int offset, int count) => owner.Written.AddRange(buffer.Skip(offset).Take(count));
+        public override void Write(byte[] buffer, int offset, int count)
+        {
+            owner.Written.AddRange(buffer.Skip(offset).Take(count));
+        }
 
-        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin)
+        {
+            throw new NotSupportedException();
+        }
 
-        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void SetLength(long value)
+        {
+            throw new NotSupportedException();
+        }
     }
 }
 
@@ -128,7 +154,10 @@ internal sealed class NullTerminalOutput : TerminalOutput
     {
     }
 
-    public override void OnCopyTextToClipboard(string text) => Clipboard.Add(text);
+    public override void OnCopyTextToClipboard(string text)
+    {
+        Clipboard.Add(text);
+    }
 
     public override void OnPasteTextFromClipboard()
     {

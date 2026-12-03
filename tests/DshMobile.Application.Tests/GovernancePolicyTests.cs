@@ -1,31 +1,27 @@
+#region
+
 using DshMobile.Application.Runtime;
 using Microsoft.Extensions.Time.Testing;
+
+#endregion
 
 namespace DshMobile.Application.Tests;
 
 /// <summary>PR-08 策略测试：WorkLeaseManager（单上限/总上限/时钟倒退）、IdleStopPolicy、ThermalHeadroomSampler 与 HeatTierPolicy。</summary>
 public sealed class GovernancePolicyTests
 {
-    private sealed class RegressingTimeProvider : TimeProvider
-    {
-        private long _ticks = 10_000_000_000L;
-
-        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
-
-        public override long GetTimestamp() => _ticks;
-
-        public void Advance(TimeSpan delta) => _ticks += delta.Ticks;
-
-        public void Regress(TimeSpan delta) => _ticks -= delta.Ticks;
-    }
-
     [Fact]
     public void WorkLeaseManager_EnforcesSingleCap_AndIdempotentRelease()
     {
         var time = new FakeTimeProvider(new DateTimeOffset(2026, 11, 24, 1, 0, 0, TimeSpan.Zero));
-        var manager = new WorkLeaseManager(time, new WorkLeaseOptions(
-            SingleLeaseCap: TimeSpan.FromMinutes(2),
-            ContinuousTotalCap: TimeSpan.FromMinutes(10)));
+        var manager = new WorkLeaseManager
+            (
+             time, new WorkLeaseOptions
+                 (
+                  TimeSpan.FromMinutes(2),
+                  TimeSpan.FromMinutes(10)
+                 )
+            );
 
         using var chat = manager.Acquire(WorkLeaseKind.Chat, "turn-1");
         Assert.True(manager.HasActiveLease);
@@ -49,9 +45,14 @@ public sealed class GovernancePolicyTests
     public void WorkLeaseManager_EnforcesContinuousTotalCap_AcrossChainedLeases()
     {
         var time = new FakeTimeProvider(new DateTimeOffset(2026, 11, 24, 1, 0, 0, TimeSpan.Zero));
-        var manager = new WorkLeaseManager(time, new WorkLeaseOptions(
-            SingleLeaseCap: TimeSpan.FromMinutes(3),
-            ContinuousTotalCap: TimeSpan.FromMinutes(5)));
+        var manager = new WorkLeaseManager
+            (
+             time, new WorkLeaseOptions
+                 (
+                  TimeSpan.FromMinutes(3),
+                  TimeSpan.FromMinutes(5)
+                 )
+            );
 
         using var l1 = manager.Acquire(WorkLeaseKind.Setup);
         time.Advance(TimeSpan.FromMinutes(2));
@@ -91,21 +92,25 @@ public sealed class GovernancePolicyTests
     [InlineData(IdleStopDecision.BelowThreshold, true, true, false, true, 120)]
     [InlineData(IdleStopDecision.BelowThreshold, true, true, false, true, -10)]
     [InlineData(IdleStopDecision.Stop, true, true, false, true, 180)]
-    public void IdleStopPolicy_RequiresBackgroundNoLeaseAgentIdleAndThreshold(
+    public void IdleStopPolicy_RequiresBackgroundNoLeaseAgentIdleAndThreshold
+    (
         IdleStopDecision expected,
         bool hostRunning,
         bool inBackground,
         bool hasActiveLease,
         bool agentIdle,
-        int idleSeconds)
+        int idleSeconds
+    )
     {
-        var actual = IdleStopPolicy.Decide(
-            hostRunning,
-            inBackground,
-            hasActiveLease,
-            agentIdle,
-            TimeSpan.FromSeconds(idleSeconds),
-            TimeSpan.FromMinutes(3));
+        var actual = IdleStopPolicy.Decide
+            (
+             hostRunning,
+             inBackground,
+             hasActiveLease,
+             agentIdle,
+             TimeSpan.FromSeconds(idleSeconds),
+             TimeSpan.FromMinutes(3)
+            );
         Assert.Equal(expected, actual);
     }
 
@@ -137,40 +142,66 @@ public sealed class GovernancePolicyTests
     [Fact]
     public void HeatTierPolicy_AndWarmupPolicy_SuppressWarmupWhenModerateOrHigher()
     {
-        var nominal = HeatTierPolicy.Evaluate(androidThermalStatus: 1, thermalHeadroom: 0.50f, lowBattery: false, powerSave: false);
+        var nominal = HeatTierPolicy.Evaluate(1, 0.50f, false, false);
         Assert.Equal(HeatTier.Nominal, nominal.Tier);
         Assert.True(nominal.AllowBackgroundWarmup);
         Assert.Equal(4, nominal.MaxBackgroundConcurrency);
 
-        var moderate = HeatTierPolicy.Evaluate(androidThermalStatus: 2, thermalHeadroom: 0.60f, lowBattery: false, powerSave: false);
+        var moderate = HeatTierPolicy.Evaluate(2, 0.60f, false, false);
         Assert.Equal(HeatTier.Moderate, moderate.Tier);
         Assert.False(moderate.AllowBackgroundWarmup);
         Assert.Equal(2, moderate.MaxBackgroundConcurrency);
 
-        var criticalFromHeadroom = HeatTierPolicy.Evaluate(androidThermalStatus: 0, thermalHeadroom: 0.99f, lowBattery: false, powerSave: false);
+        var criticalFromHeadroom = HeatTierPolicy.Evaluate(0, 0.99f, false, false);
         Assert.Equal(HeatTier.Critical, criticalFromHeadroom.Tier);
         Assert.Equal(1, criticalFromHeadroom.MaxBackgroundConcurrency);
 
-        Assert.Equal(
-            WarmupDecision.ThermalThrottled,
-            WarmupPolicy.Decide(enabled: true, userStopped: false, busy: false, idle: true, lowBattery: false, powerSave: false, HeatTier.Moderate));
-        Assert.Equal(
-            WarmupDecision.Start,
-            WarmupPolicy.Decide(enabled: true, userStopped: false, busy: false, idle: true, lowBattery: false, powerSave: false, HeatTier.Nominal));
+        Assert.Equal
+            (
+             WarmupDecision.ThermalThrottled,
+             WarmupPolicy.Decide(true, false, false, true, false, false, HeatTier.Moderate)
+            );
+        Assert.Equal
+            (
+             WarmupDecision.Start,
+             WarmupPolicy.Decide(true, false, false, true, false, false, HeatTier.Nominal)
+            );
     }
 
     [Fact]
     public void HistoricalExitClassifier_DetectsMemoryLimiterAnonSwap_WithoutRetainingRawDescription()
     {
         const string sensitiveOsDescription = "MemoryLimiter:AnonSwap rss=412MB /proc/secret/path";
-        var memory = HistoricalExitClassifier.Classify(reasonCode: 3, sensitiveOsDescription, DateTimeOffset.UnixEpoch);
+        var memory = HistoricalExitClassifier.Classify(3, sensitiveOsDescription, DateTimeOffset.UnixEpoch);
 
         Assert.Equal(HistoricalExitKind.MemoryLimited, memory.Kind);
         Assert.Equal(HistoricalExitClassifier.SafeMemoryLimiterKey, memory.SafeDiagnosticKey);
         Assert.DoesNotContain("rss=", memory.SafeDiagnosticKey, StringComparison.Ordinal);
 
-        var other = HistoricalExitClassifier.Classify(reasonCode: 10, "user requested sw", DateTimeOffset.UnixEpoch);
+        var other = HistoricalExitClassifier.Classify(10, "user requested sw", DateTimeOffset.UnixEpoch);
         Assert.Equal(HistoricalExitKind.Other, other.Kind);
         Assert.Equal("android.exit.reason_10", other.SafeDiagnosticKey);
+    }
+
+    private sealed class RegressingTimeProvider : TimeProvider
+    {
+        private long _ticks = 10_000_000_000L;
+
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
+        public override long GetTimestamp()
+        {
+            return _ticks;
+        }
+
+        public void Advance(TimeSpan delta)
+        {
+            _ticks += delta.Ticks;
+        }
+
+        public void Regress(TimeSpan delta)
+        {
+            _ticks -= delta.Ticks;
+        }
     }
 }

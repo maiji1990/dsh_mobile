@@ -1,5 +1,9 @@
+#region
+
 using DshMobile.Agent.Domain;
 using DshMobile.Agent.Engines;
+
+#endregion
 
 namespace DshMobile.Agent.Tests.Engines;
 
@@ -18,17 +22,17 @@ public sealed class PluginInventoryServiceTests
             Entries =
             [
                 new PluginInventoryEntryView("include:third-party", ThirdPartyPackage, true, "active"),
-                new PluginInventoryEntryView("include:builtin", BuiltinPackage, true, "active"),
+                new PluginInventoryEntryView("include:builtin", BuiltinPackage, true, "active")
             ],
             Bundles =
             [
-                CreateBundle(ThirdPartyPackage, "profile", removable: true),
-                CreateBundle(BuiltinPackage, "installation", removable: false),
-            ],
+                CreateBundle(ThirdPartyPackage, "profile", true),
+                CreateBundle(BuiltinPackage, "installation", false)
+            ]
         };
         var operations = new StubOperations
         {
-            InstalledPackages = [new PluginInstalledPackageView(ThirdPartyPackage, "1.0.0")],
+            InstalledPackages = [new PluginInstalledPackageView(ThirdPartyPackage, "1.0.0")]
         };
         var service = new PluginInventoryService(gateway, operations);
 
@@ -49,22 +53,22 @@ public sealed class PluginInventoryServiceTests
             [
                 new PluginInventoryEntryView("include:third-party", ThirdPartyPackage, true, "active"),
                 new PluginInventoryEntryView("include:builtin", BuiltinPackage, true, "active"),
-                new PluginInventoryEntryView("include:protected", ProtectedPackage, true, "active"),
+                new PluginInventoryEntryView("include:protected", ProtectedPackage, true, "active")
             ],
             Bundles =
             [
-                CreateBundle(ThirdPartyPackage, "profile", removable: true),
-                CreateBundle(BuiltinPackage, "installation", removable: false),
-                CreateBundle(ProtectedPackage, "profile", removable: true),
-            ],
+                CreateBundle(ThirdPartyPackage, "profile", true),
+                CreateBundle(BuiltinPackage, "installation", false),
+                CreateBundle(ProtectedPackage, "profile", true)
+            ]
         };
         var operations = new StubOperations
         {
             InstalledPackages =
             [
                 new PluginInstalledPackageView(ThirdPartyPackage, "1.0.0"),
-                new PluginInstalledPackageView(ProtectedPackage, "1.0.0"),
-            ],
+                new PluginInstalledPackageView(ProtectedPackage, "1.0.0")
+            ]
         };
         var catalogSearch = new StubCatalogSearch
         {
@@ -72,8 +76,8 @@ public sealed class PluginInventoryServiceTests
             {
                 [ThirdPartyPackage] = "2.0.0",
                 [BuiltinPackage] = "2.0.0",
-                [ProtectedPackage] = "2.0.0",
-            },
+                [ProtectedPackage] = "2.0.0"
+            }
         };
         var service = new PluginInventoryService(gateway, operations, catalogSearch);
         var inventory = await service.LoadInventoryAsync();
@@ -106,11 +110,11 @@ public sealed class PluginInventoryServiceTests
         var gateway = new StubGateway
         {
             Entries = [new PluginInventoryEntryView("include:third-party", ThirdPartyPackage, true, "active")],
-            Bundles = [CreateBundle(ThirdPartyPackage, "profile", removable: true)],
+            Bundles = [CreateBundle(ThirdPartyPackage, "profile", true)]
         };
         var operations = new StubOperations
         {
-            InstalledPackages = [new PluginInstalledPackageView(ThirdPartyPackage, "1.0.0")],
+            InstalledPackages = [new PluginInstalledPackageView(ThirdPartyPackage, "1.0.0")]
         };
         var service = new PluginInventoryService(gateway, operations);
         var inventory = await service.LoadInventoryAsync();
@@ -166,7 +170,7 @@ public sealed class PluginInventoryServiceTests
     {
         var gateway = new StubGateway
         {
-            Entries = [new PluginInventoryEntryView("include:third-party", ThirdPartyPackage, true, "active")],
+            Entries = [new PluginInventoryEntryView("include:third-party", ThirdPartyPackage, true, "active")]
         };
         var service = new PluginInventoryService(gateway, new StubOperations(), cacheEnabled: true);
 
@@ -197,7 +201,7 @@ public sealed class PluginInventoryServiceTests
     {
         var gateway = new StubGateway
         {
-            InventoryGate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously),
+            InventoryGate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously)
         };
         var service = new PluginInventoryService(gateway, new StubOperations(), cacheEnabled: true);
 
@@ -217,7 +221,7 @@ public sealed class PluginInventoryServiceTests
         using var cts = new CancellationTokenSource();
         var gateway = new StubGateway
         {
-            InventoryGate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously),
+            InventoryGate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously)
         };
         var service = new PluginInventoryService(gateway, new StubOperations(), cacheEnabled: true);
 
@@ -248,19 +252,24 @@ public sealed class PluginInventoryServiceTests
         Assert.Equal(2, gateway.SettingsCalls);
     }
 
-    private static PluginBundleInfoView CreateBundle(string name, string availability, bool removable) => new(
-        Name: name,
-        Official: false,
-        Availability: availability,
-        Version: "1.0.0",
-        DisplayName: null,
-        Description: null,
-        Enabled: true,
-        Installed: true,
-        Optional: false,
-        Removable: removable,
-        Rows: [],
-        Overrides: []);
+    private static PluginBundleInfoView CreateBundle(string name, string availability, bool removable)
+    {
+        return new PluginBundleInfoView
+            (
+             name,
+             false,
+             availability,
+             "1.0.0",
+             null,
+             null,
+             true,
+             true,
+             false,
+             removable,
+             [],
+             []
+            );
+    }
 
     private sealed class StubGateway : DefaultDshGateway
     {
@@ -273,22 +282,28 @@ public sealed class PluginInventoryServiceTests
         public override async Task<Outcome<PluginInventoryView>> GetPluginInventoryAsync(CancellationToken ct = default)
         {
             InventoryCalls++;
-            if (InventoryGate is { } gate)
-            {
-                await gate.Task.WaitAsync(ct).ConfigureAwait(false);
-            }
+            if (InventoryGate is { } gate) await gate.Task.WaitAsync(ct).ConfigureAwait(false);
 
             return Outcome<PluginInventoryView>.Ok(new PluginInventoryView(false, Entries));
         }
 
-        public override Task<Outcome<IReadOnlyList<PluginBundleInfoView>>> ListPluginBundlesAsync(CancellationToken ct = default) =>
-            Task.FromResult(Outcome<IReadOnlyList<PluginBundleInfoView>>.Ok(Bundles));
+        public override Task<Outcome<IReadOnlyList<PluginBundleInfoView>>> ListPluginBundlesAsync
+            (CancellationToken ct = default)
+        {
+            return Task.FromResult(Outcome<IReadOnlyList<PluginBundleInfoView>>.Ok(Bundles));
+        }
 
-        public override Task<Outcome<SettingsDescribeSnapshotView>> DescribeSettingsAsync(CancellationToken ct = default)
+        public override Task<Outcome<SettingsDescribeSnapshotView>> DescribeSettingsAsync
+            (CancellationToken ct = default)
         {
             SettingsCalls++;
-            return Task.FromResult(Outcome<SettingsDescribeSnapshotView>.Ok(
-                new SettingsDescribeSnapshotView(Writable: true, HasDocument: true, [])));
+            return Task.FromResult
+                (
+                 Outcome<SettingsDescribeSnapshotView>.Ok
+                     (
+                      new SettingsDescribeSnapshotView(true, true, [])
+                     )
+                );
         }
     }
 
@@ -299,22 +314,35 @@ public sealed class PluginInventoryServiceTests
         public string? LastUpgradePackageName { get; private set; }
         public string? LastUpgradeTargetVersion { get; private set; }
 
-        public Task<Outcome<IReadOnlyList<PluginInstalledPackageView>>> ListInstalledPackagesAsync(CancellationToken ct = default) =>
-            Task.FromResult(Outcome<IReadOnlyList<PluginInstalledPackageView>>.Ok(InstalledPackages));
+        public Task<Outcome<IReadOnlyList<PluginInstalledPackageView>>> ListInstalledPackagesAsync
+            (CancellationToken ct = default)
+        {
+            return Task.FromResult(Outcome<IReadOnlyList<PluginInstalledPackageView>>.Ok(InstalledPackages));
+        }
 
-        public Task<Outcome<Unit>> InstallPackageAsync(string packageSpec, CancellationToken ct = default) =>
-            Task.FromResult(Outcome<Unit>.Ok(Unit.Value));
+        public Task<Outcome<Unit>> InstallPackageAsync(string packageSpec, CancellationToken ct = default)
+        {
+            return Task.FromResult(Outcome<Unit>.Ok(Unit.Value));
+        }
 
-        public Task<Outcome<Unit>> UninstallPackageAsync(string packageName, CancellationToken ct = default) =>
-            Task.FromResult(Outcome<Unit>.Ok(Unit.Value));
+        public Task<Outcome<Unit>> UninstallPackageAsync(string packageName, CancellationToken ct = default)
+        {
+            return Task.FromResult(Outcome<Unit>.Ok(Unit.Value));
+        }
 
-        public Task<Outcome<Unit>> SetPluginEnabledAsync(string entryId, string moduleName, bool enabled, CancellationToken ct = default) =>
-            Task.FromResult(Outcome<Unit>.Ok(Unit.Value));
+        public Task<Outcome<Unit>> SetPluginEnabledAsync
+            (string entryId, string moduleName, bool enabled, CancellationToken ct = default)
+        {
+            return Task.FromResult(Outcome<Unit>.Ok(Unit.Value));
+        }
 
-        public Task<Outcome<Unit>> RestartDshHostAsync(CancellationToken ct = default) =>
-            Task.FromResult(Outcome<Unit>.Ok(Unit.Value));
+        public Task<Outcome<Unit>> RestartDshHostAsync(CancellationToken ct = default)
+        {
+            return Task.FromResult(Outcome<Unit>.Ok(Unit.Value));
+        }
 
-        public Task<Outcome<Unit>> UpgradePackageAsync(string packageName, string targetVersion, CancellationToken ct = default)
+        public Task<Outcome<Unit>> UpgradePackageAsync
+            (string packageName, string targetVersion, CancellationToken ct = default)
         {
             UpgradeCalls++;
             LastUpgradePackageName = packageName;
@@ -327,21 +355,33 @@ public sealed class PluginInventoryServiceTests
     {
         public Dictionary<string, string?> LatestVersions { get; } = new(StringComparer.Ordinal);
 
-        public Task<Outcome<PluginCatalogSearchResult>> SearchAsync(string query, int limit = 25, CancellationToken ct = default) =>
-            Task.FromResult(Outcome<PluginCatalogSearchResult>.Ok(new PluginCatalogSearchResult([], 0)));
+        public Task<Outcome<PluginCatalogSearchResult>> SearchAsync
+            (string query, int limit = 25, CancellationToken ct = default)
+        {
+            return Task.FromResult(Outcome<PluginCatalogSearchResult>.Ok(new PluginCatalogSearchResult([], 0)));
+        }
 
-        public Task<Outcome<PluginCatalogDetailView>> GetPackageDetailAsync(string packageName, CancellationToken ct = default) =>
-            Task.FromResult(Outcome<PluginCatalogDetailView>.Fail(DshFailureCode.Unsupported));
+        public Task<Outcome<PluginCatalogDetailView>> GetPackageDetailAsync
+            (string packageName, CancellationToken ct = default)
+        {
+            return Task.FromResult(Outcome<PluginCatalogDetailView>.Fail(DshFailureCode.Unsupported));
+        }
 
-        public Task<Outcome<IReadOnlyList<PluginLatestVersionView>>> GetLatestVersionsAsync(
+        public Task<Outcome<IReadOnlyList<PluginLatestVersionView>>> GetLatestVersionsAsync
+        (
             IReadOnlyList<string> packageNames,
-            CancellationToken ct = default)
+            CancellationToken ct = default
+        )
         {
             IReadOnlyList<PluginLatestVersionView> results = packageNames
-                .Select(packageName => new PluginLatestVersionView(
-                    packageName,
-                    LatestVersions.GetValueOrDefault(packageName)))
-                .ToArray();
+                                                            .Select
+                                                                 (packageName => new PluginLatestVersionView
+                                                                      (
+                                                                       packageName,
+                                                                       LatestVersions.GetValueOrDefault(packageName)
+                                                                      )
+                                                                 )
+                                                            .ToArray();
             return Task.FromResult(Outcome<IReadOnlyList<PluginLatestVersionView>>.Ok(results));
         }
     }

@@ -1,33 +1,34 @@
-// Ported from DSHBox v1.5.1 (7c9d33c) sandbox-manager/.../DefaultSandboxManager.kt runGuestCommand (argv),
-// buildProotEnv, substitutionExports, parseEnvExports, buildGuestPathForDsh, prootBinary / prootLibDir /
-// prootLoaderFile (GPL-3.0-or-later). Parity: tests/TestVectors/proot-env.json (env, legacy via reflection) and the
-// on-device /proc/<pid>/cmdline comparison of the legacy guest command (argv, docs/COMPATIBILITY.md).
+#region
 
 using DshMobile.Runtime.Bundle;
 using DshMobile.Runtime.Network;
+using System.Collections;
+using System.Globalization;
+
+#endregion
 
 namespace DshMobile.Runtime.Guest;
 
 /// <summary>
-/// Builds the host-side PRoot command line and environment exactly like the legacy sandbox-manager, for the
-/// configuration this app uses (no share-area binds, no extra binds, no extra PATH entries). Creating the
-/// directories PRoot needs as bind sources (npm cache, guest cache, pilot, tmp) is part of building, as in legacy.
+///     Builds the host-side PRoot command line and environment exactly like the legacy sandbox-manager, for the
+///     configuration this app uses (no share-area binds, no extra binds, no extra PATH entries). Creating the
+///     directories PRoot needs as bind sources (npm cache, guest cache, pilot, tmp) is part of building, as in legacy.
 /// </summary>
 public sealed class ProotCommandBuilder(RuntimeLayout layout)
 {
     public const string GuestBash = "/usr/bin/bash";
 
     /// <summary>
-    /// ADR-0030: the guest paths PRoot may cache dentries for (<c>PROOT_RO_CACHE_PREFIXES</c>). Both are read-only
-    /// runtime layers bound from the installed bundle; the workspace, guest cache, npm cache, pilot and browser
-    /// binds stay uncached on purpose.
+    ///     ADR-0030: the guest paths PRoot may cache dentries for (<c>PROOT_RO_CACHE_PREFIXES</c>). Both are read-only
+    ///     runtime layers bound from the installed bundle; the workspace, guest cache, npm cache, pilot and browser
+    ///     binds stay uncached on purpose.
     /// </summary>
     public const string ReadonlyPrefixCachePaths = "/opt/dshapp/runtime:/usr/local";
 
     /// <summary>
-    /// ADR-0030：只有严格不可写的运行层才允许 PRoot 记录 ENOENT 负缓存
-    /// （<c>PROOT_RO_CACHE_NONEXIST_PREFIXES</c>）。DSH 层只在宿主停机时整体替换，guest 的插件安装与写入都落在
-    /// 工作区和仍可写的 <c>/usr/local</c>，因此这里只列 <c>/opt/dshapp/runtime</c>，绝不包含 <c>/usr/local</c>。
+    ///     ADR-0030：只有严格不可写的运行层才允许 PRoot 记录 ENOENT 负缓存
+    ///     （<c>PROOT_RO_CACHE_NONEXIST_PREFIXES</c>）。DSH 层只在宿主停机时整体替换，guest 的插件安装与写入都落在
+    ///     工作区和仍可写的 <c>/usr/local</c>，因此这里只列 <c>/opt/dshapp/runtime</c>，绝不包含 <c>/usr/local</c>。
     /// </summary>
     public const string ReadonlyNonexistCachePaths = "/opt/dshapp/runtime";
 
@@ -53,7 +54,10 @@ public sealed class ProotCommandBuilder(RuntimeLayout layout)
 
     /// <summary>LD_LIBRARY_PATH for PRoot: nativeLibraryDir when it has libandroid-shmem.so, else the android-side lib dir.</summary>
     public string ProotLibDir =>
-        File.Exists(Path.Combine(layout.NativeLibraryDir, "libandroid-shmem.so")) ? layout.NativeLibraryDir : Path.Combine(ProotSideDir, "lib");
+        File.Exists
+            (Path.Combine(layout.NativeLibraryDir, "libandroid-shmem.so"))
+            ? layout.NativeLibraryDir
+            : Path.Combine(ProotSideDir, "lib");
 
     /// <summary>PROOT_LOADER: the APK-bundled libproot-loader.so, else the android-side loader.</summary>
     public string ProotLoaderFile
@@ -74,30 +78,18 @@ public sealed class ProotCommandBuilder(RuntimeLayout layout)
         {
             ProotBinary,
             "--rootfs=" + BaseRootfs,
-            "--bind=/system", "--bind=/apex", "--bind=/proc", "--bind=/dev",
+            "--bind=/system", "--bind=/apex", "--bind=/proc", "--bind=/dev"
         };
-        if (Directory.Exists(NodeLayerDir))
-        {
-            argv.Add($"--bind={NodeLayerDir}:/usr/local");
-        }
-        if (Directory.Exists(DshLayerDir))
-        {
-            argv.Add($"--bind={DshLayerDir}:/opt/dshapp/runtime");
-        }
-        if (Directory.Exists(layout.ShimDir))
-        {
-            argv.Add($"--bind={layout.ShimDir}:{RuntimeConstants.LinkShimGuestDir}");
-        }
+        if (Directory.Exists(NodeLayerDir)) argv.Add($"--bind={NodeLayerDir}:/usr/local");
+        if (Directory.Exists(DshLayerDir)) argv.Add($"--bind={DshLayerDir}:/opt/dshapp/runtime");
+        if (Directory.Exists(layout.ShimDir)) argv.Add($"--bind={layout.ShimDir}:{RuntimeConstants.LinkShimGuestDir}");
         Directory.CreateDirectory(layout.GuestCacheDir);
         argv.Add($"--bind={layout.GuestCacheDir}:{RuntimeConstants.GuestCacheDir}");
         argv.Add($"--bind={layout.UserDataDir}:{RuntimeConstants.SandboxWorkspace}");
         argv.Add($"--bind={layout.NpmCacheDir}:/root/.npm");
         Directory.CreateDirectory(layout.PilotEntryDir);
         argv.Add($"--bind={layout.PilotEntryDir}:/opt/pilot");
-        if (Directory.Exists(layout.BrowserEntryDir))
-        {
-            argv.Add($"--bind={layout.BrowserEntryDir}:/opt/browser");
-        }
+        if (Directory.Exists(layout.BrowserEntryDir)) argv.Add($"--bind={layout.BrowserEntryDir}:/opt/browser");
         argv.Add("--cwd=/root");
         argv.Add("--kill-on-exit");
         argv.Add(GuestBash);
@@ -107,25 +99,28 @@ public sealed class ProotCommandBuilder(RuntimeLayout layout)
     }
 
     /// <summary>
-    /// <c>buildProotSandboxCommand</c> as <c>startSandbox()</c> calls it: the keepalive PRoot that keeps the sandbox up.
-    /// Its cmdline carries <see cref="RuntimeConstants.SandboxKeepaliveMarker"/>, which is how the tree is found later.
+    ///     <c>buildProotSandboxCommand</c> as <c>startSandbox()</c> calls it: the keepalive PRoot that keeps the sandbox up.
+    ///     Its cmdline carries <see cref="RuntimeConstants.SandboxKeepaliveMarker" />, which is how the tree is found later.
     /// </summary>
     public IReadOnlyList<string> SandboxCommand()
     {
-        var argv = LayeredPrefix(shim: null, pilot: null, browser: null, guestCache: null);
+        var argv = LayeredPrefix(null, null, null, null);
         argv.Add("--cwd=/root");
         argv.Add("--kill-on-exit");
         argv.Add(GuestBash);
         argv.Add("-c");
-        argv.Add($"echo {RuntimeConstants.SandboxKeepaliveMarker}; trap \"\" HUP INT TERM; while true; do sleep 3600; done");
+        argv.Add
+            (
+             $"echo {RuntimeConstants.SandboxKeepaliveMarker}; trap \"\" HUP INT TERM; while true; do sleep 3600; done"
+            );
         return argv;
     }
 
     /// <summary>
-    /// Builds the PRoot DSH command line, always preserving <c>guest-cache</c> and <c>startup-fs-cache-shim.mjs</c>
-    /// (including on in-place restarts, fixing the legacy omission recorded in docs/MIGRATION.md section 7).
-    /// When <paramref name="trimmedWeb"/> is true and the staged Route B trim patch exists, passes it via <c>--patch</c>
-    /// before user/plugin overlays and appends <c>--no-open</c> after <c>--patch</c> flags.
+    ///     Builds the PRoot DSH command line, always preserving <c>guest-cache</c> and <c>startup-fs-cache-shim.mjs</c>
+    ///     (including on in-place restarts, fixing the legacy omission recorded in docs/MIGRATION.md section 7).
+    ///     When <paramref name="trimmedWeb" /> is true and the staged Route B trim patch exists, passes it via <c>--patch</c>
+    ///     before user/plugin overlays and appends <c>--no-open</c> after <c>--patch</c> flags.
     /// </summary>
     public IReadOnlyList<string> DshCommand(bool inPlaceRestart = false, bool trimmedWeb = false)
     {
@@ -136,11 +131,13 @@ public sealed class ProotCommandBuilder(RuntimeLayout layout)
         var useStartupFsCacheShim = File.Exists(GuestAssetProvisioner.StartupFsCacheShimHostPath(layout));
         var useWebTrimPatch = trimmedWeb && File.Exists(GuestAssetProvisioner.WebTrimPatchHostPath(layout));
         Directory.CreateDirectory(layout.PilotEntryDir); // pilotHostDir(): mkdirs, as legacy
-        var argv = LayeredPrefix(
-            shim,
-            layout.PilotEntryDir,
-            Directory.Exists(layout.BrowserEntryDir) ? layout.BrowserEntryDir : null,
-            guestCache);
+        var argv = LayeredPrefix
+            (
+             shim,
+             layout.PilotEntryDir,
+             Directory.Exists(layout.BrowserEntryDir) ? layout.BrowserEntryDir : null,
+             guestCache
+            );
         argv.Add("--cwd=/root/projects");
         argv.Add("--kill-on-exit");
         argv.Add("/usr/local/bin/node");
@@ -154,11 +151,13 @@ public sealed class ProotCommandBuilder(RuntimeLayout layout)
             argv.Add("--import");
             argv.Add(RuntimeConstants.LinkShimGuestPath);
         }
+
         if (useStartupFsCacheShim)
         {
             argv.Add("--import");
             argv.Add(GuestAssetProvisioner.GuestStartupFsCacheShim);
         }
+
         argv.Add(RuntimeConstants.GuestDshBin);
         argv.Add("--profile");
         argv.Add(RuntimeConstants.DshWebProfile);
@@ -167,38 +166,42 @@ public sealed class ProotCommandBuilder(RuntimeLayout layout)
             argv.Add("--patch");
             argv.Add(GuestAssetProvisioner.GuestWebTrimPatch);
         }
+
         foreach (var patch in DshOverlayGuestPaths())
         {
             argv.Add("--patch");
             argv.Add(patch);
         }
-        if (trimmedWeb)
-        {
-            argv.Add("--no-open");
-        }
+
+        if (trimmedWeb) argv.Add("--no-open");
         return argv;
     }
 
     /// <summary>Legacy overlay layers (official-plugin, market, absolute safe mode): only non-empty files are passed.</summary>
-    public IReadOnlyList<string> DshOverlayGuestPaths()
+    private IReadOnlyList<string> DshOverlayGuestPaths()
     {
         (string Relative, string Guest)[] overlays =
         [
-            (".dsh/dshmobile/dsh-official-plugin/dsh-official-plugin-overlay.yml", "/root/projects/.dsh/dshmobile/dsh-official-plugin/dsh-official-plugin-overlay.yml"),
-            (".dsh/dshmobile/plugin-market/market-and-safe-mode-overlay.yml", "/root/projects/.dsh/dshmobile/plugin-market/market-and-safe-mode-overlay.yml"),
-            (".dsh/dshmobile/safe-mode/absolute-safe-mode.yml", "/root/projects/.dsh/dshmobile/safe-mode/absolute-safe-mode.yml"),
+            (".dsh/dshmobile/dsh-official-plugin/dsh-official-plugin-overlay.yml",
+             "/root/projects/.dsh/dshmobile/dsh-official-plugin/dsh-official-plugin-overlay.yml"),
+            (".dsh/dshmobile/plugin-market/market-and-safe-mode-overlay.yml",
+             "/root/projects/.dsh/dshmobile/plugin-market/market-and-safe-mode-overlay.yml"),
+            (".dsh/dshmobile/safe-mode/absolute-safe-mode.yml",
+             "/root/projects/.dsh/dshmobile/safe-mode/absolute-safe-mode.yml")
         ];
-        return overlays.Where(o =>
-        {
-            var f = new FileInfo(Path.Combine(layout.UserDataDir, o.Relative));
-            return f.Exists && f.Length > 0;
-        }).Select(o => o.Guest).ToList();
+        return overlays.Where
+            (o =>
+             {
+                 var f = new FileInfo(Path.Combine(layout.UserDataDir, o.Relative));
+                 return f.Exists && f.Length > 0;
+             }
+            ).Select(o => o.Guest).ToList();
     }
 
     /// <summary>
-    /// Diagnostics only (docs/STARTUP_EXPERIMENTS.md): the production layered prefix, but with the workspace and
-    /// guest-cache binds pointed at experiment directories, so an isolated Web start can never read or write user data.
-    /// Production start/stop never calls this.
+    ///     Diagnostics only (docs/STARTUP_EXPERIMENTS.md): the production layered prefix, but with the workspace and
+    ///     guest-cache binds pointed at experiment directories, so an isolated Web start can never read or write user data.
+    ///     Production start/stop never calls this.
     /// </summary>
     public IReadOnlyList<string> DiagnosticPrefix(string workspaceDir, string? guestCacheDir)
     {
@@ -208,33 +211,19 @@ public sealed class ProotCommandBuilder(RuntimeLayout layout)
         {
             ProotBinary,
             "--rootfs=" + BaseRootfs,
-            "--bind=/system", "--bind=/apex", "--bind=/proc", "--bind=/dev",
+            "--bind=/system", "--bind=/apex", "--bind=/proc", "--bind=/dev"
         };
-        if (Directory.Exists(NodeLayerDir))
-        {
-            argv.Add($"--bind={NodeLayerDir}:/usr/local");
-        }
-        if (Directory.Exists(DshLayerDir))
-        {
-            argv.Add($"--bind={DshLayerDir}:/opt/dshapp/runtime");
-        }
-        if (Directory.Exists(layout.ShimDir))
-        {
-            argv.Add($"--bind={layout.ShimDir}:{RuntimeConstants.LinkShimGuestDir}");
-        }
-        if (Directory.Exists(layout.PilotEntryDir))
-        {
-            argv.Add($"--bind={layout.PilotEntryDir}:/opt/pilot");
-        }
-        if (Directory.Exists(layout.BrowserEntryDir))
-        {
-            argv.Add($"--bind={layout.BrowserEntryDir}:/opt/browser");
-        }
+        if (Directory.Exists(NodeLayerDir)) argv.Add($"--bind={NodeLayerDir}:/usr/local");
+        if (Directory.Exists(DshLayerDir)) argv.Add($"--bind={DshLayerDir}:/opt/dshapp/runtime");
+        if (Directory.Exists(layout.ShimDir)) argv.Add($"--bind={layout.ShimDir}:{RuntimeConstants.LinkShimGuestDir}");
+        if (Directory.Exists(layout.PilotEntryDir)) argv.Add($"--bind={layout.PilotEntryDir}:/opt/pilot");
+        if (Directory.Exists(layout.BrowserEntryDir)) argv.Add($"--bind={layout.BrowserEntryDir}:/opt/browser");
         if (guestCacheDir is not null)
         {
             Directory.CreateDirectory(guestCacheDir);
             argv.Add($"--bind={guestCacheDir}:{RuntimeConstants.GuestCacheDir}");
         }
+
         argv.Add($"--bind={workspaceDir}:{RuntimeConstants.SandboxWorkspace}");
         return argv;
     }
@@ -246,40 +235,25 @@ public sealed class ProotCommandBuilder(RuntimeLayout layout)
         {
             ProotBinary,
             "--rootfs=" + BaseRootfs,
-            "--bind=/system", "--bind=/apex", "--bind=/proc", "--bind=/dev",
+            "--bind=/system", "--bind=/apex", "--bind=/proc", "--bind=/dev"
         };
-        if (Directory.Exists(NodeLayerDir))
-        {
-            argv.Add($"--bind={NodeLayerDir}:/usr/local");
-        }
-        if (Directory.Exists(DshLayerDir))
-        {
-            argv.Add($"--bind={DshLayerDir}:/opt/dshapp/runtime");
-        }
-        if (shim is not null)
-        {
-            argv.Add($"--bind={shim}:{RuntimeConstants.LinkShimGuestDir}");
-        }
-        if (pilot is not null)
-        {
-            argv.Add($"--bind={pilot}:/opt/pilot");
-        }
-        if (browser is not null)
-        {
-            argv.Add($"--bind={browser}:/opt/browser");
-        }
-        if (guestCache is not null)
-        {
-            argv.Add($"--bind={guestCache}:{RuntimeConstants.GuestCacheDir}");
-        }
+        if (Directory.Exists(NodeLayerDir)) argv.Add($"--bind={NodeLayerDir}:/usr/local");
+        if (Directory.Exists(DshLayerDir)) argv.Add($"--bind={DshLayerDir}:/opt/dshapp/runtime");
+        if (shim is not null) argv.Add($"--bind={shim}:{RuntimeConstants.LinkShimGuestDir}");
+        if (pilot is not null) argv.Add($"--bind={pilot}:/opt/pilot");
+        if (browser is not null) argv.Add($"--bind={browser}:/opt/browser");
+        if (guestCache is not null) argv.Add($"--bind={guestCache}:{RuntimeConstants.GuestCacheDir}");
         argv.Add($"--bind={layout.UserDataDir}:{RuntimeConstants.SandboxWorkspace}");
         return argv;
     }
 
     /// <summary><c>buildProotEnv(runtimeCurrentDir(), role)</c> for role <c>guest</c> or <c>dsh</c>.</summary>
-    public IReadOnlyDictionary<string, string> Environment(string role) => Environment(role, null);
+    public IReadOnlyDictionary<string, string> Environment(string role)
+    {
+        return Environment(role, null);
+    }
 
-    /// <summary>As <see cref="Environment(string)"/>, merging the managed npm / git / proxy environment (ADR-0040).</summary>
+    /// <summary>As <see cref="Environment(string)" />, merging the managed npm / git / proxy environment (ADR-0040).</summary>
     public IReadOnlyDictionary<string, string> Environment(string role, GuestNetworkEnvironment? network)
     {
         ArgumentException.ThrowIfNullOrEmpty(role);
@@ -290,14 +264,11 @@ public sealed class ProotCommandBuilder(RuntimeLayout layout)
         {
             ["LD_LIBRARY_PATH"] = ProotLibDir,
             ["PROOT_TMP_DIR"] = tmpDir,
-            ["PROOT_LOADER"] = ProotLoaderFile,
+            ["PROOT_LOADER"] = ProotLoaderFile
         };
         var profilePath = Path.Combine(Current, RuntimeBundleLayout.ProfileName);
         var profile = File.Exists(profilePath) ? RuntimeProfile.Parse(File.ReadAllText(profilePath)) : null;
-        if (profile is null)
-        {
-            return Merge(env, network);
-        }
+        if (profile is null) return Merge(env, network);
         (string Key, string Value)[] substitutions =
         [
             ("@PROOT_LIB@", ProotLibDir),
@@ -305,35 +276,27 @@ public sealed class ProotCommandBuilder(RuntimeLayout layout)
             ("@PROOT_TMP_DIR@", tmpDir),
             ("@HOME@", "/root"),
             ("@TERM@", "xterm-256color"),
-            ("@PATH@", $"{RuntimeConstants.AssetsGuestDir}/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"),
+            ("@PATH@",
+             $"{RuntimeConstants.AssetsGuestDir}/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"),
             ("@NODE_BIN@", "/usr/local/bin/node"),
             ("@DSH_PERMISSION_MODE@", "danger-full-access"),
             ("@DSH_BIN@", RuntimeConstants.GuestDshBin),
-            ("@DSH_HOME@", "/root/projects/.dsh"),
+            ("@DSH_HOME@", "/root/projects/.dsh")
         ];
         foreach (var name in profile.Assembly)
         {
-            if (profile.Layer(name) is not { } layer)
-            {
-                continue;
-            }
+            if (profile.Layer(name) is not { } layer) continue;
             var layerDir = layer.Name switch
-            {
-                "base" => BaseRootfs,
-                "node" => NodeLayerDir,
-                "android-side" => ProotSideDir,
-                "dsh" => DshLayerDir,
-                _ => null,
-            };
-            if (layerDir is null)
-            {
-                continue;
-            }
+                           {
+                               "base"         => BaseRootfs,
+                               "node"         => NodeLayerDir,
+                               "android-side" => ProotSideDir,
+                               "dsh"          => DshLayerDir,
+                               _              => null
+                           };
+            if (layerDir is null) continue;
             var envFile = Path.Combine(layerDir, layer.EnvFile);
-            if (layer.EnvFile.Length == 0 || !File.Exists(envFile))
-            {
-                continue;
-            }
+            if (layer.EnvFile.Length == 0 || !File.Exists(envFile)) continue;
             string src;
             try
             {
@@ -343,27 +306,27 @@ public sealed class ProotCommandBuilder(RuntimeLayout layout)
             {
                 continue;
             }
-            foreach (var (k, v) in substitutions)
-            {
-                src = src.Replace(k, v, StringComparison.Ordinal);
-            }
-            foreach (var (k, v) in ParseEnvExports(src))
-            {
-                env[k] = v;
-            }
+
+            foreach (var (k, v) in substitutions) src = src.Replace(k, v, StringComparison.Ordinal);
+            foreach (var (k, v) in ParseEnvExports(src)) env[k] = v;
         }
+
         env["TMPDIR"] = "/tmp";
         env["TMP"] = "/tmp";
         env["TEMP"] = "/tmp";
         if (role == "dsh")
         {
             env["DSH_HOME"] = "/root/projects/.dsh";
-            env["PORT"] = RuntimeConstants.DshPort.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            env["PORT"] = RuntimeConstants.DshPort.ToString(CultureInfo.InvariantCulture);
             var ambient = env.TryGetValue("PATH", out var p) && !string.IsNullOrWhiteSpace(p)
-                ? p
-                : "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
-            env["PATH"] = string.Join(':', new[] { RuntimeConstants.LinkShimGuestDir, RuntimeConstants.AssetsGuestDir + "/bin" }
-                .Concat(ambient.Split(':')).Where(s => !string.IsNullOrWhiteSpace(s)).Distinct(StringComparer.Ordinal));
+                              ? p
+                              : "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
+            env["PATH"] = string.Join
+                (
+                 ':', new[] { RuntimeConstants.LinkShimGuestDir, RuntimeConstants.AssetsGuestDir + "/bin" }
+                     .Concat(ambient.Split(':')).Where(s => !string.IsNullOrWhiteSpace(s)).Distinct
+                          (StringComparer.Ordinal)
+                );
             env["SHELL"] = "/bin/bash";
             // ADR-0030 P1：只读层 DIR/NONDIR 缓存。PROOT_RO_CACHE_NONEXIST 仍设 0：/usr/local 在 guest 内可写
             // （npm -g、corepack），缓存 ENOENT 会把“先探测后创建”变成假失败。
@@ -376,6 +339,7 @@ public sealed class ProotCommandBuilder(RuntimeLayout layout)
             // PROOT_NO_CLOSE_INTERCEPT 保持诊断 opt-in、不进生产：跳过 close 拦截会同时放过 shadow_pipe_read_end
             // 与 netlink 清理路径（ADR-0030 决策 4）。
         }
+
         return Merge(env, network);
     }
 
@@ -383,12 +347,9 @@ public sealed class ProotCommandBuilder(RuntimeLayout layout)
     private static Dictionary<string, string> Merge(OrderedEnv env, GuestNetworkEnvironment? network)
     {
         if (network is not null)
-        {
             foreach (var (key, value) in network.Build())
-            {
                 env[key] = value;
-            }
-        }
+
         return env.ToDictionary();
     }
 
@@ -399,23 +360,15 @@ public sealed class ProotCommandBuilder(RuntimeLayout layout)
         foreach (var raw in source.Split('\n'))
         {
             var line = raw.TrimEnd('\r').Trim();
-            if (line.Length == 0 || line.StartsWith('#'))
-            {
-                continue;
-            }
+            if (line.Length == 0 || line.StartsWith('#')) continue;
             var body = (line.StartsWith("export ", StringComparison.Ordinal) ? line["export ".Length..] : line).Trim();
             var eq = body.IndexOf('=', StringComparison.Ordinal);
-            if (eq <= 0)
-            {
-                continue;
-            }
+            if (eq <= 0) continue;
             var k = body[..eq].Trim();
             var v = body[(eq + 1)..].Trim().Trim('"').Trim('\'');
-            if (k.Length > 0)
-            {
-                result[k] = v;
-            }
+            if (k.Length > 0) result[k] = v;
         }
+
         return result.Select(kv => (kv.Key, kv.Value));
     }
 
@@ -430,20 +383,29 @@ public sealed class ProotCommandBuilder(RuntimeLayout layout)
             get => _values[key];
             set
             {
-                if (!_values.ContainsKey(key))
-                {
-                    _order.Add(key);
-                }
+                if (!_values.ContainsKey(key)) _order.Add(key);
                 _values[key] = value;
             }
         }
 
-        public bool TryGetValue(string key, out string value) => _values.TryGetValue(key, out value!);
+        public IEnumerator<KeyValuePair<string, string>> GetEnumerator()
+        {
+            return _order.Select(k => new KeyValuePair<string, string>(k, _values[k])).GetEnumerator();
+        }
 
-        public Dictionary<string, string> ToDictionary() => _order.ToDictionary(k => k, k => _values[k], StringComparer.Ordinal);
+        IEnumerator IEnumerable.GetEnumerator()
+        {
+            return GetEnumerator();
+        }
 
-        public IEnumerator<KeyValuePair<string, string>> GetEnumerator() => _order.Select(k => new KeyValuePair<string, string>(k, _values[k])).GetEnumerator();
+        public bool TryGetValue(string key, out string value)
+        {
+            return _values.TryGetValue(key, out value!);
+        }
 
-        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+        public Dictionary<string, string> ToDictionary()
+        {
+            return _order.ToDictionary(k => k, k => _values[k], StringComparer.Ordinal);
+        }
     }
 }

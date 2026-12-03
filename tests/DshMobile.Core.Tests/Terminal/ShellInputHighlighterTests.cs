@@ -1,21 +1,28 @@
-using DshMobile.Core.Terminal;
+#region
+
 using DshMobile.Core.Terminal.Highlighting;
+
+#endregion
 
 namespace DshMobile.Core.Tests.Terminal;
 
 /// <summary>Command-line lexer (ADR-0046): quote state, prefix commands, the command slot and per-command Chroma.</summary>
 public sealed class ShellInputHighlighterTests
 {
-    private static List<(string Text, int Color)> Tokens(string text, IReadOnlySet<string>? known = null) =>
-        ShellInputHighlighter.Highlight(text, known)
-            .Select(span => (text.Substring(span.Start, span.Length), span.ColorIndex))
-            .ToList();
+    private static List<(string Text, int Color)> Tokens(string text, IReadOnlySet<string>? known = null)
+    {
+        return ShellInputHighlighter.Highlight(text, known)
+                                    .Select(span => (text.Substring(span.Start, span.Length), span.ColorIndex))
+                                    .ToList();
+    }
 
-    private static int ColorOf(string text, string token, IReadOnlySet<string>? known = null) =>
-        ShellInputHighlighter.Highlight(text, known)
-            .Where(span => text.Substring(span.Start, span.Length) == token)
-            .Select(span => (int?)span.ColorIndex)
-            .FirstOrDefault() ?? -1;
+    private static int ColorOf(string text, string token, IReadOnlySet<string>? known = null)
+    {
+        return ShellInputHighlighter.Highlight(text, known)
+                                    .Where(span => text.Substring(span.Start, span.Length) == token)
+                                    .Select(span => (int?)span.ColorIndex)
+                                    .FirstOrDefault() ?? -1;
+    }
 
     [Fact]
     public void PipelineWithPrefixCommands_ColoursEveryToken()

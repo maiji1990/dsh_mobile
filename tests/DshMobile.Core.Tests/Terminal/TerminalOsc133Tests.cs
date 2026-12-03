@@ -1,10 +1,15 @@
+#region
+
 using DshMobile.Core.Terminal;
+
+#endregion
 
 namespace DshMobile.Core.Tests.Terminal;
 
 /// <summary>
-/// OSC 133 semantic markers (ADR-0046): the shell announces prompt / input / output boundaries and the emulator records
-/// them as row metadata without changing a single byte of the stream.
+///     OSC 133 semantic markers (ADR-0046): the shell announces prompt / input / output boundaries and the emulator
+///     records
+///     them as row metadata without changing a single byte of the stream.
 /// </summary>
 public sealed class TerminalOsc133Tests
 {
@@ -65,7 +70,7 @@ public sealed class TerminalOsc133Tests
     [Fact]
     public void SoftWrappedInput_InheritsTheInputZone()
     {
-        var emulator = TerminalTestHarness.Create(columns: 10, rows: 4);
+        var emulator = TerminalTestHarness.Create(10, 4);
 
         emulator.Append(MarkerB + "0123456789abcdef");
 
@@ -112,7 +117,7 @@ public sealed class TerminalOsc133Tests
     [Fact]
     public void Resize_KeepsTheInputBoundary()
     {
-        var emulator = TerminalTestHarness.Create(columns: 20, rows: 5);
+        var emulator = TerminalTestHarness.Create(20, 5);
         emulator.Append(MarkerA + Prompt + MarkerB + "ls -la");
 
         emulator.Resize(40, 5);

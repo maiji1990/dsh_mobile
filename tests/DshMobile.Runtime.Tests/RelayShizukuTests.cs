@@ -1,45 +1,52 @@
-using System.Text.Encodings.Web;
-using System.Text.Json;
-using System.Text.Json.Nodes;
+#region
+
 using DshMobile.Runtime.Automation.Relay;
 using DshMobile.Runtime.Automation.Relay.Exec;
-using DshMobile.Runtime.Automation.Relay.Exec.Direct;
 using DshMobile.Runtime.Automation.Relay.Exec.Shizuku;
 using DshMobile.Runtime.Automation.Relay.Logging;
 using DshMobile.Runtime.Automation.Relay.Storage;
 using Microsoft.Extensions.Time.Testing;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+#endregion
 
 namespace DshMobile.Runtime.Tests;
 
 /// <summary>
-/// PR-07: the Shizuku backend (upstream exec/shizuku). ShellVerbs, the remote budget and LastFrameCache carry the
-/// upstream JVM tests (ShellVerbsTest, RemoteBudgetTest, LastFrameCacheTest) case for case; the backend flows run over
-/// a fake shell service with the expectations read from ShizukuBackend.kt. The binder and the trusted display itself
-/// need the device (the combined device test).
+///     PR-07: the Shizuku backend (upstream exec/shizuku). ShellVerbs, the remote budget and LastFrameCache carry the
+///     upstream JVM tests (ShellVerbsTest, RemoteBudgetTest, LastFrameCacheTest) case for case; the backend flows run over
+///     a fake shell service with the expectations read from ShizukuBackend.kt. The binder and the trusted display itself
+///     need the device (the combined device test).
 /// </summary>
 public sealed class RelayShizukuTests : IDisposable
 {
     private const string Self = "org.example.dshmobile";
-    private readonly string _root = Path.Combine(Path.GetTempPath(), "dshm-shizuku-" + Guid.NewGuid().ToString("N"));
-    private readonly FakeTimeProvider _time = new();
-    private readonly RelayPaths _paths;
-    private readonly StorageReaper _reaper;
-    private readonly RunLog _runLog;
-    private readonly Platform _platform = new();
-    private readonly Shell _shell = new();
     private readonly ShizukuBackend _backend;
+    private readonly RelayPaths _paths;
+    private readonly Platform _platform = new();
+    private readonly StorageReaper _reaper;
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "dshm-shizuku-" + Guid.NewGuid().ToString("N"));
+    private readonly RunLog _runLog;
+    private readonly Shell _shell = new();
+    private readonly FakeTimeProvider _time = new();
 
     public RelayShizukuTests()
     {
         Directory.CreateDirectory(_root);
         _paths = new RelayPaths(_root, RelayPathPolicy.DshMobile);
         _runLog = new RunLog(_paths.LogsDir);
-        _reaper = new StorageReaper(_paths, new QuotaLedger(_paths.QuotaFile), _runLog, () => 0, () => 0, _ => long.MaxValue);
-        _backend = new ShizukuBackend(_platform, _runLog, _reaper, _time, (ms, _) =>
-        {
-            _time.Advance(TimeSpan.FromMilliseconds(ms));
-            return Task.CompletedTask;
-        });
+        _reaper = new StorageReaper
+            (_paths, new QuotaLedger(_paths.QuotaFile), _runLog, () => 0, () => 0, _ => long.MaxValue);
+        _backend = new ShizukuBackend
+            (
+             _platform, _runLog, _reaper, _time, (ms, _) =>
+             {
+                 _time.Advance(TimeSpan.FromMilliseconds(ms));
+                 return Task.CompletedTask;
+             }
+            );
     }
 
     public void Dispose()
@@ -47,21 +54,34 @@ public sealed class RelayShizukuTests : IDisposable
         _backend.Dispose();
         try
         {
-            Directory.Delete(_root, recursive: true);
+            Directory.Delete(_root, true);
         }
         catch (IOException)
         {
         }
     }
 
-    private static JsonElement J(string json) => JsonDocument.Parse(json).RootElement.Clone();
+    private static JsonElement J(string json)
+    {
+        return JsonDocument.Parse(json).RootElement.Clone();
+    }
 
-    private Task<BackendResult> Exec(string capability, string args = "{}", long budgetMs = 15_000, SurfaceKind surface = SurfaceKind.Foreground) =>
-        _backend.ExecuteAsync(new BackendCall("r1", capability, J(args), surface, _paths, budgetMs), CancellationToken.None);
+    private Task<BackendResult> Exec
+        (string capability, string args = "{}", long budgetMs = 15_000, SurfaceKind surface = SurfaceKind.Foreground)
+    {
+        return _backend.ExecuteAsync
+            (new BackendCall("r1", capability, J(args), surface, _paths, budgetMs), CancellationToken.None);
+    }
 
-    private void Bind() => _backend.OnServiceConnected(_shell);
+    private void Bind()
+    {
+        _backend.OnServiceConnected(_shell);
+    }
 
-    private static BackendResult.Ok AssertOk(BackendResult result) => Assert.IsType<BackendResult.Ok>(result);
+    private static BackendResult.Ok AssertOk(BackendResult result)
+    {
+        return Assert.IsType<BackendResult.Ok>(result);
+    }
 
     private static BackendResult.Failed AssertFailed(BackendResult result, RelayError error)
     {
@@ -72,12 +92,20 @@ public sealed class RelayShizukuTests : IDisposable
 
     // ── ShellVerbsTest ──
 
-    private static ShellVerbs.Plan Plan(string verb, params string[] args) =>
-        ShellVerbs.Build(J(JsonSerializer.Serialize(new { verb, args })));
+    private static ShellVerbs.Plan Plan(string verb, params string[] args)
+    {
+        return ShellVerbs.Build(J(JsonSerializer.Serialize(new { verb, args })));
+    }
 
-    private static string Command(string verb, params string[] args) => Assert.IsType<ShellVerbs.Plan.Run>(Plan(verb, args)).Command;
+    private static string Command(string verb, params string[] args)
+    {
+        return Assert.IsType<ShellVerbs.Plan.Run>(Plan(verb, args)).Command;
+    }
 
-    private static string BadReason(ShellVerbs.Plan plan) => Assert.IsType<ShellVerbs.Plan.Bad>(plan).Reason;
+    private static string BadReason(ShellVerbs.Plan plan)
+    {
+        return Assert.IsType<ShellVerbs.Plan.Bad>(plan).Reason;
+    }
 
     [Fact]
     public void ShellVerbs_ReadOnlyVerbsBuildQuotedCommands()
@@ -111,9 +139,11 @@ public sealed class RelayShizukuTests : IDisposable
     public void ShellVerbs_DeleteClassVerbsAreRefusedAndNotConfigurable()
     {
         foreach (var verb in new[] { "rm", "rmdir", "dd", "su", "sh", "pm_clear", "settings_delete" })
-        {
-            Assert.Contains("refused by policy", BadReason(ShellVerbs.Build(J($"{{\"verb\":\"{verb}\"}}"))), StringComparison.Ordinal);
-        }
+            Assert.Contains
+                (
+                 "refused by policy", BadReason(ShellVerbs.Build(J($"{{\"verb\":\"{verb}\"}}"))),
+                 StringComparison.Ordinal
+                );
         Assert.DoesNotContain(ShellVerbs.ReadOnlyNames, ShellVerbs.Forbidden.Contains);
     }
 
@@ -139,13 +169,19 @@ public sealed class RelayShizukuTests : IDisposable
     public void ShellVerbs_PerVerbArgumentShapesAreEnforced()
     {
         Assert.Contains("service name", BadReason(Plan("dumpsys")), StringComparison.Ordinal);
-        Assert.Contains("option flags", BadReason(Plan("dumpsys", "batterystats", "--reset")), StringComparison.Ordinal);
-        Assert.Contains("exactly one", BadReason(Plan("dumpsys", "deviceidle", "force-idle")), StringComparison.Ordinal);
+        Assert.Contains
+            ("option flags", BadReason(Plan("dumpsys", "batterystats", "--reset")), StringComparison.Ordinal);
+        Assert.Contains
+            ("exactly one", BadReason(Plan("dumpsys", "deviceidle", "force-idle")), StringComparison.Ordinal);
         Assert.Contains("query", BadReason(Plan("wm", "size", "reset")), StringComparison.Ordinal);
         Assert.Contains("list", BadReason(Plan("pm", "install", "/data/local/tmp/x.apk")), StringComparison.Ordinal);
         Assert.Contains("get", BadReason(Plan("settings", "put", "system", "x")), StringComparison.Ordinal);
         Assert.Contains("get", BadReason(Plan("appops", "set", "com.example.app")), StringComparison.Ordinal);
-        Assert.Contains("at most", BadReason(Plan("wm", "size", "1080x1920", "extra", "a", "b", "c", "d")), StringComparison.Ordinal);
+        Assert.Contains
+            (
+             "at most", BadReason(Plan("wm", "size", "1080x1920", "extra", "a", "b", "c", "d")),
+             StringComparison.Ordinal
+            );
     }
 
     [Fact]
@@ -153,10 +189,18 @@ public sealed class RelayShizukuTests : IDisposable
     {
         var open = ShellVerbs.Build(J("{\"verb\":\"input\",\"args\":[\"tap\",\"1\",\"2\"]}"), _ => true);
         Assert.Equal("input 'tap' '1' '2'", Assert.IsType<ShellVerbs.Plan.Run>(open).Command);
-        Assert.Contains("two coordinates", BadReason(ShellVerbs.Build(J("{\"verb\":\"input\",\"args\":[\"tap\",\"1\"]}"), _ => true)),
-            StringComparison.Ordinal);
+        Assert.Contains
+            (
+             "two coordinates",
+             BadReason(ShellVerbs.Build(J("{\"verb\":\"input\",\"args\":[\"tap\",\"1\"]}"), _ => true)),
+             StringComparison.Ordinal
+            );
         // JSONArray.optString(i, "") on a JSON null is "null" (String.valueOf(JSONObject.NULL)).
-        Assert.Equal("dumpsys 'null'", Assert.IsType<ShellVerbs.Plan.Run>(ShellVerbs.Build(J("{\"verb\":\"dumpsys\",\"args\":[null]}"))).Command);
+        Assert.Equal
+            (
+             "dumpsys 'null'",
+             Assert.IsType<ShellVerbs.Plan.Run>(ShellVerbs.Build(J("{\"verb\":\"dumpsys\",\"args\":[null]}"))).Command
+            );
     }
 
     // ── RemoteBudgetTest ──
@@ -165,15 +209,27 @@ public sealed class RelayShizukuTests : IDisposable
     public void Budget_AGenerousBudgetKeepsTheDefaultCap()
     {
         Assert.Equal(15_000L, ShizukuBackend.RemoteWaitMs(15_000L, 60_000L, ShizukuBackend.RemoteMarginMs));
-        Assert.Equal(120_000L, ShizukuBackend.RemoteWaitMs(120_000L, 120_000L + ShizukuBackend.RemoteMarginMs, ShizukuBackend.RemoteMarginMs));
+        Assert.Equal
+            (
+             120_000L,
+             ShizukuBackend.RemoteWaitMs
+                 (120_000L, 120_000L + ShizukuBackend.RemoteMarginMs, ShizukuBackend.RemoteMarginMs)
+            );
     }
 
     [Fact]
     public void Budget_ABudgetBelowTheDefaultClampsTheWait()
     {
         Assert.Equal(9_500L, ShizukuBackend.RemoteWaitMs(15_000L, 10_000L, ShizukuBackend.RemoteMarginMs));
-        Assert.Equal(ShizukuBackend.MinRemoteRoundtripMs,
-            ShizukuBackend.RemoteWaitMs(15_000L, ShizukuBackend.MinRemoteRoundtripMs + ShizukuBackend.RemoteMarginMs, ShizukuBackend.RemoteMarginMs));
+        Assert.Equal
+            (
+             ShizukuBackend.MinRemoteRoundtripMs,
+             ShizukuBackend.RemoteWaitMs
+                 (
+                  15_000L, ShizukuBackend.MinRemoteRoundtripMs + ShizukuBackend.RemoteMarginMs,
+                  ShizukuBackend.RemoteMarginMs
+                 )
+            );
     }
 
     [Fact]
@@ -189,7 +245,8 @@ public sealed class RelayShizukuTests : IDisposable
     public void Budget_TheIssueDecisionAgreesWithTheAllocation()
     {
         Assert.True(ShizukuBackend.CanIssueRemote(15_000L, 10_000L, ShizukuBackend.RemoteMarginMs));
-        Assert.False(ShizukuBackend.CanIssueRemote(15_000L, ShizukuBackend.RemoteMarginMs, ShizukuBackend.RemoteMarginMs));
+        Assert.False
+            (ShizukuBackend.CanIssueRemote(15_000L, ShizukuBackend.RemoteMarginMs, ShizukuBackend.RemoteMarginMs));
     }
 
     [Fact]
@@ -216,7 +273,10 @@ public sealed class RelayShizukuTests : IDisposable
 
     // ── LastFrameCacheTest ──
 
-    private string FramePath() => Path.Combine(_root, "frames-" + Guid.NewGuid().ToString("N"), "last-frame.png");
+    private string FramePath()
+    {
+        return Path.Combine(_root, "frames-" + Guid.NewGuid().ToString("N"), "last-frame.png");
+    }
 
     [Fact]
     public void FrameCache_ARememberedFrameIsHandedBackWithItsAge()
@@ -231,7 +291,10 @@ public sealed class RelayShizukuTests : IDisposable
     }
 
     [Fact]
-    public void FrameCache_NothingForADisplayThatNeverProducedAFrame() => Assert.Null(new LastFrameCache(FramePath(), () => 0L).Peek(3));
+    public void FrameCache_NothingForADisplayThatNeverProducedAFrame()
+    {
+        Assert.Null(new LastFrameCache(FramePath(), () => 0L).Peek(3));
+    }
 
     [Fact]
     public void FrameCache_AnotherDisplayIdGetsNothing()
@@ -245,7 +308,7 @@ public sealed class RelayShizukuTests : IDisposable
     public void FrameCache_AnOversizedFrameIsDroppedWithWhateverWasCached()
     {
         var file = FramePath();
-        var cache = new LastFrameCache(file, () => 0L, maxBytes: 4L);
+        var cache = new LastFrameCache(file, () => 0L, 4L);
         cache.Remember(7, [1, 1, 1]);
         Assert.False(cache.Remember(7, new byte[5]));
         Assert.Null(cache.Peek(7));
@@ -279,7 +342,11 @@ public sealed class RelayShizukuTests : IDisposable
     public void Nv12_Bt601LimitedRangeWithEncoderPadding()
     {
         // 2x2 source: white, black / red, blue; encoder stride 4 and slice height 3 (padding must stay untouched).
-        int[] argb = [unchecked((int)0xFFFFFFFF), unchecked((int)0xFF000000), unchecked((int)0xFFFF0000), unchecked((int)0xFF0000FF)];
+        int[] argb =
+        [
+            unchecked((int)0xFFFFFFFF), unchecked((int)0xFF000000), unchecked((int)0xFFFF0000),
+            unchecked((int)0xFF0000FF)
+        ];
         var plane = new byte[Nv12.FrameBytes(4, 3)];
         Nv12.Convert(argb, 2, 2, 2, 2, 4, 3, plane);
         Assert.Equal(18, plane.Length);
@@ -308,10 +375,10 @@ public sealed class RelayShizukuTests : IDisposable
     public void TopPackages_FirstTopActivityPerDisplaySection()
     {
         const string dump = "  Display #0 (activities from top to bottom):\n" +
-            "    topResumedActivity=ActivityRecord{1a2b u0 com.android.launcher3/.Launcher t12}\n" +
-            "    topResumedActivity=ActivityRecord{3c4d u0 com.other/.X t13}\r\n" +
-            "  Display #7 (activities from top to bottom):\n" +
-            "    topResumedActivity=ActivityRecord{5e6f u0 com.example.app/.Main t20}\n";
+                            "    topResumedActivity=ActivityRecord{1a2b u0 com.android.launcher3/.Launcher t12}\n" +
+                            "    topResumedActivity=ActivityRecord{3c4d u0 com.other/.X t13}\r\n" +
+                            "  Display #7 (activities from top to bottom):\n" +
+                            "    topResumedActivity=ActivityRecord{5e6f u0 com.example.app/.Main t20}\n";
         var tops = ShizukuBackend.ParseTopPackages(dump);
         Assert.Equal(2, tops.Count);
         Assert.Equal("com.android.launcher3", tops[0]);
@@ -339,8 +406,10 @@ public sealed class RelayShizukuTests : IDisposable
     [InlineData("wifi_on", true)]
     [InlineData("screen_brightness", false)]
     [InlineData("location_mode", false)]
-    public void PrivilegeHandoffKeys_AreBlockedByFragmentOrName(string key, bool blocked) =>
+    public void PrivilegeHandoffKeys_AreBlockedByFragmentOrName(string key, bool blocked)
+    {
         Assert.Equal(blocked, ShizukuBackend.IsPrivilegeHandoffKey(key));
+    }
 
     // ── backend flows ──
 
@@ -358,11 +427,21 @@ public sealed class RelayShizukuTests : IDisposable
     [Fact]
     public async Task ArgsAreCheckedBeforeTheBinder()
     {
-        var unknown = AssertFailed(await Exec("app.stop", "{\"package\":\"a.b\",\"x\":1}"), RelayError.TransportMalformed);
+        var unknown = AssertFailed
+            (await Exec("app.stop", "{\"package\":\"a.b\",\"x\":1}"), RelayError.TransportMalformed);
         Assert.StartsWith("unknown arg: x", unknown.Reason, StringComparison.Ordinal);
-        Assert.Equal("missing arg: value", AssertFailed(await Exec("sys.settings.write", "{\"key\":\"k\"}"), RelayError.TransportMalformed).Reason);
-        Assert.Contains("display", AssertFailed(await Exec("ui.tap", "{\"x\":1,\"y\":1,\"display\":2}"), RelayError.TransportMalformed).Reason,
-            StringComparison.Ordinal);
+        Assert.Equal
+            (
+             "missing arg: value",
+             AssertFailed(await Exec("sys.settings.write", "{\"key\":\"k\"}"), RelayError.TransportMalformed).Reason
+            );
+        Assert.Contains
+            (
+             "display",
+             AssertFailed
+                 (await Exec("ui.tap", "{\"x\":1,\"y\":1,\"display\":2}"), RelayError.TransportMalformed).Reason,
+             StringComparison.Ordinal
+            );
         Assert.Empty(_shell.Commands);
         AssertFailed(await Exec("app.stop", "{\"package\":\"a.b\"}"), RelayError.BackendShizukuDead);
         Assert.False(_backend.Available());
@@ -373,35 +452,64 @@ public sealed class RelayShizukuTests : IDisposable
     {
         Bind();
         _shell.Reply = c => c switch
-        {
-            "settings get secure 'screen_brightness'" => new ShellOutcome(0, "80\n", ""),
-            _ when c.StartsWith("echo ", StringComparison.Ordinal) => new ShellOutcome(0, "system=120 global=null\n", ""),
-            _ => new ShellOutcome(0, "", ""),
-        };
+                            {
+                                "settings get secure 'screen_brightness'" => new ShellOutcome(0, "80\n", ""),
+                                _ when c.StartsWith
+                                    ("echo ", StringComparison.Ordinal) => new ShellOutcome
+                                    (0, "system=120 global=null\n", ""),
+                                _ => new ShellOutcome(0, "", "")
+                            };
         var ok = AssertOk(await Exec("sys.settings.write", "{\"key\":\"screen_brightness\",\"value\":\"80\"}"));
-        Assert.Equal(
-            [
-                "settings put secure 'screen_brightness' '80'",
-                "settings get secure 'screen_brightness'",
-                "echo system=$(settings get system 'screen_brightness') global=$(settings get global 'screen_brightness')",
-            ],
-            _shell.Commands);
-        Assert.Equal(
-            "{\"namespace\":\"secure\",\"key\":\"screen_brightness\",\"requested\":\"80\",\"readBack\":\"80\",\"verified\":true," +
-            "\"shadowedBy\":\"system\",\"note\":\"this key also has a value in 'system' while this call wrote 'secure': the effective " +
-            "setting probably did not change - pass \\\"namespace\\\" for the layer that key actually lives in\"}",
-            ok.Data.Relaxed());
+        Assert.Equal
+            (
+             [
+                 "settings put secure 'screen_brightness' '80'",
+                 "settings get secure 'screen_brightness'",
+                 "echo system=$(settings get system 'screen_brightness') global=$(settings get global 'screen_brightness')"
+             ],
+             _shell.Commands
+            );
+        Assert.Equal
+            (
+             "{\"namespace\":\"secure\",\"key\":\"screen_brightness\",\"requested\":\"80\",\"readBack\":\"80\",\"verified\":true," +
+             "\"shadowedBy\":\"system\",\"note\":\"this key also has a value in 'system' while this call wrote 'secure': the effective " +
+             "setting probably did not change - pass \\\"namespace\\\" for the layer that key actually lives in\"}",
+             ok.Data.Relaxed()
+            );
     }
 
     [Fact]
     public async Task SettingsWrite_RefusesHandoffKeysAndUnknownLayers()
     {
         Bind();
-        Assert.Equal("key blocked: enabled_accessibility_services",
-            AssertFailed(await Exec("sys.settings.write", "{\"key\":\"enabled_accessibility_services\",\"value\":\"x\"}"), RelayError.GateHostDenied).Reason);
-        Assert.Equal("namespace must be one of secure|system|global, got 'vendor'",
-            AssertFailed(await Exec("sys.settings.write", "{\"key\":\"k\",\"value\":\"1\",\"namespace\":\"vendor\"}"), RelayError.TransportMalformed).Reason);
-        Assert.Equal("key", AssertFailed(await Exec("sys.settings.write", "{\"key\":\"1abc\",\"value\":\"1\"}"), RelayError.TransportMalformed).Reason);
+        Assert.Equal
+            (
+             "key blocked: enabled_accessibility_services",
+             AssertFailed
+                 (
+                  await Exec("sys.settings.write", "{\"key\":\"enabled_accessibility_services\",\"value\":\"x\"}"),
+                  RelayError.GateHostDenied
+                 ).Reason
+            );
+        Assert.Equal
+            (
+             "namespace must be one of secure|system|global, got 'vendor'",
+             AssertFailed
+                 (
+                  await Exec("sys.settings.write", "{\"key\":\"k\",\"value\":\"1\",\"namespace\":\"vendor\"}"),
+                  RelayError.TransportMalformed
+                 ).Reason
+            );
+        Assert.Equal
+            (
+             "key",
+             AssertFailed
+                     (
+                      await Exec("sys.settings.write", "{\"key\":\"1abc\",\"value\":\"1\"}"),
+                      RelayError.TransportMalformed
+                     )
+                .Reason
+            );
         Assert.Empty(_shell.Commands);
     }
 
@@ -410,46 +518,87 @@ public sealed class RelayShizukuTests : IDisposable
     {
         Bind();
         _shell.Reply = c => c.StartsWith("appops get", StringComparison.Ordinal)
-            ? new ShellOutcome(0, "Uid mode: CAMERA: foreground\nCAMERA: allow\n", "")
-            : new ShellOutcome(0, "", "");
-        var ok = AssertOk(await Exec("appops.set", "{\"package\":\"com.example.app\",\"op\":\"CAMERA\",\"mode\":\"DEFAULT\"}"));
-        Assert.Equal(["appops set com.example.app android:camera default", "appops get com.example.app android:camera"], _shell.Commands);
-        Assert.Equal(
-            "{\"package\":\"com.example.app\",\"op\":\"android:camera\",\"effective\":\"allow\",\"requested\":\"default\"," +
-            "\"readBack\":\"Uid mode: CAMERA: foreground\\nCAMERA: allow\"}",
-            ok.Data.Relaxed());
-        Assert.StartsWith("op not allowed: READ_SMS, accepted: android:system_alert_window, android:camera",
-            AssertFailed(await Exec("appops.set", "{\"package\":\"a.b\",\"op\":\"READ_SMS\",\"mode\":\"allow\"}"), RelayError.TransportMalformed).Reason,
-            StringComparison.Ordinal);
+                                ? new ShellOutcome(0, "Uid mode: CAMERA: foreground\nCAMERA: allow\n", "")
+                                : new ShellOutcome(0, "", "");
+        var ok = AssertOk
+            (await Exec("appops.set", "{\"package\":\"com.example.app\",\"op\":\"CAMERA\",\"mode\":\"DEFAULT\"}"));
+        Assert.Equal
+            (
+             ["appops set com.example.app android:camera default", "appops get com.example.app android:camera"],
+             _shell.Commands
+            );
+        Assert.Equal
+            (
+             "{\"package\":\"com.example.app\",\"op\":\"android:camera\",\"effective\":\"allow\",\"requested\":\"default\"," +
+             "\"readBack\":\"Uid mode: CAMERA: foreground\\nCAMERA: allow\"}",
+             ok.Data.Relaxed()
+            );
+        Assert.StartsWith
+            (
+             "op not allowed: READ_SMS, accepted: android:system_alert_window, android:camera",
+             AssertFailed
+                 (
+                  await Exec("appops.set", "{\"package\":\"a.b\",\"op\":\"READ_SMS\",\"mode\":\"allow\"}"),
+                  RelayError.TransportMalformed
+                 ).Reason,
+             StringComparison.Ordinal
+            );
     }
 
     [Fact]
     public async Task ForceStop_NeverTheHostAndCommandFailuresAreClassified()
     {
         Bind();
-        Assert.Equal("refusing to stop the host app", AssertFailed(await Exec("app.stop", $"{{\"package\":\"{Self}\"}}"), RelayError.GateHostDenied).Reason);
+        Assert.Equal
+            (
+             "refusing to stop the host app",
+             AssertFailed(await Exec("app.stop", $"{{\"package\":\"{Self}\"}}"), RelayError.GateHostDenied).Reason
+            );
         _shell.Reply = _ => new ShellOutcome(0, " done \n", "");
-        Assert.Equal("{\"output\":\"done\",\"exit\":0}", AssertOk(await Exec("app.stop", "{\"package\":\"com.example.app\"}")).Data.Relaxed());
+        Assert.Equal
+            (
+             "{\"output\":\"done\",\"exit\":0}",
+             AssertOk(await Exec("app.stop", "{\"package\":\"com.example.app\"}")).Data.Relaxed()
+            );
         Assert.Equal("am force-stop com.example.app", _shell.Commands[^1]);
         _shell.Reply = _ => new ShellOutcome(255, "", " Permission Denial \n");
-        Assert.Equal("exit=255 Permission Denial", AssertFailed(await Exec("app.stop", "{\"package\":\"com.example.app\"}"), RelayError.GateSystemMissing).Reason);
+        Assert.Equal
+            (
+             "exit=255 Permission Denial",
+             AssertFailed
+                 (await Exec("app.stop", "{\"package\":\"com.example.app\"}"), RelayError.GateSystemMissing).Reason
+            );
         _shell.Reply = _ => null;
-        Assert.Equal("binder unavailable", AssertFailed(await Exec("app.stop", "{\"package\":\"com.example.app\"}"), RelayError.BackendShizukuDead).Reason);
+        Assert.Equal
+            (
+             "binder unavailable",
+             AssertFailed
+                 (await Exec("app.stop", "{\"package\":\"com.example.app\"}"), RelayError.BackendShizukuDead).Reason
+            );
     }
 
     [Fact]
     public async Task SysShell_GatedVerbsNeedTheirSwitchAndRunsCarryTheCommand()
     {
         Bind();
-        Assert.Equal(
-            "verb 'input' changes the system and is not turned on: open it in the dangerous-capabilities page " +
-            "(shape: input tap|swipe|text|keyevent <args>)",
-            AssertFailed(await Exec("sys.shell", "{\"verb\":\"input\",\"args\":[\"tap\",\"1\",\"2\"]}"), RelayError.GateHostDenied).Reason);
+        Assert.Equal
+            (
+             "verb 'input' changes the system and is not turned on: open it in the dangerous-capabilities page " +
+             "(shape: input tap|swipe|text|keyevent <args>)",
+             AssertFailed
+                 (
+                  await Exec("sys.shell", "{\"verb\":\"input\",\"args\":[\"tap\",\"1\",\"2\"]}"),
+                  RelayError.GateHostDenied
+                 ).Reason
+            );
         _backend.ShellOptInOpen = v => v == "input";
         _shell.Reply = _ => new ShellOutcome(0, "", "");
         var ok = AssertOk(await Exec("sys.shell", "{\"verb\":\"input\",\"args\":[\"tap\",\"1\",\"2\"]}"));
-        Assert.Equal("{\"output\":\"\",\"exit\":0,\"verb\":\"input\",\"command\":\"input 'tap' '1' '2'\"}",
-            ok.Data.Relaxed());
+        Assert.Equal
+            (
+             "{\"output\":\"\",\"exit\":0,\"verb\":\"input\",\"command\":\"input 'tap' '1' '2'\"}",
+             ok.Data.Relaxed()
+            );
     }
 
     [Fact]
@@ -457,7 +606,11 @@ public sealed class RelayShizukuTests : IDisposable
     {
         Bind();
         _shell.Screenshot = () => new ScreenshotReply(null, "screencap exit=1");
-        Assert.Equal("no frame from screencap: screencap exit=1", AssertFailed(await Exec("sys.shell", "{\"verb\":\"screencap\"}"), RelayError.BackendUnavailable).Reason);
+        Assert.Equal
+            (
+             "no frame from screencap: screencap exit=1",
+             AssertFailed(await Exec("sys.shell", "{\"verb\":\"screencap\"}"), RelayError.BackendUnavailable).Reason
+            );
         _shell.Screenshot = () => new ScreenshotReply([0x89, 0x50, 0x4E, 0x47], "");
         var ok = AssertOk(await Exec("sys.shell", "{\"verb\":\"screencap\"}"));
         Assert.Equal("{\"bytes\":4,\"source\":\"screencap\"}", ok.Data.Relaxed());
@@ -469,11 +622,14 @@ public sealed class RelayShizukuTests : IDisposable
     public async Task ABudgetThatCannotCoverARoundTripSendsNothing()
     {
         Bind();
-        var failed = AssertFailed(await Exec("app.stop", "{\"package\":\"com.example.app\"}", budgetMs: 700), RelayError.TransportTimeout);
-        Assert.Equal(
-            "remaining call budget (700ms) minus the 500ms close-out reserve cannot cover one remote round trip " +
-            "(needs at least 300ms): nothing was sent",
-            failed.Reason);
+        var failed = AssertFailed
+            (await Exec("app.stop", "{\"package\":\"com.example.app\"}", 700), RelayError.TransportTimeout);
+        Assert.Equal
+            (
+             "remaining call budget (700ms) minus the 500ms close-out reserve cannot cover one remote round trip " +
+             "(needs at least 300ms): nothing was sent",
+             failed.Reason
+            );
         Assert.Empty(_shell.Commands);
     }
 
@@ -489,7 +645,7 @@ public sealed class RelayShizukuTests : IDisposable
             release.Wait(TimeSpan.FromSeconds(10));
             return new ShellOutcome(0, "", "");
         };
-        var pending = Exec("app.stop", "{\"package\":\"com.example.app\"}", budgetMs: 2_000);
+        var pending = Exec("app.stop", "{\"package\":\"com.example.app\"}", 2_000);
         Assert.True(entered.Wait(TimeSpan.FromSeconds(5)));
         _time.Advance(TimeSpan.FromMilliseconds(1_700));
         var failed = AssertFailed(await pending, RelayError.TransportTimeout);
@@ -506,7 +662,11 @@ public sealed class RelayShizukuTests : IDisposable
     {
         Bind();
         _shell.Create = (w, h, d) => new DisplayReply(-1, "SecurityException: no");
-        Assert.Equal("SecurityException: no", AssertFailed(await Exec("surface.virtual"), RelayError.SurfaceTrustedDenied).Reason);
+        Assert.Equal
+            (
+             "SecurityException: no",
+             AssertFailed(await Exec("surface.virtual"), RelayError.SurfaceTrustedDenied).Reason
+            );
         _shell.Create = (w, h, d) => new DisplayReply(-2, "cannot verify existing display 3");
         AssertFailed(await Exec("surface.virtual"), RelayError.BackendUnavailable);
         Assert.Equal(-1, _backend.DisplayId);
@@ -520,16 +680,35 @@ public sealed class RelayShizukuTests : IDisposable
         _shell.Query = () => new DisplayReply(5, "id=5 720x1280");
         var created = AssertOk(await Exec("surface.virtual", "{\"width\":720,\"height\":1280}"));
         Assert.Equal((720, 1280, 420), _shell.Created);
-        Assert.Equal("{\"state\":\"create\",\"display\":5,\"displayId\":5,\"width\":720,\"height\":1280}", created.Data.Relaxed());
+        Assert.Equal
+            (
+             "{\"state\":\"create\",\"display\":5,\"displayId\":5,\"width\":720,\"height\":1280}",
+             created.Data.Relaxed()
+            );
         Assert.Equal("kept", AssertOk(await Exec("surface.virtual")).Data["state"]!.GetValue<string>());
         Assert.True(_backend.Supports("ui.tap", SurfaceKind.BackendTrusted));
 
-        Assert.Equal("target (720,5) is outside the trusted display 720x1280",
-            AssertFailed(await Exec("ui.tap", "{\"x\":720,\"y\":5}"), RelayError.TransportMalformed).Reason);
-        Assert.Equal("x is out of range (got 4294967400)", AssertFailed(await Exec("ui.tap", "{\"x\":4294967400,\"y\":5}"), RelayError.TransportMalformed).Reason);
-        Assert.Equal("y must be a number, got \"1\" (string)", AssertFailed(await Exec("ui.tap", "{\"x\":1,\"y\":\"1\"}"), RelayError.TransportMalformed).Reason);
+        Assert.Equal
+            (
+             "target (720,5) is outside the trusted display 720x1280",
+             AssertFailed(await Exec("ui.tap", "{\"x\":720,\"y\":5}"), RelayError.TransportMalformed).Reason
+            );
+        Assert.Equal
+            (
+             "x is out of range (got 4294967400)",
+             AssertFailed(await Exec("ui.tap", "{\"x\":4294967400,\"y\":5}"), RelayError.TransportMalformed).Reason
+            );
+        Assert.Equal
+            (
+             "y must be a number, got \"1\" (string)",
+             AssertFailed(await Exec("ui.tap", "{\"x\":1,\"y\":\"1\"}"), RelayError.TransportMalformed).Reason
+            );
         _shell.Reply = _ => new ShellOutcome(0, "", "");
-        Assert.Equal("{\"output\":\"\",\"exit\":0,\"display\":5}", AssertOk(await Exec("ui.tap", "{\"x\":10.9,\"y\":20}")).Data.Relaxed());
+        Assert.Equal
+            (
+             "{\"output\":\"\",\"exit\":0,\"display\":5}",
+             AssertOk(await Exec("ui.tap", "{\"x\":10.9,\"y\":20}")).Data.Relaxed()
+            );
         Assert.Equal("input -d 5 tap 10 20", _shell.Commands[^1]);
         AssertOk(await Exec("ui.swipe", "{\"fromX\":1,\"fromY\":2,\"toX\":3,\"toY\":4,\"durationMs\":9000}"));
         Assert.Equal("input -d 5 swipe 1 2 3 4 3000", _shell.Commands[^1]);
@@ -537,15 +716,21 @@ public sealed class RelayShizukuTests : IDisposable
         Assert.Equal("input -d 5 text 'it'\\''s'", _shell.Commands[^1]);
         AssertOk(await Exec("ui.key", "{\"key\":\"recents\"}"));
         Assert.Equal("input -d 5 keyevent 187", _shell.Commands[^1]);
-        Assert.Equal("unknown key: menu, accepted: [back, home, recents, enter]",
-            AssertFailed(await Exec("ui.key", "{\"key\":\"menu\"}"), RelayError.TransportMalformed).Reason);
+        Assert.Equal
+            (
+             "unknown key: menu, accepted: [back, home, recents, enter]",
+             AssertFailed(await Exec("ui.key", "{\"key\":\"menu\"}"), RelayError.TransportMalformed).Reason
+            );
 
         // The display went away on the service side: a failed input answers "no display", not a missing grant.
         _platform.Displays.Clear();
         _shell.Query = () => new DisplayReply(-1, "");
         _shell.Reply = _ => new ShellOutcome(1, "", "Invalid display");
-        Assert.Equal("no trusted display: call surface.virtual with {\"action\":\"create\"} first",
-            AssertFailed(await Exec("ui.key", "{\"key\":\"back\"}"), RelayError.BackendUnavailable).Reason);
+        Assert.Equal
+            (
+             "no trusted display: call surface.virtual with {\"action\":\"create\"} first",
+             AssertFailed(await Exec("ui.key", "{\"key\":\"back\"}"), RelayError.BackendUnavailable).Reason
+            );
         Assert.Equal(-1, _backend.DisplayId);
     }
 
@@ -569,13 +754,20 @@ public sealed class RelayShizukuTests : IDisposable
 
         // Release clears the cache: a new display must not get the old one's pixels.
         _shell.Release = () => new DisplayReply(1, "");
-        Assert.Equal("{\"released\":true}", AssertOk(await Exec("surface.virtual", "{\"action\":\"release\"}")).Data.Relaxed());
-        Assert.Equal("no trusted display: call surface.virtual with {\"action\":\"create\"} first",
-            AssertFailed(await Exec("screen.capture"), RelayError.BackendUnavailable).Reason);
+        Assert.Equal
+            ("{\"released\":true}", AssertOk(await Exec("surface.virtual", "{\"action\":\"release\"}")).Data.Relaxed());
+        Assert.Equal
+            (
+             "no trusted display: call surface.virtual with {\"action\":\"create\"} first",
+             AssertFailed(await Exec("screen.capture"), RelayError.BackendUnavailable).Reason
+            );
         await CreateDisplayAsync();
         _shell.Capture = (_, _, _) => new DisplayReply(-1, "no frame before deadline");
-        Assert.Equal("no frame from the trusted display: retry, or re-create it with surface.virtual",
-            AssertFailed(await Exec("screen.capture"), RelayError.BackendUnavailable).Reason);
+        Assert.Equal
+            (
+             "no frame from the trusted display: retry, or re-create it with surface.virtual",
+             AssertFailed(await Exec("screen.capture"), RelayError.BackendUnavailable).Reason
+            );
     }
 
     [Fact]
@@ -591,18 +783,28 @@ public sealed class RelayShizukuTests : IDisposable
                 landed = true;
                 return new ShellOutcome(0, "Starting: Intent", "");
             }
-            return new ShellOutcome(0,
-                "Display #0 (x\ntopResumedActivity=ActivityRecord{1 u0 com.android.launcher3/.L t1}\n" +
-                (landed ? "Display #5 (x\ntopResumedActivity=ActivityRecord{2 u0 com.example.app/.Main t2}\n" : ""), "");
+
+            return new ShellOutcome
+                (
+                 0,
+                 "Display #0 (x\ntopResumedActivity=ActivityRecord{1 u0 com.android.launcher3/.L t1}\n" +
+                 (landed ? "Display #5 (x\ntopResumedActivity=ActivityRecord{2 u0 com.example.app/.Main t2}\n" : ""), ""
+                );
         };
         var ok = AssertOk(await Exec("app.launch", "{\"package\":\"com.example.app\"}"));
         Assert.Equal(ShizukuBackend.TopPackageCommand, _shell.Commands[0]);
         Assert.Equal("am start --display 5 -n com.example.app/.Main", _shell.Commands[1]);
-        Assert.Equal(
-            "{\"output\":\"Starting: Intent\",\"exit\":0,\"package\":\"com.example.app\",\"display\":5,\"verified\":true," +
-            "\"landedOn\":5,\"topOnTarget\":\"com.example.app\"}",
-            ok.Data.Relaxed());
-        Assert.Equal("not launchable here: com.nope", AssertFailed(await Exec("app.launch", "{\"package\":\"com.nope\"}"), RelayError.TransportMalformed).Reason);
+        Assert.Equal
+            (
+             "{\"output\":\"Starting: Intent\",\"exit\":0,\"package\":\"com.example.app\",\"display\":5,\"verified\":true," +
+             "\"landedOn\":5,\"topOnTarget\":\"com.example.app\"}",
+             ok.Data.Relaxed()
+            );
+        Assert.Equal
+            (
+             "not launchable here: com.nope",
+             AssertFailed(await Exec("app.launch", "{\"package\":\"com.nope\"}"), RelayError.TransportMalformed).Reason
+            );
     }
 
     [Fact]
@@ -618,13 +820,22 @@ public sealed class RelayShizukuTests : IDisposable
                 launched = true;
                 return new ShellOutcome(0, "", "");
             }
-            return new ShellOutcome(0,
-                "Display #0 (x\ntopResumedActivity=ActivityRecord{1 u0 " + (launched ? "com.example.app" : "com.android.launcher3") + "/.L t1}\n" +
-                "Display #5 (x\ntopResumedActivity=ActivityRecord{2 u0 com.other/.O t2}\n", "");
+
+            return new ShellOutcome
+                (
+                 0,
+                 "Display #0 (x\ntopResumedActivity=ActivityRecord{1 u0 " +
+                 (launched ? "com.example.app" : "com.android.launcher3") + "/.L t1}\n" +
+                 "Display #5 (x\ntopResumedActivity=ActivityRecord{2 u0 com.other/.O t2}\n", ""
+                );
         };
-        var failed = AssertFailed(await Exec("app.launch", "{\"package\":\"com.example.app\"}"), RelayError.LaunchNotLanded);
-        Assert.StartsWith("accepted but not realised on display 5 (top is com.other) - it came up on display 0, the user's own screen",
-            failed.Reason, StringComparison.Ordinal);
+        var failed = AssertFailed
+            (await Exec("app.launch", "{\"package\":\"com.example.app\"}"), RelayError.LaunchNotLanded);
+        Assert.StartsWith
+            (
+             "accepted but not realised on display 5 (top is com.other) - it came up on display 0, the user's own screen",
+             failed.Reason, StringComparison.Ordinal
+            );
         Assert.Contains("am start --display 5 -n com.example.app/.Main -f 0x10000000", _shell.Commands);
     }
 
@@ -632,17 +843,28 @@ public sealed class RelayShizukuTests : IDisposable
     public async Task Install_VettedUploadToShellDescriptorNeverTheHost()
     {
         Bind();
-        Assert.Equal("no such upload: x.apk", AssertFailed(await Exec("app.install", "{\"upload\":\"x.apk\"}"), RelayError.TransportMalformed).Reason);
+        Assert.Equal
+            (
+             "no such upload: x.apk",
+             AssertFailed(await Exec("app.install", "{\"upload\":\"x.apk\"}"), RelayError.TransportMalformed).Reason
+            );
         var upload = new Upload(Path.Combine(_root, "in.apk"));
         _platform.Uploads["in.apk"] = upload;
         _platform.ArchivePackage = Self;
-        Assert.Equal("refusing to replace the host app", AssertFailed(await Exec("app.install", "{\"upload\":\"in.apk\"}"), RelayError.GateHostDenied).Reason);
+        Assert.Equal
+            (
+             "refusing to replace the host app",
+             AssertFailed(await Exec("app.install", "{\"upload\":\"in.apk\"}"), RelayError.GateHostDenied).Reason
+            );
         Assert.True(upload.Disposed);
 
         _platform.ArchivePackage = "com.example.app";
         _shell.Install = (_, staged, timeout) => new ShellOutcome(1, "", "Failure [INSTALL_FAILED_VERSION_DOWNGRADE]");
-        Assert.Equal("exit=1 Failure [INSTALL_FAILED_VERSION_DOWNGRADE]",
-            AssertFailed(await Exec("app.install", "{\"upload\":\"in.apk\"}"), RelayError.GateSystemMissing).Reason);
+        Assert.Equal
+            (
+             "exit=1 Failure [INSTALL_FAILED_VERSION_DOWNGRADE]",
+             AssertFailed(await Exec("app.install", "{\"upload\":\"in.apk\"}"), RelayError.GateSystemMissing).Reason
+            );
         Assert.False(upload.SourceDeleted);
 
         _shell.Install = (_, staged, timeout) =>
@@ -700,7 +922,10 @@ public sealed class RelayShizukuTests : IDisposable
             _platform.Displays.Add(5);
             return new DisplayReply(5, "");
         };
-        _shell.Query = () => _platform.Displays.Contains(5) ? new DisplayReply(5, "id=5 640x1280") : new DisplayReply(-1, "");
+        _shell.Query = () => _platform.Displays.Contains
+                                 (5)
+                                 ? new DisplayReply(5, "id=5 640x1280")
+                                 : new DisplayReply(-1, "");
         AssertOk(await Exec("surface.virtual"));
     }
 
@@ -710,7 +935,8 @@ public sealed class RelayShizukuTests : IDisposable
 
         public Func<string, ShellOutcome?> Reply { get; set; } = _ => new ShellOutcome(0, "", "");
 
-        public Func<IDisposable, string, long, ShellOutcome?> Install { get; set; } = (_, _, _) => new ShellOutcome(0, "", "");
+        public Func<IDisposable, string, long, ShellOutcome?> Install { get; set; } =
+            (_, _, _) => new ShellOutcome(0, "", "");
 
         public Func<int, int, int, DisplayReply> Create { get; set; } = (_, _, _) => new DisplayReply(-1, "no");
 
@@ -718,7 +944,8 @@ public sealed class RelayShizukuTests : IDisposable
 
         public Func<DisplayReply> Query { get; set; } = () => new DisplayReply(-1, "");
 
-        public Func<long, int, int, DisplayReply> Capture { get; set; } = (_, _, _) => new DisplayReply(-1, "no display");
+        public Func<long, int, int, DisplayReply> Capture { get; set; } =
+            (_, _, _) => new DisplayReply(-1, "no display");
 
         public Func<ScreenshotReply> Screenshot { get; set; } = () => new ScreenshotReply(null, "");
 
@@ -734,16 +961,29 @@ public sealed class RelayShizukuTests : IDisposable
             {
                 Commands.Add(command);
             }
+
             return Reply(command);
         }
 
-        ShellOutcome? IShellService.Install(IDisposable descriptor, string stagedName, long timeoutMs) => Install(descriptor, stagedName, timeoutMs);
+        ShellOutcome? IShellService.Install(IDisposable descriptor, string stagedName, long timeoutMs)
+        {
+            return Install(descriptor, stagedName, timeoutMs);
+        }
 
-        public DisplayReply CreateDisplay(int width, int height, int dpi) => Create(width, height, dpi);
+        public DisplayReply CreateDisplay(int width, int height, int dpi)
+        {
+            return Create(width, height, dpi);
+        }
 
-        public DisplayReply ReleaseDisplay() => Release();
+        public DisplayReply ReleaseDisplay()
+        {
+            return Release();
+        }
 
-        public DisplayReply QueryDisplay() => Query();
+        public DisplayReply QueryDisplay()
+        {
+            return Query();
+        }
 
         public DisplayReply CaptureDisplay(long waitMs, int jpegQuality, int maxWidth)
         {
@@ -751,7 +991,10 @@ public sealed class RelayShizukuTests : IDisposable
             return Capture(waitMs, jpegQuality, maxWidth);
         }
 
-        ScreenshotReply IShellService.Screenshot() => Screenshot();
+        ScreenshotReply IShellService.Screenshot()
+        {
+            return Screenshot();
+        }
     }
 
     private sealed class Upload(string path) : IInstallUpload
@@ -768,11 +1011,20 @@ public sealed class RelayShizukuTests : IDisposable
 
         public long Size => 1234;
 
-        public int ReadAt(long position, Span<byte> buffer) => 0;
+        public int ReadAt(long position, Span<byte> buffer)
+        {
+            return 0;
+        }
 
-        public Stream OpenRead() => new MemoryStream();
+        public Stream OpenRead()
+        {
+            return new MemoryStream();
+        }
 
-        public void DeleteSource() => SourceDeleted = true;
+        public void DeleteSource()
+        {
+            SourceDeleted = true;
+        }
 
         public IDisposable? OpenDescriptor()
         {
@@ -780,11 +1032,17 @@ public sealed class RelayShizukuTests : IDisposable
             return new Closer(() => DescriptorsClosed++);
         }
 
-        public void Dispose() => Disposed = true;
+        public void Dispose()
+        {
+            Disposed = true;
+        }
 
         private sealed class Closer(Action onClose) : IDisposable
         {
-            public void Dispose() => onClose();
+            public void Dispose()
+            {
+                onClose();
+            }
         }
     }
 
@@ -794,13 +1052,13 @@ public sealed class RelayShizukuTests : IDisposable
 
         public int Height => height;
 
-        public int Stride => width;
-
-        public int SliceHeight => height;
-
         public List<long> Pts { get; } = [];
 
         public bool Finished { get; private set; }
+
+        public int Stride => width;
+
+        public int SliceHeight => height;
 
         public bool Push(byte[] nv12, int length, long ptsUs)
         {
@@ -843,26 +1101,50 @@ public sealed class RelayShizukuTests : IDisposable
             return true;
         }
 
-        public void UnbindUserService() => Unbinds++;
+        public void UnbindUserService()
+        {
+            Unbinds++;
+        }
 
-        public bool DisplayExists(int displayId) => Displays.Contains(displayId);
+        public bool DisplayExists(int displayId)
+        {
+            return Displays.Contains(displayId);
+        }
 
-        public string? LaunchComponent(string packageName) => Components.GetValueOrDefault(packageName);
+        public string? LaunchComponent(string packageName)
+        {
+            return Components.GetValueOrDefault(packageName);
+        }
 
-        public IInstallUpload? OpenInstallUpload(string name, long maxBytes) => Uploads.GetValueOrDefault(name);
+        public IInstallUpload? OpenInstallUpload(string name, long maxBytes)
+        {
+            return Uploads.GetValueOrDefault(name);
+        }
 
-        public string? ArchivePackageName(string apkPath) => ArchivePackage;
+        public string? ArchivePackageName(string apkPath)
+        {
+            return ArchivePackage;
+        }
 
-        public DecodedFrame? DecodeFrame(byte[] encoded) => new(300, 641, new int[300 * 641]);
+        public DecodedFrame? DecodeFrame(byte[] encoded)
+        {
+            return new DecodedFrame(300, 641, new int[300 * 641]);
+        }
 
-        public IVideoEncoder? StartEncoder(string outputPath, int width, int height, int frameRate, int bitsPerSecond) =>
-            Encoder = new Encoder(outputPath, width, height);
+        public IVideoEncoder? StartEncoder(string outputPath, int width, int height, int frameRate, int bitsPerSecond)
+        {
+            return Encoder = new Encoder(outputPath, width, height);
+        }
     }
 }
 
 internal static class RelaxedJson
 {
-    private static readonly JsonSerializerOptions Options = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+    private static readonly JsonSerializerOptions Options = new()
+        { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
-    public static string Relaxed(this JsonObject node) => node.ToJsonString(Options);
+    public static string Relaxed(this JsonObject node)
+    {
+        return node.ToJsonString(Options);
+    }
 }

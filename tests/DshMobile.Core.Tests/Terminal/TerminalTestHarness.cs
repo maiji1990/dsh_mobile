@@ -1,9 +1,13 @@
-using System.Text;
+#region
+
 using DshMobile.Core.Terminal;
+using System.Text;
+
+#endregion
 
 namespace DshMobile.Core.Tests.Terminal;
 
-/// <summary>Shared test double for <see cref="TerminalOutput"/> plus helpers for feeding bytes in different chunkings.</summary>
+/// <summary>Shared test double for <see cref="TerminalOutput" /> plus helpers for feeding bytes in different chunkings.</summary>
 internal sealed class TerminalTestHarness : TerminalOutput
 {
     private readonly StringBuilder _written = new();
@@ -20,10 +24,15 @@ internal sealed class TerminalTestHarness : TerminalOutput
 
     public List<(string? Old, string New)> Titles { get; } = [];
 
-    public override void Write(byte[] data, int offset, int count) =>
+    public override void Write(byte[] data, int offset, int count)
+    {
         _written.Append(Encoding.UTF8.GetString(data, offset, count));
+    }
 
-    public override void TitleChanged(string? oldTitle, string newTitle) => Titles.Add((oldTitle, newTitle));
+    public override void TitleChanged(string? oldTitle, string newTitle)
+    {
+        Titles.Add((oldTitle, newTitle));
+    }
 
     public override void OnCopyTextToClipboard(string text)
     {
@@ -35,9 +44,15 @@ internal sealed class TerminalTestHarness : TerminalOutput
     {
     }
 
-    public override void OnBell() => Bells++;
+    public override void OnBell()
+    {
+        Bells++;
+    }
 
-    public override void OnColorsChanged() => ColorsChanged++;
+    public override void OnColorsChanged()
+    {
+        ColorsChanged++;
+    }
 
     public static TerminalEmulator Create(int columns = 20, int rows = 5, int scrollback = 100)
     {
@@ -49,8 +64,6 @@ internal sealed class TerminalTestHarness : TerminalOutput
     {
         var bytes = Encoding.UTF8.GetBytes(text);
         for (var offset = 0; offset < bytes.Length; offset += chunkSize)
-        {
             emulator.Append(bytes, offset, Math.Min(chunkSize, bytes.Length - offset));
-        }
     }
 }

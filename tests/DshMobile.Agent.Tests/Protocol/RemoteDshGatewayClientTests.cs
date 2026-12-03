@@ -1,11 +1,15 @@
-using System.Collections.Concurrent;
-using System.Net.WebSockets;
-using System.Text;
-using System.Text.Json;
+#region
+
 using DshMobile.Agent.Domain;
 using DshMobile.Agent.Protocol;
 using DshMobile.Agent.Tests.Transport;
 using DshMobile.Agent.Transport;
+using System.Collections.Concurrent;
+using System.Net.WebSockets;
+using System.Text;
+using System.Text.Json;
+
+#endregion
 
 namespace DshMobile.Agent.Tests.Protocol;
 
@@ -16,17 +20,16 @@ public sealed class RemoteDshGatewayClientTests
     private static string FixturePath()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "global.json")))
-        {
-            dir = dir.Parent;
-        }
-        return Path.Combine(dir!.FullName, "tests", "DshMobile.Agent.Tests", "Fixtures", "route-b-golden-v0.2.2-rc.5.json");
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "global.json"))) dir = dir.Parent;
+        return Path.Combine
+            (dir!.FullName, "tests", "DshMobile.Agent.Tests", "Fixtures", "route-b-golden-v0.2.2-rc.5.json");
     }
 
     private static string ReadyFrame(string streamId, string clientId = "c-gw")
     {
         var payload = new RemoteEventsReadyPayload("ready", clientId, new RemoteHostInfo("/home/sanitized"));
-        var valueEl = JsonSerializer.SerializeToElement(payload, AgentProtocolJsonContext.Default.RemoteEventsReadyPayload);
+        var valueEl = JsonSerializer.SerializeToElement
+            (payload, AgentProtocolJsonContext.Default.RemoteEventsReadyPayload);
         return RemoteWireCodec.EncodeMuxItem(streamId, valueEl);
     }
 
@@ -36,14 +39,22 @@ public sealed class RemoteDshGatewayClientTests
         return doc.RootElement.GetProperty("rpcId").GetString()!;
     }
 
-    private static string WrapServerResponse(string rpcId, JsonElement resultObj) =>
-        "{\"type\":\"server-response\",\"rpcId\":\"" + rpcId + "\",\"result\":" + resultObj.GetRawText() + "}";
+    private static string WrapServerResponse(string rpcId, JsonElement resultObj)
+    {
+        return "{\"type\":\"server-response\",\"rpcId\":\"" + rpcId + "\",\"result\":" + resultObj.GetRawText() + "}";
+    }
 
-    private static string WrapOk(string rpcId, string valueJson) =>
-        "{\"type\":\"server-response\",\"rpcId\":\"" + rpcId + "\",\"result\":{\"ok\":true,\"value\":" + valueJson + "}}";
+    private static string WrapOk(string rpcId, string valueJson)
+    {
+        return "{\"type\":\"server-response\",\"rpcId\":\"" + rpcId + "\",\"result\":{\"ok\":true,\"value\":" +
+               valueJson + "}}";
+    }
 
-    private static string WrapErr(string rpcId, string code, string message) =>
-        "{\"type\":\"server-response\",\"rpcId\":\"" + rpcId + "\",\"result\":{\"ok\":false,\"error\":{\"code\":\"" + code + "\",\"message\":\"" + message + "\"}}}";
+    private static string WrapErr(string rpcId, string code, string message)
+    {
+        return "{\"type\":\"server-response\",\"rpcId\":\"" + rpcId +
+               "\",\"result\":{\"ok\":false,\"error\":{\"code\":\"" + code + "\",\"message\":\"" + message + "\"}}}";
+    }
 
     [Fact]
     public void GoldenFixture_DecodesAllRealWireShapesAndDegradesUnknownGracefully()
@@ -55,11 +66,11 @@ public sealed class RemoteDshGatewayClientTests
         Assert.Equal("ready", ready!.Type);
 
         var sessionCreate = root.GetProperty("sessionCreate").GetProperty("result").GetProperty("value")
-            .Deserialize(AgentProtocolJsonContext.Default.WireSessionCreateValue);
+                                .Deserialize(AgentProtocolJsonContext.Default.WireSessionCreateValue);
         Assert.Equal("session-00000000-0000-4000-8000-000000000010", sessionCreate!.SessionId);
 
         var list = root.GetProperty("sessionList").GetProperty("result").GetProperty("value")
-            .Deserialize(AgentProtocolJsonContext.Default.WireSessionListValue);
+                       .Deserialize(AgentProtocolJsonContext.Default.WireSessionListValue);
         Assert.Single(list!.Items);
 
         var follow = RemoteProtocolCodec.DecodeFollowFrame(root.GetProperty("followSnapshot").GetProperty("value"));
@@ -80,7 +91,7 @@ public sealed class RemoteDshGatewayClientTests
         Assert.IsType<UnknownGatewayEvent>(decodedUnknown);
 
         var plugins = root.GetProperty("pluginInventory").GetProperty("result").GetProperty("value")
-            .Deserialize(AgentProtocolJsonContext.Default.WirePluginInventorySnapshot);
+                          .Deserialize(AgentProtocolJsonContext.Default.WirePluginInventorySnapshot);
         Assert.Equal(2, plugins!.Entries.Count);
         Assert.Null(RemoteProtocolCodec.ResolveLocalizedText(plugins.Entries[0].Meta?.Description));
         Assert.Equal("示例插件标题", RemoteProtocolCodec.ResolveLocalizedText(plugins.Entries[1].Meta?.Title));
@@ -88,17 +99,17 @@ public sealed class RemoteDshGatewayClientTests
         Assert.Equal("data:image/png;base64,iVBORw0KGgo=", plugins.Entries[1].Meta?.Icon);
 
         var bundles = root.GetProperty("pluginBundlesList").GetProperty("result").GetProperty("value")
-            .Deserialize(AgentProtocolJsonContext.Default.WirePluginBundleInfoArray);
+                          .Deserialize(AgentProtocolJsonContext.Default.WirePluginBundleInfoArray);
         Assert.Single(bundles!);
         Assert.Equal("@deepseek-ai/dsh-demo", bundles![0].Name);
 
         var bundleDetail = root.GetProperty("pluginBundleDetail").GetProperty("result").GetProperty("value")
-            .Deserialize(AgentProtocolJsonContext.Default.WirePluginBundleDetailValue);
+                               .Deserialize(AgentProtocolJsonContext.Default.WirePluginBundleDetailValue);
         Assert.Equal("found", bundleDetail!.Status);
         Assert.Equal("locale", bundleDetail.Origin);
 
         var settingsDescribe = root.GetProperty("settingsDescribe").GetProperty("result").GetProperty("value")
-            .Deserialize(AgentProtocolJsonContext.Default.WireSettingsDescribeValue);
+                                   .Deserialize(AgentProtocolJsonContext.Default.WireSettingsDescribeValue);
         Assert.True(settingsDescribe!.Writable);
         Assert.Single(settingsDescribe.Namespaces);
         Assert.Equal(7, settingsDescribe.Namespaces[0].Revision);
@@ -114,29 +125,41 @@ public sealed class RemoteDshGatewayClientTests
         Assert.Equal(TurnEndReasonKind.Unknown, RemoteProtocolCodec.ParseTurnEndReason(variants[5]).Kind);
 
         var archivedRes = root.GetProperty("workspaceArchiveSession").GetProperty("result").GetProperty("value")
-            .Deserialize(AgentProtocolJsonContext.Default.WireWorkspaceArchivedValue);
+                              .Deserialize(AgentProtocolJsonContext.Default.WireWorkspaceArchivedValue);
         Assert.Equal(["session-00000000-0000-4000-8000-000000000010"], archivedRes!.ArchivedSessionIds);
 
         var unarchivedRes = root.GetProperty("workspaceUnarchiveSession").GetProperty("result").GetProperty("value")
-            .Deserialize(AgentProtocolJsonContext.Default.WireWorkspaceArchivedValue);
+                                .Deserialize(AgentProtocolJsonContext.Default.WireWorkspaceArchivedValue);
         Assert.Empty(unarchivedRes!.ArchivedSessionIds);
 
-        var wsBaseline = Assert.IsType<WorkspaceBaselineFrame>(
-            RemoteProtocolCodec.DecodeWorkspaceFollowFrame(root.GetProperty("workspaceFollowBaseline").GetProperty("value")));
+        var wsBaseline = Assert.IsType<WorkspaceBaselineFrame>
+            (
+             RemoteProtocolCodec.DecodeWorkspaceFollowFrame
+                 (root.GetProperty("workspaceFollowBaseline").GetProperty("value"))
+            );
         Assert.Single(wsBaseline.ArchivedSessionIds);
         Assert.Empty(wsBaseline.PinnedSessionIds);
 
-        var wsArchived = Assert.IsType<WorkspaceArchivedChangedFrame>(
-            RemoteProtocolCodec.DecodeWorkspaceFollowFrame(root.GetProperty("workspaceFollowArchived").GetProperty("value")));
+        var wsArchived = Assert.IsType<WorkspaceArchivedChangedFrame>
+            (
+             RemoteProtocolCodec.DecodeWorkspaceFollowFrame
+                 (root.GetProperty("workspaceFollowArchived").GetProperty("value"))
+            );
         Assert.Equal(2, wsArchived.ArchivedSessionIds.Count);
 
-        var wsReplace = Assert.IsType<WorkspaceReplacedFrame>(
-            RemoteProtocolCodec.DecodeWorkspaceFollowFrame(root.GetProperty("workspaceFollowReplace").GetProperty("value")));
+        var wsReplace = Assert.IsType<WorkspaceReplacedFrame>
+            (
+             RemoteProtocolCodec.DecodeWorkspaceFollowFrame
+                 (root.GetProperty("workspaceFollowReplace").GetProperty("value"))
+            );
         Assert.Empty(wsReplace.ArchivedSessionIds);
         Assert.Single(wsReplace.PinnedSessionIds);
 
-        var wsUnknown = Assert.IsType<UnknownWorkspaceFollowFrame>(
-            RemoteProtocolCodec.DecodeWorkspaceFollowFrame(root.GetProperty("workspaceFollowUnknown").GetProperty("value")));
+        var wsUnknown = Assert.IsType<UnknownWorkspaceFollowFrame>
+            (
+             RemoteProtocolCodec.DecodeWorkspaceFollowFrame
+                 (root.GetProperty("workspaceFollowUnknown").GetProperty("value"))
+            );
         Assert.Equal("future-frame-v2", wsUnknown.RawType);
     }
 
@@ -156,73 +179,143 @@ public sealed class RemoteDshGatewayClientTests
         server.OnHttpRequest = req =>
         {
             if (req.Path == "/connect")
-            {
-                return Task.FromResult(new FakeRemoteServer.HttpResponseData(
-                    302, "Found", [("Location", "/"), ("Set-Cookie", $"dsh-auth-{server.Port}=ck-gw; HttpOnly")], []));
-            }
+                return Task.FromResult
+                    (
+                     new FakeRemoteServer.HttpResponseData
+                         (
+                          302, "Found", [("Location", "/"), ("Set-Cookie", $"dsh-auth-{server.Port}=ck-gw; HttpOnly")],
+                          []
+                         )
+                    );
 
             var rpcId = ParseRpcId(req.Body);
             if (req.Path == "/api/session/list")
-            {
-                return Task.FromResult(FakeRemoteServer.HttpResponseData.Json(200,
-                    WrapServerResponse(rpcId, fx.GetProperty("sessionList").GetProperty("result"))));
-            }
+                return Task.FromResult
+                    (
+                     FakeRemoteServer.HttpResponseData.Json
+                         (
+                          200,
+                          WrapServerResponse(rpcId, fx.GetProperty("sessionList").GetProperty("result"))
+                         )
+                    );
             if (req.Path == "/api/session/modelCatalog")
-            {
-                return Task.FromResult(FakeRemoteServer.HttpResponseData.Json(200,
-                    WrapOk(rpcId, """{"default":{"provider":"deepseek-official","model":"deepseek-flash"},"routableProviders":["deepseek-official"],"groups":[],"failures":[]}""")));
-            }
+                return Task.FromResult
+                    (
+                     FakeRemoteServer.HttpResponseData.Json
+                         (
+                          200,
+                          WrapOk
+                              (
+                               rpcId,
+                               """{"default":{"provider":"deepseek-official","model":"deepseek-flash"},"routableProviders":["deepseek-official"],"groups":[],"failures":[]}"""
+                              )
+                         )
+                    );
             if (req.Path == "/api/credentials/describe")
-            {
-                return Task.FromResult(FakeRemoteServer.HttpResponseData.Json(200,
-                    WrapServerResponse(rpcId, fx.GetProperty("credentialsDescribe").GetProperty("result"))));
-            }
+                return Task.FromResult
+                    (
+                     FakeRemoteServer.HttpResponseData.Json
+                         (
+                          200,
+                          WrapServerResponse(rpcId, fx.GetProperty("credentialsDescribe").GetProperty("result"))
+                         )
+                    );
             if (req.Path == "/api/settings/describe")
             {
                 capturedSettingsJson = Encoding.UTF8.GetString(req.Body);
-                return Task.FromResult(FakeRemoteServer.HttpResponseData.Json(200,
-                    WrapOk(rpcId, """{"writable":true,"namespaces":[{"ns":"models","value":{"providers":{"custom":{"apiKeyEnv":"CUSTOM_ENV_KEY"}}}}]}""")));
+                return Task.FromResult
+                    (
+                     FakeRemoteServer.HttpResponseData.Json
+                         (
+                          200,
+                          WrapOk
+                              (
+                               rpcId,
+                               """{"writable":true,"namespaces":[{"ns":"models","value":{"providers":{"custom":{"apiKeyEnv":"CUSTOM_ENV_KEY"}}}}]}"""
+                              )
+                         )
+                    );
             }
+
             if (req.Path == "/api/pluginInventory/list")
-            {
                 // Simulate missing plugin inventory capability dynamically (`N-02-02`)
-                return Task.FromResult(FakeRemoteServer.HttpResponseData.Json(200,
-                    WrapErr(rpcId, "unsupported", "disabled by patch")));
-            }
+                return Task.FromResult
+                    (
+                     FakeRemoteServer.HttpResponseData.Json
+                         (
+                          200,
+                          WrapErr(rpcId, "unsupported", "disabled by patch")
+                         )
+                    );
             if (req.Path == "/api/session/create")
             {
                 capturedCreateJson = Encoding.UTF8.GetString(req.Body);
-                return Task.FromResult(FakeRemoteServer.HttpResponseData.Json(200,
-                    WrapServerResponse(rpcId, fx.GetProperty("sessionCreate").GetProperty("result"))));
+                return Task.FromResult
+                    (
+                     FakeRemoteServer.HttpResponseData.Json
+                         (
+                          200,
+                          WrapServerResponse(rpcId, fx.GetProperty("sessionCreate").GetProperty("result"))
+                         )
+                    );
             }
+
             if (req.Path == "/api/session/prompt")
             {
                 capturedPromptJson = Encoding.UTF8.GetString(req.Body);
-                return Task.FromResult(FakeRemoteServer.HttpResponseData.Json(200,
-                    WrapOk(rpcId, """{"accepted":true}""")));
+                return Task.FromResult
+                    (
+                     FakeRemoteServer.HttpResponseData.Json
+                         (
+                          200,
+                          WrapOk(rpcId, """{"accepted":true}""")
+                         )
+                    );
             }
+
             if (req.Path == "/api/commands/list")
-            {
-                return Task.FromResult(FakeRemoteServer.HttpResponseData.Json(200,
-                    WrapServerResponse(rpcId, fx.GetProperty("commandsList").GetProperty("result"))));
-            }
+                return Task.FromResult
+                    (
+                     FakeRemoteServer.HttpResponseData.Json
+                         (
+                          200,
+                          WrapServerResponse(rpcId, fx.GetProperty("commandsList").GetProperty("result"))
+                         )
+                    );
             if (req.Path == "/api/commands/execute")
             {
                 capturedCmdJson = Encoding.UTF8.GetString(req.Body);
-                return Task.FromResult(FakeRemoteServer.HttpResponseData.Json(200,
-                    WrapServerResponse(rpcId, fx.GetProperty("commandExecute").GetProperty("result"))));
+                return Task.FromResult
+                    (
+                     FakeRemoteServer.HttpResponseData.Json
+                         (
+                          200,
+                          WrapServerResponse(rpcId, fx.GetProperty("commandExecute").GetProperty("result"))
+                         )
+                    );
             }
+
             if (req.Path == "/api/session/wait")
-            {
                 // Simulate empty `{}` quirk (`N-02-03`)
-                return Task.FromResult(FakeRemoteServer.HttpResponseData.Json(200,
-                    WrapOk(rpcId, "{}")));
-            }
+                return Task.FromResult
+                    (
+                     FakeRemoteServer.HttpResponseData.Json
+                         (
+                          200,
+                          WrapOk(rpcId, "{}")
+                         )
+                    );
             if (req.Path == "/api/$events/result")
             {
                 capturedEventResultJson = Encoding.UTF8.GetString(req.Body);
-                return Task.FromResult(FakeRemoteServer.HttpResponseData.Json(200,
-                    "{\"type\":\"server-response\",\"rpcId\":\"" + rpcId + "\",\"result\":{\"ok\":true}}"));
+                return Task.FromResult
+                    (
+                     FakeRemoteServer.HttpResponseData.Json
+                         (
+                          200,
+                          "{\"type\":\"server-response\",\"rpcId\":\"" + rpcId + "\",\"result\":{\"ok\":true}}"
+                         )
+                    );
             }
 
             return Task.FromResult(FakeRemoteServer.HttpResponseData.Json(404, "{}"));
@@ -233,42 +326,44 @@ public sealed class RemoteDshGatewayClientTests
             var openEv = await FakeRemoteServer.ReceiveTextAsync(ws, ct);
             using var evDoc = JsonDocument.Parse(openEv!);
             var evSid = evDoc.RootElement.GetProperty("streamId").GetString()!;
-            await FakeRemoteServer.SendTextAsync(ws, ReadyFrame(evSid, "c-gw"), ct);
+            await FakeRemoteServer.SendTextAsync(ws, ReadyFrame(evSid), ct);
 
             // Emit a forwarded approval request
-            await FakeRemoteServer.SendTextAsync(ws,
-                "{\"type\":\"item\",\"streamId\":\"" + evSid + "\",\"value\":{\"type\":\"waterfall\",\"event\":\"approval/request\",\"eventId\":\"ap-1\",\"agentId\":\"s-1\",\"args\":{\"toolName\":\"bash\",\"callId\":\"call-9\",\"reason\":\"run tests\"}}}",
-                ct);
+            await FakeRemoteServer.SendTextAsync
+                (
+                 ws,
+                 "{\"type\":\"item\",\"streamId\":\"" + evSid +
+                 "\",\"value\":{\"type\":\"waterfall\",\"event\":\"approval/request\",\"eventId\":\"ap-1\",\"agentId\":\"s-1\",\"args\":{\"toolName\":\"bash\",\"callId\":\"call-9\",\"reason\":\"run tests\"}}}",
+                 ct
+                );
 
             while (ws.State == WebSocketState.Open && !ct.IsCancellationRequested)
             {
                 var raw = await FakeRemoteServer.ReceiveTextAsync(ws, ct);
-                if (raw is null)
-                {
-                    break;
-                }
+                if (raw is null) break;
                 using var frame = JsonDocument.Parse(raw);
                 if (frame.RootElement.GetProperty("type").GetString() == "open" &&
                     frame.RootElement.GetProperty("endpoint").GetString() == "session/follow")
                 {
                     var flSid = frame.RootElement.GetProperty("streamId").GetString()!;
                     var snapVal = fx.GetProperty("followSnapshot").GetProperty("value").GetRawText();
-                    await FakeRemoteServer.SendTextAsync(ws,
-                        $$$"""{"type":"item","streamId":"{{{flSid}}}","value":{{{snapVal}}}}""", ct);
+                    await FakeRemoteServer.SendTextAsync
+                        (
+                         ws,
+                         $$$"""{"type":"item","streamId":"{{{flSid}}}","value":{{{snapVal}}}}""", ct
+                        );
                 }
             }
         };
 
         await using var conn = new DshRemoteConnection(new RemoteConnectionOptions(server.BaseUri), () => DummyToken);
-        using var gw = new RemoteDshGatewayClient(conn, timeZoneProvider: () => "Asia/Shanghai");
+        using var gw = new RemoteDshGatewayClient(conn, () => "Asia/Shanghai");
 
-        var approvalTcs = new TaskCompletionSource<ApprovalRequestView>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var approvalTcs = new TaskCompletionSource<ApprovalRequestView>
+            (TaskCreationOptions.RunContinuationsAsynchronously);
         gw.ForwardedEvent += evt =>
         {
-            if (evt is ApprovalGatewayEvent ap)
-            {
-                approvalTcs.TrySetResult(ap.Request);
-            }
+            if (evt is ApprovalGatewayEvent ap) approvalTcs.TrySetResult(ap.Request);
         };
 
         // 1. Dynamic capability probe
@@ -281,20 +376,25 @@ public sealed class RemoteDshGatewayClientTests
         Assert.False(capsOutcome.Value.PluginInventory); // probed dynamically!
 
         // 2. Strict session create/resume schema (only non-null sessionId, zero unknown fields)
-        var resumed = await gw.CreateOrResumeSessionAsync(new CreateOrResumeSessionRequest(SessionId: "s-existing"));
+        var resumed = await gw.CreateOrResumeSessionAsync(new CreateOrResumeSessionRequest("s-existing"));
         Assert.True(resumed.IsOk);
         using var createDoc = JsonDocument.Parse(capturedCreateJson!);
         var createReqProps = createDoc.RootElement.GetProperty("payload").GetProperty("args").GetProperty("request")
-            .EnumerateObject().Select(p => p.Name).ToArray();
+                                      .EnumerateObject().Select(p => p.Name).ToArray();
         Assert.Equal(["sessionId"], createReqProps);
 
         // 3. Prompt with text + image + auto IANA timeZone injection
         var pngB64 = Convert.ToBase64String([0x89, 0x50, 0x4E, 0x47]);
-        var sendOk = await gw.SendPromptAsync(new PromptSendRequest(
-            "req-1",
-            "s-1",
-            "Inspect screenshot",
-            Images: [new PromptAttachmentImage("image/png", pngB64, "screen.png")]));
+        var sendOk = await gw.SendPromptAsync
+                         (
+                          new PromptSendRequest
+                              (
+                               "req-1",
+                               "s-1",
+                               "Inspect screenshot",
+                               Images: [new PromptAttachmentImage("image/png", pngB64, "screen.png")]
+                              )
+                         );
         Assert.True(sendOk.IsOk);
         using var promptDoc = JsonDocument.Parse(capturedPromptJson!);
         var promptReq = promptDoc.RootElement.GetProperty("payload").GetProperty("args").GetProperty("request");
@@ -303,11 +403,16 @@ public sealed class RemoteDshGatewayClientTests
         Assert.Equal("image/png", promptReq.GetProperty("content")[1].GetProperty("mediaType").GetString());
 
         // Oversized/bad MIME image fails locally before touching HTTP
-        var badMime = await gw.SendPromptAsync(new PromptSendRequest(
-            "req-2",
-            "s-1",
-            "Bad",
-            Images: [new PromptAttachmentImage("image/bmp", pngB64)]));
+        var badMime = await gw.SendPromptAsync
+                          (
+                           new PromptSendRequest
+                               (
+                                "req-2",
+                                "s-1",
+                                "Bad",
+                                Images: [new PromptAttachmentImage("image/bmp", pngB64)]
+                               )
+                          );
         Assert.False(badMime.IsOk);
         Assert.Equal(DshFailureCode.InvalidState, badMime.Error!.Code);
 
@@ -329,20 +434,23 @@ public sealed class RemoteDshGatewayClientTests
         var apReq = await approvalTcs.Task.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Equal("bash", apReq.ToolName);
         Assert.Equal("call-9", apReq.CallId);
-        var replyOk = await gw.ReplyApprovalAsync(conn.CurrentGeneration!.ClientId, apReq.EventId, ApprovalDecision.AllowedOnce);
+        var replyOk = await gw.ReplyApprovalAsync
+                          (conn.CurrentGeneration!.ClientId, apReq.EventId, ApprovalDecision.AllowedOnce);
         Assert.True(replyOk.IsOk);
         Assert.Contains("\"allowed-once\"", capturedEventResultJson!, StringComparison.Ordinal);
 
         // 7. Session follow delivers snapshot + unknown event without throwing
-        var followTcs = new TaskCompletionSource<SessionFollowSnapshotUpdate>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var followOutcome = await gw.FollowSessionAsync("s-1", u =>
-        {
-            if (u is SessionFollowSnapshotUpdate snapUpdate)
-            {
-                followTcs.TrySetResult(snapUpdate);
-            }
-            return ValueTask.CompletedTask;
-        });
+        var followTcs = new TaskCompletionSource<SessionFollowSnapshotUpdate>
+            (TaskCreationOptions.RunContinuationsAsynchronously);
+        var followOutcome = await gw.FollowSessionAsync
+                                (
+                                 "s-1", u =>
+                                 {
+                                     if (u is SessionFollowSnapshotUpdate snapUpdate)
+                                         followTcs.TrySetResult(snapUpdate);
+                                     return ValueTask.CompletedTask;
+                                 }
+                                );
         Assert.True(followOutcome.IsOk);
         var followedSnap = await followTcs.Task.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Equal(2, followedSnap.Events.Count);
@@ -364,24 +472,33 @@ public sealed class RemoteDshGatewayClientTests
         server.OnHttpRequest = req =>
         {
             if (req.Path == "/connect")
-            {
-                return Task.FromResult(new FakeRemoteServer.HttpResponseData(
-                    302, "Found", [("Location", "/"), ("Set-Cookie", $"dsh-auth-{server.Port}=ck-mismatch; HttpOnly")], []));
-            }
+                return Task.FromResult
+                    (
+                     new FakeRemoteServer.HttpResponseData
+                         (
+                          302, "Found",
+                          [("Location", "/"), ("Set-Cookie", $"dsh-auth-{server.Port}=ck-mismatch; HttpOnly")], []
+                         )
+                    );
             var rpcId = ParseRpcId(req.Body);
             if (req.Path == "/api/pluginInventory/list")
-            {
                 // Intentionally incompatible entries type (number instead of array)
-                return Task.FromResult(FakeRemoteServer.HttpResponseData.Json(200,
-                    WrapOk(rpcId, """{"managementAvailable":false,"entries":42}""")));
-            }
+                return Task.FromResult
+                    (
+                     FakeRemoteServer.HttpResponseData.Json
+                         (
+                          200,
+                          WrapOk(rpcId, """{"managementAvailable":false,"entries":42}""")
+                         )
+                    );
             return Task.FromResult(FakeRemoteServer.HttpResponseData.Json(404, "{}"));
         };
         server.OnWebSocketConnected = async (_, ws, ct) =>
         {
             var openEv = await FakeRemoteServer.ReceiveTextAsync(ws, ct);
             using var evDoc = JsonDocument.Parse(openEv!);
-            await FakeRemoteServer.SendTextAsync(ws, ReadyFrame(evDoc.RootElement.GetProperty("streamId").GetString()!), ct);
+            await FakeRemoteServer.SendTextAsync
+                (ws, ReadyFrame(evDoc.RootElement.GetProperty("streamId").GetString()!), ct);
             await FakeRemoteServer.ReceiveTextAsync(ws, ct);
         };
 
@@ -404,26 +521,58 @@ public sealed class RemoteDshGatewayClientTests
         server.OnHttpRequest = req =>
         {
             if (req.Path == "/connect")
-            {
-                return Task.FromResult(new FakeRemoteServer.HttpResponseData(
-                    302, "Found", [("Location", "/"), ("Set-Cookie", $"dsh-auth-{server.Port}=ck-ws; HttpOnly")], []));
-            }
+                return Task.FromResult
+                    (
+                     new FakeRemoteServer.HttpResponseData
+                         (
+                          302, "Found", [("Location", "/"), ("Set-Cookie", $"dsh-auth-{server.Port}=ck-ws; HttpOnly")],
+                          []
+                         )
+                    );
 
             var rpcId = ParseRpcId(req.Body);
             return req.Path switch
-            {
-                "/api/session/list" => Task.FromResult(FakeRemoteServer.HttpResponseData.Json(200,
-                    WrapOk(rpcId, """{"items":[]}"""))),
-                "/api/session/modelCatalog" => Task.FromResult(FakeRemoteServer.HttpResponseData.Json(200,
-                    WrapOk(rpcId, """{"default":{"provider":"deepseek-official","model":"deepseek-chat"},"routableProviders":[],"groups":[],"failures":[]}"""))),
-                "/api/credentials/describe" => Task.FromResult(FakeRemoteServer.HttpResponseData.Json(200,
-                    WrapOk(rpcId, "{}"))),
-                "/api/pluginInventory/list" => Task.FromResult(FakeRemoteServer.HttpResponseData.Json(200,
-                    WrapOk(rpcId, """{"managementAvailable":false,"entries":[]}"""))),
-                "/api/workspace/archiveSession" => HandleArchive(rpcId, req.Body),
-                "/api/workspace/unarchiveSession" => HandleUnarchive(rpcId, req.Body),
-                _ => Task.FromResult(FakeRemoteServer.HttpResponseData.Json(404, "{}")),
-            };
+                   {
+                       "/api/session/list" => Task.FromResult
+                           (
+                            FakeRemoteServer.HttpResponseData.Json
+                                (
+                                 200,
+                                 WrapOk(rpcId, """{"items":[]}""")
+                                )
+                           ),
+                       "/api/session/modelCatalog" => Task.FromResult
+                           (
+                            FakeRemoteServer.HttpResponseData.Json
+                                (
+                                 200,
+                                 WrapOk
+                                     (
+                                      rpcId,
+                                      """{"default":{"provider":"deepseek-official","model":"deepseek-chat"},"routableProviders":[],"groups":[],"failures":[]}"""
+                                     )
+                                )
+                           ),
+                       "/api/credentials/describe" => Task.FromResult
+                           (
+                            FakeRemoteServer.HttpResponseData.Json
+                                (
+                                 200,
+                                 WrapOk(rpcId, "{}")
+                                )
+                           ),
+                       "/api/pluginInventory/list" => Task.FromResult
+                           (
+                            FakeRemoteServer.HttpResponseData.Json
+                                (
+                                 200,
+                                 WrapOk(rpcId, """{"managementAvailable":false,"entries":[]}""")
+                                )
+                           ),
+                       "/api/workspace/archiveSession" => HandleArchive(rpcId, req.Body),
+                       "/api/workspace/unarchiveSession" => HandleUnarchive(rpcId, req.Body),
+                       _ => Task.FromResult(FakeRemoteServer.HttpResponseData.Json(404, "{}"))
+                   };
         };
 
         Task<FakeRemoteServer.HttpResponseData> HandleArchive(string rpcId, byte[] body)
@@ -434,19 +583,35 @@ public sealed class RemoteDshGatewayClientTests
             var reqEl = doc.RootElement.GetProperty("payload").GetProperty("args").GetProperty("request");
             var stopActivity = reqEl.TryGetProperty("stopActivity", out var stopEl) && stopEl.GetBoolean();
             if (rejectActiveSession && !stopActivity)
-            {
-                return Task.FromResult(FakeRemoteServer.HttpResponseData.Json(200,
-                    WrapErr(rpcId, "workspace/session-active", "session is active")));
-            }
-            return Task.FromResult(FakeRemoteServer.HttpResponseData.Json(200,
-                WrapOk(rpcId, """{"archivedSessionIds":["s-arch-1"]}""")));
+                return Task.FromResult
+                    (
+                     FakeRemoteServer.HttpResponseData.Json
+                         (
+                          200,
+                          WrapErr(rpcId, "workspace/session-active", "session is active")
+                         )
+                    );
+            return Task.FromResult
+                (
+                 FakeRemoteServer.HttpResponseData.Json
+                     (
+                      200,
+                      WrapOk(rpcId, """{"archivedSessionIds":["s-arch-1"]}""")
+                     )
+                );
         }
 
         Task<FakeRemoteServer.HttpResponseData> HandleUnarchive(string rpcId, byte[] body)
         {
             capturedUnarchiveBody = Encoding.UTF8.GetString(body);
-            return Task.FromResult(FakeRemoteServer.HttpResponseData.Json(200,
-                WrapOk(rpcId, """{"archivedSessionIds":[]}""")));
+            return Task.FromResult
+                (
+                 FakeRemoteServer.HttpResponseData.Json
+                     (
+                      200,
+                      WrapOk(rpcId, """{"archivedSessionIds":[]}""")
+                     )
+                );
         }
 
         var followOpenCount = 0;
@@ -460,28 +625,41 @@ public sealed class RemoteDshGatewayClientTests
             while (ws.State == WebSocketState.Open && !ct.IsCancellationRequested)
             {
                 var raw = await FakeRemoteServer.ReceiveTextAsync(ws, ct);
-                if (raw is null)
-                {
-                    break;
-                }
+                if (raw is null) break;
                 using var frame = JsonDocument.Parse(raw);
                 if (frame.RootElement.GetProperty("type").GetString() == "open" &&
                     frame.RootElement.GetProperty("endpoint").GetString() == "workspace/follow")
                 {
                     var wsStreamId = frame.RootElement.GetProperty("streamId").GetString()!;
                     var currentOpen = Interlocked.Increment(ref followOpenCount);
-                    await FakeRemoteServer.SendTextAsync(ws,
-                        $$$$"""{"type":"item","streamId":"{{{{wsStreamId}}}}","value":{"type":"baseline","value":{"archivedSessionIds":["s-existing-arch"],"pinnedSessionIds":[]}}}""", ct);
+                    await FakeRemoteServer.SendTextAsync
+                        (
+                         ws,
+                         $$$$"""{"type":"item","streamId":"{{{{wsStreamId}}}}","value":{"type":"baseline","value":{"archivedSessionIds":["s-existing-arch"],"pinnedSessionIds":[]}}}""",
+                         ct
+                        );
 
                     if (currentOpen >= 3)
                     {
                         // 实时订阅流依次推送增量归档、整包替换和未知未来帧
-                        await FakeRemoteServer.SendTextAsync(ws,
-                            $$$$"""{"type":"item","streamId":"{{{{wsStreamId}}}}","value":{"type":"archived","archivedSessionIds":["s-existing-arch","s-arch-2"]}}""", ct);
-                        await FakeRemoteServer.SendTextAsync(ws,
-                            $$$$"""{"type":"item","streamId":"{{{{wsStreamId}}}}","value":{"type":"replace","value":{"archivedSessionIds":["s-arch-3"],"pinnedSessionIds":[]}}}""", ct);
-                        await FakeRemoteServer.SendTextAsync(ws,
-                            $$$$"""{"type":"item","streamId":"{{{{wsStreamId}}}}","value":{"type":"future-delta"}}""", ct);
+                        await FakeRemoteServer.SendTextAsync
+                            (
+                             ws,
+                             $$$$"""{"type":"item","streamId":"{{{{wsStreamId}}}}","value":{"type":"archived","archivedSessionIds":["s-existing-arch","s-arch-2"]}}""",
+                             ct
+                            );
+                        await FakeRemoteServer.SendTextAsync
+                            (
+                             ws,
+                             $$$$"""{"type":"item","streamId":"{{{{wsStreamId}}}}","value":{"type":"replace","value":{"archivedSessionIds":["s-arch-3"],"pinnedSessionIds":[]}}}""",
+                             ct
+                            );
+                        await FakeRemoteServer.SendTextAsync
+                            (
+                             ws,
+                             $$$$"""{"type":"item","streamId":"{{{{wsStreamId}}}}","value":{"type":"future-delta"}}""",
+                             ct
+                            );
                     }
                 }
             }
@@ -501,18 +679,18 @@ public sealed class RemoteDshGatewayClientTests
         Assert.Equal(["s-existing-arch"], baseline.Value!);
 
         // 3. ArchiveSessionAsync(stopActivity: false) 严格不传 stopActivity 字段，且映射 workspace/session-active → SessionActive
-        var activeErr = await gw.ArchiveSessionAsync("s-arch-1", stopActivity: false);
+        var activeErr = await gw.ArchiveSessionAsync("s-arch-1");
         Assert.False(activeErr.IsOk);
         Assert.Equal(DshFailureCode.SessionActive, activeErr.Error!.Code);
         using (var firstDoc = JsonDocument.Parse(capturedArchiveBodies[0]))
         {
             var props = firstDoc.RootElement.GetProperty("payload").GetProperty("args").GetProperty("request")
-                .EnumerateObject().Select(p => p.Name).ToArray();
+                                .EnumerateObject().Select(p => p.Name).ToArray();
             Assert.Equal(["sessionId"], props);
         }
 
         // 4. ArchiveSessionAsync(stopActivity: true) 传 stopActivity=true 并返回最新归档 IDs
-        var archivedOk = await gw.ArchiveSessionAsync("s-arch-1", stopActivity: true);
+        var archivedOk = await gw.ArchiveSessionAsync("s-arch-1", true);
         Assert.True(archivedOk.IsOk);
         Assert.Equal(["s-arch-1"], archivedOk.Value!);
         using (var secondDoc = JsonDocument.Parse(capturedArchiveBodies[1]))
@@ -528,22 +706,21 @@ public sealed class RemoteDshGatewayClientTests
         using (var unarchDoc = JsonDocument.Parse(capturedUnarchiveBody!))
         {
             var props = unarchDoc.RootElement.GetProperty("payload").GetProperty("args").GetProperty("request")
-                .EnumerateObject().Select(p => p.Name).ToArray();
+                                 .EnumerateObject().Select(p => p.Name).ToArray();
             Assert.Equal(["sessionId"], props);
         }
 
         // 6. FollowWorkspaceAsync 实时接收 baseline / archived / replace / unknown 帧
         var received = new ConcurrentQueue<WorkspaceFollowFrame>();
         var allFourTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var followOutcome = await gw.FollowWorkspaceAsync(f =>
-        {
-            received.Enqueue(f);
-            if (received.Count >= 4)
-            {
-                allFourTcs.TrySetResult();
-            }
-            return ValueTask.CompletedTask;
-        });
+        var followOutcome = await gw.FollowWorkspaceAsync
+                                (f =>
+                                 {
+                                     received.Enqueue(f);
+                                     if (received.Count >= 4) allFourTcs.TrySetResult();
+                                     return ValueTask.CompletedTask;
+                                 }
+                                );
         Assert.True(followOutcome.IsOk);
         await allFourTcs.Task.WaitAsync(TimeSpan.FromSeconds(5));
         await followOutcome.Value!.DisposeAsync();
@@ -563,41 +740,51 @@ public sealed class RemoteDshGatewayClientTests
         server.OnHttpRequest = req =>
         {
             if (req.Path == "/connect")
-            {
-                return Task.FromResult(new FakeRemoteServer.HttpResponseData(
-                    302, "Found", [("Location", "/"), ("Set-Cookie", $"dsh-auth-{server.Port}=ck-noarch; HttpOnly")], []));
-            }
+                return Task.FromResult
+                    (
+                     new FakeRemoteServer.HttpResponseData
+                         (
+                          302, "Found",
+                          [("Location", "/"), ("Set-Cookie", $"dsh-auth-{server.Port}=ck-noarch; HttpOnly")], []
+                         )
+                    );
             var rpcId = ParseRpcId(req.Body);
             return req.Path switch
-            {
-                "/api/session/list" => Task.FromResult(FakeRemoteServer.HttpResponseData.Json(200, WrapOk(rpcId, """{"items":[]}"""))),
-                "/api/session/modelCatalog" => Task.FromResult(FakeRemoteServer.HttpResponseData.Json(200, WrapErr(rpcId, "unsupported", "no"))),
-                "/api/credentials/describe" => Task.FromResult(FakeRemoteServer.HttpResponseData.Json(200, WrapOk(rpcId, "{}"))),
-                "/api/pluginInventory/list" => Task.FromResult(FakeRemoteServer.HttpResponseData.Json(200, WrapErr(rpcId, "unsupported", "no"))),
-                _ => Task.FromResult(FakeRemoteServer.HttpResponseData.Json(404, "{}")),
-            };
+                   {
+                       "/api/session/list" => Task.FromResult
+                           (FakeRemoteServer.HttpResponseData.Json(200, WrapOk(rpcId, """{"items":[]}"""))),
+                       "/api/session/modelCatalog" => Task.FromResult
+                           (FakeRemoteServer.HttpResponseData.Json(200, WrapErr(rpcId, "unsupported", "no"))),
+                       "/api/credentials/describe" => Task.FromResult
+                           (FakeRemoteServer.HttpResponseData.Json(200, WrapOk(rpcId, "{}"))),
+                       "/api/pluginInventory/list" => Task.FromResult
+                           (FakeRemoteServer.HttpResponseData.Json(200, WrapErr(rpcId, "unsupported", "no"))),
+                       _ => Task.FromResult(FakeRemoteServer.HttpResponseData.Json(404, "{}"))
+                   };
         };
 
         server.OnWebSocketConnected = async (_, ws, ct) =>
         {
             var openEv = await FakeRemoteServer.ReceiveTextAsync(ws, ct);
             using var evDoc = JsonDocument.Parse(openEv!);
-            await FakeRemoteServer.SendTextAsync(ws, ReadyFrame(evDoc.RootElement.GetProperty("streamId").GetString()!, "c-noarch"), ct);
+            await FakeRemoteServer.SendTextAsync
+                (ws, ReadyFrame(evDoc.RootElement.GetProperty("streamId").GetString()!, "c-noarch"), ct);
 
             while (ws.State == WebSocketState.Open && !ct.IsCancellationRequested)
             {
                 var raw = await FakeRemoteServer.ReceiveTextAsync(ws, ct);
-                if (raw is null)
-                {
-                    break;
-                }
+                if (raw is null) break;
                 using var frame = JsonDocument.Parse(raw);
                 if (frame.RootElement.GetProperty("type").GetString() == "open" &&
                     frame.RootElement.GetProperty("endpoint").GetString() == "workspace/follow")
                 {
                     var sid = frame.RootElement.GetProperty("streamId").GetString()!;
-                    await FakeRemoteServer.SendTextAsync(ws,
-                        $$$$"""{"type":"error","streamId":"{{{{sid}}}}","error":{"code":"unsupported","message":"workspace/follow disabled"}}""", ct);
+                    await FakeRemoteServer.SendTextAsync
+                        (
+                         ws,
+                         $$$$"""{"type":"error","streamId":"{{{{sid}}}}","error":{"code":"unsupported","message":"workspace/follow disabled"}}""",
+                         ct
+                        );
                 }
             }
         };
@@ -628,47 +815,111 @@ public sealed class RemoteDshGatewayClientTests
         server.OnHttpRequest = req =>
         {
             if (req.Path == "/connect")
-            {
-                return Task.FromResult(new FakeRemoteServer.HttpResponseData(
-                    302, "Found", [("Location", "/"), ("Set-Cookie", $"dsh-auth-{server.Port}=ck-plug; HttpOnly")], []));
-            }
+                return Task.FromResult
+                    (
+                     new FakeRemoteServer.HttpResponseData
+                         (
+                          302, "Found",
+                          [("Location", "/"), ("Set-Cookie", $"dsh-auth-{server.Port}=ck-plug; HttpOnly")], []
+                         )
+                    );
 
             var rpcId = ParseRpcId(req.Body);
             switch (req.Path)
             {
                 case "/api/session/list":
-                    return Task.FromResult(FakeRemoteServer.HttpResponseData.Json(200, WrapOk(rpcId, """{"items":[]}""")));
+                    return Task.FromResult
+                        (FakeRemoteServer.HttpResponseData.Json(200, WrapOk(rpcId, """{"items":[]}""")));
                 case "/api/session/modelCatalog":
-                    return Task.FromResult(FakeRemoteServer.HttpResponseData.Json(200, WrapOk(rpcId, """{"default":{"provider":"p","model":"m"},"routableProviders":[],"groups":[],"failures":[]}""")));
+                    return Task.FromResult
+                        (
+                         FakeRemoteServer.HttpResponseData.Json
+                             (
+                              200,
+                              WrapOk
+                                  (
+                                   rpcId,
+                                   """{"default":{"provider":"p","model":"m"},"routableProviders":[],"groups":[],"failures":[]}"""
+                                  )
+                             )
+                        );
                 case "/api/credentials/describe":
                     return Task.FromResult(FakeRemoteServer.HttpResponseData.Json(200, WrapOk(rpcId, "{}")));
                 case "/api/pluginInventory/list":
-                    return Task.FromResult(FakeRemoteServer.HttpResponseData.Json(200,
-                        WrapServerResponse(rpcId, fx.GetProperty("pluginInventory").GetProperty("result"))));
+                    return Task.FromResult
+                        (
+                         FakeRemoteServer.HttpResponseData.Json
+                             (
+                              200,
+                              WrapServerResponse(rpcId, fx.GetProperty("pluginInventory").GetProperty("result"))
+                             )
+                        );
                 case "/api/pluginManager/listBundles":
-                    return Task.FromResult(FakeRemoteServer.HttpResponseData.Json(200,
-                        WrapServerResponse(rpcId, fx.GetProperty("pluginBundlesList").GetProperty("result"))));
+                    return Task.FromResult
+                        (
+                         FakeRemoteServer.HttpResponseData.Json
+                             (
+                              200,
+                              WrapServerResponse(rpcId, fx.GetProperty("pluginBundlesList").GetProperty("result"))
+                             )
+                        );
                 case "/api/pluginManager/readBundleDetail":
                     capturedBundleDetailJson = Encoding.UTF8.GetString(req.Body);
-                    return Task.FromResult(FakeRemoteServer.HttpResponseData.Json(200,
-                        WrapServerResponse(rpcId, fx.GetProperty("pluginBundleDetail").GetProperty("result"))));
+                    return Task.FromResult
+                        (
+                         FakeRemoteServer.HttpResponseData.Json
+                             (
+                              200,
+                              WrapServerResponse(rpcId, fx.GetProperty("pluginBundleDetail").GetProperty("result"))
+                             )
+                        );
                 case "/api/settings/describe":
-                    return Task.FromResult(FakeRemoteServer.HttpResponseData.Json(200,
-                        WrapServerResponse(rpcId, fx.GetProperty("settingsDescribe").GetProperty("result"))));
+                    return Task.FromResult
+                        (
+                         FakeRemoteServer.HttpResponseData.Json
+                             (
+                              200,
+                              WrapServerResponse(rpcId, fx.GetProperty("settingsDescribe").GetProperty("result"))
+                             )
+                        );
                 case "/api/settings/mutate":
                     capturedMutateJson = Encoding.UTF8.GetString(req.Body);
                     mutateAttempt++;
                     if (mutateAttempt == 1)
-                    {
-                        return Task.FromResult(FakeRemoteServer.HttpResponseData.Json(200,
-                            WrapErr(rpcId, "settings/conflict", "revision mismatch")));
-                    }
-                    return Task.FromResult(FakeRemoteServer.HttpResponseData.Json(200,
-                        WrapOk(rpcId, """{"autoGenerate":true,"ns":"localized-entry","schema":{"type":"object","dict":{}},"value":{"enabledFlag":false},"base":{"enabledFlag":false},"user":{},"applies":"live","secrets":[{"path":["apiToken"],"set":true}],"revision":8}""")));
+                        return Task.FromResult
+                            (
+                             FakeRemoteServer.HttpResponseData.Json
+                                 (
+                                  200,
+                                  WrapErr(rpcId, "settings/conflict", "revision mismatch")
+                                 )
+                            );
+                    return Task.FromResult
+                        (
+                         FakeRemoteServer.HttpResponseData.Json
+                             (
+                              200,
+                              WrapOk
+                                  (
+                                   rpcId,
+                                   """{"autoGenerate":true,"ns":"localized-entry","schema":{"type":"object","dict":{}},"value":{"enabledFlag":false},"base":{"enabledFlag":false},"user":{},"applies":"live","secrets":[{"path":["apiToken"],"set":true}],"revision":8}"""
+                                  )
+                             )
+                        );
                 case "/api/settings/replace":
                     capturedReplaceJson = Encoding.UTF8.GetString(req.Body);
-                    return Task.FromResult(FakeRemoteServer.HttpResponseData.Json(200,
-                        WrapOk(rpcId, """{"autoGenerate":true,"ns":"localized-entry","schema":{"type":"object","dict":{}},"value":{"enabledFlag":false},"base":{"enabledFlag":false},"user":{},"applies":"live","secrets":[],"revision":9}""")));
+                    return Task.FromResult
+                        (
+                         FakeRemoteServer.HttpResponseData.Json
+                             (
+                              200,
+                              WrapOk
+                                  (
+                                   rpcId,
+                                   """{"autoGenerate":true,"ns":"localized-entry","schema":{"type":"object","dict":{}},"value":{"enabledFlag":false},"base":{"enabledFlag":false},"user":{},"applies":"live","secrets":[],"revision":9}"""
+                                  )
+                             )
+                        );
                 default:
                     return Task.FromResult(FakeRemoteServer.HttpResponseData.Json(404, "{}"));
             }
@@ -678,14 +929,12 @@ public sealed class RemoteDshGatewayClientTests
         {
             var openEv = await FakeRemoteServer.ReceiveTextAsync(ws, ct);
             using var evDoc = JsonDocument.Parse(openEv!);
-            await FakeRemoteServer.SendTextAsync(ws, ReadyFrame(evDoc.RootElement.GetProperty("streamId").GetString()!, "c-plug"), ct);
+            await FakeRemoteServer.SendTextAsync
+                (ws, ReadyFrame(evDoc.RootElement.GetProperty("streamId").GetString()!, "c-plug"), ct);
             while (ws.State == WebSocketState.Open && !ct.IsCancellationRequested)
             {
                 var raw = await FakeRemoteServer.ReceiveTextAsync(ws, ct);
-                if (raw is null)
-                {
-                    break;
-                }
+                if (raw is null) break;
             }
         };
 
@@ -739,13 +988,15 @@ public sealed class RemoteDshGatewayClientTests
 
         // 5. MutateSettingsAsync: 第一次命中 settings/conflict → SettingsConflict
         using var falseDoc = JsonDocument.Parse("false");
-        var conflictOutcome = await gw.MutateSettingsAsync(
-            "localized-entry",
-            [
-                SettingsPathOp.Set(["enabledFlag"], falseDoc.RootElement),
-                SettingsPathOp.Unset(["optionalField"]),
-            ],
-            expectedRevision: 6);
+        var conflictOutcome = await gw.MutateSettingsAsync
+                                  (
+                                   "localized-entry",
+                                   [
+                                       SettingsPathOp.Set(["enabledFlag"], falseDoc.RootElement),
+                                       SettingsPathOp.Unset(["optionalField"])
+                                   ],
+                                   6
+                                  );
         Assert.False(conflictOutcome.IsOk);
         Assert.Equal(DshFailureCode.SettingsConflict, conflictOutcome.Error!.Code);
 
@@ -764,16 +1015,18 @@ public sealed class RemoteDshGatewayClientTests
         }
 
         // 第二次写入成功，revision 推进到 8
-        var mutateOk = await gw.MutateSettingsAsync(
-            "localized-entry",
-            [SettingsPathOp.Unset(["enabledFlag"])],
-            expectedRevision: 7);
+        var mutateOk = await gw.MutateSettingsAsync
+                           (
+                            "localized-entry",
+                            [SettingsPathOp.Unset(["enabledFlag"])],
+                            7
+                           );
         Assert.True(mutateOk.IsOk);
         Assert.Equal(8, mutateOk.Value!.Revision);
 
         // 6. ReplaceSettingsAsync
         using var emptySection = JsonDocument.Parse("{}");
-        var replaceOk = await gw.ReplaceSettingsAsync("localized-entry", emptySection.RootElement, expectedRevision: 8);
+        var replaceOk = await gw.ReplaceSettingsAsync("localized-entry", emptySection.RootElement, 8);
         Assert.True(replaceOk.IsOk);
         Assert.Equal(9, replaceOk.Value!.Revision);
         using (var repDoc = JsonDocument.Parse(capturedReplaceJson!))
@@ -828,22 +1081,33 @@ public sealed class RemoteDshGatewayClientTests
         server.OnHttpRequest = request =>
         {
             if (request.Path == "/connect")
-            {
-                return Task.FromResult(new FakeRemoteServer.HttpResponseData(
-                    302, "Found", [("Location", "/"), ("Set-Cookie", $"dsh-auth-{server.Port}=ck-sdui; HttpOnly")], []));
-            }
+                return Task.FromResult
+                    (
+                     new FakeRemoteServer.HttpResponseData
+                         (
+                          302, "Found",
+                          [("Location", "/"), ("Set-Cookie", $"dsh-auth-{server.Port}=ck-sdui; HttpOnly")], []
+                         )
+                    );
 
             capturedPath = request.Path;
             capturedBody = Encoding.UTF8.GetString(request.Body);
             var rpcId = ParseRpcId(request.Body);
-            return Task.FromResult(FakeRemoteServer.HttpResponseData.Json(200,
-                WrapOk(rpcId, """{"echoed":true,"endpoint":"demo/echo"}""")));
+            return Task.FromResult
+                (
+                 FakeRemoteServer.HttpResponseData.Json
+                     (
+                      200,
+                      WrapOk(rpcId, """{"echoed":true,"endpoint":"demo/echo"}""")
+                     )
+                );
         };
         server.OnWebSocketConnected = async (_, ws, ct) =>
         {
             var openFrame = await FakeRemoteServer.ReceiveTextAsync(ws, ct);
             using var openDoc = JsonDocument.Parse(openFrame!);
-            await FakeRemoteServer.SendTextAsync(ws, ReadyFrame(openDoc.RootElement.GetProperty("streamId").GetString()!), ct);
+            await FakeRemoteServer.SendTextAsync
+                (ws, ReadyFrame(openDoc.RootElement.GetProperty("streamId").GetString()!), ct);
             await FakeRemoteServer.ReceiveTextAsync(ws, ct);
         };
 

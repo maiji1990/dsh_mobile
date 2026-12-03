@@ -1,13 +1,18 @@
-using System.Text.Json;
+#region
+
 using DshMobile.Core.Diagnostics;
-using DshMobile.Runtime;
 using DshMobile.Runtime.Diagnostics;
+using DshMobile.Runtime.Guest;
+using System.Text.Json;
+
+#endregion
 
 namespace DshMobile.Runtime.Tests;
 
 /// <summary>
-/// The E1-E4 diagnostic catalogue and isolation rules: fixed variants only, isolated directories never point at user data,
-/// and the one-line record can only carry the documented fields (docs/STARTUP_EXPERIMENTS.md).
+///     The E1-E4 diagnostic catalogue and isolation rules: fixed variants only, isolated directories never point at user
+///     data,
+///     and the one-line record can only carry the documented fields (docs/STARTUP_EXPERIMENTS.md).
 /// </summary>
 public sealed class StartupExperimentTests : IDisposable
 {
@@ -15,10 +20,7 @@ public sealed class StartupExperimentTests : IDisposable
 
     public void Dispose()
     {
-        if (Directory.Exists(_root))
-        {
-            Directory.Delete(_root, recursive: true);
-        }
+        if (Directory.Exists(_root)) Directory.Delete(_root, true);
     }
 
     private RuntimeLayout Layout()
@@ -34,14 +36,25 @@ public sealed class StartupExperimentTests : IDisposable
         var ids = StartupExperiments.All.Select(v => v.Id).ToList();
         Assert.Equal(ids.Count, ids.Distinct(StringComparer.Ordinal).Count());
         Assert.All(StartupExperiments.All, v => Assert.Equal(v.Experiment, v.Id[..2]));
-        Assert.All(StartupExperiments.All, v => Assert.Contains(v.Program, new[] { StartupExperiments.True, StartupExperiments.Node }));
+        Assert.All
+            (
+             StartupExperiments.All,
+             v => Assert.Contains(v.Program, new[] { StartupExperiments.True, StartupExperiments.Node })
+            );
         Assert.All(StartupExperiments.All, v => Assert.True(v.TimeoutSeconds is >= 30 and <= 180));
-        Assert.All(StartupExperiments.All.Where(v => v.Endpoint == ExperimentEndpoint.Web), v => Assert.Equal(ExperimentRecord.KindWeb, v.Kind));
+        Assert.All
+            (
+             StartupExperiments.All.Where(v => v.Endpoint == ExperimentEndpoint.Web),
+             v => Assert.Equal(ExperimentRecord.KindWeb, v.Kind)
+            );
         Assert.Equal(2, StartupExperiments.For("E1").Count(v => v.Marker == StartupExperiments.Marker));
     }
 
     [Fact]
-    public void UnknownVariant_IsNotInTheCatalogue() => Assert.False(StartupExperiments.TryGet("E1-9", out _));
+    public void UnknownVariant_IsNotInTheCatalogue()
+    {
+        Assert.False(StartupExperiments.TryGet("E1-9", out _));
+    }
 
     [Fact]
     public void IsolatedLayout_KeepsEverythingUnderItsOwnRoot_AndNeverTouchesUserData()
@@ -57,7 +70,8 @@ public sealed class StartupExperimentTests : IDisposable
         Assert.StartsWith(root, isolated.WorkspaceDir, StringComparison.Ordinal);
         Assert.StartsWith(root, isolated.CacheDir, StringComparison.Ordinal);
         Assert.True(File.Exists(Path.Combine(isolated.WorkspaceDir, ".dsh", "dshmobile", "bin", "dsh")));
-        Assert.True(File.Exists(Path.Combine(isolated.CacheDir, "dshmobile", DshMobile.Runtime.Guest.GuestAssetProvisioner.StartupFsCacheShimName)));
+        Assert.True
+            (File.Exists(Path.Combine(isolated.CacheDir, "dshmobile", GuestAssetProvisioner.StartupFsCacheShimName)));
         Assert.True(Directory.Exists(isolated.CacheDir));
         Assert.Equal("user data", File.ReadAllText(sentinel));
     }
@@ -75,7 +89,8 @@ public sealed class StartupExperimentTests : IDisposable
         var overlays = isolated.CopyRegisteredOverlays(production);
 
         Assert.Equal(["/root/projects/" + relative], overlays);
-        Assert.True(File.Exists(Path.Combine(isolated.WorkspaceDir, relative.Replace('/', Path.DirectorySeparatorChar))));
+        Assert.True
+            (File.Exists(Path.Combine(isolated.WorkspaceDir, relative.Replace('/', Path.DirectorySeparatorChar))));
     }
 
     [Fact]
@@ -94,7 +109,7 @@ public sealed class StartupExperimentTests : IDisposable
             HttpStatus = 401,
             Result = ExperimentRecord.Ok,
             StartedAt = new DateTimeOffset(2026, 11, 18, 2, 3, 4, TimeSpan.Zero),
-            Note = "/root/projects secret prompt",
+            Note = "/root/projects secret prompt"
         };
 
         var line = record.ToJsonLine();
@@ -166,17 +181,17 @@ public sealed class StartupExperimentTests : IDisposable
         var bothArgv = runner.BuildWebArgv(e6[3], isolated, []);
 
         Assert.DoesNotContain("--preserve-symlinks", baseArgv);
-        Assert.DoesNotContain(DshMobile.Runtime.Guest.GuestAssetProvisioner.GuestStartupFsCacheShim, baseArgv);
+        Assert.DoesNotContain(GuestAssetProvisioner.GuestStartupFsCacheShim, baseArgv);
 
         Assert.Contains("--preserve-symlinks", preserveArgv);
-        Assert.DoesNotContain(DshMobile.Runtime.Guest.GuestAssetProvisioner.GuestStartupFsCacheShim, preserveArgv);
+        Assert.DoesNotContain(GuestAssetProvisioner.GuestStartupFsCacheShim, preserveArgv);
 
         Assert.DoesNotContain("--preserve-symlinks", cacheArgv);
-        Assert.Contains(DshMobile.Runtime.Guest.GuestAssetProvisioner.GuestStartupFsCacheShim, cacheArgv);
+        Assert.Contains(GuestAssetProvisioner.GuestStartupFsCacheShim, cacheArgv);
         Assert.Contains(RuntimeConstants.LinkShimGuestPath, cacheArgv);
 
         Assert.Contains("--preserve-symlinks", bothArgv);
-        Assert.Contains(DshMobile.Runtime.Guest.GuestAssetProvisioner.GuestStartupFsCacheShim, bothArgv);
+        Assert.Contains(GuestAssetProvisioner.GuestStartupFsCacheShim, bothArgv);
         Assert.Contains(RuntimeConstants.LinkShimGuestPath, bothArgv);
 
         // 配对有效性：E6-0 是隔离基线，即使生产 DshCommand 已启用 --preserve-symlinks 也不得被污染；
@@ -221,10 +236,10 @@ public sealed class StartupExperimentTests : IDisposable
 
         Assert.Equal("1", env3["PROOT_NO_CLOSE_INTERCEPT"]);
         Assert.Equal(StartupExperiments.ProotReadonlyCachePrefixes, env3["PROOT_RO_CACHE_PREFIXES"]);
-        Assert.DoesNotContain(DshMobile.Runtime.Guest.GuestAssetProvisioner.GuestStartupFsCacheShim, runner.BuildWebArgv(e7[3], isolated, []));
+        Assert.DoesNotContain(GuestAssetProvisioner.GuestStartupFsCacheShim, runner.BuildWebArgv(e7[3], isolated, []));
 
         Assert.Equal("1", env4["PROOT_NO_CLOSE_INTERCEPT"]);
         Assert.Equal(StartupExperiments.ProotReadonlyCachePrefixes, env4["PROOT_RO_CACHE_PREFIXES"]);
-        Assert.Contains(DshMobile.Runtime.Guest.GuestAssetProvisioner.GuestStartupFsCacheShim, runner.BuildWebArgv(e7[4], isolated, []));
+        Assert.Contains(GuestAssetProvisioner.GuestStartupFsCacheShim, runner.BuildWebArgv(e7[4], isolated, []));
     }
 }
