@@ -150,8 +150,7 @@ public sealed class HiddenSessionStore : IDisposable
         {
             var json = await File.ReadAllTextAsync(FilePath, ct).ConfigureAwait(false);
             var parsed = JsonSerializer.Deserialize(json, AgentProtocolJsonContext.Default.HiddenSessionsRecord);
-            if (parsed is not null && parsed.SchemaVersion == CurrentSchemaVersion &&
-                parsed.HiddenSessionIds is not null)
+            if (parsed is not null && parsed.SchemaVersion == CurrentSchemaVersion)
                 lock (_memoryLock)
                 {
                     foreach (var sessionId in parsed.HiddenSessionIds)

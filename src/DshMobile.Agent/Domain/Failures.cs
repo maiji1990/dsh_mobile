@@ -201,7 +201,7 @@ public static class DshFailureMapper
     public static DshFailure FromSessionError(SessionErrorGatewayEvent sessionEvent)
     {
         ArgumentNullException.ThrowIfNull(sessionEvent);
-        var raw = sessionEvent.Message ?? string.Empty;
+        var raw = sessionEvent.Message;
         if (raw.Contains("CREDENTIAL", StringComparison.OrdinalIgnoreCase) ||
             raw.Contains("API_KEY", StringComparison.OrdinalIgnoreCase) ||
             raw.Contains("provider-credentials", StringComparison.OrdinalIgnoreCase))

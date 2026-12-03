@@ -265,7 +265,7 @@ public sealed class ChatFragment : Fragment
              view, new Edges.Listener
                  ((_, insets) =>
                   {
-                      var isLandscape = Resources?.Configuration?.Orientation == Orientation.Landscape;
+                      var isLandscape = Resources.Configuration?.Orientation == Orientation.Landscape;
                       var imeVisible = insets.IsVisible(WindowInsetsCompat.Type.Ime());
                       var compact = isLandscape && imeVisible;
                       _composerControls.Visibility = compact ? ViewStates.Gone : ViewStates.Visible;
@@ -452,7 +452,7 @@ public sealed class ChatFragment : Fragment
     public override void OnSaveInstanceState(Bundle outState)
     {
         base.OnSaveInstanceState(outState);
-        if (_input is not null && !string.IsNullOrEmpty(_input.Text)) outState.PutString(DraftInputKey, _input.Text);
+        if (!string.IsNullOrEmpty(_input.Text)) outState.PutString(DraftInputKey, _input.Text);
         outState.PutBoolean(SlashExpandedKey, _slashExpanded);
     }
 
@@ -553,7 +553,7 @@ public sealed class ChatFragment : Fragment
         Activity?.RunOnUiThread
             (() =>
              {
-                 if (View is null || _pluginPillsBar is null) return;
+                 if (View is null) return;
 
                  var snapshot = _bridge.Agent.ChatPluginSlots.Snapshot;
                  var revisionChanged = snapshot.Revision != _pluginSlotsRenderedRevision;
@@ -572,8 +572,6 @@ public sealed class ChatFragment : Fragment
     /// </summary>
     private void RenderChatPluginSlots(ChatPluginSlotsSnapshot snapshot)
     {
-        if (_pluginPillsBar is null || _pluginPillMore is null || _trayPluginRow is null) return;
-
         var context = Context;
         if (context is null) return;
 
@@ -733,7 +731,7 @@ public sealed class ChatFragment : Fragment
     }
 
     /// <summary>从工具组插件面板入口直接打开对应插件的原生面板。</summary>
-    private void OpenPluginPanelFromEntry(ChatPluginPanelEntry entry)
+    private void OpenPluginPanelFromEntry(ChatPluginPanelEntry? entry)
     {
         if (entry is null || string.IsNullOrWhiteSpace(entry.PackageName)) return;
 
@@ -988,12 +986,12 @@ public sealed class ChatFragment : Fragment
     /// <summary>本地副标题使用真实工作区名（/root/projects → projects），不再固定写死“工作区”。</summary>
     private static string ResolveWorkspaceName(Context ctx)
     {
-        var raw = ctx.GetString(ResourceConstant.String.chat_session_subtitle_default)?.Trim() ?? string.Empty;
+        var raw = ctx.GetString(ResourceConstant.String.chat_session_subtitle_default).Trim();
         var normalized = raw.TrimEnd('/');
         var slash = normalized.LastIndexOf('/');
         var name = slash >= 0 && slash + 1 < normalized.Length ? normalized[(slash + 1)..] : normalized;
         return string.IsNullOrWhiteSpace(name)
-                   ? ctx.GetString(ResourceConstant.String.chat_session_subtitle_workspace_fallback) ?? "工作区"
+                   ? ctx.GetString(ResourceConstant.String.chat_session_subtitle_workspace_fallback)
                    : name;
     }
 
@@ -1314,9 +1312,7 @@ public sealed class ChatFragment : Fragment
     /// </remarks>
     private void OnInputKeyPress(object? sender, View.KeyEventArgs e)
     {
-        if (e.Event is not KeyEvent key
-         || key.Action != KeyEventActions.Down
-         || key.KeyCode != Keycode.Enter)
+        if (e.Event is not { Action: KeyEventActions.Down, KeyCode: Keycode.Enter } key)
         {
             e.Handled = false;
             return;
@@ -1338,7 +1334,7 @@ public sealed class ChatFragment : Fragment
     {
         if (SystemClock.ElapsedRealtime() >= _sendGuardUntilMs) return false;
         if (View is { } root)
-            Snackbar.Make(root, ResourceConstant.String.chat_stop_guard_hint, Snackbar.LengthShort).Show();
+            Snackbar.Make(root, ResourceConstant.String.chat_stop_guard_hint, BaseTransientBottomBar.LengthShort).Show();
         return true;
     }
 
@@ -1446,7 +1442,7 @@ public sealed class ChatFragment : Fragment
                  if (View is not { } root) return;
                  if (res.IsOk)
                  {
-                     Snackbar.Make(root, ResourceConstant.String.chats_archive_done, Snackbar.LengthShort).Show();
+                     Snackbar.Make(root, ResourceConstant.String.chats_archive_done, BaseTransientBottomBar.LengthShort).Show();
                      return;
                  }
 
@@ -1464,7 +1460,7 @@ public sealed class ChatFragment : Fragment
                            RequireContext(), ResourceConstant.String.chat_error_banner,
                            res.Error?.DiagnosticKey ?? res.Error?.Code.ToString() ?? "ERROR"
                           ),
-                      Snackbar.LengthShort
+                      BaseTransientBottomBar.LengthShort
                      ).Show();
              }
             );
@@ -1480,7 +1476,7 @@ public sealed class ChatFragment : Fragment
              {
                  if (View is not { } root) return;
                  if (res.IsOk)
-                     Snackbar.Make(root, ResourceConstant.String.chats_unarchive_done, Snackbar.LengthShort).Show();
+                     Snackbar.Make(root, ResourceConstant.String.chats_unarchive_done, BaseTransientBottomBar.LengthShort).Show();
                  else
                      Snackbar.Make
                          (
@@ -1490,7 +1486,7 @@ public sealed class ChatFragment : Fragment
                                RequireContext(), ResourceConstant.String.chat_error_banner,
                                res.Error?.DiagnosticKey ?? res.Error?.Code.ToString() ?? "ERROR"
                               ),
-                          Snackbar.LengthShort
+                          BaseTransientBottomBar.LengthShort
                          ).Show();
              }
             );
@@ -1575,7 +1571,7 @@ public sealed class ChatFragment : Fragment
                                RequireContext(), ResourceConstant.String.chat_error_banner,
                                res.Error?.DiagnosticKey ?? res.Error?.Code.ToString() ?? "ERROR"
                               ),
-                          Snackbar.LengthShort
+                          BaseTransientBottomBar.LengthShort
                          ).Show();
              }
             );
@@ -1618,7 +1614,7 @@ public sealed class ChatFragment : Fragment
     {
         try
         {
-            var hasRows = false;
+            bool hasRows;
             if (!string.IsNullOrWhiteSpace(_requestedSessionId))
             {
                 await _vm.LoadCachedSessionAsync(_requestedSessionId).ConfigureAwait(false);
@@ -1670,7 +1666,7 @@ public sealed class ChatFragment : Fragment
         if (!state.IsConnected || !state.Capabilities.SwitchModelInSession)
         {
             if (View is { } root)
-                Snackbar.Make(root, ResourceConstant.String.chat_model_switch_unsupported, Snackbar.LengthShort).Show();
+                Snackbar.Make(root, ResourceConstant.String.chat_model_switch_unsupported, BaseTransientBottomBar.LengthShort).Show();
             return;
         }
 
@@ -1816,7 +1812,7 @@ public sealed class ChatFragment : Fragment
                      Snackbar.Make
                          (
                           View, Rows.Fmt(ctx, ResourceConstant.String.chat_image_rejected, "FORMAT_OR_SIZE"),
-                          Snackbar.LengthShort
+                          BaseTransientBottomBar.LengthShort
                          ).Show();
                      return;
                  }
@@ -1827,7 +1823,7 @@ public sealed class ChatFragment : Fragment
                      Snackbar.Make
                          (
                           View, Rows.Fmt(ctx, ResourceConstant.String.chat_image_rejected, err.Code.ToString()),
-                          Snackbar.LengthShort
+                          BaseTransientBottomBar.LengthShort
                          ).Show();
                      return;
                  }
@@ -1867,7 +1863,6 @@ public sealed class ChatFragment : Fragment
     /// <summary>距底部超过 480dp 且用户已脱离贴底状态时显示停靠式回到底部提示条，绝不悬浮遮挡消息文字。</summary>
     private void UpdateScrollToBottomVisibility(RecyclerView recyclerView)
     {
-        if (_jumpBottomBar is null) return;
         if (_followBottom)
         {
             // 贴底跟随时无需计算距离，直接隐藏提示条，避免流式输出期间每帧做滚动范围测量。

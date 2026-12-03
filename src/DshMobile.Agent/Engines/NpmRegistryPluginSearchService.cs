@@ -109,8 +109,7 @@ public sealed class NpmRegistryPluginSearchService : IPluginCatalogSearch, IDisp
             return Outcome<PluginCatalogSearchResult>.Fail
                 (
                  DshFailureCode.InvalidState,
-                 "plugins.catalog_invalid_endpoint",
-                 false
+                 "plugins.catalog_invalid_endpoint"
                 );
 
         using var request = new HttpRequestMessage(HttpMethod.Get, requestUri);
@@ -206,8 +205,7 @@ public sealed class NpmRegistryPluginSearchService : IPluginCatalogSearch, IDisp
                 return Outcome<PluginCatalogSearchResult>.Fail
                     (
                      DshFailureCode.ProtocolMismatch,
-                     "plugins.catalog_invalid_json",
-                     false
+                     "plugins.catalog_invalid_json"
                     );
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -226,8 +224,7 @@ public sealed class NpmRegistryPluginSearchService : IPluginCatalogSearch, IDisp
                 return Outcome<PluginCatalogSearchResult>.Fail
                     (
                      DshFailureCode.ProtocolMismatch,
-                     "plugins.catalog_invalid_payload",
-                     false
+                     "plugins.catalog_invalid_payload"
                     );
 
             var entries = MapValidEntries(payload.Objects);
@@ -246,7 +243,7 @@ public sealed class NpmRegistryPluginSearchService : IPluginCatalogSearch, IDisp
     /// <inheritdoc />
     public async Task<Outcome<PluginCatalogDetailView>> GetPackageDetailAsync
     (
-        string packageName,
+        string? packageName,
         CancellationToken ct = default
     )
     {
@@ -258,8 +255,7 @@ public sealed class NpmRegistryPluginSearchService : IPluginCatalogSearch, IDisp
             return Outcome<PluginCatalogDetailView>.Fail
                 (
                  DshFailureCode.InvalidState,
-                 "plugins.invalid_package_name",
-                 false
+                 "plugins.invalid_package_name"
                 );
 
         var escapedName = Uri.EscapeDataString(trimmedName!);
@@ -268,8 +264,7 @@ public sealed class NpmRegistryPluginSearchService : IPluginCatalogSearch, IDisp
             return Outcome<PluginCatalogDetailView>.Fail
                 (
                  DshFailureCode.InvalidState,
-                 "plugins.catalog_invalid_endpoint",
-                 false
+                 "plugins.catalog_invalid_endpoint"
                 );
 
         using var request = new HttpRequestMessage(HttpMethod.Get, requestUri);
@@ -366,8 +361,7 @@ public sealed class NpmRegistryPluginSearchService : IPluginCatalogSearch, IDisp
                 return Outcome<PluginCatalogDetailView>.Fail
                     (
                      DshFailureCode.ProtocolMismatch,
-                     "plugins.catalog_detail_invalid_json",
-                     false
+                     "plugins.catalog_detail_invalid_json"
                     );
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -386,8 +380,7 @@ public sealed class NpmRegistryPluginSearchService : IPluginCatalogSearch, IDisp
                 return Outcome<PluginCatalogDetailView>.Fail
                     (
                      DshFailureCode.ProtocolMismatch,
-                     "plugins.catalog_detail_invalid_payload",
-                     false
+                     "plugins.catalog_detail_invalid_payload"
                     );
 
             var resolvedName = string.IsNullOrWhiteSpace(payload.Name) ? trimmedName! : payload.Name.Trim();
@@ -395,8 +388,7 @@ public sealed class NpmRegistryPluginSearchService : IPluginCatalogSearch, IDisp
                 return Outcome<PluginCatalogDetailView>.Fail
                     (
                      DshFailureCode.ProtocolMismatch,
-                     "plugins.catalog_detail_invalid_name",
-                     false
+                     "plugins.catalog_detail_invalid_name"
                     );
 
             return Outcome<PluginCatalogDetailView>.Ok(MapPackageDetail(resolvedName, payload));
@@ -421,12 +413,15 @@ public sealed class NpmRegistryPluginSearchService : IPluginCatalogSearch, IDisp
 
         var distinctPackageNames = new List<string>(packageNames.Count);
         var seenPackageNames = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var rawPackageName in packageNames)
-        {
-            var packageName = rawPackageName?.Trim();
-            if (!PluginPackageValidator.IsValidPackageName(packageName)) continue;
-            if (seenPackageNames.Add(packageName!)) distinctPackageNames.Add(packageName!);
-        }
+        distinctPackageNames.AddRange
+            (
+             from rawPackageName in packageNames
+             select rawPackageName.Trim()
+             into packageName
+             where PluginPackageValidator.IsValidPackageName(packageName)
+             where seenPackageNames.Add(packageName!)
+             select packageName!
+            );
 
         if (distinctPackageNames.Count == 0) return Outcome<IReadOnlyList<PluginLatestVersionView>>.Ok([]);
 
@@ -544,7 +539,7 @@ public sealed class NpmRegistryPluginSearchService : IPluginCatalogSearch, IDisp
 
                 var latestVersion = metadata?.DistTags is { } distTags &&
                                     distTags.TryGetValue("latest", out var taggedLatest)
-                                        ? taggedLatest?.Trim()
+                                        ? taggedLatest.Trim()
                                         : null;
                 if (string.IsNullOrEmpty
                         (latestVersion))
@@ -574,7 +569,7 @@ public sealed class NpmRegistryPluginSearchService : IPluginCatalogSearch, IDisp
 
         foreach (var item in objects)
         {
-            var pkg = item?.Package;
+            var pkg = item.Package;
             var packageName = pkg?.Name?.Trim();
             if (string.IsNullOrEmpty(packageName) || !PluginPackageValidator.IsValidPackageName(packageName)) continue;
             if (!seenPackages.Add(packageName)) continue;
@@ -625,7 +620,7 @@ public sealed class NpmRegistryPluginSearchService : IPluginCatalogSearch, IDisp
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var keyword in rawKeywords)
         {
-            var trimmed = keyword?.Trim();
+            var trimmed = keyword.Trim();
             if (string.IsNullOrEmpty(trimmed) || !seen.Add(trimmed)) continue;
             result.Add(trimmed);
             if (result.Count >= MaxKeywordsPerEntry) break;
@@ -663,7 +658,7 @@ public sealed class NpmRegistryPluginSearchService : IPluginCatalogSearch, IDisp
             payload.Versions.TryGetValue(latestVersion, out latestManifest);
 
         var rawDescription = !string.IsNullOrWhiteSpace(latestManifest?.Description)
-                                 ? latestManifest!.Description
+                                 ? latestManifest.Description
                                  : payload.Description;
         var description = string.IsNullOrWhiteSpace(rawDescription)
                               ? string.Empty
@@ -719,7 +714,7 @@ public sealed class NpmRegistryPluginSearchService : IPluginCatalogSearch, IDisp
         var index = 0;
         foreach (var key in versions.Keys)
         {
-            var ver = key?.Trim();
+            var ver = key.Trim();
             if (string.IsNullOrEmpty(ver) ||
                 !PluginPackageValidator.IsValidInstallSpec($"{packageName}@{ver}"))
             {
@@ -728,7 +723,7 @@ public sealed class NpmRegistryPluginSearchService : IPluginCatalogSearch, IDisp
             }
 
             long? publishedAt = null;
-            if (publishTimes is not null && publishTimes.TryGetValue(key!, out var iso))
+            if (publishTimes is not null && publishTimes.TryGetValue(key, out var iso))
                 publishedAt = ParsePublishedAtUnixMs(iso);
             valid.Add((ver, publishedAt, index++));
         }

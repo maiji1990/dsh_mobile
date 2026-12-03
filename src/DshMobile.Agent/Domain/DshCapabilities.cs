@@ -44,9 +44,6 @@ public sealed record DshCapabilities
          false,
          false,
          false,
-         false,
-         false,
-         false,
          false
         );
 }

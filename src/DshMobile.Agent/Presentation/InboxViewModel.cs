@@ -39,7 +39,7 @@ public sealed class InboxViewModel : IAsyncDisposable
     private readonly RequestsEngine _requests;
     private readonly Func<string, string?>? _sessionTitleResolver;
     private readonly Lock _stateLock = new();
-    private IReadOnlyList<PendingInteractionCard> _cards = [];
+    private IReadOnlyList<PendingInteractionCard> _cards;
     private int _disposed;
     private InboxUiState _state;
 

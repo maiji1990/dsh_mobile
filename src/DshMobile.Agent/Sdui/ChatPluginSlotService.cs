@@ -206,9 +206,7 @@ public sealed class ChatPluginSlotService : IDisposable
             // 确定性顺序：先按包名字典序，再保留文档内声明顺序。禁用/精简禁用插件一律不读取。
             var orderedPlugins = installedPlugins
                                 .Where
-                                     (plugin => plugin is not null &&
-                                                plugin.Enabled &&
-                                                !plugin.IsTrimmedByNativeMode &&
+                                     (plugin => plugin is { Enabled: true, IsTrimmedByNativeMode: false } &&
                                                 PluginPackageValidator.IsValidPackageName(plugin.PackageName)
                                      )
                                 .GroupBy(plugin => plugin.PackageName, StringComparer.Ordinal)
@@ -248,7 +246,7 @@ public sealed class ChatPluginSlotService : IDisposable
                     continue;
 
                 AppendStatusPills(plugin, document, chatSlots, pillCandidates);
-                AppendComposerActions(plugin, document, chatSlots, composerActions);
+                AppendComposerActions(plugin, chatSlots, composerActions);
                 AppendToolRenderers(plugin, document, chatSlots, toolRenderers);
             }
 
@@ -356,30 +354,16 @@ public sealed class ChatPluginSlotService : IDisposable
 
             var context = new SduiEvalContext { Result = root };
             var now = _timeProvider.GetUtcNow();
-            var rows = new List<ChatPluginToolCardRow>();
-            foreach (var item in renderer.Spec.Items ?? [])
-            {
-                if (item is null || string.IsNullOrWhiteSpace(item.ValueBind)) continue;
-
-                var formatted = PluginSduiEvaluator.FormatValue
-                    (
-                     PluginSduiEvaluator.ResolvePath(item.ValueBind, context),
-                     item.Format,
-                     item.Unit,
-                     now
-                    );
-                var value = SecretRedactor.RedactAndTruncate(formatted.Trim(), MaxToolRowValueLength);
-                if (value.Length == 0) continue;
-
-                var label = SecretRedactor.RedactAndTruncate
-                    (
-                     (item.Label ?? string.Empty).Trim(),
-                     MaxToolRowLabelLength
-                    );
-                if (label.Length == 0) continue;
-
-                rows.Add(new ChatPluginToolCardRow(label, value, item.Monospace));
-            }
+            var rows = (from item in renderer.Spec.Items
+                        where !string.IsNullOrWhiteSpace(item.ValueBind)
+                        let formatted = PluginSduiEvaluator.FormatValue
+                            (PluginSduiEvaluator.ResolvePath(item.ValueBind, context), item.Format, item.Unit, now)
+                        let value = SecretRedactor.RedactAndTruncate(formatted.Trim(), MaxToolRowValueLength)
+                        where value.Length != 0
+                        let label = SecretRedactor.RedactAndTruncate
+                            (item.Label.Trim(), MaxToolRowLabelLength)
+                        where label.Length != 0
+                        select new ChatPluginToolCardRow(label, value, item.Monospace)).ToList();
 
             var percent = ResolvePercent(renderer.Spec.PercentBind, context);
             var statusText = ResolveStatusText(renderer.Spec.StatusBind, context, now);
@@ -387,7 +371,7 @@ public sealed class ChatPluginSlotService : IDisposable
 
             var title = SecretRedactor.RedactAndTruncate
                 (
-                 (renderer.Spec.Title ?? string.Empty).Trim(),
+                 renderer.Spec.Title.Trim(),
                  MaxToolCardTitleLength
                 );
 
@@ -433,18 +417,18 @@ public sealed class ChatPluginSlotService : IDisposable
         List<PillCandidate> candidates
     )
     {
-        var sources = document.Sources ?? [];
-        for (var index = 0; index < (chatSlots.StatusPills?.Count ?? 0); index++)
+        var sources = document.Sources;
+        for (var index = 0; index < (chatSlots.StatusPills.Count); index++)
         {
-            var pill = chatSlots.StatusPills![index];
-            if (pill is null || string.IsNullOrWhiteSpace(pill.ValueBind)) continue;
+            var pill = chatSlots.StatusPills[index];
+            if (string.IsNullOrWhiteSpace(pill.ValueBind)) continue;
 
             var sourceId = TryGetSourceId(pill.ValueBind);
             if (sourceId is null) continue;
 
             var source = sources.FirstOrDefault
                 (candidate =>
-                     candidate is not null && string.Equals(candidate.Id, sourceId, StringComparison.Ordinal)
+                     string.Equals(candidate.Id, sourceId, StringComparison.Ordinal)
                 );
             if (source?.Endpoint is null ||
                 !string.Equals(source.Kind, SduiDataSourceKinds.Rpc, StringComparison.Ordinal) ||
@@ -457,7 +441,7 @@ public sealed class ChatPluginSlotService : IDisposable
                  "\u001f",
                  index.ToString(CultureInfo.InvariantCulture),
                  "\u001f",
-                 pill.Label?.Trim() ?? string.Empty
+                 pill.Label.Trim()
                 );
 
             candidates.Add
@@ -480,17 +464,16 @@ public sealed class ChatPluginSlotService : IDisposable
     private static void AppendComposerActions
     (
         PluginEntryView plugin,
-        PluginSduiDocument document,
         SduiChatSlotsSpec chatSlots,
         List<ChatPluginComposerActionItem> actions
     )
     {
         if (actions.Count >= MaxComposerActions) return;
 
-        foreach (var action in chatSlots.ComposerActions ?? [])
+        foreach (var action in chatSlots.ComposerActions)
         {
             if (actions.Count >= MaxComposerActions) return;
-            if (action is null || string.IsNullOrWhiteSpace(action.Id) || string.IsNullOrWhiteSpace(action.Label))
+            if (string.IsNullOrWhiteSpace(action.Id) || string.IsNullOrWhiteSpace(action.Label))
                 continue;
 
             actions.Add
@@ -522,10 +505,10 @@ public sealed class ChatPluginSlotService : IDisposable
                         ? document.Title.Trim()
                         : plugin.PackageName;
 
-        for (var index = 0; index < (chatSlots.ToolRenderers?.Count ?? 0); index++)
+        for (var index = 0; index < (chatSlots.ToolRenderers.Count); index++)
         {
-            var renderer = chatSlots.ToolRenderers![index];
-            if (renderer is null || string.IsNullOrWhiteSpace(renderer.ToolNamePattern)) continue;
+            var renderer = chatSlots.ToolRenderers[index];
+            if (string.IsNullOrWhiteSpace(renderer.ToolNamePattern)) continue;
 
             renderers.Add
                 (
@@ -717,7 +700,7 @@ public sealed class ChatPluginSlotService : IDisposable
 
             // 面板入口覆盖全部可见胶囊（含超出 MaxDisplayedStatusPills 被截断的第 4+ 项）。
             var valueText = runtime is { HasValue: true } ? runtime.ValueText : string.Empty;
-            var pillLabel = candidate.Spec.Label?.Trim() ?? string.Empty;
+            var pillLabel = candidate.Spec.Label.Trim();
             var panelLabel = pillLabel.Length == 0
                                  ? valueText
                                  : valueText.Length == 0
@@ -752,7 +735,7 @@ public sealed class ChatPluginSlotService : IDisposable
              candidate.PackageName,
              candidate.PluginVersion,
              candidate.TabId,
-             candidate.Spec.Label?.Trim() ?? string.Empty,
+             candidate.Spec.Label.Trim(),
              valueText,
              tone,
              isStale
@@ -868,7 +851,7 @@ public sealed class ChatPluginSlotService : IDisposable
 
         foreach (var renderer in renderers)
         {
-            var pattern = renderer.Spec.ToolNamePattern?.Trim();
+            var pattern = renderer.Spec.ToolNamePattern.Trim();
             if (string.IsNullOrWhiteSpace(pattern)) continue;
 
             if (!pattern.EndsWith('*'))
@@ -948,7 +931,7 @@ public sealed class ChatPluginSlotService : IDisposable
 
     private static JsonElement CreateRpcArguments(JsonElement? argsTemplate)
     {
-        if (argsTemplate is { } template && template.ValueKind is not (JsonValueKind.Undefined or JsonValueKind.Null))
+        if (argsTemplate is { ValueKind: not (JsonValueKind.Undefined or JsonValueKind.Null) } template)
         {
             var materialized = PluginSduiEvaluator.MaterializeTemplate(template, new SduiEvalContext());
             if (materialized is { } value) return value;

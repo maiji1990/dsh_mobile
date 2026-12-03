@@ -105,7 +105,7 @@ public sealed class PluginCatalogCache : IPluginCatalogCache
         }
     }
 
-    public void Set(string packageName, PluginCatalogDetailView detail)
+    public void Set(string packageName, PluginCatalogDetailView? detail)
     {
         if (string.IsNullOrWhiteSpace(packageName) || detail is null) return;
         lock (_gate)
@@ -116,7 +116,7 @@ public sealed class PluginCatalogCache : IPluginCatalogCache
         }
     }
 
-    public void SetFailure(string packageName, DshFailure failure)
+    public void SetFailure(string packageName, DshFailure? failure)
     {
         if (string.IsNullOrWhiteSpace(packageName) || failure is null) return;
         lock (_gate)

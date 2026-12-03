@@ -161,7 +161,7 @@ public sealed class PluginDetailViewModel : IAsyncDisposable
     /// <summary>加载已安装插件的完整详情文档、运行态与官方实时配置区块。</summary>
     public async Task LoadInstalledAsync
     (
-        string entryIdOrPackageName,
+        string? entryIdOrPackageName,
         string language = "zh-CN",
         CancellationToken ct = default
     )
@@ -213,7 +213,7 @@ public sealed class PluginDetailViewModel : IAsyncDisposable
     /// <summary>加载远端发现插件详情、README 与版本列表；若本机已装则自动融合启停与实时配置区块。</summary>
     public async Task LoadCatalogAsync
     (
-        string packageName,
+        string? packageName,
         string language = "zh-CN",
         CancellationToken ct = default
     )

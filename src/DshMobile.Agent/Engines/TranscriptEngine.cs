@@ -188,7 +188,7 @@ public sealed class TranscriptHandle : IAsyncDisposable
              PublishSnapshotAsync,
              coalesceWindow,
              time,
-             ex => OnPipelineError("publisher.error", ex)
+             _ => OnPipelineError("publisher.error")
             );
         _mailbox = Channel.CreateUnbounded<Action<TranscriptReducer>>
             (
@@ -438,7 +438,7 @@ public sealed class TranscriptHandle : IAsyncDisposable
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
                     // Never allow one malformed item or subscriber failure to silently kill the session pipeline.
-                    OnPipelineError("pump.item_error", ex);
+                    OnPipelineError("pump.item_error");
                     _reducer.MarkPartialHistory("engine.reducer_error");
                     _publisher.NotifyDirty();
                 }
@@ -479,10 +479,9 @@ public sealed class TranscriptHandle : IAsyncDisposable
         }
     }
 
-    private void OnPipelineError(string diagnosticKey, Exception ex)
+    private void OnPipelineError(string diagnosticKey)
     {
-        _ = ex;
-        PipelineError?.Invoke(new DshFailure(DshFailureCode.ProtocolMismatch, diagnosticKey, false));
+        PipelineError?.Invoke(new DshFailure(DshFailureCode.ProtocolMismatch, diagnosticKey));
     }
 
     private sealed class ObserverRegistration

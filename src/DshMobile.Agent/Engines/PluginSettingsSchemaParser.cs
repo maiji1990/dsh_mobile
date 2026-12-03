@@ -61,7 +61,7 @@ public static class PluginSettingsSchemaParser
     public static bool HasConfigurableFields(SettingsNamespaceView namespaceView)
     {
         ArgumentNullException.ThrowIfNull(namespaceView);
-        return ParseFields(namespaceView, true).Count > 0;
+        return ParseFields(namespaceView).Count > 0;
     }
 
     /// <summary>
@@ -419,7 +419,7 @@ public static class PluginSettingsSchemaParser
                                   : null;
 
         var label = !string.IsNullOrWhiteSpace(titleText)
-                        ? titleText!.Trim()
+                        ? titleText.Trim()
                         : FormatFriendlyFieldLabel(path);
         var description = string.IsNullOrWhiteSpace(descriptionText)
                               ? null
@@ -592,7 +592,7 @@ public static class PluginSettingsSchemaParser
                 itemMeta.TryGetProperty("description", out var descEl))
                 optDesc = RemoteProtocolCodec.ResolveLocalizedText(descEl, preferredLocale);
 
-            var displayLabel = !string.IsNullOrWhiteSpace(optDesc) ? optDesc!.Trim() : literalDisplay;
+            var displayLabel = !string.IsNullOrWhiteSpace(optDesc) ? optDesc.Trim() : literalDisplay;
             var description = !string.IsNullOrWhiteSpace(optDesc) && !string.Equals
                                   (displayLabel, literalDisplay, StringComparison.Ordinal)
                                   ? literalDisplay

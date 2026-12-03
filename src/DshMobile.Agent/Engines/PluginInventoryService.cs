@@ -580,14 +580,14 @@ public sealed class PluginInventoryService
 
         InvalidateInventory();
         var outcome = await _operations
-                           .UpgradePackageAsync(trimmedPackageName!, trimmedTargetVersion!, ct)
+                           .UpgradePackageAsync(trimmedPackageName!, trimmedTargetVersion, ct)
                            .ConfigureAwait(false);
         if (!outcome.IsOk) return Outcome<PluginMutationResult>.Fail(RedactFailure(outcome.Error!));
 
         MarkRestartRequired();
         return Outcome<PluginMutationResult>.Ok
             (
-             new PluginMutationResult
+             value: new PluginMutationResult
                  (
                   true,
                   true,

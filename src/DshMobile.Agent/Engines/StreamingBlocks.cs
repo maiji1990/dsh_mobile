@@ -194,9 +194,6 @@ public sealed class StreamingBlocks
         {
             if (_tailLines.Count > 0) SealCurrentTail(false, true);
             _tailListDepth = listDepth;
-            _tailLines.Add(line);
-            if (_tailLines.Count >= MaxTailLines) SealCurrentTail(true, false);
-            return;
         }
 
         _tailLines.Add(line);
