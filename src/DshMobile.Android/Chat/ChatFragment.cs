@@ -180,6 +180,8 @@ public sealed class ChatFragment : Fragment, IFragmentResultListener
              OpenPluginPanelFromEntry
             );
         _list.SetAdapter(_adapter);
+        // 过程卡展开 / 收起后保持头部在视口中的位置，避免高度突变把用户甩到别处。
+        _adapter.ProcessGroupToggled += OnProcessGroupToggled;
         _list.AddOnScrollListener(new ChatScrollListener(this));
 
         _requestSlot = new ChatRequestSlotController
@@ -442,6 +444,7 @@ public sealed class ChatFragment : Fragment, IFragmentResultListener
         _pluginStatusText = null!;
         _pluginStatusMoreBadge = null!;
         _balanceWidthPosted = false;
+        if (_adapter is not null) _adapter.ProcessGroupToggled -= OnProcessGroupToggled;
         base.OnDestroyView();
     }
 
@@ -1738,6 +1741,27 @@ public sealed class ChatFragment : Fragment, IFragmentResultListener
                  if (_adapter.ItemCount <= 0 || _list.LayoutParameters is null) return;
                  var last = _adapter.ItemCount - 1;
                  _layoutManager.ScrollToPositionWithOffset(last, -100000);
+             }
+            );
+    }
+
+    /// <summary>
+    ///     过程卡高度变化后按原顶部偏移重新锚定同一项：展开时内容向下生长，
+    ///     用户正在阅读的摘要头不会被 RecyclerView 推走。
+    /// </summary>
+    private void OnProcessGroupToggled(View itemView)
+    {
+        if (!itemView.IsAttachedToWindow) return;
+
+        var position = _list.GetChildAdapterPosition(itemView);
+        if (position < 0) return;
+
+        var topOffset = itemView.Top - _list.PaddingTop;
+        _list.Post
+            (() =>
+             {
+                 if (position >= _adapter.ItemCount) return;
+                 _layoutManager.ScrollToPositionWithOffset(position, topOffset);
              }
             );
     }

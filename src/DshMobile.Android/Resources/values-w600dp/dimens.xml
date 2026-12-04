@@ -15,4 +15,7 @@
     <dimen name="dshm_touch_min">48dp</dimen>
     <dimen name="dshm_hairline">1dp</dimen>
     <dimen name="dshm_table_cell_max_width">220dp</dimen>
+    <dimen name="dshm_process_radius">14dp</dimen>
+    <dimen name="dshm_process_card_radius">14dp</dimen>
+    <dimen name="dshm_process_card_padding">14dp</dimen>
 </resources>

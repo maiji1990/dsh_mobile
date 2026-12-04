@@ -18,7 +18,6 @@ using Google.Android.Material.Button;
 using Google.Android.Material.Dialog;
 using Google.Android.Material.ProgressIndicator;
 using Google.Android.Material.Snackbar;
-using System.Globalization;
 using ClipboardManager = Android.Content.ClipboardManager;
 
 #endregion
@@ -48,6 +47,17 @@ internal sealed class ChatTimelineAdapter : RecyclerView.Adapter
     private const int TypeReplyFooter = 10;
     private const int TypeLiveStatus = 11;
     private const int TypePluginToolCard = 12;
+    private const int TypeProcessGroup = 13;
+
+    /// <summary>局部刷新负载位：过程卡头部（标题 / 图标 / 总耗时 / 折叠箭头）。</summary>
+    internal const int PayloadProcessHeader = 1;
+
+    /// <summary>局部刷新负载位：过程卡步骤区（活跃窗口 / 全量步骤）。</summary>
+    internal const int PayloadProcessSteps = 2;
+
+    /// <summary>局部刷新负载位：工作区文件胶囊与插件面板入口。</summary>
+    internal const int PayloadProcessFiles = 4;
+
     private readonly HashSet<string> _expandedItems = new(StringComparer.Ordinal);
 
     private readonly MarkdownRenderCache _mdCache;
@@ -71,6 +81,9 @@ internal sealed class ChatTimelineAdapter : RecyclerView.Adapter
         HasStableIds = true;
     }
 
+    /// <summary>过程卡展开 / 收起后通知宿主，用于保持同一卡片的视口锚点不跳动。</summary>
+    public event Action<View>? ProcessGroupToggled;
+
     public override int ItemCount => _items.Count;
 
     public override long GetItemId(int position)
@@ -87,6 +100,8 @@ internal sealed class ChatTimelineAdapter : RecyclerView.Adapter
                    ChatRowTimelineItem { Row: ReasoningBlockRow } => TypeReasoning,
                    ChatRowTimelineItem { Row: ToolCallRow }       => TypeToolCall,
                    ChatRowTimelineItem { Row: CommandRow }        => TypeCommand,
+                   AssistantMarkdownTimelineItem                  => TypeAssistantMarkdown,
+                   ProcessTimelineItem                            => TypeProcessGroup,
                    ToolGroupTimelineItem                          => TypeToolGroup,
                    ReplyFooterTimelineItem                        => TypeReplyFooter,
                    LiveStatusTimelineItem                         => TypeLiveStatus,
@@ -125,6 +140,14 @@ internal sealed class ChatTimelineAdapter : RecyclerView.Adapter
                        ),
                    TypeCommand => new CommandHolder
                        (inflater.Inflate(ResourceConstant.Layout.item_chat_command, parent, false)!),
+                   TypeProcessGroup => new ProcessGroupHolder
+                       (
+                        inflater.Inflate(ResourceConstant.Layout.item_chat_process_group, parent, false)!,
+                        _expandedItems,
+                        _onOpenWorkspaceFile,
+                        _onOpenPluginPanel,
+                        view => ProcessGroupToggled?.Invoke(view)
+                       ),
                    TypeToolGroup => new ToolGroupHolder
                        (
                         inflater.Inflate(ResourceConstant.Layout.item_chat_tool_group, parent, false)!,
@@ -151,14 +174,33 @@ internal sealed class ChatTimelineAdapter : RecyclerView.Adapter
             case UserMessageHolder h when item is ChatRowTimelineItem { Row: UserMessageRow u }:
                 h.Bind(u);
                 break;
+            case AssistantBlockHolder h when item is AssistantMarkdownTimelineItem m:
+                h.Bind(m);
+                break;
             case AssistantBlockHolder h when item is ChatRowTimelineItem { Row: MarkdownBlockRow m } r:
-                h.Bind(m, r.SnapshotRevision);
+                // 历史兼容：旧行仍按无邻接上下文处理。
+                h.Bind
+                    (
+                     new AssistantMarkdownTimelineItem
+                         (
+                          m.ItemId,
+                          m.TurnSeq,
+                          m,
+                          ChatTimelineProjector.ResolveMarkdownRole(m),
+                          null,
+                          null,
+                          r.SnapshotRevision
+                         )
+                    );
                 break;
             case ReasoningHolder h when item is ChatRowTimelineItem { Row: ReasoningBlockRow r }:
                 h.Bind(r, r.DurationMs);
                 break;
             case ToolCallHolder h when item is ChatRowTimelineItem { Row: ToolCallRow t }:
                 h.Bind(t);
+                break;
+            case ProcessGroupHolder h when item is ProcessTimelineItem p:
+                h.Bind(p);
                 break;
             case ToolGroupHolder h when item is ToolGroupTimelineItem g:
                 h.Bind(g);
@@ -182,6 +224,33 @@ internal sealed class ChatTimelineAdapter : RecyclerView.Adapter
                 h.BindUnknown(u);
                 break;
         }
+    }
+
+    public override void OnBindViewHolder
+    (
+        RecyclerView.ViewHolder holder,
+        int position,
+        IList<Java.Lang.Object> payloads
+    )
+    {
+        // 过程卡流式增量只刷新头部 / 活跃步骤 / 文件胶囊，避免整卡 inflate 式重建造成闪烁。
+        if (holder is ProcessGroupHolder processHolder
+         && _items[position] is ProcessTimelineItem process
+         && payloads.Count > 0)
+        {
+            var mask = 0;
+            foreach (var payload in payloads)
+                if (payload is Java.Lang.Integer value)
+                    mask |= value.IntValue();
+
+            if (mask != 0)
+            {
+                processHolder.BindPartial(process, mask);
+                return;
+            }
+        }
+
+        OnBindViewHolder(holder, position);
     }
 
     private static long StableHash64(string value)
@@ -227,16 +296,6 @@ internal sealed class ChatTimelineAdapter : RecyclerView.Adapter
         return text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
     }
 
-    /// <summary>
-    ///     真实耗时的人类可读格式：不足 10 秒保留一位小数（0.3s / 1.5s），
-    ///     10 秒及以上显示整秒（12s）。调用方负责仅在真实数据有效时展示。
-    /// </summary>
-    private static string FormatDurationText(long elapsedMs)
-    {
-        if (elapsedMs >= 10_000) return (elapsedMs / 1000).ToString(CultureInfo.InvariantCulture) + "s";
-        return (elapsedMs / 1000.0).ToString("0.0", CultureInfo.InvariantCulture) + "s";
-    }
-
     private static Color ResolveAttrColor(Context ctx, int attrId)
     {
         var tv = new TypedValue();
@@ -265,6 +324,15 @@ internal sealed class ChatTimelineAdapter : RecyclerView.Adapter
             var oldItem = oldItems[oldItemPosition];
             var newItem = newItems[newItemPosition];
             if (oldItem is ChatRowTimelineItem oRow && newItem is ChatRowTimelineItem nRow) return oRow.Row == nRow.Row;
+            if (oldItem is AssistantMarkdownTimelineItem oldMarkdown
+             && newItem is AssistantMarkdownTimelineItem newMarkdown)
+                // 邻接角色变化也会影响段间距，必须纳入内容比较。
+                return oldMarkdown.Row == newMarkdown.Row
+                    && oldMarkdown.Role == newMarkdown.Role
+                    && oldMarkdown.PrevRole == newMarkdown.PrevRole
+                    && oldMarkdown.NextRole == newMarkdown.NextRole;
+            if (oldItem is ProcessTimelineItem oldProcess && newItem is ProcessTimelineItem newProcess)
+                return ProcessContentsEqual(oldProcess, newProcess);
             if (oldItem is ToolGroupTimelineItem oldGroup && newItem is ToolGroupTimelineItem newGroup)
                 // 工具组内容必须逐项比较；集合引用在每次投影后都会变化，不能依赖引用相等。
                 return oldGroup.TurnSeq == newGroup.TurnSeq
@@ -289,6 +357,45 @@ internal sealed class ChatTimelineAdapter : RecyclerView.Adapter
                     && oldCard.Card.Rows.SequenceEqual(newCard.Card.Rows);
             return false;
         }
+
+        public override Java.Lang.Object? GetChangePayload(int oldItemPosition, int newItemPosition)
+        {
+            if (oldItems[oldItemPosition] is not ProcessTimelineItem oldProcess
+             || newItems[newItemPosition] is not ProcessTimelineItem newProcess)
+                return null;
+
+            var mask = 0;
+            var stepsChanged = !oldProcess.Steps.SequenceEqual(newProcess.Steps);
+            var headerChanged = stepsChanged
+                             || oldProcess.HasActiveStep != newProcess.HasActiveStep
+                             || oldProcess.HasError != newProcess.HasError
+                             || oldProcess.TotalDurationMs != newProcess.TotalDurationMs
+                             || oldProcess.IsSingleReasoningOnly != newProcess.IsSingleReasoningOnly;
+            var filesChanged = oldProcess.HasEditOperation != newProcess.HasEditOperation
+                            || !oldProcess.WorkspaceFiles.SequenceEqual
+                                   (newProcess.WorkspaceFiles, StringComparer.Ordinal)
+                            || oldProcess.PluginPanel != newProcess.PluginPanel;
+
+            if (headerChanged) mask |= PayloadProcessHeader;
+            if (stepsChanged) mask |= PayloadProcessSteps;
+            if (filesChanged) mask |= PayloadProcessFiles;
+
+            return mask == 0 ? null : Java.Lang.Integer.ValueOf(mask);
+        }
+    }
+
+    /// <summary>过程卡内容按值比较，兼容每次投影都会新建的步骤 / 文件集合。</summary>
+    private static bool ProcessContentsEqual(ProcessTimelineItem oldProcess, ProcessTimelineItem newProcess)
+    {
+        return oldProcess.TurnSeq == newProcess.TurnSeq
+            && oldProcess.HasActiveStep == newProcess.HasActiveStep
+            && oldProcess.HasError == newProcess.HasError
+            && oldProcess.HasEditOperation == newProcess.HasEditOperation
+            && oldProcess.TotalDurationMs == newProcess.TotalDurationMs
+            && oldProcess.IsSingleReasoningOnly == newProcess.IsSingleReasoningOnly
+            && oldProcess.PluginPanel == newProcess.PluginPanel
+            && oldProcess.Steps.SequenceEqual(newProcess.Steps)
+            && oldProcess.WorkspaceFiles.SequenceEqual(newProcess.WorkspaceFiles, StringComparer.Ordinal);
     }
 
     private sealed class UserMessageHolder(View itemView) : RecyclerView.ViewHolder(itemView)
@@ -329,23 +436,32 @@ internal sealed class ChatTimelineAdapter : RecyclerView.Adapter
 
         private string? _boundFingerprint;
         private string? _boundItemId;
+        private string? _boundRoleKey;
         private long _boundRevision;
         private CancellationTokenSource? _parseCts;
 
-        public void Bind(MarkdownBlockRow row, long revision)
+        public void Bind(AssistantMarkdownTimelineItem item)
         {
+            var row = item.Row;
+            var headingLevel = ChatTimelineProjector.ResolveHeadingLevel(row);
+            // 邻接角色与标题层级共同决定块上下 padding，必须纳入复用指纹，防止 RecyclerView 错位。
+            var roleKey = $"{item.Role}|{item.PrevRole}|{item.NextRole}|{headingLevel}";
+            ApplyBlockPadding(item, headingLevel);
+
             var fp = MarkdownRenderCache.ComputeFingerprint(row.Markdown);
-            if (_boundItemId == row.ItemId && _boundFingerprint == fp) return;
+            if (_boundItemId == row.ItemId && _boundFingerprint == fp && _boundRoleKey == roleKey) return;
 
             _parseCts?.Cancel();
             _parseCts?.Dispose();
             _parseCts = null;
 
             _boundItemId = row.ItemId;
-            _boundRevision = revision;
+            _boundRevision = item.SnapshotRevision;
             _boundFingerprint = fp;
+            _boundRoleKey = roleKey;
 
-            if (mdCache.TryGetCached(row.ItemId, row.Markdown, revision, out var cached) && cached is not null)
+            if (mdCache.TryGetCached(row.ItemId, row.Markdown, item.SnapshotRevision, out var cached)
+             && cached is not null)
             {
                 ChatMarkdownBinder.BindSegments(_segments, cached.Segments, LayoutInflater.From(ItemView.Context)!);
                 return;
@@ -361,7 +477,7 @@ internal sealed class ChatTimelineAdapter : RecyclerView.Adapter
             var cts = new CancellationTokenSource();
             _parseCts = cts;
             var capturedItemId = row.ItemId;
-            var capturedRev = revision;
+            var capturedRev = item.SnapshotRevision;
             _ = Task.Run
                 (
                  async () =>
@@ -380,6 +496,40 @@ internal sealed class ChatTimelineAdapter : RecyclerView.Adapter
                           }
                          );
                  }, cts.Token
+                );
+        }
+
+        /// <summary>
+        ///     按块角色与前后邻接角色设置回答块上下 padding：只保留单侧段间距，
+        ///     与 <see cref="ChatMarkdownBinder" /> 的段间距表一致，避免同一空隙被叠加两次。
+        /// </summary>
+        private void ApplyBlockPadding(AssistantMarkdownTimelineItem item, int headingLevel)
+        {
+            var topDp = item.PrevRole switch
+                        {
+                            null => 0,
+                            MarkdownBlockRole.Heading => 6,
+                            _ when item.Role == MarkdownBlockRole.Heading => headingLevel switch
+                                                                             {
+                                                                                 1 => 18,
+                                                                                 2 => 16,
+                                                                                 3 => 14,
+                                                                                 _ => 12
+                                                                             },
+                            MarkdownBlockRole.ListItem when item.Role == MarkdownBlockRole.ListItem => 4,
+                            _ => 8
+                        };
+
+            // 段间空隙统一由后一块的上 padding 承担；最后一块保留 4dp 收尾。
+            var bottomDp = item.NextRole is null ? 4 : 0;
+
+            var density = ItemView.Resources?.DisplayMetrics?.Density ?? 1f;
+            ItemView.SetPadding
+                (
+                 ItemView.PaddingLeft,
+                 (int)Math.Round(topDp * density),
+                 ItemView.PaddingRight,
+                 (int)Math.Round(bottomDp * density)
                 );
         }
     }
@@ -608,6 +758,651 @@ internal sealed class ChatTimelineAdapter : RecyclerView.Adapter
     }
 
     /// <summary>
+    ///     过程聚合卡：把同一 Turn 内连续的思考 / 工具 / 命令合并为一张可折叠卡片。
+    ///     流式阶段只展示最新 1–2 步作为活跃窗口；完成后若用户没有手动固定则自动收拢。
+    ///     卡片、步骤行全部来自 XML，步骤项通过 ViewPool 复用，不在代码里命令式造控件。
+    /// </summary>
+    private sealed class ProcessGroupHolder : RecyclerView.ViewHolder
+    {
+        private static readonly float[] BreathingAlphaRange = [0.35f, 1f];
+        private string? _allKey;
+        private readonly View _collapseButton;
+        private readonly ImageView _chevron;
+        private readonly View _detailFoldHeader;
+        private readonly TextView _detailFoldText;
+        private readonly HashSet<string> _expanded;
+        private readonly View _expand;
+        private readonly LinearLayout _filesContainer;
+        private readonly View _filesScroll;
+        private readonly ImageView _icon;
+        private readonly Action<ChatPluginPanelEntry>? _onOpenPluginPanel;
+        private readonly Action<string, bool>? _onOpenWorkspaceFile;
+        private readonly Action<View> _onToggled;
+        private readonly MaterialButton _openPluginButton;
+        private readonly TextView _preview;
+        private readonly List<ProcessStepView> _stepViews = [];
+        private readonly LinearLayout _steps;
+        private readonly TextView _title;
+        private readonly TextView _duration;
+        private string? _closedKey;
+        private bool _attached;
+        private ObjectAnimator? _breathingAnimator;
+        private ProcessTimelineItem? _group;
+
+        public ProcessGroupHolder
+        (
+            View itemView,
+            HashSet<string> expanded,
+            Action<string, bool>? onOpenWorkspaceFile,
+            Action<ChatPluginPanelEntry>? onOpenPluginPanel,
+            Action<View> onToggled
+        ) : base(itemView)
+        {
+            _expanded = expanded;
+            _onOpenWorkspaceFile = onOpenWorkspaceFile;
+            _onOpenPluginPanel = onOpenPluginPanel;
+            _onToggled = onToggled;
+
+            _icon = itemView.FindViewById<ImageView>(ResourceConstant.Id.chat_process_icon)!;
+            _title = itemView.FindViewById<TextView>(ResourceConstant.Id.chat_process_title)!;
+            _duration = itemView.FindViewById<TextView>(ResourceConstant.Id.chat_process_duration)!;
+            _chevron = itemView.FindViewById<ImageView>(ResourceConstant.Id.chat_process_chevron)!;
+            _preview = itemView.FindViewById<TextView>(ResourceConstant.Id.chat_process_preview)!;
+            _expand = itemView.FindViewById(ResourceConstant.Id.chat_process_expand)!;
+            _detailFoldHeader = itemView.FindViewById(ResourceConstant.Id.chat_process_fold_header)!;
+            _detailFoldText = itemView.FindViewById<TextView>(ResourceConstant.Id.chat_process_fold_text)!;
+            _steps = itemView.FindViewById<LinearLayout>(ResourceConstant.Id.chat_process_steps)!;
+            _collapseButton = itemView.FindViewById(ResourceConstant.Id.chat_process_collapse_btn)!;
+            _filesScroll = itemView.FindViewById(ResourceConstant.Id.chat_process_files_scroll)!;
+            _filesContainer = itemView.FindViewById<LinearLayout>(ResourceConstant.Id.chat_process_files_container)!;
+            _openPluginButton = itemView.FindViewById<MaterialButton>
+                (ResourceConstant.Id.chat_process_open_plugin_btn)!;
+
+            // 整头点击切换折叠；流式自动窗口与用户手动固定共用同一组状态键。
+            itemView.FindViewById(ResourceConstant.Id.chat_process_header)!.Click += (_, _) => ToggleGroup();
+            _detailFoldHeader.Click += (_, _) => PinOpenAll();
+            _collapseButton.Click += (_, _) => Collapse();
+            _openPluginButton.Click += (_, _) =>
+            {
+                if (_group?.PluginPanel is { } panel) _onOpenPluginPanel?.Invoke(panel);
+            };
+
+            _attached = itemView.IsAttachedToWindow;
+            itemView.ViewAttachedToWindow += (_, _) =>
+            {
+                _attached = true;
+                UpdateIconAnimation();
+            };
+            itemView.ViewDetachedFromWindow += (_, _) =>
+            {
+                _attached = false;
+                StopBreathing();
+            };
+        }
+
+        public void Bind(ProcessTimelineItem group)
+        {
+            _group = group;
+            _allKey = $"process-all:{group.ItemId}";
+            _closedKey = $"process-closed:{group.ItemId}";
+            UpdateHeader();
+            ApplyState();
+            RenderFiles(group);
+            RenderPluginPanel(group);
+        }
+
+        /// <summary>局部刷新：只更新负载要求的区域，保持 RecyclerView 中展开态与滚动位置稳定。</summary>
+        public void BindPartial(ProcessTimelineItem group, int payloadMask)
+        {
+            _group = group;
+            UpdateHeader();
+            if ((payloadMask & PayloadProcessSteps) != 0)
+                ApplyState();
+            else
+                RefreshPreviewAndChevron();
+
+            if ((payloadMask & PayloadProcessFiles) != 0)
+            {
+                RenderFiles(group);
+                RenderPluginPanel(group);
+            }
+        }
+
+        private bool IsAllOpen()
+        {
+            return _allKey is not null && _expanded.Contains(_allKey);
+        }
+
+        private bool IsClosed()
+        {
+            return _closedKey is not null && _expanded.Contains(_closedKey);
+        }
+
+        private bool IsExpanded()
+        {
+            if (IsClosed()) return false;
+            return IsAllOpen() || _group?.HasActiveStep == true;
+        }
+
+        private void ToggleGroup()
+        {
+            if (_group is null) return;
+
+            if (IsExpanded())
+            {
+                if (_closedKey is not null) _expanded.Add(_closedKey);
+                if (_allKey is not null) _expanded.Remove(_allKey);
+            }
+            else
+            {
+                if (_allKey is not null) _expanded.Add(_allKey);
+                if (_closedKey is not null) _expanded.Remove(_closedKey);
+            }
+
+            ApplyState();
+            _onToggled(ItemView);
+        }
+
+        private void PinOpenAll()
+        {
+            if (_group is null) return;
+
+            if (_allKey is not null) _expanded.Add(_allKey);
+            if (_closedKey is not null) _expanded.Remove(_closedKey);
+            ApplyState();
+            _onToggled(ItemView);
+        }
+
+        private void Collapse()
+        {
+            if (_group is null) return;
+
+            if (_closedKey is not null) _expanded.Add(_closedKey);
+            if (_allKey is not null) _expanded.Remove(_allKey);
+            ApplyState();
+            _onToggled(ItemView);
+        }
+
+        private void UpdateHeader()
+        {
+            if (_group is null) return;
+
+            var ctx = ItemView.Context!;
+            var steps = _group.Steps;
+            var toolCounts = ChatTimelineProjector.BuildToolCounts(steps);
+            var reasoningCount = steps.Count(step => step is ReasoningProcessStep);
+            var errorCount = ChatTimelineProjector.CountErrorSteps(steps);
+
+            _title.Text = ChatDisplayFormatter.FormatProcessSummary
+                (
+                 reasoningCount,
+                 toolCounts,
+                 errorCount,
+                 _group.HasActiveStep,
+                 ChatTimelineProjector.BuildActiveStepSummary(steps)
+                );
+
+            if (_group.HasError)
+            {
+                // 失败信息优先于运行态：即使本轮仍在继续，也要让用户先看到错误。
+                _icon.SetImageResource(ResourceConstant.Drawable.ic_error);
+                _icon.ImageTintList = ColorStateList.ValueOf
+                    (new Color(ctx.GetColor(ResourceConstant.Color.dshm_attention)));
+                _icon.Alpha = 1f;
+            }
+            else if (_group.HasActiveStep)
+            {
+                // 运行中使用呼吸绿点，与 Live 状态行保持同一视觉语言。
+                _icon.SetImageResource(ResourceConstant.Drawable.bg_live_status_dot);
+                _icon.ImageTintList = null;
+                _icon.Alpha = 1f;
+            }
+            else
+            {
+                var iconRes = _group.IsSingleReasoningOnly
+                                  ? ResourceConstant.Drawable.ic_psychology
+                                  : ResourceConstant.Drawable.ic_check_circle;
+                _icon.SetImageResource(iconRes);
+                _icon.ImageTintList = ColorStateList.ValueOf
+                    (ResolveAttrColor(ctx, ResourceConstant.Attribute.colorOnSurfaceVariant));
+                _icon.Alpha = 1f;
+            }
+
+            if (_group.TotalDurationMs is { } totalDurationMs && totalDurationMs > 0)
+            {
+                _duration.Visibility = ViewStates.Visible;
+                _duration.Text = ChatDisplayFormatter.FormatCompactDuration(totalDurationMs);
+            }
+            else
+            {
+                _duration.Visibility = ViewStates.Gone;
+                _duration.Text = string.Empty;
+            }
+
+            RefreshPreviewAndChevron();
+            UpdateIconAnimation();
+        }
+
+        private void RefreshPreviewAndChevron()
+        {
+            if (_group is null) return;
+
+            var preview = ChatTimelineProjector.BuildProcessPreview(_group.Steps);
+            _preview.Text = preview;
+            var expanded = IsExpanded();
+            _preview.Visibility = !expanded && preview.Length > 0 ? ViewStates.Visible : ViewStates.Gone;
+            _chevron.Rotation = expanded ? 180f : 0f;
+        }
+
+        private void ApplyState()
+        {
+            if (_group is null) return;
+
+            var expanded = IsExpanded();
+            _expand.Visibility = expanded ? ViewStates.Visible : ViewStates.Gone;
+            RefreshPreviewAndChevron();
+
+            if (!expanded)
+            {
+                ShowStepWindow(0, 0);
+                _detailFoldHeader.Visibility = ViewStates.Gone;
+                _collapseButton.Visibility = ViewStates.Gone;
+                return;
+            }
+
+            if (IsAllOpen())
+            {
+                // 用户手动固定为全量展开：隐藏流式折叠头，超长过程提供底部收起按钮。
+                _detailFoldHeader.Visibility = ViewStates.Gone;
+                ShowStepWindow(0, _group.Steps.Count);
+                _collapseButton.Visibility = _group.Steps.Count > 8 ? ViewStates.Visible : ViewStates.Gone;
+                return;
+            }
+
+            // 自动活跃窗口：只展示最新 1–2 步，前置已完成步骤用轻量折叠头概括。
+            var window = Math.Min(2, _group.Steps.Count);
+            var start = _group.Steps.Count - window;
+            _detailFoldHeader.Visibility = start > 0 ? ViewStates.Visible : ViewStates.Gone;
+            if (start > 0)
+                _detailFoldText.Text = Rows.Fmt
+                    (ItemView.Context!, ResourceConstant.String.chat_process_completed_fmt, start);
+            _collapseButton.Visibility = ViewStates.Gone;
+            ShowStepWindow(start, window);
+        }
+
+        private void ShowStepWindow(int start, int count)
+        {
+            if (_group is null) return;
+
+            var inflater = LayoutInflater.From(ItemView.Context)!;
+            while (_stepViews.Count < count)
+            {
+                var stepView = inflater.Inflate(ResourceConstant.Layout.item_chat_process_step, _steps, false)!;
+                _stepViews.Add(new ProcessStepView(stepView, _expanded));
+                _steps.AddView(stepView);
+            }
+
+            while (_stepViews.Count > count)
+            {
+                var last = _stepViews[^1];
+                _stepViews.RemoveAt(_stepViews.Count - 1);
+                _steps.RemoveView(last.Root);
+            }
+
+            for (var index = 0; index < count; index++) _stepViews[index].Bind(_group.Steps[start + index]);
+        }
+
+        private void RenderFiles(ProcessTimelineItem group)
+        {
+            _filesContainer.RemoveAllViews();
+            if (group.WorkspaceFiles.Count == 0)
+            {
+                _filesScroll.Visibility = ViewStates.Gone;
+                return;
+            }
+
+            var inflater = LayoutInflater.From(ItemView.Context)!;
+            var compactHeight = (int)Math.Round(28 * (ItemView.Resources?.DisplayMetrics?.Density ?? 1f));
+            foreach (var path in group.WorkspaceFiles)
+            {
+                var capsule = inflater.Inflate
+                    (ResourceConstant.Layout.item_chat_tool_file_capsule, _filesContainer, false)!;
+                var nameButton = capsule.FindViewById<MaterialButton>
+                    (ResourceConstant.Id.chat_tool_file_capsule_name)!;
+                nameButton.SetMinHeight(compactHeight);
+                nameButton.Text = path;
+                nameButton.Click += (_, _) => _onOpenWorkspaceFile?.Invoke(path, false);
+
+                var diffButton = capsule.FindViewById<MaterialButton>
+                    (ResourceConstant.Id.chat_tool_file_capsule_diff)!;
+                diffButton.SetMinHeight(compactHeight);
+                if (group.HasEditOperation)
+                {
+                    diffButton.Visibility = ViewStates.Visible;
+                    diffButton.Click += (_, _) => _onOpenWorkspaceFile?.Invoke(path, true);
+                }
+                else
+                {
+                    diffButton.Visibility = ViewStates.Gone;
+                }
+
+                _filesContainer.AddView(capsule);
+            }
+
+            _filesScroll.Visibility = ViewStates.Visible;
+        }
+
+        private void RenderPluginPanel(ProcessTimelineItem group)
+        {
+            var ctx = ItemView.Context!;
+            if (group.PluginPanel is not { } panel)
+            {
+                _openPluginButton.Visibility = ViewStates.Gone;
+                _openPluginButton.Text = string.Empty;
+                _openPluginButton.ContentDescription = string.Empty;
+                return;
+            }
+
+            _openPluginButton.Text = Rows.Fmt
+                (ctx, ResourceConstant.String.chat_tool_group_open_plugin_fmt, panel.Label);
+            _openPluginButton.ContentDescription = Rows.Fmt
+                (ctx, ResourceConstant.String.chat_tool_group_open_plugin_desc_fmt, panel.Label);
+            _openPluginButton.Visibility = ViewStates.Visible;
+        }
+
+        private void UpdateIconAnimation()
+        {
+            if (_group?.HasActiveStep == true && _attached)
+                StartBreathing();
+            else
+                StopBreathing();
+        }
+
+        private void StartBreathing()
+        {
+            if (_breathingAnimator is not null) return;
+
+            var animator = ObjectAnimator.OfFloat(_icon, "alpha", BreathingAlphaRange);
+            if (animator is null) return;
+            animator.SetDuration(900);
+            animator.RepeatCount = ValueAnimator.Infinite;
+            animator.RepeatMode = ValueAnimatorRepeatMode.Reverse;
+            animator.Start();
+            _breathingAnimator = animator;
+        }
+
+        private void StopBreathing()
+        {
+            if (_breathingAnimator is null) return;
+
+            _breathingAnimator.Cancel();
+            _breathingAnimator.Dispose();
+            _breathingAnimator = null;
+            _icon.Alpha = 1f;
+        }
+    }
+
+    /// <summary>
+    ///     过程卡内的单步：紧凑单行头 + 按需展开详情。
+    ///     思考步展示可选中正文；工具 / 命令步展示终端微卡片与“查看完整输出”入口。
+    /// </summary>
+    private sealed class ProcessStepView
+    {
+        private readonly ImageView _chevron;
+        private readonly View _codeCard;
+        private readonly View _detail;
+        private readonly TextView _detailText;
+        private readonly TextView _duration;
+        private readonly HashSet<string> _expanded;
+        private readonly MaterialButton _fullOutputButton;
+        private readonly ImageView _icon;
+        private readonly TextView _reasoningText;
+        private readonly TextView _status;
+        private readonly TextView _summary;
+        private string _fullOutput = string.Empty;
+        private bool _hasDetail;
+        private string? _stepKey;
+
+        public ProcessStepView(View root, HashSet<string> expanded)
+        {
+            Root = root;
+            _expanded = expanded;
+            _icon = root.FindViewById<ImageView>(ResourceConstant.Id.chat_process_step_icon)!;
+            _summary = root.FindViewById<TextView>(ResourceConstant.Id.chat_process_step_summary)!;
+            _status = root.FindViewById<TextView>(ResourceConstant.Id.chat_process_step_status)!;
+            _duration = root.FindViewById<TextView>(ResourceConstant.Id.chat_process_step_duration)!;
+            _chevron = root.FindViewById<ImageView>(ResourceConstant.Id.chat_process_step_chevron)!;
+            _detail = root.FindViewById(ResourceConstant.Id.chat_process_step_detail)!;
+            _reasoningText = root.FindViewById<TextView>
+                (ResourceConstant.Id.chat_process_step_reasoning_text)!;
+            _codeCard = root.FindViewById(ResourceConstant.Id.chat_process_step_code_card)!;
+            _detailText = root.FindViewById<TextView>(ResourceConstant.Id.chat_process_step_detail_text)!;
+            _fullOutputButton = root.FindViewById<MaterialButton>
+                (ResourceConstant.Id.chat_process_step_full_output_btn)!;
+
+            root.FindViewById(ResourceConstant.Id.chat_process_step_header)!.Click += (_, _) => ToggleExpanded();
+            _fullOutputButton.Click += (_, _) => ShowFullOutput();
+        }
+
+        public View Root { get; }
+
+        public void Bind(ProcessStep step)
+        {
+            var ctx = Root.Context!;
+            _reasoningText.Visibility = ViewStates.Gone;
+            _codeCard.Visibility = ViewStates.Gone;
+            _fullOutputButton.Visibility = ViewStates.Gone;
+            _status.Visibility = ViewStates.Gone;
+            _duration.Visibility = ViewStates.Gone;
+            _summary.SetMaxLines(1);
+            _hasDetail = false;
+            _fullOutput = string.Empty;
+
+            switch (step)
+            {
+                case ReasoningProcessStep reasoning:
+                    BindReasoning(ctx, reasoning);
+                    break;
+                case ToolProcessStep tool:
+                    BindTool(ctx, tool);
+                    break;
+                case CommandProcessStep command:
+                    BindCommand(ctx, command);
+                    break;
+            }
+
+            ApplyExpanded();
+        }
+
+        private void BindReasoning(Context ctx, ReasoningProcessStep reasoning)
+        {
+            _stepKey = $"procstep:reason:{reasoning.ItemId}";
+            _icon.SetImageResource(ResourceConstant.Drawable.ic_psychology);
+            _icon.ImageTintList = ColorStateList.ValueOf
+                (ResolveAttrColor(ctx, ResourceConstant.Attribute.colorOnSurfaceVariant));
+            _summary.SetMaxLines(2);
+
+            var preview = reasoning.Preview;
+            var durationText = reasoning.DurationMs is { } durationMs && durationMs > 0
+                                   ? ChatDisplayFormatter.FormatCompactDuration(durationMs)
+                                   : null;
+            _summary.Text = durationText switch
+                            {
+                                null when preview.Length > 0 => preview,
+                                null => ctx.GetString(ResourceConstant.String.chat_reasoning_title),
+                                _ when preview.Length > 0 => Rows.Fmt
+                                    (
+                                     ctx,
+                                     ResourceConstant.String.chat_process_reasoning_step_fmt,
+                                     durationText,
+                                     preview
+                                    ),
+                                _ => Rows.Fmt
+                                    (
+                                     ctx,
+                                     ResourceConstant.String.chat_process_reasoning_step_only_fmt,
+                                     durationText
+                                    )
+                            };
+
+            if (reasoning.IsActive)
+            {
+                _status.Visibility = ViewStates.Visible;
+                _status.SetText(ResourceConstant.String.chat_reasoning_active);
+                _status.SetTextColor(ResolveAttrColor(ctx, ResourceConstant.Attribute.colorOnSurfaceVariant));
+            }
+
+            var text = reasoning.Row.Text;
+            _hasDetail = !string.IsNullOrWhiteSpace(text);
+            if (_hasDetail)
+            {
+                _reasoningText.Visibility = ViewStates.Visible;
+                _reasoningText.Text = text;
+            }
+        }
+
+        private void BindTool(Context ctx, ToolProcessStep tool)
+        {
+            _stepKey = "procstep:tool:" +
+                       (string.IsNullOrWhiteSpace(tool.Row.CallId) ? tool.ItemId : tool.Row.CallId);
+            _icon.SetImageResource(ResolveToolIcon(tool.Row.ToolName));
+            _icon.ImageTintList = ColorStateList.ValueOf
+                (
+                 tool.IsError
+                     ? new Color(ctx.GetColor(ResourceConstant.Color.dshm_attention))
+                     : ResolveAttrColor(ctx, ResourceConstant.Attribute.colorOnSurfaceVariant)
+                );
+            _summary.Text = tool.Summary;
+
+            if (tool.DurationMs is { } durationMs && durationMs > 0)
+            {
+                _duration.Visibility = ViewStates.Visible;
+                _duration.Text = ChatDisplayFormatter.FormatCompactDuration(durationMs);
+            }
+
+            ApplyStepStatus(ctx, tool.IsError, tool.IsActive);
+
+            var args = ChatTimelineProjector.FormatBeautifiedToolArguments(tool.Row);
+            _fullOutput = tool.Row.OutputSummary ?? string.Empty;
+            var normalizedOutput = NormalizeNewLines(_fullOutput);
+            // 仅对“已完成且无错误”的标量 JSON 输出做键值美化；终端输出仍保持原文。
+            var displayOutput = normalizedOutput;
+            if (tool.Row.Phase == ToolPhase.Completed
+             && !tool.Row.IsError
+             && ToolOutputFormatter.TryFormatStructuredJson
+                    (tool.Row.ToolName, normalizedOutput, out var structuredOutput))
+                displayOutput = NormalizeNewLines(structuredOutput);
+
+            BuildTerminalDetail(ctx, args, displayOutput, normalizedOutput);
+        }
+
+        private void BindCommand(Context ctx, CommandProcessStep command)
+        {
+            _stepKey = $"procstep:command:{command.ItemId}";
+            _icon.SetImageResource(ResourceConstant.Drawable.ic_terminal);
+            _icon.ImageTintList = ColorStateList.ValueOf
+                (
+                 command.IsError
+                     ? new Color(ctx.GetColor(ResourceConstant.Color.dshm_attention))
+                     : ResolveAttrColor(ctx, ResourceConstant.Attribute.colorOnSurfaceVariant)
+                );
+            _summary.Text = command.Summary;
+
+            ApplyStepStatus(ctx, command.IsError, command.IsActive);
+
+            _fullOutput = command.Row.ResultText ?? string.Empty;
+            var normalizedOutput = NormalizeNewLines(_fullOutput);
+            BuildTerminalDetail(ctx, null, normalizedOutput, normalizedOutput);
+        }
+
+        private void ApplyStepStatus(Context ctx, bool isError, bool isActive)
+        {
+            if (isError)
+            {
+                _status.Visibility = ViewStates.Visible;
+                _status.SetText(ResourceConstant.String.chat_tool_status_error);
+                _status.SetTextColor(new Color(ctx.GetColor(ResourceConstant.Color.dshm_attention)));
+            }
+            else if (isActive)
+            {
+                _status.Visibility = ViewStates.Visible;
+                _status.SetText(ResourceConstant.String.chat_tool_status_running);
+                _status.SetTextColor(ResolveAttrColor(ctx, ResourceConstant.Attribute.colorOnSurfaceVariant));
+            }
+        }
+
+        private void BuildTerminalDetail
+        (
+            Context ctx,
+            string? args,
+            string displayOutput,
+            string rawOutput
+        )
+        {
+            var truncatedOutput = string.IsNullOrWhiteSpace(displayOutput)
+                                      ? string.Empty
+                                      : ChatTimelineProjector.TruncateLines(displayOutput);
+
+            var sections = new List<string>(2);
+            if (!string.IsNullOrWhiteSpace(args)) sections.Add(args);
+            if (!string.IsNullOrWhiteSpace(truncatedOutput)) sections.Add(truncatedOutput);
+            var detailText = string.Join("\n\n", sections);
+            _hasDetail = detailText.Length > 0;
+            if (_hasDetail)
+            {
+                _codeCard.Visibility = ViewStates.Visible;
+                // 终端卡片只高亮 `$ ` 命令行，stdout / stderr 保持中性原色。
+                ChatMarkdownBinder.ApplyTerminalSyntax(ctx, _detailText, detailText);
+            }
+            else
+            {
+                _detailText.Text = string.Empty;
+            }
+
+            _fullOutputButton.Visibility = !string.IsNullOrWhiteSpace(rawOutput)
+                                        && !string.Equals
+                                               (truncatedOutput, displayOutput, StringComparison.Ordinal)
+                                               ? ViewStates.Visible
+                                               : ViewStates.Gone;
+        }
+
+        private void ToggleExpanded()
+        {
+            if (_stepKey is null || !_hasDetail) return;
+
+            if (!_expanded.Add(_stepKey)) _expanded.Remove(_stepKey);
+            ApplyExpanded();
+        }
+
+        private void ApplyExpanded()
+        {
+            var isOpen = _stepKey is not null && _expanded.Contains(_stepKey);
+            _detail.Visibility = isOpen && _hasDetail ? ViewStates.Visible : ViewStates.Gone;
+            _chevron.Visibility = _hasDetail ? ViewStates.Visible : ViewStates.Gone;
+            _chevron.Rotation = isOpen ? 180f : 0f;
+        }
+
+        private void ShowFullOutput()
+        {
+            if (string.IsNullOrWhiteSpace(_fullOutput)) return;
+
+            var ctx = Root.Context!;
+            var content = LayoutInflater.From(ctx)!.Inflate
+                (ResourceConstant.Layout.dialog_scrollable_text, null, false)!;
+            var textView = content.FindViewById<TextView>(ResourceConstant.Id.dialog_scrollable_text)!;
+            textView.Typeface = Typeface.Monospace;
+            textView.SetTextSize(ComplexUnitType.Sp, 12f);
+            ChatMarkdownBinder.ApplyTerminalSyntax(ctx, textView, _fullOutput);
+
+            new MaterialAlertDialogBuilder(ctx)
+               .SetTitle(ResourceConstant.String.chat_tool_full_output)!
+               .SetView(content)!
+               .SetPositiveButton(Android.Resource.String.Ok, (_, _) => { })
+               .Show();
+        }
+    }
+
+    /// <summary>
     ///     工具分组：运行中 / 出错时展开最新 3 步，已完成时默认折叠为单行汇总；
     ///     底部复用去重后的工作区文件胶囊与可选 Diff 入口。
     /// </summary>
@@ -682,7 +1477,7 @@ internal sealed class ChatTimelineAdapter : RecyclerView.Adapter
             {
                 _duration.Visibility = ViewStates.Visible;
                 _duration.Text = Rows.Fmt
-                    (ctx, ResourceConstant.String.chat_tool_duration_fmt, FormatDurationText(totalDurationMs));
+                    (ctx, ResourceConstant.String.chat_tool_duration_fmt, ChatDisplayFormatter.FormatCompactDuration(totalDurationMs));
             }
             else
             {
@@ -999,7 +1794,7 @@ internal sealed class ChatTimelineAdapter : RecyclerView.Adapter
             if (tool.DurationMs is { } durationMs && durationMs >= 100)
             {
                 _duration.Visibility = ViewStates.Visible;
-                _duration.Text = FormatDurationText(durationMs);
+                _duration.Text = ChatDisplayFormatter.FormatCompactDuration(durationMs);
             }
             else
             {
@@ -1100,7 +1895,7 @@ internal sealed class ChatTimelineAdapter : RecyclerView.Adapter
                     (
                      ctx,
                      ResourceConstant.String.chat_tool_duration_fmt,
-                     FormatDurationText(durationMs)
+                     ChatDisplayFormatter.FormatCompactDuration(durationMs)
                     );
             }
             else

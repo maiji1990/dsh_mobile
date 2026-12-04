@@ -1,11 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Markdown 文本段模板（段落 / 标题 / 列表项 / 引用） -->
-<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- Markdown 文本段模板（段落 / 标题 / 列表项 / 引用）：行距与段间距由 Markdown 排版引擎控制。 -->
+<dshmobile.chat.MarkdownTextView xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/chat_md_text"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layout_marginBottom="6dp"
-    android:lineSpacingMultiplier="1.2"
-    android:textAppearance="?attr/textAppearanceBodyLarge"
+    android:textAppearance="@style/TextAppearance.DshMobile.MarkdownBody"
     android:textColor="?attr/colorOnSurface"
     android:textIsSelectable="true" />

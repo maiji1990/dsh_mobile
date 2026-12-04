@@ -42,68 +42,138 @@ internal static class ChatMarkdownBinder
     {
         container.RemoveAllViews();
         var ctx = container.Context!;
-        foreach (var seg in segments)
+        for (var index = 0; index < segments.Count; index++)
+        {
+            var seg = segments[index];
+            var previous = index > 0 ? segments[index - 1] : null;
+            var next = index + 1 < segments.Count ? segments[index + 1] : null;
+            View? view = null;
+
             switch (seg)
             {
                 case MarkdownTextSegment textSeg:
                 {
                     var tv = (TextView)inflater.Inflate(ResourceConstant.Layout.item_chat_md_text, container, false)!;
                     BindTextSegment(ctx, tv, textSeg);
-                    container.AddView(tv);
+                    view = tv;
                     break;
                 }
                 case MarkdownCodeSegment codeSeg:
                 {
                     var card = inflater.Inflate(ResourceConstant.Layout.view_chat_code_block, container, false)!;
                     BindCodeBlock(ctx, card, codeSeg);
-                    container.AddView(card);
+                    view = card;
                     break;
                 }
                 case MarkdownDiffSegment diffSeg:
                 {
                     var card = inflater.Inflate(ResourceConstant.Layout.view_chat_diff_block, container, false)!;
                     BindDiffBlock(ctx, card, diffSeg, inflater);
-                    container.AddView(card);
+                    view = card;
                     break;
                 }
                 case MarkdownTableSegment tableSeg:
                 {
                     var card = inflater.Inflate(ResourceConstant.Layout.view_chat_table_block, container, false)!;
                     BindTableBlock(ctx, card, tableSeg, inflater);
-                    container.AddView(card);
+                    view = card;
                     break;
                 }
                 case MarkdownThematicBreakSegment:
                 {
-                    var divider = inflater.Inflate(ResourceConstant.Layout.item_chat_md_divider, container, false)!;
-                    container.AddView(divider);
+                    view = inflater.Inflate(ResourceConstant.Layout.item_chat_md_divider, container, false)!;
                     break;
                 }
             }
+
+            if (view is null) continue;
+
+            ApplySegmentSpacing(ctx, view, seg, previous, next);
+            container.AddView(view);
+        }
+    }
+
+    /// <summary>
+    ///     按相邻段类型计算单侧段间距：只在上方向保留空隙，避免上下 margin 叠加成双倍行距。
+    ///     列表项之间 4dp，普通段之间 8dp，标题前 18/16/14/12dp、标题后 6/5/4/3dp。
+    /// </summary>
+    internal static (int TopDp, int BottomDp) ResolveSegmentSpacing
+    (
+        MarkdownSegment current,
+        MarkdownSegment? previous,
+        MarkdownSegment? next
+    )
+    {
+        _ = next;
+        if (previous is null) return (0, 0);
+        return (ResolveGapBefore(current, previous), 0);
+    }
+
+    /// <summary>计算当前段相对前一段的段前间距（dp）。</summary>
+    private static int ResolveGapBefore(MarkdownSegment current, MarkdownSegment previous)
+    {
+        if (previous is MarkdownTextSegment { Kind: MarkdownSegmentKind.Heading } previousHeading)
+        {
+            var level = Math.Clamp(previousHeading.HeadingLevel, 1, 4);
+            return level switch { 1 => 6, 2 => 5, 3 => 4, _ => 3 };
+        }
+
+        if (current is MarkdownTextSegment { Kind: MarkdownSegmentKind.Heading } heading)
+        {
+            var level = Math.Clamp(heading.HeadingLevel, 1, 4);
+            return level switch { 1 => 18, 2 => 16, 3 => 14, _ => 12 };
+        }
+
+        if (current is MarkdownTextSegment { Kind: MarkdownSegmentKind.ListItem })
+            return previous is MarkdownTextSegment { Kind: MarkdownSegmentKind.ListItem } ? 4 : 8;
+
+        return 8;
+    }
+
+    /// <summary>把段间距写入视图外边距；布局根须使用 MarginLayoutParams（LinearLayout 默认满足）。</summary>
+    internal static void ApplySegmentSpacing
+    (
+        Context ctx,
+        View view,
+        MarkdownSegment current,
+        MarkdownSegment? previous,
+        MarkdownSegment? next
+    )
+    {
+        var (topDp, bottomDp) = ResolveSegmentSpacing(current, previous, next);
+        if (view.LayoutParameters is not ViewGroup.MarginLayoutParams margins) return;
+
+        margins.TopMargin = Dp(ctx, topDp);
+        margins.BottomMargin = Dp(ctx, bottomDp);
+        view.LayoutParameters = margins;
     }
 
     private static void BindTextSegment(Context ctx, TextView tv, MarkdownTextSegment seg)
     {
-        var prefix = seg.Kind switch
-                     {
-                         MarkdownSegmentKind.ListItem => new string(' ', Math.Max(0, seg.ListDepth - 1) * 4) +
-                                                         (seg.ListPrefix ?? "• "),
-                         MarkdownSegmentKind.Quote => "┃ ",
-                         _                         => string.Empty
-                     };
+        var rawPrefix = seg.Kind == MarkdownSegmentKind.ListItem
+                            ? seg.ListPrefix ?? string.Empty
+                            : string.Empty;
+        var isOrderedList = rawPrefix.Length > 0 && char.IsDigit(rawPrefix[0]);
+        var isUnorderedList = seg.Kind == MarkdownSegmentKind.ListItem
+                           && !isOrderedList
+                           && rawPrefix.Trim().Length > 0;
+        // 有序列表保留序号文本；无序列表与继续段落不把 "• " / 缩进空格写进可复制正文。
+        var prefix = isOrderedList ? rawPrefix : string.Empty;
         var fullText = prefix + seg.PlainText;
         var builder = new SpannableStringBuilder(fullText);
         var offset = prefix.Length;
+        var depth = Math.Max(1, seg.ListDepth);
+        var baseIndent = Dp(ctx, 16) + (depth - 1) * Dp(ctx, 14);
 
         if (seg.Kind == MarkdownSegmentKind.Heading)
         {
             builder.SetSpan(new StyleSpan(TypefaceStyle.Bold), 0, fullText.Length, SpanTypes.ExclusiveExclusive);
             var scale = seg.HeadingLevel switch
                         {
-                            1 => 1.28f,
-                            2 => 1.18f,
-                            3 => 1.08f,
-                            _ => 1.02f
+                            1 => 1.40f,
+                            2 => 1.23f,
+                            3 => 1.10f,
+                            _ => 1.00f
                         };
             builder.SetSpan(new RelativeSizeSpan(scale), 0, fullText.Length, SpanTypes.ExclusiveExclusive);
         }
@@ -114,11 +184,68 @@ internal static class ChatMarkdownBinder
                  new ForegroundColorSpan(ResolveAttrColor(ctx, ResourceConstant.Attribute.colorOnSurfaceVariant)), 0,
                  fullText.Length, SpanTypes.ExclusiveExclusive
                 );
+            builder.SetSpan
+                (
+                 new QuoteBlockSpan
+                     (
+                      Dp(ctx, 12),
+                      Dp(ctx, 3),
+                      new Color(ctx.GetColor(ResourceConstant.Color.dshm_quote_bar)),
+                      new Color(ctx.GetColor(ResourceConstant.Color.dshm_quote_bg))
+                     ),
+                 0,
+                 fullText.Length,
+                 SpanTypes.ExclusiveExclusive
+                );
+        }
+        else if (seg.Kind == MarkdownSegmentKind.ListItem)
+        {
+            if (isUnorderedList)
+            {
+                builder.SetSpan
+                    (
+                     new BulletLeadingMarginSpan
+                         (
+                          baseIndent,
+                          Dp(ctx, 2.2f),
+                          ResolveAttrColor(ctx, ResourceConstant.Attribute.colorOnSurfaceVariant)
+                         ),
+                     0,
+                     fullText.Length,
+                     SpanTypes.ExclusiveExclusive
+                    );
+            }
+            else
+            {
+                var prefixWidth = isOrderedList
+                                      ? (int)Math.Ceiling(tv.Paint?.MeasureText(prefix) ?? 0f)
+                                      : 0;
+                builder.SetSpan
+                    (
+                     // 按序号实测宽度精准悬挂：首行从序号起点开始，续行对齐正文起点。
+                     new LeadingMarginSpanStandard(baseIndent, baseIndent + prefixWidth),
+                     0,
+                     fullText.Length,
+                     SpanTypes.ExclusiveExclusive
+                    );
+
+                if (isOrderedList)
+                {
+                    builder.SetSpan
+                        (
+                         new ForegroundColorSpan
+                             (ResolveAttrColor(ctx, ResourceConstant.Attribute.colorOnSurfaceVariant)),
+                         0,
+                         prefix.Length,
+                         SpanTypes.ExclusiveExclusive
+                        );
+                    builder.SetSpan(new TnumSpan(), 0, prefix.Length, SpanTypes.ExclusiveExclusive);
+                }
+            }
         }
 
-        // Polish-P4：行内代码只保留等宽字体与略小字号，彻底移除 BackgroundColorSpan，
-        // 不再产生跨行灰底矩形补丁；底色由正文纸面自然承载。
         var linkColor = ResolveAttrColor(ctx, ResourceConstant.Attribute.colorPrimary);
+        var inlineCodeColor = new Color(ctx.GetColor(ResourceConstant.Color.dshm_inline_code_fg));
 
         foreach (var span in seg.Spans)
         {
@@ -137,8 +264,11 @@ internal static class ChatMarkdownBinder
                     builder.SetSpan(new StrikethroughSpan(), start, end, SpanTypes.ExclusiveExclusive);
                     break;
                 case MarkdownSpanKind.InlineCode:
-                    builder.SetSpan(new RelativeSizeSpan(0.92f), start, end, SpanTypes.ExclusiveExclusive);
+                    builder.SetSpan
+                        (new MarkdownTextView.InlineCodeBgSpan(), start, end, SpanTypes.ExclusiveExclusive);
+                    builder.SetSpan(new RelativeSizeSpan(0.90f), start, end, SpanTypes.ExclusiveExclusive);
                     builder.SetSpan(new TypefaceSpan("monospace"), start, end, SpanTypes.ExclusiveExclusive);
+                    builder.SetSpan(new ForegroundColorSpan(inlineCodeColor), start, end, SpanTypes.ExclusiveExclusive);
                     break;
                 case MarkdownSpanKind.Link when !string.IsNullOrWhiteSpace(span.Url):
                     builder.SetSpan
@@ -149,6 +279,16 @@ internal static class ChatMarkdownBinder
 
         tv.SetText(builder, TextView.BufferType.Spannable);
         if (seg.Spans.Any(s => s.Kind == MarkdownSpanKind.Link)) tv.MovementMethod = LinkMovementMethod.Instance;
+    }
+
+    private static int Dp(Context ctx, int value)
+    {
+        return (int)Math.Round(value * ctx.Resources!.DisplayMetrics!.Density);
+    }
+
+    private static int Dp(Context ctx, float value)
+    {
+        return (int)Math.Round(value * ctx.Resources!.DisplayMetrics!.Density);
     }
 
     private static void BindCodeBlock(Context ctx, View card, MarkdownCodeSegment seg)
@@ -417,6 +557,157 @@ internal static class ChatMarkdownBinder
         return ctx.Theme?.ResolveAttribute(attrId, tv, true) == true
                    ? new Color(tv.Data)
                    : new Color(ctx.GetColor(Android.Resource.Color.Black));
+    }
+
+    /// <summary>只对有序列表序号启用等宽数字，避免影响正文其他数字。</summary>
+    private sealed class TnumSpan : MetricAffectingSpan
+    {
+        public override void UpdateDrawState(TextPaint? ds)
+        {
+            if (ds is not null) ds.FontFeatureSettings = "tnum";
+        }
+
+        public override void UpdateMeasureState(TextPaint? p)
+        {
+            if (p is not null) p.FontFeatureSettings = "tnum";
+        }
+    }
+
+    /// <summary>有序列表悬挂缩进：首行留出序号宽度，续行对齐到正文起点。</summary>
+    private sealed class HangingLeadingMarginSpan(int firstIndent, int restIndent)
+        : Java.Lang.Object, ILeadingMarginSpan
+    {
+        public int GetLeadingMargin(bool first)
+        {
+            return first ? firstIndent : restIndent;
+        }
+
+        public void DrawLeadingMargin
+        (
+            Canvas? c,
+            Paint? p,
+            int x,
+            int dir,
+            int top,
+            int baseline,
+            int bottom,
+            Java.Lang.ICharSequence? text,
+            int start,
+            int end,
+            bool first,
+            Android.Text.Layout? layout
+        )
+        {
+            // 仅提供悬挂缩进，不额外绘制。
+        }
+    }
+
+    /// <summary>无序列表圆点：由 Canvas 自绘，不进入可复制正文。</summary>
+    private sealed class BulletLeadingMarginSpan
+    (
+        int indent,
+        int radius,
+        Color color
+    ) : Java.Lang.Object, ILeadingMarginSpan
+    {
+        public int GetLeadingMargin(bool first)
+        {
+            return indent;
+        }
+
+        public void DrawLeadingMargin
+        (
+            Canvas? c,
+            Paint? p,
+            int x,
+            int dir,
+            int top,
+            int baseline,
+            int bottom,
+            Java.Lang.ICharSequence? text,
+            int start,
+            int end,
+            bool first,
+            Android.Text.Layout? layout
+        )
+        {
+            if (!first || c is null || p is null) return;
+
+            var oldColor = p.Color;
+            var oldAntiAlias = p.AntiAlias;
+            p.AntiAlias = true;
+            p.Color = color;
+            var centerX = x + indent - radius * 2f;
+            var centerY = (top + bottom) / 2f;
+            c.DrawCircle(centerX, centerY, radius, p);
+            p.Color = oldColor;
+            p.AntiAlias = oldAntiAlias;
+        }
+    }
+
+    /// <summary>引用块：左 3dp 圆角竖条 + 柔和底色 + 12dp 左内距，全部由 Canvas 自绘。</summary>
+    private sealed class QuoteBlockSpan
+    (
+        int indent,
+        int barWidth,
+        Color barColor,
+        Color backgroundColor
+    ) : Java.Lang.Object, ILeadingMarginSpan, ILineBackgroundSpan
+    {
+        public int GetLeadingMargin(bool first)
+        {
+            return indent;
+        }
+
+        public void DrawLeadingMargin
+        (
+            Canvas? c,
+            Paint? p,
+            int x,
+            int dir,
+            int top,
+            int baseline,
+            int bottom,
+            Java.Lang.ICharSequence? text,
+            int start,
+            int end,
+            bool first,
+            Android.Text.Layout? layout
+        )
+        {
+            // 竖条与底色统一在 DrawBackground 中按行绘制。
+        }
+
+        public void DrawBackground
+        (
+            Canvas canvas,
+            Paint paint,
+            int left,
+            int right,
+            int top,
+            int baseline,
+            int bottom,
+            Java.Lang.ICharSequence? text,
+            int start,
+            int end,
+            int lineNumber
+        )
+        {
+            var oldColor = paint.Color;
+            var oldAntiAlias = paint.AntiAlias;
+
+            paint.AntiAlias = true;
+            paint.Color = backgroundColor;
+            canvas.DrawRect(left, top, right, bottom, paint);
+
+            paint.Color = barColor;
+            var barLeft = left + 2f;
+            canvas.DrawRoundRect
+                (barLeft, top + 2f, barLeft + barWidth, bottom - 2f, 1.5f, 1.5f, paint);
+
+            paint.Color = oldColor;
+            paint.AntiAlias = oldAntiAlias;
+        }
     }
 
     private sealed class ExternalUrlSpan(Context context, string url, Color color) : ClickableSpan
