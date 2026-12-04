@@ -12,6 +12,7 @@
  * options 解析依赖，本文件末尾的 `export const inject` 只对直接 ctx.plugin() 挂载生效。
  */
 
+import { randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -31,9 +32,19 @@ const PROTOCOL_VERSION = 1;
 const OPENCODE_GO_PACKAGE = "dsh-opencode-go";
 const SUPPORTED_PACKAGES = new Set([OPENCODE_GO_PACKAGE]);
 
-/** 账号标识只允许 C 标识符形态；路由段也使用同一白名单校验。 */
-const ACCOUNT_REF_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
+/**
+ * 账号引用名白名单：上游用随机 32 位十六进制作 `id`（`randomUUID` 去掉连字符），
+ * 而 `apiKeyEnv` / 历史手工引用名是 C 标识符形态；两者都必须是路由段可接受的形状。
+ */
+const ACCOUNT_ROUTE_PATTERN = /^(?:[a-f0-9]{32}|[A-Za-z_][A-Za-z0-9_]*)$/;
 const MAX_ACCOUNT_REF_LENGTH = 64;
+
+/** 账号名称（上游 `add.name`）：必填，与账号 id 完全解耦。 */
+const MAX_ACCOUNT_NAME_LENGTH = 80;
+
+/** 套餐档位：与上游 `dsh-opencode-go` 的 GO_PLANS 对齐，仅用于界面换算调用次数。 */
+const ACCOUNT_PLANS = ["go", "go-plus", "go-teams"];
+const DEFAULT_ACCOUNT_PLAN = "go";
 
 /** L4 路由白名单（与 PluginSduiValidator.ValidateLiveRoute 对齐）。 */
 const ROUTE_PATTERN = /^\/[A-Za-z0-9/_.-]{0,127}$/;
@@ -136,7 +147,7 @@ function safeAccountRef(value) {
   if (typeof value !== "string") return null;
   const ref = value.trim();
   if (ref.length === 0 || ref.length > MAX_ACCOUNT_REF_LENGTH) return null;
-  return ACCOUNT_REF_PATTERN.test(ref) ? ref : null;
+  return ACCOUNT_ROUTE_PATTERN.test(ref) ? ref : null;
 }
 
 /** Live 路由白名单校验：同时拒绝 `..`、空白与控制字符。 */
@@ -152,8 +163,11 @@ function isValidRoute(route) {
 /** 解析当前适配支持的两类路由；其它路由 fail-closed。 */
 function parseRoute(route) {
   if (route === "/") return { kind: "root" };
-  const match = /^\/accounts\/([A-Za-z_][A-Za-z0-9_]*)$/.exec(route);
-  if (match !== null) return { kind: "account", ref: match[1] };
+  const match = /^\/accounts\/([A-Za-z0-9_]{1,64})$/.exec(route);
+  if (match !== null) {
+    const ref = safeAccountRef(match[1]);
+    if (ref !== null) return { kind: "account", ref };
+  }
   return { kind: "unknown" };
 }
 
@@ -231,7 +245,8 @@ function normalizeAccounts(rawValue) {
   const accounts = [];
   for (const candidate of list) {
     if (candidate === null || typeof candidate !== "object" || Array.isArray(candidate)) continue;
-    const ref = safeAccountRef(candidate.ref ?? candidate.id ?? candidate.accountRef);
+    // 优先 apiKeyEnv：上游 `remove` / 用量读取都按它定位账号，id 只用于展示与路由。
+    const ref = safeAccountRef(candidate.apiKeyEnv ?? candidate.ref ?? candidate.id ?? candidate.accountRef);
     if (ref === null) continue;
     const name = safeText(candidate.name ?? candidate.label ?? ref, 80) || ref;
     const status = safeText(candidate.status ?? candidate.state, 32) ||
@@ -437,14 +452,16 @@ function buildRootDocument(pkg, accounts, usage, models, accountsServiceAvailabl
       id: "open_add_form",
       kind: "open_form",
       title: "新增 OpenCode Go 账号",
+      // 与上游 add-account 表单对齐：名称 + API Key + 套餐。账号 id 由服务端随机生成，
+      // 绝不能把用户输入当 id（ADR-0047 决策 5 的契约）。
       fields: [
         {
-          key: "accountRef",
-          label: "账号标识",
+          key: "name",
+          label: "名称",
           type: "text",
           required: true,
-          maxLength: MAX_ACCOUNT_REF_LENGTH,
-          placeholder: "字母、数字或下划线，不能以数字开头",
+          maxLength: MAX_ACCOUNT_NAME_LENGTH,
+          placeholder: "账号显示名称，例如 主力号",
         },
         {
           key: "apiKey",
@@ -455,10 +472,16 @@ function buildRootDocument(pkg, accounts, usage, models, accountsServiceAvailabl
           placeholder: "仅本次提交使用，不会回显",
         },
         {
-          key: "label",
-          label: "显示名称（可选）",
-          type: "text",
-          maxLength: 80,
+          key: "plan",
+          label: "套餐",
+          type: "select",
+          required: false,
+          defaultValue: DEFAULT_ACCOUNT_PLAN,
+          options: [
+            { value: "go", label: "Go ($10)" },
+            { value: "go-plus", label: "Go Plus ($40)" },
+            { value: "go-teams", label: "Go Teams ($20)" },
+          ],
         },
       ],
       submitAction: "add_account",
@@ -622,33 +645,34 @@ function buildAccountDocument(pkg, ref, account, usage) {
  * @returns {Promise<object>} SDUI 动作结果。
  */
 async function addAccount(tokenStore, accountsService, values) {
-  const accountRef = typeof values.accountRef === "string" ? values.accountRef.trim() : "";
+  const name = typeof values.name === "string" ? values.name.trim() : "";
   const apiKey = typeof values.apiKey === "string" ? values.apiKey : "";
-  const label = typeof values.label === "string" ? values.label.trim() : "";
+  const plan = ACCOUNT_PLANS.includes(values.plan) ? values.plan : DEFAULT_ACCOUNT_PLAN;
   const fieldErrors = {};
 
-  if (accountRef.length === 0 || accountRef.length > MAX_ACCOUNT_REF_LENGTH ||
-      !ACCOUNT_REF_PATTERN.test(accountRef)) {
-    fieldErrors.accountRef = "账号标识只能包含字母、数字和下划线，且不能以数字开头。";
+  if (name.length === 0 || name.length > MAX_ACCOUNT_NAME_LENGTH ||
+      [...name].some((character) => {
+        const code = character.charCodeAt(0);
+        return code < 0x20 || code === 0x7f;
+      })) {
+    fieldErrors.name = "名称不能为空、不能超过 80 个字符，也不能包含控制字符。";
   }
   if (apiKey.trim().length === 0) {
     fieldErrors.apiKey = "请输入 API Key。";
-  }
-  if (label.length > 80 || [...label].some((character) => {
-    const code = character.charCodeAt(0);
-    return code < 0x20 || code === 0x7f;
-  })) {
-    fieldErrors.label = "显示名称不能包含控制字符，且不能超过 80 个字符。";
   }
   if (Object.keys(fieldErrors).length > 0) {
     return { outcome: "validation_error", message: "请检查表单输入。", fieldErrors };
   }
 
+  // 上游 add-account 的 `id` 是随机 32 位十六进制（randomUUID 去掉连字符），不是用户输入：
+  // 名称走 `name`、套餐走 `plan`。把用户填的字符串当 id 会被上游命令解析拒绝。
+  const id = randomUUID().replaceAll("-", "");
   const result = await executeAccountCommand(accountsService, {
     kind: "add",
-    id: accountRef,
-    name: label.length > 0 ? label : accountRef,
+    id,
+    name,
     key: apiKey,
+    plan,
   });
   if (!result.ok) return { outcome: "error", message: result.message };
 
@@ -656,8 +680,9 @@ async function addAccount(tokenStore, accountsService, values) {
   return {
     outcome: "ok",
     message: "账号已添加。",
-    // 上游没有公开账号列表接口，新增成功后直接入栈详情页，用户可立即查看并测试返回/删除。
-    effect: { kind: "push", route: `/accounts/${accountRef}` },
+    // 详情 / 删除按上游 apiKeyEnv 定位，而这里只能生成 id（前缀常量在 DSH core 内），
+    // 所以不猜详情路由：回列表页并保留成功提示，避免打开一个查不到的账号页。
+    effect: { kind: "replace", route: "/" },
   };
 }
 

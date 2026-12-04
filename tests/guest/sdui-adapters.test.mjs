@@ -81,7 +81,10 @@ function createMockServices() {
     monthly: { status: "rate-limited", percent: 90, resetsAt: "2027-01-01T00:00:00Z" },
   };
   const accounts = {
+    // 记录收到的账号命令：测试断言 id / name / plan 的契约，而不是只看返回值。
+    commands: [],
     async execute(command) {
+      accounts.commands.push(command);
       return command.kind === "add" || command.kind === "remove" ? "applied" : "rejected";
     },
   };
@@ -163,6 +166,7 @@ async function mountServices() {
     return {
       service: adapterService,
       describeService: instances.find((service) => service.name === "sduiDescribe"),
+      services,
       cleanup,
     };
   } catch (error) {
@@ -174,7 +178,7 @@ async function mountServices() {
 test("@dshmobile/sdui-adapters / sdui-describe 契约与行为", async (t) => {
   const mounted = await mountServices();
   try {
-    const { service, describeService } = mounted;
+    const { service, describeService, services } = mounted;
 
     await t.test("render / dispatch / describe 形参是纯标识符且与 wire 精确对齐", () => {
       assert.deepEqual(
@@ -217,22 +221,43 @@ test("@dshmobile/sdui-adapters / sdui-describe 契约与行为", async (t) => {
       assert.match(banner.subtitle, /未暴露公开列表接口/u);
     });
 
-    await t.test("新增账号：先校验失败，再成功入栈 /accounts/<ref>", async () => {
+    await t.test("新增账号：名称/密钥校验通过后按上游契约生成 32 位十六进制 id", async () => {
       const screen = await service.render("dsh-opencode-go", "/");
 
       const invalid = await service.dispatch(
         "dsh-opencode-go", "/", "add_account", screen.stateToken,
-        { accountRef: "1bad", apiKey: "" });
+        { name: "", apiKey: "" });
       assert.equal(invalid.outcome, "validation_error");
-      assert.ok(invalid.fieldErrors.accountRef);
+      assert.ok(invalid.fieldErrors.name);
       assert.ok(invalid.fieldErrors.apiKey);
 
+      const before = services.accounts.commands.length;
       const added = await service.dispatch(
         "dsh-opencode-go", "/", "add_account", screen.stateToken,
-        { accountRef: "demo_live", apiKey: "sk-test", label: "演示账号" });
+        { name: "演示账号", apiKey: "sk-test", plan: "go-plus" });
       assert.equal(added.outcome, "ok");
-      assert.equal(added.effect.kind, "push");
-      assert.equal(added.effect.route, "/accounts/demo_live");
+      assert.equal(added.effect.kind, "replace");
+      assert.equal(added.effect.route, "/");
+
+      const commands = services.accounts.commands.slice(before);
+      assert.equal(commands.length, 1);
+      const command = commands[0];
+      assert.equal(command.kind, "add");
+      // 上游 add-account 用 randomUUID().replaceAll("-", "") 生成 id：用户填的字符串绝不能当 id。
+      assert.match(command.id, /^[a-f0-9]{32}$/u);
+      assert.equal(command.name, "演示账号");
+      assert.equal(command.key, "sk-test");
+      assert.equal(command.plan, "go-plus");
+    });
+
+    await t.test("新增账号不传套餐时按上游默认档 go 提交", async () => {
+      const screen = await service.render("dsh-opencode-go", "/");
+      const before = services.accounts.commands.length;
+      const added = await service.dispatch(
+        "dsh-opencode-go", "/", "add_account", screen.stateToken,
+        { name: "默认档账号", apiKey: "sk-default" });
+      assert.equal(added.outcome, "ok");
+      assert.equal(services.accounts.commands[before].plan, "go");
     });
 
     // 回归：网关用 Cordis getTraceable 的代理作 this 执行 Reflect.apply(method, receiver, args)；
@@ -246,25 +271,36 @@ test("@dshmobile/sdui-adapters / sdui-describe 契约与行为", async (t) => {
 
       const invalid = await Reflect.apply(service.dispatch, proxied, [
         "dsh-opencode-go", "/", "add_account", screen.stateToken,
-        { accountRef: "1bad", apiKey: "" },
+        { name: "", apiKey: "" },
       ]);
       assert.equal(invalid.outcome, "validation_error");
-      assert.ok(invalid.fieldErrors.accountRef);
+      assert.ok(invalid.fieldErrors.name);
       assert.ok(invalid.fieldErrors.apiKey);
 
       const added = await Reflect.apply(service.dispatch, proxied, [
         "dsh-opencode-go", "/", "add_account", screen.stateToken,
-        { accountRef: "proxy_live", apiKey: "sk-proxy", label: "代理账号" },
+        { name: "代理账号", apiKey: "sk-proxy" },
       ]);
       assert.equal(added.outcome, "ok");
-      assert.equal(added.effect.kind, "push");
-      assert.equal(added.effect.route, "/accounts/proxy_live");
+      assert.equal(added.effect.kind, "replace");
+      assert.equal(added.effect.route, "/");
     });
 
     await t.test("适配器源码不含 #private 成员（代理接收者安全的前置条件）", () => {
       const source = readFileSync(adapterPath, "utf8");
       assert.ok(!source.includes("#"), "index.js 不得再出现 hash 前缀私有成员");
       assert.equal((source.match(/this\.#/gu) ?? []).length, 0);
+    });
+
+    await t.test("账号详情接受上游生成的 32 位十六进制 id 路由", async () => {
+      const id = "0123456789abcdef0123456789abcdef";
+      const detail = await service.render("dsh-opencode-go", `/accounts/${id}`);
+      assert.equal(detail.route, `/accounts/${id}`);
+      assert.equal(detail.document.sources[0].data.account.ref, id);
+
+      await assert.rejects(
+        () => service.render("dsh-opencode-go", "/accounts/..%2Fetc"),
+        /invalid route|unsupported route/u);
     });
 
     await t.test("账号详情可渲染，删除后 pop_and_refresh", async () => {
@@ -297,7 +333,7 @@ test("@dshmobile/sdui-adapters / sdui-describe 契约与行为", async (t) => {
       const screen = await service.render("dsh-opencode-go", "/");
       const conflict = await service.dispatch(
         "dsh-opencode-go", "/", "add_account", "stale-token",
-        { accountRef: "demo_live", apiKey: "sk-test" });
+        { name: "演示账号", apiKey: "sk-test" });
       assert.equal(conflict.outcome, "conflict");
       assert.equal(conflict.effect, undefined);
       assert.ok(screen.stateToken.length > 0);
