@@ -237,4 +237,32 @@
     <!-- 工具组直达第三方插件面板入口（切片 2 / 任务 2.2） -->
     <string name="chat_tool_group_open_plugin_fmt">%1$s · 面板</string>
     <string name="chat_tool_group_open_plugin_desc_fmt">打开 %1$s 的插件面板</string>
+
+    <!-- ADR-0046 修订：底栏紧凑状态胶囊 + 插件快捷弹层（ChatPluginQuickSheet） -->
+    <string name="chat_plugin_status_pill_desc">插件状态，点按查看详情</string>
+    <string name="chat_plugin_status_pill_fallback">插件状态</string>
+    <string name="chat_plugin_status_more_fmt">+%1$d</string>
+    <string name="chat_plugin_status_more_desc_fmt">还有 %1$d 个插件</string>
+
+    <string name="chat_plugin_quick_title">插件快捷面板</string>
+    <string name="chat_plugin_quick_refresh">刷新</string>
+    <string name="chat_plugin_quick_refresh_desc">刷新插件状态</string>
+    <string name="chat_plugin_quick_open_full">完整面板</string>
+    <string name="chat_plugin_quick_open_full_desc">打开完整插件面板</string>
+    <string name="chat_plugin_quick_switcher_desc">切换插件</string>
+    <string name="chat_plugin_quick_actions_desc">插件快捷动作</string>
+    <string name="chat_plugin_quick_tabs_desc">切换插件页签</string>
+    <string name="chat_plugin_quick_plugins_more">更多插件</string>
+
+    <string name="chat_plugin_quick_loading">正在加载插件面板…</string>
+    <string name="chat_plugin_quick_feedback_refreshing">正在刷新插件数据…</string>
+    <string name="chat_plugin_quick_feedback_refreshed">插件数据已刷新</string>
+    <string name="chat_plugin_quick_feedback_failed">插件数据刷新失败，请稍后重试</string>
+
+    <string name="chat_plugin_quick_empty_title">暂无可展示内容</string>
+    <string name="chat_plugin_quick_empty_body">该插件当前没有可显示的数据或操作。</string>
+    <string name="chat_plugin_quick_error_title">加载失败</string>
+    <string name="chat_plugin_quick_error_body">请稍后重试，或打开完整面板查看详情。</string>
+    <string name="chat_plugin_quick_retry">重试</string>
+    <string name="chat_plugin_quick_open_full_btn">打开完整面板</string>
 </resources>

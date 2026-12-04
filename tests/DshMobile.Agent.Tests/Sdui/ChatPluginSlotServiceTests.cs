@@ -53,7 +53,7 @@ public sealed class ChatPluginSlotServiceTests : IDisposable
         var stateChangedCount = 0;
         service.StateChanged += () => stateChangedCount++;
 
-        await service.RefreshDescriptorsAsync([Entry(PackageName, "1.0.0")]);
+        await service.RefreshDescriptorsAsync([Entry(PackageName, "1.0.0")], TestContext.Current.CancellationToken);
 
         Assert.False(service.Snapshot.Enabled);
         Assert.Empty(service.Snapshot.Pills);
@@ -830,9 +830,10 @@ public sealed class ChatPluginSlotServiceTests : IDisposable
              [
                  Entry("dsh-chat-hidden-action", "1.0.0"),
                  Entry("dsh-chat-hidden-only", "1.0.0")
-             ]
+             ],
+             TestContext.Current.CancellationToken
             );
-        await service.RefreshStatusPillsAsync(false);
+        await service.RefreshStatusPillsAsync(false, TestContext.Current.CancellationToken);
 
         Assert.Empty(service.Snapshot.Pills);
         Assert.Equal(0, service.Snapshot.OverflowPillCount);
@@ -913,7 +914,7 @@ public sealed class ChatPluginSlotServiceTests : IDisposable
             );
 
         await service.RefreshDescriptorsAsync([Entry(BuiltinPackageName, "0.5.3")]);
-        await service.RefreshStatusPillsAsync(force: true);
+        await service.RefreshStatusPillsAsync(force: true, ct: TestContext.Current.CancellationToken);
 
         var rolling = Assert.Single(service.Snapshot.Pills, pill => pill.Label == "滚动额度");
         Assert.Equal("42.50 %", rolling.ValueText);
@@ -941,7 +942,7 @@ public sealed class ChatPluginSlotServiceTests : IDisposable
             );
 
         await service.RefreshDescriptorsAsync([Entry(BuiltinPackageName, "0.5.3")]);
-        await service.RefreshStatusPillsAsync(force: true);
+        await service.RefreshStatusPillsAsync(force: true, ct: TestContext.Current.CancellationToken);
 
         Assert.Equal(2, service.Snapshot.Pills.Count);
         Assert.All(service.Snapshot.Pills, pill => Assert.True(pill.IsStale));
@@ -1040,6 +1041,488 @@ public sealed class ChatPluginSlotServiceTests : IDisposable
         Assert.Empty(service.Snapshot.ComposerActions);
     }
 
+    /// <summary>
+    ///     单个插件的多个胶囊应合并成一个 <see cref="ChatPluginGroupSummary" />：
+    ///     摘要按 “标签 值 · 标签 值” 连接，色调取最严重语义色，陈旧态按“全部胶囊陈旧”归并。
+    /// </summary>
+    [Fact]
+    public async Task RefreshDescriptors_BuildsPluginGroupAndMergesSummaryToneAndStale()
+    {
+        var gateway = new FakePluginExtensionGateway
+        {
+            Handler = (_, _, _) => Task.FromResult
+                (Outcome<JsonElement>.Ok(Json("""{"rolling":"42%","weekly":"12%","monthly":"3%"}""")))
+        };
+        var service = await CreateServiceWithDescriptorsAsync
+                          (
+                           gateway,
+                           null,
+                           new SduiChatSlotsSpec
+                           {
+                               StatusPills =
+                               [
+                                   new SduiChatStatusPillSpec
+                                   {
+                                       Label = "滚动额度",
+                                       ValueBind = "sources.usage.rolling",
+                                       Tone = SduiChatPillTones.Info,
+                                       TabId = "chat"
+                                   },
+                                   new SduiChatStatusPillSpec
+                                   {
+                                       Label = "本周额度",
+                                       ValueBind = "sources.usage.weekly",
+                                       Tone = SduiChatPillTones.Success
+                                   },
+                                   new SduiChatStatusPillSpec
+                                   {
+                                       Label = "本月额度",
+                                       ValueBind = "sources.usage.monthly",
+                                       Tone = SduiChatPillTones.Warn
+                                   }
+                               ]
+                           },
+                           title: "分组插件"
+                          );
+
+        // 冷启动：尚未取到任何值，摘要回退标题，胶囊全部陈旧，色调仍按声明归并。
+        var coldGroup = Assert.Single(service.Snapshot.PluginGroups!);
+        Assert.Equal("分组插件", coldGroup.Title);
+        Assert.Equal(3, coldGroup.Pills.Count);
+        Assert.Equal("分组插件", coldGroup.SummaryText);
+        Assert.Equal(SduiChatPillTones.Warn, coldGroup.Tone);
+        Assert.True(coldGroup.IsStale);
+        Assert.Equal("chat", coldGroup.DefaultTabId);
+        Assert.Empty(coldGroup.Actions);
+
+        await service.RefreshStatusPillsAsync(force: true, ct: TestContext.Current.CancellationToken);
+
+        var group = Assert.Single(service.Snapshot.PluginGroups!);
+        Assert.Equal("滚动额度 42% · 本周额度 12% · 本月额度 3%", group.SummaryText);
+        Assert.Equal(SduiChatPillTones.Warn, group.Tone);
+        Assert.False(group.IsStale);
+        Assert.Equal
+            (
+             ["滚动额度", "本周额度", "本月额度"],
+             group.Pills.Select(pill => pill.Label).ToArray()
+            );
+        Assert.Equal("chat", group.DefaultTabId);
+    }
+
+    /// <summary>
+    ///     多插件分组按包名稳定升序，且每个分组保留完整胶囊/动作——即使全局只展示前 3 个胶囊、前 4 个动作。
+    /// </summary>
+    [Fact]
+    public async Task RefreshDescriptors_GroupsKeepAllPillsAndActionsBeyondGlobalCaps()
+    {
+        var operations = new StubPluginOperations();
+        string[] packages =
+            ["dsh-chat-alpha", "dsh-chat-bravo", "dsh-chat-charlie", "dsh-chat-delta", "dsh-chat-echo"];
+        foreach (var packageName in packages)
+            operations.Manifests[packageName] = Serialize
+                (
+                 CreateDocument
+                     (
+                      packageName,
+                      "1.0.0",
+                      new SduiChatSlotsSpec
+                      {
+                          StatusPills = [Pill(packageName, "sources.usage.plan")],
+                          ComposerActions =
+                          [
+                              new SduiChatComposerActionSpec
+                              {
+                                  Id = "open",
+                                  Label = "打开",
+                                  Kind = SduiChatComposerActionKinds.OpenPanel,
+                                  TabId = "chat"
+                              },
+                              new SduiChatComposerActionSpec
+                              {
+                                  Id = "status",
+                                  Label = "状态",
+                                  Kind = SduiChatComposerActionKinds.SlashCommand,
+                                  Command = "/status"
+                              }
+                          ]
+                      }
+                     )
+                );
+
+        var service = new ChatPluginSlotService
+            (
+             new PluginSduiStore(_tempDir, operations),
+             new FakePluginExtensionGateway(),
+             () => true
+            );
+
+        await service.RefreshDescriptorsAsync
+            (packages.Select(packageName => Entry(packageName, "1.0.0")).ToArray(), TestContext.Current.CancellationToken);
+
+        // 既有全局截断行为保持不变。
+        Assert.Equal(ChatPluginSlotService.MaxDisplayedStatusPills, service.Snapshot.Pills.Count);
+        Assert.Equal(2, service.Snapshot.OverflowPillCount);
+        Assert.Equal(ChatPluginSlotService.MaxComposerActions, service.Snapshot.ComposerActions.Count);
+
+        var groups = service.Snapshot.PluginGroups!;
+        Assert.Equal(packages, groups.Select(group => group.PackageName).ToArray());
+        Assert.All
+            (groups,
+             group =>
+             {
+                 // 每个插件只声明 1 个胶囊，但第 4+ 个插件同样完整保留；动作受单插件上限 2 约束。
+                 Assert.Single(group.Pills);
+                 Assert.Equal(2, group.Actions.Count);
+                 Assert.True(group.Actions.Count <= PluginSduiValidator.MaxChatComposerActionsPerPlugin);
+             }
+            );
+
+        // 全局已被截断的 delta / echo 仍必须出现在分组内。
+        var deltaGroup = Assert.Single(groups, group => group.PackageName == "dsh-chat-delta");
+        Assert.Equal("dsh-chat-delta", Assert.Single(deltaGroup.Pills).Label);
+        Assert.Equal("chat", deltaGroup.DefaultTabId);
+        Assert.Contains(groups, group => group.PackageName == "dsh-chat-echo");
+    }
+
+    /// <summary>
+    ///     <c>visibleWhen=false</c> 隐藏的胶囊应从分组移除；若该插件仍声明快捷动作则分组保留，否则整个分组消失。
+    /// </summary>
+    [Fact]
+    public async Task RefreshStatusPills_HiddenPillsLeaveGroupButActionsKeepPlugin()
+    {
+        var operations = new StubPluginOperations();
+        operations.Manifests["dsh-chat-hidden-action"] = Serialize
+            (
+             CreateDocument
+                 (
+                  "dsh-chat-hidden-action",
+                  "1.0.0",
+                  new SduiChatSlotsSpec
+                  {
+                      StatusPills =
+                      [
+                          new SduiChatStatusPillSpec
+                          {
+                              Label = "隐藏胶囊",
+                              ValueBind = "sources.usage.plan",
+                              VisibleWhen = new SduiCondition { Bind = "sources.usage.visible", NotEmpty = true }
+                          }
+                      ],
+                      ComposerActions =
+                      [
+                          new SduiChatComposerActionSpec
+                          {
+                              Id = "open",
+                              Label = "打开面板",
+                              Kind = SduiChatComposerActionKinds.OpenPanel,
+                              TabId = "chat"
+                          }
+                      ]
+                  },
+                  "隐藏胶囊插件"
+                 )
+            );
+        operations.Manifests["dsh-chat-hidden-only"] = Serialize
+            (
+             CreateDocument
+                 (
+                  "dsh-chat-hidden-only",
+                  "1.0.0",
+                  new SduiChatSlotsSpec
+                  {
+                      StatusPills =
+                      [
+                          new SduiChatStatusPillSpec
+                          {
+                              Label = "仅隐藏胶囊",
+                              ValueBind = "sources.usage.plan",
+                              VisibleWhen = new SduiCondition { Bind = "sources.usage.visible", NotEmpty = true }
+                          }
+                      ]
+                  },
+                  "仅隐藏胶囊"
+                 )
+            );
+
+        var gateway = new FakePluginExtensionGateway
+        {
+            Handler = (_, _, _) => Task.FromResult(Outcome<JsonElement>.Ok(Json("""{"plan":"Pro","visible":""}""")))
+        };
+        var service = new ChatPluginSlotService
+            (
+             new PluginSduiStore(_tempDir, operations),
+             gateway,
+             () => true
+            );
+
+        await service.RefreshDescriptorsAsync
+            (
+             [
+                 Entry("dsh-chat-hidden-action", "1.0.0"),
+                 Entry("dsh-chat-hidden-only", "1.0.0")
+             ],
+             TestContext.Current.CancellationToken
+            );
+        await service.RefreshStatusPillsAsync(false, TestContext.Current.CancellationToken);
+
+        var group = Assert.Single(service.Snapshot.PluginGroups!);
+        Assert.Equal("dsh-chat-hidden-action", group.PackageName);
+        Assert.Empty(group.Pills);
+        Assert.Single(group.Actions);
+        Assert.Equal("隐藏胶囊插件", group.SummaryText);
+        Assert.Equal(SduiChatPillTones.Neutral, group.Tone);
+        Assert.False(group.IsStale);
+        Assert.Equal("chat", group.DefaultTabId);
+        Assert.DoesNotContain(service.Snapshot.PluginGroups!, item => item.PackageName == "dsh-chat-hidden-only");
+    }
+
+    /// <summary>底栏摘要在禁用或没有任何插件分组时返回 <see langword="null" />。</summary>
+    [Fact]
+    public void BuildFooterSummary_ReturnsNullForDisabledOrEmptyGroups()
+    {
+        var group = Group("dsh-chat-alpha", "Alpha");
+
+        Assert.Null(ChatPluginSlotService.BuildFooterSummary(ChatPluginSlotsSnapshot.Disabled));
+
+        var disabledWithGroups = new ChatPluginSlotsSnapshot(false, [], 0, [], 1, [], [group]);
+        Assert.Null(ChatPluginSlotService.BuildFooterSummary(disabledWithGroups));
+
+        var enabledWithoutGroups = new ChatPluginSlotsSnapshot(true, [], 0, [], 1);
+        Assert.Null(ChatPluginSlotService.BuildFooterSummary(enabledWithoutGroups));
+
+        var enabledWithEmptyGroups = new ChatPluginSlotsSnapshot(true, [], 0, [], 1, [], []);
+        Assert.Null(ChatPluginSlotService.BuildFooterSummary(enabledWithEmptyGroups));
+    }
+
+    /// <summary>单插件时 <c>OtherPluginCount</c> 为 0，多插件时为 <c>N - 1</c>，主插件字段原样复制。</summary>
+    [Fact]
+    public void BuildFooterSummary_CopiesPrimaryAndCountsOtherPlugins()
+    {
+        var alphaPill = PillItem("dsh-chat-alpha", "额度", "42%", SduiChatPillTones.Warn, tabId: "chat");
+        var alpha = Group
+            (
+             "dsh-chat-alpha",
+             "Alpha",
+             [alphaPill],
+             tone: SduiChatPillTones.Warn,
+             isStale: true,
+             pluginVersion: "2.0.0"
+            );
+
+        var singleFooter = ChatPluginSlotService.BuildFooterSummary(GroupSnapshot([alpha]));
+        Assert.NotNull(singleFooter);
+        Assert.Equal("dsh-chat-alpha", singleFooter!.PrimaryPackageName);
+        Assert.Equal("2.0.0", singleFooter.PrimaryPluginVersion);
+        Assert.Equal("Alpha", singleFooter.PrimaryTitle);
+        Assert.Equal("chat", singleFooter.PrimaryDefaultTabId);
+        Assert.Equal("Alpha", singleFooter.SummaryText);
+        Assert.Equal(SduiChatPillTones.Warn, singleFooter.Tone);
+        Assert.True(singleFooter.IsStale);
+        Assert.Equal(1, singleFooter.TotalPluginCount);
+        Assert.Equal(0, singleFooter.OtherPluginCount);
+
+        var bravo = Group("dsh-chat-bravo", "Bravo");
+        var charlie = Group("dsh-chat-charlie", "Charlie");
+        var multiFooter = ChatPluginSlotService.BuildFooterSummary(GroupSnapshot([alpha, bravo, charlie]));
+        Assert.NotNull(multiFooter);
+        Assert.Equal(3, multiFooter!.TotalPluginCount);
+        Assert.Equal(2, multiFooter.OtherPluginCount);
+    }
+
+    /// <summary>主插件选择优先级：告警态 &gt; 首选包名 &gt; 首个含可见胶囊 &gt; 首个插件。</summary>
+    [Fact]
+    public void BuildFooterSummary_SelectsPrimaryByAlertPreferredPillsThenFirst()
+    {
+        var alpha = Group
+            ("dsh-chat-alpha", "Alpha", [PillItem("dsh-chat-alpha", "额度", "42%")]);
+        var bravo = Group
+            (
+             "dsh-chat-bravo",
+             "Bravo",
+             [PillItem("dsh-chat-bravo", "额度", "12%", SduiChatPillTones.Warn)],
+             tone: SduiChatPillTones.Warn
+            );
+        var charlie = Group
+            (
+             "dsh-chat-charlie",
+             "Charlie",
+             actions: [ActionItem("dsh-chat-charlie")],
+             tone: SduiChatPillTones.Danger
+            );
+        var delta = Group
+            (
+             "dsh-chat-delta",
+             "Delta",
+             actions: [ActionItem("dsh-chat-delta")]
+            );
+
+        // danger 优先于 warn，也优先于用户首选包名。
+        Assert.Equal
+            (
+             "dsh-chat-charlie",
+             ChatPluginSlotService.BuildFooterSummary
+                 (GroupSnapshot([alpha, bravo, charlie, delta]), "dsh-chat-delta")!.PrimaryPackageName
+            );
+
+        // 没有 danger 时 warn 胜出，即使首选包名指向无告警插件。
+        Assert.Equal
+            (
+             "dsh-chat-bravo",
+             ChatPluginSlotService.BuildFooterSummary
+                 (GroupSnapshot([alpha, bravo, delta]), "dsh-chat-delta")!.PrimaryPackageName
+            );
+
+        // 无告警时优先命中首选包名；未传首选则回退到首个含可见胶囊的插件。
+        var neutralBravo = bravo with { Tone = SduiChatPillTones.Neutral };
+        var preferredDeltaSnapshot = GroupSnapshot([alpha, neutralBravo, delta]);
+        Assert.Equal
+            (
+             "dsh-chat-delta",
+             ChatPluginSlotService.BuildFooterSummary(preferredDeltaSnapshot, "dsh-chat-delta")!.PrimaryPackageName
+            );
+        Assert.Equal
+            (
+             "dsh-chat-alpha",
+             ChatPluginSlotService.BuildFooterSummary(preferredDeltaSnapshot)!.PrimaryPackageName
+            );
+
+        // 所有插件都没有胶囊且没有告警态时，回退到第一个插件（列表顺序）。
+        var alphaWithoutPills = alpha with { Pills = [] };
+        var bravoWithoutPills = neutralBravo with { Pills = [] };
+        Assert.Equal
+            (
+             "dsh-chat-alpha",
+             ChatPluginSlotService.BuildFooterSummary
+                 (GroupSnapshot([alphaWithoutPills, bravoWithoutPills, delta]))!.PrimaryPackageName
+            );
+
+        // 同严重度：无首选按包名字典序；有首选且命中告警插件则选首选。
+        var alphaDanger = alpha with { Tone = SduiChatPillTones.Danger };
+        var tieSnapshot = GroupSnapshot([alphaDanger, charlie]);
+        Assert.Equal
+            (
+             "dsh-chat-alpha",
+             ChatPluginSlotService.BuildFooterSummary(tieSnapshot)!.PrimaryPackageName
+            );
+        Assert.Equal
+            (
+             "dsh-chat-charlie",
+             ChatPluginSlotService.BuildFooterSummary(tieSnapshot, "dsh-chat-charlie")!.PrimaryPackageName
+            );
+    }
+
+    /// <summary>
+    ///     连续发布内容完全相同的快照时，即便每次重新投影的 <c>Pills</c> / <c>Actions</c> 列表引用不同，
+    ///     也不得触发多余的 <see cref="ChatPluginSlotService.StateChanged" />。
+    /// </summary>
+    [Fact]
+    public async Task RepublishCurrentState_DoesNotRaiseStateChangedForEquivalentPluginGroups()
+    {
+        var service = await CreateServiceWithDescriptorsAsync
+                          (
+                           new FakePluginExtensionGateway
+                           {
+                               Handler = (_, _, _) => Task.FromResult
+                                   (Outcome<JsonElement>.Ok(Json("""{"plan":"Pro"}""")))
+                           },
+                           null,
+                           new SduiChatSlotsSpec
+                           {
+                               StatusPills = [Pill("套餐", "sources.usage.plan")]
+                           }
+                          );
+        await service.RefreshStatusPillsAsync(force: true, ct: TestContext.Current.CancellationToken);
+
+        var stateChangedCount = 0;
+        service.StateChanged += () => stateChangedCount++;
+
+        var groupsBefore = service.Snapshot.PluginGroups;
+        Assert.NotNull(groupsBefore);
+        var groupBefore = Assert.Single(groupsBefore!);
+        var valuesBefore = groupBefore.Pills.Select(pill => pill.ValueText).ToArray();
+
+        service.RepublishCurrentStateIfChanged();
+        service.RepublishCurrentStateIfChanged();
+
+        Assert.Equal(0, stateChangedCount);
+        Assert.NotSame(groupsBefore, service.Snapshot.PluginGroups);
+
+        var groupAfter = Assert.Single(service.Snapshot.PluginGroups!);
+        Assert.Equal(groupBefore.PackageName, groupAfter.PackageName);
+        Assert.Equal(groupBefore.SummaryText, groupAfter.SummaryText);
+        Assert.Equal(valuesBefore, groupAfter.Pills.Select(pill => pill.ValueText).ToArray());
+    }
+
+    /// <summary>
+    ///     带首选包名刷新时，在全局 3 个胶囊预算内优先纳入该插件的到期胶囊，
+    ///     避免排序靠后的常用插件长期得不到刷新。
+    /// </summary>
+    [Fact]
+    public async Task RefreshStatusPills_PreferredPackageIsRefreshedWithinGlobalBudget()
+    {
+        string[] packages =
+            ["dsh-chat-alpha", "dsh-chat-bravo", "dsh-chat-charlie", "dsh-chat-delta", "dsh-chat-zeta"];
+        var operations = new StubPluginOperations();
+        foreach (var packageName in packages)
+        {
+            var suffix = packageName["dsh-chat-".Length..];
+            operations.Manifests[packageName] = Serialize
+                (
+                 CreateDocument
+                     (
+                      packageName,
+                      "1.0.0",
+                      new SduiChatSlotsSpec
+                      {
+                          StatusPills = [Pill(packageName, "sources.usage.plan")]
+                      },
+                      packageName,
+                      $"chatDemo/usage-{suffix}"
+                     )
+                );
+        }
+
+        var invokedEndpoints = new List<string>();
+        var invocationGate = new object();
+        var gateway = new FakePluginExtensionGateway
+        {
+            Handler = (endpoint, _, _) =>
+            {
+                lock (invocationGate) invokedEndpoints.Add(endpoint);
+                return Task.FromResult(Outcome<JsonElement>.Ok(Json("""{"plan":"Pro"}""")));
+            }
+        };
+        var timeProvider = new FakeTimeProvider(new DateTimeOffset(2026, 12, 1, 0, 0, 0, TimeSpan.Zero));
+        var service = new ChatPluginSlotService
+            (
+             new PluginSduiStore(_tempDir, operations),
+             gateway,
+             () => true,
+             timeProvider
+            );
+
+        await service.RefreshDescriptorsAsync
+            (packages.Select(packageName => Entry(packageName, "1.0.0")).ToArray(), TestContext.Current.CancellationToken);
+        await service.RefreshStatusPillsAsync(true, "dsh-chat-zeta", TestContext.Current.CancellationToken);
+
+        // 仍严格受全局 3 个预算约束：zeta 挤入，charlie / delta 被挤出。
+        Assert.Equal(ChatPluginSlotService.MaxDisplayedStatusPills, invokedEndpoints.Count);
+        Assert.Contains("chatDemo/usage-zeta", invokedEndpoints);
+        Assert.Contains("chatDemo/usage-alpha", invokedEndpoints);
+        Assert.Contains("chatDemo/usage-bravo", invokedEndpoints);
+        Assert.DoesNotContain("chatDemo/usage-charlie", invokedEndpoints);
+        Assert.DoesNotContain("chatDemo/usage-delta", invokedEndpoints);
+
+        var groups = service.Snapshot.PluginGroups!;
+        var zetaGroup = Assert.Single(groups, group => group.PackageName == "dsh-chat-zeta");
+        Assert.Equal("Pro", Assert.Single(zetaGroup.Pills).ValueText);
+        Assert.False(zetaGroup.IsStale);
+
+        var charlieGroup = Assert.Single(groups, group => group.PackageName == "dsh-chat-charlie");
+        Assert.Equal(string.Empty, Assert.Single(charlieGroup.Pills).ValueText);
+        Assert.True(charlieGroup.IsStale);
+    }
+
     /// <summary>直接写入版本化缓存文件，用于构造“缓存命中但文档缺少 chatSlots”的场景。</summary>
     private void WriteCacheDocument(string packageName, string version, PluginSduiDocument document)
     {
@@ -1054,11 +1537,12 @@ public sealed class ChatPluginSlotServiceTests : IDisposable
         FakePluginExtensionGateway gateway,
         TimeProvider? timeProvider,
         SduiChatSlotsSpec chatSlots,
-        Action<string>? log = null
+        Action<string>? log = null,
+        string title = "对话插件槽"
     )
     {
         var operations = new StubPluginOperations();
-        operations.Manifests[PackageName] = Serialize(CreateDocument(PackageName, "1.0.0", chatSlots));
+        operations.Manifests[PackageName] = Serialize(CreateDocument(PackageName, "1.0.0", chatSlots, title));
         var service = new ChatPluginSlotService
             (
              new PluginSduiStore(_tempDir, operations),
@@ -1067,7 +1551,7 @@ public sealed class ChatPluginSlotServiceTests : IDisposable
              timeProvider,
              log
             );
-        await service.RefreshDescriptorsAsync([Entry(PackageName, "1.0.0")]);
+        await service.RefreshDescriptorsAsync([Entry(PackageName, "1.0.0")], TestContext.Current.CancellationToken);
         Assert.True(service.Snapshot.Enabled);
         return service;
     }
@@ -1077,7 +1561,8 @@ public sealed class ChatPluginSlotServiceTests : IDisposable
         string packageName,
         string version,
         SduiChatSlotsSpec? chatSlots,
-        string title = "对话插件槽"
+        string title = "对话插件槽",
+        string endpoint = "chatDemo/usage"
     )
     {
         return new PluginSduiDocument
@@ -1092,7 +1577,7 @@ public sealed class ChatPluginSlotServiceTests : IDisposable
                 {
                     Id = "usage",
                     Kind = SduiDataSourceKinds.Rpc,
-                    Endpoint = "chatDemo/usage",
+                    Endpoint = endpoint,
                     ArgsTemplate = Json("""{"input":{}}"""),
                     AutoLoad = true
                 },
@@ -1121,6 +1606,78 @@ public sealed class ChatPluginSlotServiceTests : IDisposable
             ],
             ChatSlots = chatSlots
         };
+    }
+
+    /// <summary>构造一个插件分组快照，供底栏摘要纯函数测试直接使用。</summary>
+    private static ChatPluginGroupSummary Group
+    (
+        string packageName,
+        string title,
+        IReadOnlyList<ChatPluginPillItem>? pills = null,
+        IReadOnlyList<ChatPluginComposerActionItem>? actions = null,
+        string tone = SduiChatPillTones.Neutral,
+        bool isStale = false,
+        string? pluginVersion = "1.0.0",
+        string? defaultTabId = "chat",
+        string? summaryText = null
+    )
+    {
+        return new ChatPluginGroupSummary
+            (
+             packageName,
+             pluginVersion,
+             title,
+             defaultTabId,
+             pills ?? [],
+             actions ?? [],
+             summaryText ?? title,
+             tone,
+             isStale
+            );
+    }
+
+    /// <summary>构造一个胶囊快照，供分组/底栏纯函数测试直接使用。</summary>
+    private static ChatPluginPillItem PillItem
+    (
+        string packageName,
+        string label,
+        string valueText,
+        string tone = SduiChatPillTones.Info,
+        bool isStale = false,
+        string? tabId = null,
+        string? pluginVersion = "1.0.0"
+    )
+    {
+        return new ChatPluginPillItem(packageName, pluginVersion, tabId, label, valueText, tone, isStale);
+    }
+
+    /// <summary>构造一个快捷托盘动作快照，供分组/底栏纯函数测试直接使用。</summary>
+    private static ChatPluginComposerActionItem ActionItem
+    (
+        string packageName,
+        string actionId = "open",
+        string label = "打开",
+        string kind = SduiChatComposerActionKinds.OpenPanel,
+        string? command = null,
+        string? tabId = "chat"
+    )
+    {
+        return new ChatPluginComposerActionItem
+            (
+             packageName,
+             "1.0.0",
+             actionId,
+             label,
+             kind,
+             command,
+             tabId
+            );
+    }
+
+    /// <summary>构造一个启用且携带指定插件分组的快照。</summary>
+    private static ChatPluginSlotsSnapshot GroupSnapshot(IReadOnlyList<ChatPluginGroupSummary> groups)
+    {
+        return new ChatPluginSlotsSnapshot(true, [], 0, [], 1, [], groups);
     }
 
     private static SduiChatStatusPillSpec Pill(string label, string valueBind)

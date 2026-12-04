@@ -28,6 +28,7 @@ namespace DshMobile.App.Bridge;
 public sealed class AgentConnectionScope : IDisposable
 {
     private readonly PluginCatalogCache _catalogCache = new();
+    private readonly Context _appContext;
     private readonly Func<bool> _chatPluginSlotsEnabled;
     private readonly SemaphoreSlim _chatSlotsRefreshGate = new(1, 1);
     private readonly DshRemoteConnection _connection;
@@ -78,7 +79,7 @@ public sealed class AgentConnectionScope : IDisposable
         _leases = leases;
 
         // 本作用域驻留应用生命周期：实验开关的读取委托只捕获应用上下文，绝不强引用传入的 Activity。
-        var appContext = context.ApplicationContext ?? context;
+        _appContext = context.ApplicationContext ?? context;
 
         var connOptions = new RemoteConnectionOptions(new Uri(RuntimeConstants.DshBaseUrl));
         _connection = new DshRemoteConnection
@@ -111,7 +112,7 @@ public sealed class AgentConnectionScope : IDisposable
         PluginSduiStore = new PluginSduiStore(Path.Combine(layout.UserDataDir, ".dsh", "dshmobile"), _pluginOperations);
         // ADR-0046 阶段 2：对话页插件槽协调器，只消费本地宿主已落盘的 SDUI 文档；
         // 远程 SSH 会话有自己的独立网关与清单栈，不在此处共享。
-        _chatPluginSlotsEnabled = () => UiPrefs.ChatPluginSlotsEnabled(appContext);
+        _chatPluginSlotsEnabled = () => UiPrefs.ChatPluginSlotsEnabled(_appContext);
         ChatPluginSlots = new ChatPluginSlotService
             (
              PluginSduiStore,
@@ -473,7 +474,11 @@ public sealed class AgentConnectionScope : IDisposable
         }
 
         await ChatPluginSlots.RefreshDescriptorsAsync(entries, ct).ConfigureAwait(false);
-        await ChatPluginSlots.RefreshStatusPillsAsync(forcePills, ct).ConfigureAwait(false);
+
+        // 底栏紧凑胶囊会记录用户最近选中的插件：把该包名作为刷新首选，
+        // 让排序靠后的常用插件也能在全局 3 个胶囊预算内优先拿到真实数据。
+        var preferredPackage = UiPrefs.ChatPluginLastSelectedPackage(_appContext);
+        await ChatPluginSlots.RefreshStatusPillsAsync(forcePills, preferredPackage, ct).ConfigureAwait(false);
     }
 
     /// <summary>读取实验开关；委托本身已 fail-closed，这里再兜一层，避免开关异常影响调用方。</summary>

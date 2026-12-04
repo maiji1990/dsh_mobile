@@ -72,6 +72,9 @@ public static class UiPrefs
     /// <summary>ADR-0048 前「原生面板（SDUI）」实验开关的旧键，仅用于读取时删除清理，不再参与取值。</summary>
     private const string LegacyExperimentalSduiKey = "exp_plugin_sdui_enabled";
 
+    /// <summary>最近一次在底栏/快捷弹层中选中过的插件包名；仅用于状态胶囊刷新时的优先排序。</summary>
+    private const string ChatPluginLastSelectedPackageKey = "chat_plugin_last_selected_pkg";
+
     /// <summary>ADR-0029: 自动检查通道清单的最小节流间隔（6 小时）。</summary>
     public static readonly TimeSpan AutoCheckInterval = TimeSpan.FromHours(6);
 
@@ -369,6 +372,32 @@ public static class UiPrefs
     {
         var editor = context.GetSharedPreferences(File, FileCreationMode.Private)!.Edit()!;
         editor.PutBoolean(ChatPluginSlotsKey, enabled);
+        editor.Apply();
+    }
+
+    /// <summary>
+    ///     读取最近一次选中的第三方插件包名（底栏紧凑胶囊 / 快捷弹层使用）。
+    ///     没有记录、值为空白或已被清除时返回 <see langword="null" />，由调用方回退到默认排序。
+    /// </summary>
+    public static string? ChatPluginLastSelectedPackage(Context context)
+    {
+        var value = context.GetSharedPreferences(File, FileCreationMode.Private)!
+                           .GetString(ChatPluginLastSelectedPackageKey, null);
+        return string.IsNullOrWhiteSpace(value) ? null : value!.Trim();
+    }
+
+    /// <summary>
+    ///     记录最近一次选中的第三方插件包名：写入去首尾空白后的包名；传入空值/空白时移除该键，
+    ///     使下次读取回退到默认排序，而不是被一个空字符串长期占用首选位置。
+    /// </summary>
+    public static void SetChatPluginLastSelectedPackage(Context context, string? packageName)
+    {
+        var editor = context.GetSharedPreferences(File, FileCreationMode.Private)!.Edit()!;
+        var normalized = packageName?.Trim();
+        if (string.IsNullOrEmpty(normalized))
+            editor.Remove(ChatPluginLastSelectedPackageKey);
+        else
+            editor.PutString(ChatPluginLastSelectedPackageKey, normalized);
         editor.Apply();
     }
 

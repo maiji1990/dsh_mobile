@@ -8,6 +8,7 @@ using Android.OS;
 using Android.Views;
 using AndroidX.Activity;
 using AndroidX.Core.View;
+using AndroidX.Fragment.App;
 using AndroidX.RecyclerView.Widget;
 using DshMobile.Agent.Domain;
 using DshMobile.Agent.Engines;
@@ -41,14 +42,12 @@ namespace DshMobile.App.Chat;
 ///     纯原生 Material 3 聊天页（N-04-03 / N-04-04）：全部视图由 XML 布局加载，
 ///     通过 <see cref="ChatViewModel" /> 驻留应用级 ConnectionScope，免疫旋转与深色切换。
 /// </summary>
-public sealed class ChatFragment : Fragment
+public sealed class ChatFragment : Fragment, IFragmentResultListener
 {
     private const int RequestImagePick = 81;
     private const string DraftInputKey = "chat.composer.draft";
     private const string SlashExpandedKey = "chat.slash.expanded";
     private readonly List<PromptAttachmentImage> _attachments = [];
-    private readonly ChatPluginPillItem?[] _boundPluginPills = new ChatPluginPillItem?[3];
-    private readonly ChatPluginComposerActionItem?[] _boundTrayPluginActions = new ChatPluginComposerActionItem?[4];
     private readonly MarkdownRenderCache _mdCache = new();
     private ChatTimelineAdapter _adapter = null!;
     private IMenuItem? _archiveMenuItem;
@@ -80,9 +79,11 @@ public sealed class ChatFragment : Fragment
     private bool _openedCredentials;
     private OnBackPressedCallback? _panelBackCallback;
     private string? _pendingFocusEventId;
-    private Chip _pluginPillMore = null!;
-    private Chip[] _pluginPillViews = [];
-    private View _pluginPillsBar = null!;
+    private bool _balanceWidthPosted;
+    private View _pluginStatusPill = null!;
+    private View _pluginStatusDot = null!;
+    private TextView _pluginStatusText = null!;
+    private TextView _pluginStatusMoreBadge = null!;
     private bool _pluginSlotsRenderedEnabled;
     private long _pluginSlotsRenderedRevision = -1;
     private MaterialButton _plusBtn = null!;
@@ -107,8 +108,6 @@ public sealed class ChatFragment : Fragment
     private MaterialToolbar _toolbar = null!;
     private bool _trayExpanded;
     private MaterialButton _trayImagesBtn = null!;
-    private MaterialButton[] _trayPluginActionButtons = [];
-    private View _trayPluginRow = null!;
     private MaterialButton _traySlashBtn = null!;
     private IMenuItem? _unarchiveMenuItem;
     private View _unknownBanner = null!;
@@ -319,36 +318,19 @@ public sealed class ChatFragment : Fragment
     {
         base.OnViewCreated(view, savedInstanceState);
 
-        // ADR-0046：静态插件槽只做索引绑定；所有胶囊 / 动作按钮均来自 fragment_chat.xml，绝不动态创建。
-        _pluginPillsBar = view.FindViewById(ResourceConstant.Id.chat_plugin_pills_bar)!;
-        _pluginPillViews =
-        [
-            view.FindViewById<Chip>(ResourceConstant.Id.chat_plugin_pill_0)!,
-            view.FindViewById<Chip>(ResourceConstant.Id.chat_plugin_pill_1)!,
-            view.FindViewById<Chip>(ResourceConstant.Id.chat_plugin_pill_2)!
-        ];
-        _pluginPillMore = view.FindViewById<Chip>(ResourceConstant.Id.chat_plugin_pill_more)!;
-        _trayPluginRow = view.FindViewById(ResourceConstant.Id.chat_tray_plugin_row)!;
-        _trayPluginActionButtons =
-        [
-            view.FindViewById<MaterialButton>(ResourceConstant.Id.chat_tray_plugin_action_0)!,
-            view.FindViewById<MaterialButton>(ResourceConstant.Id.chat_tray_plugin_action_1)!,
-            view.FindViewById<MaterialButton>(ResourceConstant.Id.chat_tray_plugin_action_2)!,
-            view.FindViewById<MaterialButton>(ResourceConstant.Id.chat_tray_plugin_action_3)!
-        ];
-        for (var pillIndex = 0; pillIndex < _pluginPillViews.Length; pillIndex++)
-        {
-            var capturedPillIndex = pillIndex;
-            _pluginPillViews[pillIndex].Click += (_, _) => OpenPluginPanelFromPill
-                (_boundPluginPills[capturedPillIndex]);
-        }
+        // ADR-0046 修订：底栏单枚紧凑状态胶囊（XML 静态槽位），点击打开方式 1 原生详情弹层。
+        _pluginStatusPill = view.FindViewById(ResourceConstant.Id.chat_plugin_status_pill)!;
+        _pluginStatusDot = view.FindViewById(ResourceConstant.Id.chat_plugin_status_dot)!;
+        _pluginStatusText = view.FindViewById<TextView>(ResourceConstant.Id.chat_plugin_status_text)!;
+        _pluginStatusMoreBadge = view.FindViewById<TextView>(ResourceConstant.Id.chat_plugin_status_more_badge)!;
+        _pluginStatusPill.Click += (_, _) => OpenPluginQuickSheet();
 
-        _pluginPillMore.Click += (_, _) => ShowPluginPanelPicker(_bridge.Agent.ChatPluginSlots.Snapshot);
-        for (var actionIndex = 0; actionIndex < _trayPluginActionButtons.Length; actionIndex++)
-        {
-            var capturedActionIndex = actionIndex;
-            _trayPluginActionButtons[actionIndex].Click += (_, _) => OnTrayPluginActionClicked(capturedActionIndex);
-        }
+        // 弹层结果：斜杠命令只填入输入框并聚焦；插件切换后立即重渲染底栏胶囊宽度与文案。
+        // 本 Fragment 直接实现 IFragmentResultListener，避免额外匿名实现被 GC 提前回收。
+        ChildFragmentManager.SetFragmentResultListener
+            (ChatPluginQuickSheet.RequestSlashCommand, ViewLifecycleOwner, this);
+        ChildFragmentManager.SetFragmentResultListener
+            (ChatPluginQuickSheet.RequestPackageSelected, ViewLifecycleOwner, this);
 
         // 首帧即按当前快照收敛插件槽；开关关闭或远程会话时保持 XML 默认隐藏，不改变既有可见性。
         RenderChatPluginSlots(_bridge.Agent.ChatPluginSlots.Snapshot);
@@ -358,6 +340,22 @@ public sealed class ChatFragment : Fragment
         _panelBackCallback = new PanelBackCallback(this);
         RequireActivity().OnBackPressedDispatcher.AddCallback(ViewLifecycleOwner, _panelBackCallback);
         SyncPanelBackCallback();
+    }
+
+    /// <summary>插件快捷弹层回传：斜杠命令与插件切换都在主线程收敛。</summary>
+    void IFragmentResultListener.OnFragmentResult(string p0, Bundle p1) => HandlePluginSheetResult(p0, p1);
+
+    /// <summary>处理弹层回传结果（拆成独立方法，便于显式接口实现保持参数名清晰）。</summary>
+    private void HandlePluginSheetResult(string requestKey, Bundle? result)
+    {
+        if (string.Equals(requestKey, ChatPluginQuickSheet.RequestSlashCommand, StringComparison.Ordinal))
+        {
+            ApplyPluginSlashCommand(result?.GetString(ChatPluginQuickSheet.ResultSlashCommand));
+            return;
+        }
+
+        if (string.Equals(requestKey, ChatPluginQuickSheet.RequestPackageSelected, StringComparison.Ordinal))
+            RenderChatPluginSlots(_bridge.Agent.ChatPluginSlots.Snapshot);
     }
 
     /// <summary>
@@ -439,13 +437,11 @@ public sealed class ChatFragment : Fragment
     public override void OnDestroyView()
     {
         // 防止后台 StateChanged 回写已销毁视图：置空插件槽引用，并释放对快照对象的引用。
-        _pluginPillsBar = null!;
-        _pluginPillViews = [];
-        _pluginPillMore = null!;
-        _trayPluginRow = null!;
-        _trayPluginActionButtons = [];
-        Array.Clear(_boundPluginPills);
-        Array.Clear(_boundTrayPluginActions);
+        _pluginStatusPill = null!;
+        _pluginStatusDot = null!;
+        _pluginStatusText = null!;
+        _pluginStatusMoreBadge = null!;
+        _balanceWidthPosted = false;
         base.OnDestroyView();
     }
 
@@ -567,13 +563,14 @@ public sealed class ChatFragment : Fragment
     }
 
     /// <summary>
-    ///     按不可变快照绑定顶栏状态胶囊与输入区快捷动作；开关关闭、远程会话或快照禁用时保持整条隐藏，
-    ///     与改动前默认可见性完全一致。所有控件均来自 <c>fragment_chat.xml</c> 的静态槽位。
+    ///     把聚合快照折叠成底栏单枚紧凑胶囊（ADR-0046 修订）：无插件时隐藏；
+    ///     有插件时展示主插件状态圆点、摘要与「+N」角标，点击打开方式 1 原生详情弹层。
+    ///     所有控件均来自 <c>fragment_chat.xml</c> 的静态槽位，绝不动态创建。
     /// </summary>
     private void RenderChatPluginSlots(ChatPluginSlotsSnapshot snapshot)
     {
         var context = Context;
-        if (context is null) return;
+        if (context is null || View is null) return;
 
         var enabled = !IsRemote
                    && snapshot.Enabled
@@ -581,185 +578,149 @@ public sealed class ChatFragment : Fragment
         _pluginSlotsRenderedRevision = snapshot.Revision;
         _pluginSlotsRenderedEnabled = enabled;
 
-        if (!enabled)
+        var footer = enabled
+                         ? ChatPluginSlotService.BuildFooterSummary
+                             (snapshot, UiPrefs.ChatPluginLastSelectedPackage(context))
+                         : null;
+        if (footer is null)
         {
-            _pluginPillsBar.Visibility = ViewStates.Gone;
-            _trayPluginRow.Visibility = ViewStates.Gone;
-            ClearPluginSlotContents();
-            UpdateComposerPlusVisibility(_vm.State);
+            _pluginStatusPill.Visibility = ViewStates.Gone;
+            _pluginStatusMoreBadge.Visibility = ViewStates.Gone;
+            _pluginStatusMoreBadge.Text = string.Empty;
+            _pluginStatusText.Text = string.Empty;
+            _pluginStatusPill.ContentDescription = string.Empty;
+            BalanceComposerWidths();
             return;
         }
 
-        RenderPluginPills(snapshot, context);
-        RenderPluginTrayActions(snapshot);
-        UpdateComposerPlusVisibility(_vm.State);
-    }
+        _pluginStatusPill.Visibility = ViewStates.Visible;
+        _pluginStatusText.Text = string.IsNullOrWhiteSpace(footer.SummaryText)
+                                     ? GetString(ResourceConstant.String.chat_plugin_status_pill_fallback)
+                                     : footer.SummaryText;
+        _pluginStatusDot.Alpha = footer.IsStale ? 0.68f : 1f;
+        _pluginStatusDot.BackgroundTintList = ColorStateList.ValueOf(new Color(ResolvePluginToneColor(footer.Tone)));
 
-    /// <summary>隐藏并清空全部静态槽位，同时释放对旧快照项的引用，防止复用残留。</summary>
-    private void ClearPluginSlotContents()
-    {
-        for (var index = 0; index < _pluginPillViews.Length; index++)
+        if (footer.OtherPluginCount > 0)
         {
-            _pluginPillViews[index].Visibility = ViewStates.Gone;
-            _pluginPillViews[index].Text = string.Empty;
-            _pluginPillViews[index].Alpha = 1f;
-            _boundPluginPills[index] = null;
-        }
-
-        _pluginPillMore.Visibility = ViewStates.Gone;
-        _pluginPillMore.Text = string.Empty;
-        _pluginPillMore.ContentDescription = string.Empty;
-
-        for (var index = 0; index < _trayPluginActionButtons.Length; index++)
-        {
-            _trayPluginActionButtons[index].Visibility = ViewStates.Gone;
-            _trayPluginActionButtons[index].Text = string.Empty;
-            _boundTrayPluginActions[index] = null;
-        }
-    }
-
-    private void RenderPluginPills(ChatPluginSlotsSnapshot snapshot, Context context)
-    {
-        var pillCount = Math.Min(snapshot.Pills.Count, _pluginPillViews.Length);
-        for (var index = 0; index < _pluginPillViews.Length; index++)
-        {
-            var pillView = _pluginPillViews[index];
-            if (index < pillCount)
-            {
-                var pill = snapshot.Pills[index];
-                _boundPluginPills[index] = pill;
-                pillView.Visibility = ViewStates.Visible;
-                pillView.Text = string.IsNullOrWhiteSpace(pill.ValueText)
-                                    ? pill.Label
-                                    : $"{pill.Label} · {pill.ValueText}";
-                // 陈旧值用同色而非红色强调，避免把“未刷新”误读成错误；透明度只做轻微降噪。
-                pillView.Alpha = pill.IsStale ? 0.68f : 1.0f;
-                ApplyPluginPillTone(pillView, pill.Tone);
-            }
-            else
-            {
-                _boundPluginPills[index] = null;
-                pillView.Visibility = ViewStates.Gone;
-                pillView.Text = string.Empty;
-                pillView.Alpha = 1f;
-            }
-        }
-
-        _pluginPillsBar.Visibility = snapshot.Pills.Count > 0 ? ViewStates.Visible : ViewStates.Gone;
-
-        if (snapshot.OverflowPillCount > 0)
-        {
-            _pluginPillMore.Visibility = ViewStates.Visible;
-            _pluginPillMore.Text = context.GetString
-                (
-                 ResourceConstant.String.chat_plugin_pills_overflow_fmt,
-                 snapshot.OverflowPillCount
-                );
-            _pluginPillMore.ContentDescription = context.GetString
-                (
-                 ResourceConstant.String.chat_plugin_pills_overflow_desc_fmt,
-                 snapshot.OverflowPillCount
-                );
+            _pluginStatusMoreBadge.Visibility = ViewStates.Visible;
+            _pluginStatusMoreBadge.Text = GetString
+                (ResourceConstant.String.chat_plugin_status_more_fmt, footer.OtherPluginCount);
         }
         else
         {
-            _pluginPillMore.Visibility = ViewStates.Gone;
-            _pluginPillMore.Text = string.Empty;
-            _pluginPillMore.ContentDescription = string.Empty;
-        }
-    }
-
-    /// <summary>按受控 tone 白名单映射到 Material 3 语义容器色，未知值一律回落中性色。</summary>
-    private static void ApplyPluginPillTone(Chip pillView, string? tone)
-    {
-        var (backgroundAttr, foregroundAttr) = tone?.Trim().ToLowerInvariant() switch
-                                               {
-                                                   "warn" => (ResourceConstant.Attribute.colorTertiaryContainer,
-                                                              ResourceConstant.Attribute.colorOnTertiaryContainer),
-                                                   "danger" => (ResourceConstant.Attribute.colorErrorContainer,
-                                                                ResourceConstant.Attribute.colorOnErrorContainer),
-                                                   "success" => (ResourceConstant.Attribute.colorSecondaryContainer,
-                                                                 ResourceConstant.Attribute.colorOnSecondaryContainer),
-                                                   "info" => (ResourceConstant.Attribute.colorPrimaryContainer,
-                                                              ResourceConstant.Attribute.colorOnPrimaryContainer),
-                                                   _ => (ResourceConstant.Attribute.colorSurfaceContainerHigh,
-                                                         ResourceConstant.Attribute.colorOnSurfaceVariant)
-                                               };
-
-        pillView.ChipBackgroundColor = ColorStateList.ValueOf(new Color(Rows.Color(pillView, backgroundAttr)));
-        pillView.SetTextColor(new Color(Rows.Color(pillView, foregroundAttr)));
-    }
-
-    private void RenderPluginTrayActions(ChatPluginSlotsSnapshot snapshot)
-    {
-        var actionCount = Math.Min(snapshot.ComposerActions.Count, _trayPluginActionButtons.Length);
-        for (var index = 0; index < _trayPluginActionButtons.Length; index++)
-        {
-            var actionButton = _trayPluginActionButtons[index];
-            if (index < actionCount)
-            {
-                var action = snapshot.ComposerActions[index];
-                _boundTrayPluginActions[index] = action;
-                actionButton.Text = action.Label;
-                actionButton.Visibility = ViewStates.Visible;
-            }
-            else
-            {
-                _boundTrayPluginActions[index] = null;
-                actionButton.Text = string.Empty;
-                actionButton.Visibility = ViewStates.Gone;
-            }
+            _pluginStatusMoreBadge.Visibility = ViewStates.Gone;
+            _pluginStatusMoreBadge.Text = string.Empty;
         }
 
-        _trayPluginRow.Visibility = snapshot.ComposerActions.Count > 0
-                                        ? ViewStates.Visible
-                                        : ViewStates.Gone;
+        _pluginStatusPill.ContentDescription = footer.OtherPluginCount > 0
+                                                   ? $"{_pluginStatusText.Text}，{GetString(ResourceConstant.String.chat_plugin_status_more_desc_fmt, footer.OtherPluginCount)}"
+                                                   : _pluginStatusText.Text;
+        BalanceComposerWidths();
     }
 
-    /// <summary>当前是否存在可展示的第三方插件托盘动作（远程会话与开关关闭时一律视为没有）。</summary>
-    private bool HasVisiblePluginTrayActions()
+    /// <summary>把受控 tone 白名单映射为状态圆点颜色；未知值一律回落中性色。</summary>
+    private int ResolvePluginToneColor(string? tone)
     {
-        if (IsRemote || View is null) return false;
+        var attr = tone?.Trim().ToLowerInvariant() switch
+                   {
+                       "danger" => ResourceConstant.Attribute.colorError,
+                       "warn" => ResourceConstant.Attribute.colorTertiary,
+                       "success" => ResourceConstant.Attribute.colorPrimary,
+                       "info" => ResourceConstant.Attribute.colorSecondary,
+                       _ => ResourceConstant.Attribute.colorOutline
+                   };
+        return Rows.Color(_pluginStatusDot, attr);
+    }
 
+    /// <summary>打开插件快捷弹层：优先当前底栏主插件，其次上次选中包名。</summary>
+    private void OpenPluginQuickSheet()
+    {
         var context = Context;
-        if (context is null || !UiPrefs.ChatPluginSlotsEnabled(context)) return false;
+        if (context is null) return;
 
         var snapshot = _bridge.Agent.ChatPluginSlots.Snapshot;
-        return snapshot.Enabled && snapshot.ComposerActions.Count > 0;
+        var preferred = UiPrefs.ChatPluginLastSelectedPackage(context);
+        var primary = ChatPluginSlotService.BuildFooterSummary(snapshot, preferred)?.PrimaryPackageName;
+        // 必须挂在 ChildFragmentManager：弹层通过 ParentFragmentManager（即本 Fragment 的 Child）回传结果，
+        // 与 OnViewCreated 注册的 ChildFragmentManager 监听器严格对应。
+        ChatPluginQuickSheet.Show(ChildFragmentManager, primary ?? preferred);
+    }
+
+    /// <summary>斜杠命令只填入输入框并聚焦、光标置末尾，绝不自动发送；同时收起托盘。</summary>
+    private void ApplyPluginSlashCommand(string? command)
+    {
+        var text = command?.Trim();
+        if (string.IsNullOrWhiteSpace(text)) return;
+
+        if (_trayExpanded) CollapseComposerTray();
+        _input.Text = text;
+        _input.RequestFocus();
+        _input.SetSelection(_input.Text?.Length ?? 0);
     }
 
     /// <summary>
-    ///     同步输入区「+」按钮的可见性：原生能力（图片 / 斜杠）或第三方插件托盘动作任一可用时显示；
-    ///     全部不可用时收起已展开的托盘，避免留下一个打不开任何内容的入口。
+    ///     窄屏防挤压：底栏同时存在模型胶囊与插件胶囊时，按实际可用宽度给两段文本分配上限，
+    ///     避免 360dp 竖屏下压扁模型名或把发送按钮挤出屏幕；插件胶囊隐藏时恢复模型胶囊 200dp 上限。
     /// </summary>
+    private void BalanceComposerWidths()
+    {
+        if (_composerControls.Width <= 0)
+        {
+            // 首帧尚未完成测量时只补投一次，避免宽高长期为 0 时形成 Post 自旋。
+            if (_balanceWidthPosted) return;
+            _balanceWidthPosted = true;
+            _composerControls.Post
+                (() =>
+                 {
+                     _balanceWidthPosted = false;
+                     if (View is not null) BalanceComposerWidths();
+                 }
+                );
+            return;
+        }
+
+        var density = Resources.DisplayMetrics!.Density;
+        var modelDefaultPx = (int)Math.Round(200f * density);
+        var textDefaultPx = (int)Math.Round(140f * density);
+        _pluginStatusText.SetMaxWidth(textDefaultPx);
+
+        if (_pluginStatusPill.Visibility != ViewStates.Visible)
+        {
+            _modelPill.SetMaxWidth(modelDefaultPx);
+            return;
+        }
+
+        // 固定占用：+ 按钮（可见时 40dp）、发送按钮 40dp、模型胶囊左边距 4dp、胶囊左右外边距 12dp。
+        var plusPx = _plusBtn.Visibility == ViewStates.Visible ? 40f : 0f;
+        var fixedPx = (int)Math.Round((plusPx + 40f + 4f + 12f) * density);
+        var dotAndPaddingPx = (int)Math.Round((7f + 6f + 16f) * density);
+        var badgePx = _pluginStatusMoreBadge.Visibility == ViewStates.Visible
+                          ? Math.Max(_pluginStatusMoreBadge.Width, (int)Math.Round(18f * density)) +
+                            (int)Math.Round(4f * density)
+                          : 0;
+        var availableTextPx = _composerControls.Width - fixedPx - dotAndPaddingPx - badgePx;
+        if (availableTextPx <= 0) return;
+
+        var modelMaxPx = Math.Clamp((int)(availableTextPx * 0.55), (int)Math.Round(96f * density), modelDefaultPx);
+        var pluginMaxPx = Math.Clamp(availableTextPx - modelMaxPx, (int)Math.Round(60f * density), textDefaultPx);
+        _modelPill.SetMaxWidth(modelMaxPx);
+        _pluginStatusText.SetMaxWidth(pluginMaxPx);
+    }
+
+    /// <summary>「+」只由原生能力（图片 / 斜杠）控制显隐；第三方插件动作已收敛到底栏胶囊。</summary>
     private void UpdateComposerPlusVisibility(ChatUiState state)
     {
         var hasNativeCapabilities = state.Capabilities.PromptImages || state.Capabilities.SlashCommands;
-        var hasPluginActions = HasVisiblePluginTrayActions();
 
         _trayImagesBtn.Visibility = state.Capabilities.PromptImages ? ViewStates.Visible : ViewStates.Gone;
         _traySlashBtn.Visibility = state.Capabilities.SlashCommands ? ViewStates.Visible : ViewStates.Gone;
-        _plusBtn.Visibility = hasNativeCapabilities || hasPluginActions
-                                  ? ViewStates.Visible
-                                  : ViewStates.Gone;
 
-        if (!hasNativeCapabilities && !hasPluginActions && _trayExpanded) CollapseComposerTray();
-    }
+        // 「+」显隐会改变输入行的固定占用宽度，必须同步重新分配模型胶囊与插件胶囊的上限。
+        var previousPlusVisibility = _plusBtn.Visibility;
+        _plusBtn.Visibility = hasNativeCapabilities ? ViewStates.Visible : ViewStates.Gone;
+        if (previousPlusVisibility != _plusBtn.Visibility) BalanceComposerWidths();
 
-    private void OpenPluginPanelFromPill(ChatPluginPillItem? pill)
-    {
-        if (pill is null || string.IsNullOrWhiteSpace(pill.PackageName)) return;
-
-        StartActivity
-            (
-             PluginSduiActivity.CreateIntent
-                 (
-                  RequireContext(),
-                  pill.PackageName,
-                  pill.PluginVersion,
-                  pill.TabId
-                 )
-            );
+        if (!hasNativeCapabilities && _trayExpanded) CollapseComposerTray();
     }
 
     /// <summary>从工具组插件面板入口直接打开对应插件的原生面板。</summary>
@@ -777,115 +738,6 @@ public sealed class ChatFragment : Fragment
                   entry.TabId
                  )
             );
-    }
-
-    private void OnTrayPluginActionClicked(int index)
-    {
-        if (index < 0 || index >= _boundTrayPluginActions.Length
-                      || _boundTrayPluginActions[index] is not { } action)
-            return;
-
-        if (string.Equals(action.Kind, SduiChatComposerActionKinds.OpenPanel, StringComparison.Ordinal))
-        {
-            CollapseComposerTray();
-            if (string.IsNullOrWhiteSpace(action.PackageName)) return;
-
-            StartActivity
-                (
-                 PluginSduiActivity.CreateIntent
-                     (
-                      RequireContext(),
-                      action.PackageName,
-                      action.PluginVersion,
-                      action.TabId
-                     )
-                );
-            return;
-        }
-
-        if (string.Equals(action.Kind, SduiChatComposerActionKinds.SlashCommand, StringComparison.Ordinal))
-        {
-            CollapseComposerTray();
-            var commandText = action.Command?.Trim();
-            if (string.IsNullOrWhiteSpace(commandText)) return;
-
-            // 只填入输入框并聚焦，绝不自动发送：第三方清单不得借快捷动作直接触发指令。
-            _input.Text = commandText;
-            _input.RequestFocus();
-            _input.SetSelection(_input.Text?.Length ?? 0);
-        }
-    }
-
-    /// <summary>
-    ///     溢出胶囊入口：优先消费快照中的 <see cref="ChatPluginSlotsSnapshot.PanelEntries" />（含被截断的第 4+ 个插件），
-    ///     为空时回退到可见胶囊与快捷托盘动作；仅按 (包名, 版本) 去重，使用系统列表直达对应面板，
-    ///     不读取额外插件字段、不动态创建控件。
-    /// </summary>
-    private void ShowPluginPanelPicker(ChatPluginSlotsSnapshot snapshot)
-    {
-        var seenEntries = new HashSet<string>(StringComparer.Ordinal);
-        var panelEntries = new List<(string Label, string PackageName, string? PluginVersion, string? TabId)>();
-
-        void Collect(string? label, string packageName, string? pluginVersion, string? tabId)
-        {
-            if (string.IsNullOrWhiteSpace(packageName)) return;
-
-            var dedupeKey = packageName + "\u001f" + (pluginVersion ?? string.Empty);
-            if (!seenEntries.Add(dedupeKey)) return;
-
-            var displayLabel = string.IsNullOrWhiteSpace(label) ? packageName : label.Trim();
-            panelEntries.Add((displayLabel, packageName, pluginVersion, tabId));
-        }
-
-        if (snapshot.PanelEntries is { Count: > 0 } snapshotEntries)
-        {
-            foreach (var entry in snapshotEntries)
-                Collect(entry.Label, entry.PackageName, entry.PluginVersion, entry.TabId);
-        }
-        else
-        {
-            // 兼容旧快照（PanelEntries 为 null 或空）：从可见胶囊与快捷托盘动作临时聚合。
-            foreach (var pill in snapshot.Pills)
-            {
-                var label = string.IsNullOrWhiteSpace(pill.ValueText)
-                                ? pill.Label
-                                : $"{pill.Label} · {pill.ValueText}";
-                Collect(label, pill.PackageName, pill.PluginVersion, pill.TabId);
-            }
-
-            foreach (var action in snapshot.ComposerActions)
-                Collect(action.Label, action.PackageName, action.PluginVersion, action.TabId);
-        }
-
-        if (panelEntries.Count == 0) return;
-
-        var labels = new string[panelEntries.Count];
-        for (var index = 0; index < panelEntries.Count; index++) labels[index] = panelEntries[index].Label;
-
-        var context = RequireContext();
-        new MaterialAlertDialogBuilder(context)
-           .SetTitle(ResourceConstant.String.chat_plugin_more_title)!
-           .SetItems
-                (
-                 labels, (_, args) =>
-                 {
-                     if (args.Which < 0 || args.Which >= panelEntries.Count) return;
-
-                     var entry = panelEntries[args.Which];
-                     StartActivity
-                         (
-                          PluginSduiActivity.CreateIntent
-                              (
-                               context,
-                               entry.PackageName,
-                               entry.PluginVersion,
-                               entry.TabId
-                              )
-                         );
-                 }
-                )
-           .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })
-           .Show();
     }
 
     private void ShowInbox()
@@ -934,6 +786,8 @@ public sealed class ChatFragment : Fragment
              GetString(ResourceConstant.String.chat_model_pill_fallback)
             );
         _modelPill.Enabled = s.IsConnected;
+        // 模型名长度变化会影响与插件胶囊的宽度分配，这里同步收敛一次。
+        BalanceComposerWidths();
 
         RenderStatusBanner(ctx, s);
         RenderUnknownSendBanner(s);
@@ -1006,7 +860,7 @@ public sealed class ChatFragment : Fragment
             _sendBtn.Enabled = s.CanSend;
         }
 
-        // 「+」入口由原生能力与第三方插件托盘动作共同决定；全部不可用时自动收起托盘。
+        // 「+」入口仅由原生能力（图片 / 斜杠）决定；全部不可用时自动收起托盘。
         UpdateComposerPlusVisibility(s);
         RenderSlashBar(s);
     }
