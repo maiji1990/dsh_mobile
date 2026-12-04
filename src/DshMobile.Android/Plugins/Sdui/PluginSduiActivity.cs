@@ -901,6 +901,17 @@ internal sealed class PluginSduiActivity : AppCompatActivity, IPluginSduiAdapter
                            ? nameof(DshFailureCode.Unavailable)
                            : state.FailureCode!;
             var detail = string.IsNullOrWhiteSpace(state.DiagnosticKey) ? code : code + " · " + state.DiagnosticKey;
+            // 插件自己给出的原因（ViewModel 已脱敏）必须一并显示：只给 InvalidState 时，
+            // 用户无法区分「填错了」「账号服务拒绝」「服务不可用」（ADR-0047、AGENTS 规则 5）。
+            if (!string.IsNullOrWhiteSpace(state.StatusMessage))
+            {
+                var reason = MapStatusMessage(state.StatusMessage);
+                if (!string.IsNullOrWhiteSpace(reason) && !detail.Contains(reason, StringComparison.Ordinal))
+                {
+                    detail = detail + "：" + reason;
+                }
+            }
+
             message = GetString(ResourceConstant.String.plugin_sdui_action_failed_detail, new Java.Lang.String(detail));
         }
         else if (!string.IsNullOrWhiteSpace(state.StatusMessage))
