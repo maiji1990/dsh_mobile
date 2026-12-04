@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  第三方插件状态圆点：8dp 实心圆，默认白色，供底栏紧凑胶囊与快捷弹层按语义色运行时着色
+  （DrawableCompat.SetTint / ImageView.ImageTintList / View.BackgroundTintList）。
+-->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="oval">
+    <solid android:color="@android:color/white" />
+    <size
+        android:width="8dp"
+        android:height="8dp" />
+</shape>
