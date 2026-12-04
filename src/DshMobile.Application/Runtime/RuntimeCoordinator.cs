@@ -413,6 +413,17 @@ public sealed class RuntimeCoordinator : IDisposable
              guest.Ok ? StartupTrace.Ok : StartupTrace.Failed,
              new Dictionary<string, object?> { ["written"] = guest.Written.Count }
             );
+        // 随包分发的 SDUI 契约插件与 Live 适配器在 DSH 启动前补齐：升级 APK 后第一次启动就用新文件，
+        // 不需要额外的“重启 DSH”。此前只在插件详情页派生面板时安装，升级后直接打开原生面板会一直
+        // 跑旧适配器（2026-12-04 真机：面板仍按旧的 accountRef 契约提交，上游一律拒绝）。
+        // 失败不阻塞启动（面板会降级），但如实写进日志。
+        var hostPlugins = await Task.Run(EnsureSduiHostPluginsInstalled, CancellationToken.None)
+                                    .ConfigureAwait(false);
+        if (hostPlugins.Status == SduiDescribeInstallStatus.InstalledRestartRequired)
+            _log.Note("start: refreshed the bundled SDUI host plugins before DSH started");
+        else if (hostPlugins.Status == SduiDescribeInstallStatus.Failed)
+            _log.Note($"start: bundled SDUI host plugins FAILED {hostPlugins.Code}: {hostPlugins.Diagnostic}");
+
         _log.Note("start: DshHost");
         var r = await _host.StartAsync(ct, trace).ConfigureAwait(false);
         _log.Note(r.Ok ? $"host: ready in {sw.Elapsed.TotalSeconds:F1} s" : $"host: FAILED {r.Code}: {r.Message}");
