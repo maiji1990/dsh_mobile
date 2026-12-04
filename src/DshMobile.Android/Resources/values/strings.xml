@@ -856,6 +856,23 @@
     <string name="chat_live_thinking">正在思考…</string>
     <string name="chat_live_executing">正在执行…</string>
 
+    <!-- 过程聚合卡：汇总、展开 / 收起与状态 -->
+    <string name="chat_process_reasoning_fmt">已思考 %1$d 次</string>
+    <string name="chat_process_completed_fmt">已完成 %1$d 步（点击展开全部）</string>
+    <string name="chat_process_expand">展开执行过程</string>
+    <string name="chat_process_expand_fmt">展开全部 %1$d 步</string>
+    <string name="chat_process_collapse">收起执行过程</string>
+    <string name="chat_process_running">运行中</string>
+    <string name="chat_process_failed_fmt">%1$d 步失败</string>
+    <string name="chat_process_files_fmt">%1$d 个文件</string>
+    <string name="chat_process_duration_fmt">耗时 %1$s</string>
+    <string name="chat_process_step_done">完成</string>
+    <string name="chat_process_step_failed">失败</string>
+    <string name="chat_process_step_running">运行中</string>
+    <string name="chat_process_open_panel">打开插件面板</string>
+    <string name="chat_process_reasoning_step_fmt">已思考 %1$s · %2$s</string>
+    <string name="chat_process_reasoning_step_only_fmt">已思考 %1$s</string>
+
     <!-- UI-S3：固定审批 / 问答槽 -->
     <string name="chat_request_slot_switch_fmt">待你处理 (%1$d/%2$d) · 切换下一项 ›</string>
     <string name="chat_request_slot_waiting_approval_fmt">● 等待授权 · %1$s</string>

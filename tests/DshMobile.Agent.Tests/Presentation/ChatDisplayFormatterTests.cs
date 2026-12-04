@@ -211,6 +211,134 @@ public sealed class ChatDisplayFormatterTests
         }
     }
 
+    [Theory]
+    [InlineData(0, "0.0s")]
+    [InlineData(100, "0.1s")]
+    [InlineData(6_200, "6.2s")]
+    [InlineData(9_999, "9.9s")]
+    [InlineData(10_000, "10s")]
+    [InlineData(27_999, "27s")]
+    [InlineData(59_999, "59s")]
+    [InlineData(60_000, "1m 0s")]
+    [InlineData(468_000, "7m 48s")]
+    [InlineData(3_599_999, "59m 59s")]
+    [InlineData(3_600_000, "1h 0m")]
+    [InlineData(7_500_000, "2h 5m")]
+    public void FormatCompactDuration_UsesCompactRealDurationBuckets(long elapsedMs, string expected)
+    {
+        Assert.Equal(expected, ChatDisplayFormatter.FormatCompactDuration(elapsedMs));
+    }
+
+    [Fact]
+    public void FormatCompactDuration_ClampsNegativeInputWithoutEstimating()
+    {
+        Assert.Equal("0.0s", ChatDisplayFormatter.FormatCompactDuration(-50));
+    }
+
+    [Theory]
+    [InlineData("# 分析唤醒锁与后台耗电\n\n继续排查", "分析唤醒锁与后台耗电")]
+    [InlineData("> **检查** `batterystats` 输出。第二句不应出现", "检查 batterystats 输出")]
+    [InlineData("- 列出所有 `wakelock`\n- 对比待机电流", "列出所有 wakelock")]
+    [InlineData("   \n\t ", "")]
+    [InlineData(null, "")]
+    [InlineData("```csharp\nvar x = 1;\n```", "var x = 1")]
+    public void ExtractReasoningPreview_StripsMarkdownAndKeepsFirstSentence(string? text, string expected)
+    {
+        Assert.Equal(expected, ChatDisplayFormatter.ExtractReasoningPreview(text));
+    }
+
+    [Fact]
+    public void ExtractReasoningPreview_TruncatesAtMaxCharsWithEllipsis()
+    {
+        var preview = ChatDisplayFormatter.ExtractReasoningPreview
+        (
+            "这是一个没有标点而且非常非常长的思考段落用于验证截断行为",
+            10
+        );
+
+        Assert.Equal("这是一个没有标点而…", preview);
+        Assert.Equal(10, preview.Length);
+        Assert.Empty(ChatDisplayFormatter.ExtractReasoningPreview("内容", 0));
+        Assert.Equal("…", ChatDisplayFormatter.ExtractReasoningPreview("内容", 1));
+        Assert.Throws<ArgumentOutOfRangeException>
+            (() => ChatDisplayFormatter.ExtractReasoningPreview("内容", -1));
+    }
+
+    [Fact]
+    public void FormatProcessSummary_CompletedAndActiveUseReadableCounts()
+    {
+        var counts = new ProcessToolCounts(Read: 2, Search: 1, Edit: 1, Command: 4, Other: 1);
+
+        Assert.Equal
+        (
+         "已思考 6 次 · 读取 2 个文件 · 搜索 1 次 · 编辑 1 个文件 · 运行 4 条命令 · 执行 1 个工具",
+         ChatDisplayFormatter.FormatProcessSummary(6, counts)
+        );
+
+        Assert.Equal
+        (
+         "正在运行 bash · 检查唤醒锁",
+         ChatDisplayFormatter.FormatProcessSummary
+             (2, counts, isActive: true, activeStepSummary: "运行 bash · 检查唤醒锁")
+        );
+
+        Assert.Equal
+        (
+         "正在思考 · 1 步失败",
+         ChatDisplayFormatter.FormatProcessSummary(0, ProcessToolCounts.Empty, 1, true, "思考")
+        );
+    }
+
+    [Fact]
+    public void FormatProcessSummary_HandlesZeroCountsAndErrors()
+    {
+        Assert.Equal("执行过程", ChatDisplayFormatter.FormatProcessSummary(0, ProcessToolCounts.Empty));
+        Assert.Equal
+        (
+         "已思考 1 次 · 2 步失败",
+         ChatDisplayFormatter.FormatProcessSummary(1, ProcessToolCounts.Empty, errorCount: 2)
+        );
+        Assert.Throws<ArgumentNullException>
+            (() => ChatDisplayFormatter.FormatProcessSummary(0, null!));
+    }
+
+    [Fact]
+    public void FormatProcessPreview_ComposesReasoningAndTerminalAction()
+    {
+        Assert.Equal
+        (
+         "💭 分析唤醒锁与后台耗电 · >_ dumpsys batterystats",
+         ChatDisplayFormatter.FormatProcessPreview
+             (
+              ChatDisplayFormatter.ExtractReasoningPreview("分析唤醒锁与后台耗电。"),
+              "$ dumpsys batterystats"
+             )
+        );
+
+        Assert.Equal
+        (
+         "💭 仅思考",
+         ChatDisplayFormatter.FormatProcessPreview("仅思考", null)
+        );
+        Assert.Equal(">_ ls -la", ChatDisplayFormatter.FormatProcessPreview(null, "  $ ls -la  "));
+        Assert.Equal(string.Empty, ChatDisplayFormatter.FormatProcessPreview(null, "  "));
+        Assert.Empty(ChatDisplayFormatter.FormatProcessPreview("内容", "动作", 0));
+    }
+
+    [Fact]
+    public void FormatProcessPreview_TruncatesToMaxChars()
+    {
+        var preview = ChatDisplayFormatter.FormatProcessPreview
+        (
+            "这是一个很长很长的思考摘要用于截断",
+            "运行命令",
+            12
+        );
+
+        Assert.Equal(12, preview.Length);
+        Assert.EndsWith("…", preview, StringComparison.Ordinal);
+    }
+
     private sealed class FixedTimeProvider(DateTimeOffset utcNow) : TimeProvider
     {
         public override DateTimeOffset GetUtcNow()

@@ -39,4 +39,10 @@
     <dimen name="dshm_list_row_min_height">60dp</dimen>
     <!-- Markdown 表格单个单元格的最大宽度，超长内容在单元格内换行后横向滚动查看 -->
     <dimen name="dshm_table_cell_max_width">200dp</dimen>
+    <!-- 过程卡：行高、圆角、内距与步骤间距 -->
+    <dimen name="dshm_process_row_height">30dp</dimen>
+    <dimen name="dshm_process_radius">14dp</dimen>
+    <dimen name="dshm_process_card_radius">12dp</dimen>
+    <dimen name="dshm_process_card_padding">12dp</dimen>
+    <dimen name="dshm_process_step_gap">6dp</dimen>
 </resources>

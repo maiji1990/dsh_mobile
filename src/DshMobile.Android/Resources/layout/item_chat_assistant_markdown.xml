@@ -1,13 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 助手回复块（UI-S1）：取消左侧机器人头像列，正文/表格直接从 16dp 通栏铺开 -->
+<!-- 助手回复块（UI-S1）：取消左侧机器人头像列，正文 / 表格直接以页边距通栏铺开。 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
     android:paddingStart="@dimen/dshm_page_margin"
-    android:paddingTop="6dp"
-    android:paddingEnd="@dimen/dshm_page_margin"
-    android:paddingBottom="6dp">
+    android:paddingEnd="@dimen/dshm_page_margin">
 
     <LinearLayout
         android:id="@+id/chat_assistant_segments"

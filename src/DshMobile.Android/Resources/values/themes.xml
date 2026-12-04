@@ -92,6 +92,40 @@
     <item name="android:letterSpacing">0</item>
   </style>
 
+  <!-- Markdown 正文：15sp / 23sp，零字距，保证中英文混排的稳定阅读节奏 -->
+  <style name="TextAppearance.DshMobile.MarkdownBody" parent="TextAppearance.Material3.BodyMedium">
+    <item name="android:textSize">15sp</item>
+    <item name="lineHeight">23sp</item>
+    <item name="android:lineHeight">23sp</item>
+    <item name="android:textFontWeight">400</item>
+    <item name="android:letterSpacing">0</item>
+  </style>
+
+  <!-- 过程卡摘要与步骤小字阶：13/18、12/16，信息密度高但不与正文抢层级 -->
+  <style name="TextAppearance.DshMobile.ProcessSummary" parent="TextAppearance.Material3.LabelMedium">
+    <item name="android:textSize">13sp</item>
+    <item name="lineHeight">18sp</item>
+    <item name="android:lineHeight">18sp</item>
+    <item name="android:textFontWeight">500</item>
+    <item name="android:letterSpacing">0</item>
+  </style>
+
+  <style name="TextAppearance.DshMobile.ProcessStep" parent="TextAppearance.Material3.BodySmall">
+    <item name="android:textSize">12sp</item>
+    <item name="lineHeight">16sp</item>
+    <item name="android:lineHeight">16sp</item>
+    <item name="android:textFontWeight">400</item>
+    <item name="android:letterSpacing">0</item>
+  </style>
+
+  <style name="TextAppearance.DshMobile.ProcessMeta" parent="TextAppearance.Material3.BodySmall">
+    <item name="android:textSize">11sp</item>
+    <item name="lineHeight">15sp</item>
+    <item name="android:lineHeight">15sp</item>
+    <item name="android:textFontWeight">400</item>
+    <item name="android:letterSpacing">0</item>
+  </style>
+
   <style name="TextAppearance.DshMobile.Secondary" parent="TextAppearance.Material3.BodySmall">
     <item name="android:textSize">13sp</item>
     <item name="lineHeight">18sp</item>

@@ -55,8 +55,14 @@
   <color name="dshm_code_stroke">#1E2D45</color>
   <!-- 深色亮钴蓝选中态底色 -->
   <color name="dshm_selected_tint">#1F60A5FA</color>
-  <!-- 行内代码柔和底色 -->
+  <!-- 行内代码柔和底色与文字色 -->
   <color name="dshm_inline_code_bg">#14E2E8F0</color>
+  <color name="dshm_inline_code_fg">#BFDBFE</color>
+  <!-- 引用块底色与左侧竖条 -->
+  <color name="dshm_quote_bg">#162033</color>
+  <color name="dshm_quote_bar">#475569</color>
+  <!-- 过程卡运行中描边 -->
+  <color name="dshm_process_active_stroke">#60A5FA</color>
   <!-- 垂直思考时间线轨道色 -->
   <color name="dshm_timeline_rail">#4094A3B8</color>
   <!-- 代码语法着色：深色午夜画布下柔和清晰 -->
