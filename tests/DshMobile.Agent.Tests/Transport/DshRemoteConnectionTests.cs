@@ -932,8 +932,10 @@ public sealed class DshRemoteConnectionTests
             await FakeRemoteServer.ReceiveTextAsync(ws, ct);
         };
 
-        var traceLines = new List<string>();
-        var trace = StartupTrace.Start(line => traceLines.Add(line));
+        // 跟踪回调来自连接线程：必须用并发安全的集合，List 在枚举时并发写入会抛
+        // "Collection was modified"（2026-12-04 app-release 曾因此红过一次）。
+        var traceLines = new ConcurrentQueue<string>();
+        var trace = StartupTrace.Start(line => traceLines.Enqueue(line));
         await using var conn = new DshRemoteConnection(FastOptions(server.BaseUri), () => SecretToken, trace: trace);
 
         var gen1 = await conn.ConnectAsync(CancellationToken.None);
@@ -946,8 +948,8 @@ public sealed class DshRemoteConnectionTests
         Assert.Equal(RemoteConnectionState.Draining, conn.State);
 
         // 模拟宿主重启周期重新激活连接（F4 / F14）
-        var trace2Lines = new List<string>();
-        var trace2 = StartupTrace.Start(line => trace2Lines.Add(line));
+        var trace2Lines = new ConcurrentQueue<string>();
+        var trace2 = StartupTrace.Start(line => trace2Lines.Enqueue(line));
         conn.PrepareForHostStart(trace2);
         var gen2 = await conn.ConnectAsync(CancellationToken.None);
         Assert.Equal("client-r-2", gen2.ClientId);
