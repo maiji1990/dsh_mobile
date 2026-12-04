@@ -940,8 +940,8 @@ public sealed class DshRemoteConnectionTests
 
         var gen1 = await conn.ConnectAsync(CancellationToken.None);
         Assert.Equal("client-r-1", gen1.ClientId);
-        Assert.Contains(traceLines, l => l.Contains("protocol.connected", StringComparison.Ordinal));
-        Assert.Contains(traceLines, l => l.Contains("protocol.initialized", StringComparison.Ordinal));
+        await AssertTraceLineAsync(traceLines, "protocol.connected");
+        await AssertTraceLineAsync(traceLines, "protocol.initialized");
 
         // 模拟宿主停机排空（F14）
         await conn.BeginDrainAsync(CancellationToken.None);
@@ -953,12 +953,29 @@ public sealed class DshRemoteConnectionTests
         conn.PrepareForHostStart(trace2);
         var gen2 = await conn.ConnectAsync(CancellationToken.None);
         Assert.Equal("client-r-2", gen2.ClientId);
-        Assert.Contains(trace2Lines, l => l.Contains("protocol.connected", StringComparison.Ordinal));
-        Assert.Contains(trace2Lines, l => l.Contains("protocol.initialized", StringComparison.Ordinal));
+        await AssertTraceLineAsync(trace2Lines, "protocol.connected");
+        await AssertTraceLineAsync(trace2Lines, "protocol.initialized");
 
         var rpc = await conn.CallAsync("echo");
         Assert.True(rpc.Ok);
         Assert.True(rpc.Value!.Value.GetProperty("restarted").GetBoolean());
+    }
+
+    /// <summary>
+    ///     跟踪行由连接线程写入：断言前允许短暂等待，避免在写入落盘前枚举导致偶发红
+    ///     （2026-12-04 app-release 与 preview.5 规格 PR 各红过一次）。超时后仍用
+    ///     <see cref="Assert.Contains{T}(IEnumerable{T}, Predicate{T})" /> 报出收集到的真实内容。
+    /// </summary>
+    private static async Task AssertTraceLineAsync(IReadOnlyCollection<string> lines, string stage)
+    {
+        var deadline = Environment.TickCount64 + 2000;
+        while (Environment.TickCount64 < deadline)
+        {
+            if (lines.Any(line => line.Contains(stage, StringComparison.Ordinal))) return;
+            await Task.Delay(20).ConfigureAwait(false);
+        }
+
+        Assert.Contains(lines, line => line.Contains(stage, StringComparison.Ordinal));
     }
 
     private sealed class RecordingBackoffTimeProvider : TimeProvider
