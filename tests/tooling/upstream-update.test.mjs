@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseVersions, updateKey, nextBundleVersion, selectDshTag, lsRemoteTagNames, sha } from '../../tooling/update-upstream.mjs';
+import { parseVersions, updateKey, nextBundleVersion, selectDshTag, lsRemoteTagNames, sha, appVersionFromProps, mergePreviewSpec } from '../../tooling/update-upstream.mjs';
 import { buildManifest } from '../../tooling/release-manifest-build.mjs';
 import { readFileSync } from 'node:fs';
 
@@ -38,6 +38,33 @@ test('lock mutations preserve all unrelated pinned values', () => {
   assert.equal(nextBundleVersion('0.2.0'),'0.2.1');
   assert.match(sha(Buffer.from('abc')),/^[a-f0-9]{64}$/);
 });
+test('app version is read from PackageIdentity.props with or without attributes', () => {
+  assert.equal(appVersionFromProps('<ApplicationDisplayVersion>0.1.0</ApplicationDisplayVersion>'), '0.1.0');
+  // ADR-0049 gives the element a Condition so a release build can override it via -p:.
+  assert.equal(
+    appVersionFromProps('<ApplicationDisplayVersion Condition="\'$(ApplicationDisplayVersion)\' == \'\'">0.1.1</ApplicationDisplayVersion>'),
+    '0.1.1');
+  assert.throws(
+    () => appVersionFromProps('<ApplicationDisplayVersion Condition="x"></ApplicationDisplayVersion>'),
+    /cannot be read/u);
+  assert.throws(() => appVersionFromProps('<Project />'), /cannot be read/u);
+});
+
+test('asset reconciliation keeps the app entries the preview spec PR maintains', () => {
+  const base = {
+    repository: 'maiji1990/dsh_mobile',
+    artifacts: [{ kind: 'runtime', version: '0.2.2' }, { kind: 'dsh', version: '0.2.3-alpha.3' }],
+  };
+  const app = { kind: 'app', version: '0.1.1-preview.5', versionCode: 10105 };
+  const merged = mergePreviewSpec(base, JSON.stringify({ artifacts: [...base.artifacts, app] }));
+  assert.deepEqual(merged.artifacts.map((a) => a.kind), ['runtime', 'dsh', 'app']);
+  assert.deepEqual(merged.artifacts[2], app);
+
+  // 没有 app 条目、或规格文件还不存在时，仍然只写 runtime / dsh。
+  assert.deepEqual(mergePreviewSpec(base, JSON.stringify({ artifacts: base.artifacts })), base);
+  assert.equal(mergePreviewSpec(base, ''), base);
+});
+
 test('reviewed preview spec matches the App parser input schema', () => {
   const p=JSON.parse(readFileSync(new URL('../../release/preview.json',import.meta.url),'utf8'));
   const manifest=buildManifest(p,{channel:'preview',generatedAt:'2026-11-16T00:00:00Z',

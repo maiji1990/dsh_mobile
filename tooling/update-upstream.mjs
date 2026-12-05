@@ -46,6 +46,21 @@ export function nextBundleVersion(current) {
   return m[1]+'.'+m[2]+'.'+(Number(m[3])+1);
 }
 export const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
+
+/**
+ * 从 PackageIdentity.props 读取默认 App 版本号（ADR-0049 之后该元素带 Condition 属性，
+ * 以支持 -p:ApplicationDisplayVersion 覆盖，所以属性部分必须可选）。
+ * @param {string} propsText PackageIdentity.props 内容。
+ * @returns {string} 形如 0.1.0 的正式版本号。
+ */
+export function appVersionFromProps(propsText) {
+  const version = /<ApplicationDisplayVersion(?:\s[^>]*)?>([^<]+)<\/ApplicationDisplayVersion>/
+    .exec(propsText)?.[1]?.trim();
+  if (!/^\d+\.\d+\.\d+$/.test(version ?? '')) {
+    throw Error('app version cannot be read from PackageIdentity.props');
+  }
+  return version;
+}
 /** Tag names from `git ls-remote --tags` output, peeled ("^{}") duplicates removed. */
 export function lsRemoteTagNames(output) {
   const names=new Set();
@@ -149,6 +164,19 @@ async function dsh(check) {
   summary('DSH upgrade '+old+' => '+version+'; upstream commit '+commit);
 }
 
+/**
+ * 对账只重建 runtime / dsh 两条；预览规格里的 app 条目由 app-release 的规格 PR 维护（ADR-0049），
+ * 必须原样保留，否则每晚都会把 preview 通道里的 App 删掉。
+ * @param {object} baseSpec 本次重建的规格（runtime + dsh）。
+ * @param {string} oldSpecText 现有 release/preview.json 文本；空表示文件不存在。
+ * @returns {object} 合并后的规格。
+ */
+export function mergePreviewSpec(baseSpec, oldSpecText) {
+  if (!oldSpecText) return baseSpec;
+  const apps = (JSON.parse(oldSpecText).artifacts ?? []).filter((a) => a.kind === 'app');
+  return apps.length === 0 ? baseSpec : { ...baseSpec, artifacts: [...baseSpec.artifacts, ...apps] };
+}
+
 async function assets(check) {
   let lockText = "# Pinned assets from this repository's immutable versioned Releases. Never use floating latest.\n# Format: file SHA256 url\n";
   const t=lock(), parts=[
@@ -181,9 +209,7 @@ async function assets(check) {
   }
   const current=readFileSync(p('runtime-bundle','runtime-assets.lock'),'utf8');
   if(current!==lockText)put(p('runtime-bundle','runtime-assets.lock'),lockText,check);
-  const appProps=readFileSync(p('src','DshMobile.Android','PackageIdentity.props'),'utf8');
-  const appVersion=/<ApplicationDisplayVersion>([^<]+)<\/ApplicationDisplayVersion>/.exec(appProps)?.[1];
-  if(!/^\d+\.\d+\.\d+$/.test(appVersion??''))throw Error('app version cannot be read from PackageIdentity.props');
+  const appVersion=appVersionFromProps(readFileSync(p('src','DshMobile.Android','PackageIdentity.props'),'utf8'));
   const nodeVersion=locked(t,'NODE_VERSION');
   const spec={
     repository:'maiji1990/dsh_mobile',
@@ -198,8 +224,10 @@ async function assets(check) {
   if(spec.artifacts[1].sourceRepo!=='deepseek-ai/deepseek-harness' ||
      spec.artifacts[1].sourceTag!=='dsh-v'+parts[0].version)
     throw Error('unexpected provenance source');
-  const previewPath=p('release','preview.json'), next=JSON.stringify(spec,null,2)+'\n';
+  const previewPath=p('release','preview.json');
   let oldSpec='';try{oldSpec=readFileSync(previewPath,'utf8')}catch(e){if(e.code!=='ENOENT')throw e;}
+  const merged=mergePreviewSpec(spec,oldSpec);
+  const next=JSON.stringify(merged,null,2)+'\n';
   if(next!==oldSpec)put(previewPath,next,check);
   summary('Assets: reconciled release digests and reviewed preview spec for '+parts.map(x=>x.kind+'-'+x.version).join(', '));
 }
