@@ -1,7 +1,7 @@
 <resources>
     <string name="app_name">DSH Mobile</string>
     <string name="automation_title">手机操控</string>
-    <string name="automation_explain">让沙箱内的 DSH 通过 ui_* 工具读取和操作手机界面（点击、输入、滑动、按键、截图）。每一次写操作都要你本人回答审批：停留在本页时审批卡显示在本页顶部；在其他应用里时，若你在系统里允许了「显示在其他应用上层」，审批卡浮在当前界面上，否则走通知卡 → 应用内确认页。任何审批卡或本页显示期间，Agent 的点击、滑动与按键都会被暂停，它按不到“允许”。无障碍服务（只用本应用自己的「DSH Mobile 手机操控」服务）、悬浮窗与 Shizuku 授权都需要你本人在系统 / Shizuku 里开启，App 不会替你开启。默认关闭，停止沙箱时自动关闭。</string>
+    <string name="automation_explain">让沙箱内的 DSH 通过 ui_* 工具读取和操作手机界面（点击、输入、滑动、按键、截图）。每一次写操作都要你本人回答审批：停留在本页时审批卡显示在本页顶部；在其他应用里时，若已开启无障碍服务或你在系统里允许了「显示在其他应用上层」，审批卡浮在当前界面上，否则走通知卡 → 应用内确认页。任何审批卡或本页显示期间，Agent 的点击、滑动与按键都会被暂停，它按不到“允许”。无障碍服务（只用本应用自己的「DSH Mobile 手机操控」服务）、悬浮窗与 Shizuku 授权都需要你本人在系统 / Shizuku 里开启，App 不会替你开启。默认关闭，停止沙箱时自动关闭。</string>
     <string name="automation_start">开启中继</string>
     <string name="automation_stop">关闭中继</string>
     <string name="automation_a11y_settings">打开无障碍设置</string>
@@ -18,7 +18,8 @@
     <string name="automation_a11y_off">无障碍服务：未开启（读取界面需要先开启）</string>
     <string name="automation_a11y_not_bound">无障碍服务：设置里已开启，但系统尚未连接（可在设置里关闭后再开启一次）</string>
     <string name="automation_overlay_granted">悬浮审批卡：已允许显示在其他应用上层</string>
-    <string name="automation_overlay_not_granted">悬浮审批卡：未允许（点此去系统设置；不允许则走通知卡）</string>
+    <string name="automation_overlay_ready_a11y">悬浮审批卡：已就绪（通过无障碍覆盖层直接弹窗；点此可选开系统悬浮窗作增强 / 备用）</string>
+    <string name="automation_overlay_not_granted">悬浮审批卡：未就绪（需开启无障碍服务或系统悬浮窗权限；点此去开系统悬浮窗）</string>
     <string name="automation_tools_cs_registered">DSH 工具（mcp__ui__*）：已注册（DSH 启动时读取；若 DSH 已在运行，需重启 DSH 才会加载）</string>
     <string name="relay_card_title">DSH 请求操作手机</string>
     <string name="relay_card_target">对象</string>
@@ -830,6 +831,7 @@
     <string name="runtime_channel_preview_short">预览版</string>
     <string name="automation_relay_card_sub">默认关闭；停止 DSH 时自动注销并停止</string>
     <string name="automation_badge_granted">已允许</string>
+    <string name="automation_badge_ready">已就绪</string>
     <string name="automation_badge_enabled">已开启</string>
     <string name="automation_badge_missing">未开启</string>
     <string name="automation_badge_not_granted">未允许</string>
@@ -896,7 +898,8 @@
 
     <!-- DSH 会话操作权限预设（文件 / 命令边界） -->
     <string name="chat_permission_sheet_title">会话权限</string>
-    <string name="chat_permission_sheet_subtitle">选择 DSH 在当前会话中可执行的操作范围，切换后立即生效。</string>
+    <string name="chat_permission_sheet_subtitle">选择 DSH 在当前会话中可执行的操作范围，并按需调节手机操控边界；切换后立即生效。</string>
+    <string name="chat_permission_section_dsh">DSH 操作权限</string>
     <string name="chat_permission_readonly_title">仅可查看</string>
     <string name="chat_permission_readonly_sub">只读浏览文件，禁止修改与执行写入命令</string>
     <string name="chat_permission_workspace_write_title">工作区内修改</string>
@@ -1061,13 +1064,8 @@
     <string name="terminal_status_starting">正在打开终端…</string>
     <string name="terminal_status_exited">终端已退出</string>
 
-    <!-- S3：会话页手机操控权限胶囊与策略弹层 -->
-    <string name="chat_automation_pill_desc">手机操控权限与策略</string>
-    <string name="chat_automation_pill_off">操控已关</string>
-    <string name="chat_automation_pill_readonly">仅只读</string>
-    <string name="chat_automation_pill_safe">安全确认</string>
-    <string name="chat_automation_pill_timed_fmt">托管 %1$dm·%2$d步</string>
-    <string name="sheet_auto_title">手机操控策略</string>
+    <!-- S3：会话权限与手机操控合并弹层 -->
+    <string name="sheet_auto_title">手机操控</string>
     <string name="sheet_auto_subtitle">按当前会话调节 ai/ui_* 操控边界；离开或切换会话自动回收临时授权</string>
     <string name="sheet_auto_relay_title">手机操控中继</string>
     <string name="sheet_auto_relay_on_sub">运行中 · 可响应沙箱内 ui_* 请求</string>

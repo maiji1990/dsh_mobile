@@ -424,28 +424,23 @@ public sealed class AutomationActivity : DshActivity
     private void ShowOverlayPermission()
     {
         var granted = Settings.CanDrawOverlays(this);
-        Rows.SetRowSubtitle
-            (
-             _overlayRow, Rows.AfterLabel
-                 (
-                  GetString
-                      (
-                       granted
-                           ? ResourceConstant.String.automation_overlay_granted
-                           : ResourceConstant.String.automation_overlay_not_granted
-                      )
-                 )
-            );
+        var a11yBound = DshAccessibilityService.Instance is not null;
+        var subtitleRes = granted
+                              ? ResourceConstant.String.automation_overlay_granted
+                              : a11yBound
+                                  // 无障碍已绑定：后台可用 TYPE_ACCESSIBILITY_OVERLAY 直接弹窗，系统悬浮窗只是增强 / 备用。
+                                  ? ResourceConstant.String.automation_overlay_ready_a11y
+                                  : ResourceConstant.String.automation_overlay_not_granted;
+        var (badgeRes, tone) = granted
+                                   ? (ResourceConstant.String.automation_badge_granted, Rows.BadgeTone.Success)
+                                   : a11yBound
+                                       ? (ResourceConstant.String.automation_badge_ready, Rows.BadgeTone.Success)
+                                       : (ResourceConstant.String.automation_badge_not_granted, Rows.BadgeTone.Neutral);
+        Rows.SetRowSubtitle(_overlayRow, Rows.AfterLabel(GetString(subtitleRes)));
         Rows.SetBadge
             (
              _overlayRow.FindViewById<TextView>(ResourceConstant.Id.row_trailing_badge)!,
-             GetString
-                 (
-                  granted
-                      ? ResourceConstant.String.automation_badge_granted
-                      : ResourceConstant.String.automation_badge_not_granted
-                 ),
-             granted ? Rows.BadgeTone.Success : Rows.BadgeTone.Neutral
+             GetString(badgeRes), tone
             );
     }
 

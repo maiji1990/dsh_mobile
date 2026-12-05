@@ -22,12 +22,9 @@ using DshMobile.App.Files;
 using DshMobile.App.Inbox;
 using DshMobile.App.Plugins.Sdui;
 using DshMobile.App.Ui;
-using DshMobile.Runtime.Automation.Relay;
-using DshMobile.Runtime.Automation.Relay.Logging;
 using DshMobile.Runtime.Hosting;
 using Google.Android.Material.AppBar;
 using Google.Android.Material.Button;
-using Google.Android.Material.Card;
 using Google.Android.Material.Chip;
 using Google.Android.Material.Dialog;
 using Google.Android.Material.ProgressIndicator;
@@ -49,11 +46,9 @@ namespace DshMobile.App.Chat;
 public sealed class ChatFragment : Fragment, IFragmentResultListener
 {
     private const int RequestImagePick = 81;
-    private const int AutomationTickerIntervalMs = 15_000;
     private const string DraftInputKey = "chat.composer.draft";
     private const string SlashExpandedKey = "chat.slash.expanded";
     private readonly List<PromptAttachmentImage> _attachments = [];
-    private readonly Action _automationTicker;
     private readonly MarkdownRenderCache _mdCache = new();
     private ChatTimelineAdapter _adapter = null!;
     private IMenuItem? _archiveMenuItem;
@@ -61,9 +56,6 @@ public sealed class ChatFragment : Fragment, IFragmentResultListener
     private MaterialButton _archivedUnarchiveBtn = null!;
     private View _attachmentsBar = null!;
     private LinearLayout _attachmentsList = null!;
-    private MaterialCardView _automationPill = null!;
-    private ImageView _automationPillIcon = null!;
-    private TextView _automationPillText = null!;
     private string? _boundAutomationSessionId;
 
     private BridgeHost _bridge = null!;
@@ -126,11 +118,6 @@ public sealed class ChatFragment : Fragment, IFragmentResultListener
     private MaterialButton _unknownCheckBtn = null!;
     private MaterialButton _unknownResendBtn = null!;
     private ChatViewModel _vm = null!;
-
-    public ChatFragment()
-    {
-        _automationTicker = OnAutomationTicker;
-    }
 
     /// <summary>UI-S6：是否以远程主机会话运行（MainActivity 右栏据此判断能否复用现有实例）。</summary>
     public bool IsRemote { get; private set; }
@@ -258,7 +245,7 @@ public sealed class ChatFragment : Fragment, IFragmentResultListener
 
         _modelPill.Click += (_, _) => OpenModelPicker();
         _plusBtn.Click += (_, _) => ToggleComposerTray();
-        _permissionBtn.Click += (_, _) => ChatPermissionPresetSheet.Show(ChildFragmentManager);
+        _permissionBtn.Click += (_, _) => ShowPermissionSheet();
         _trayImagesBtn.Click += (_, _) =>
         {
             CollapseComposerTray();
@@ -272,7 +259,7 @@ public sealed class ChatFragment : Fragment, IFragmentResultListener
         _trayPhoneBtn.Click += (_, _) =>
         {
             CollapseComposerTray();
-            ChatAutomationPolicySheet.Show(ChildFragmentManager);
+            ShowPermissionSheet();
         };
         _sendBtn.Click += (_, _) => _ = SendOrCancelAsync();
 
@@ -352,13 +339,6 @@ public sealed class ChatFragment : Fragment, IFragmentResultListener
         _pluginStatusMoreBadge = view.FindViewById<TextView>(ResourceConstant.Id.chat_plugin_status_more_badge)!;
         _pluginStatusPill.Click += (_, _) => OpenPluginQuickSheet();
 
-        // S3：会话页手机操控胶囊同样来自 XML 静态槽位，点击打开策略弹层；远程会话保持隐藏。
-        _automationPill = view.FindViewById<MaterialCardView>(ResourceConstant.Id.chat_automation_pill)!;
-        _automationPillIcon = view.FindViewById<ImageView>(ResourceConstant.Id.chat_automation_pill_icon)!;
-        _automationPillText = view.FindViewById<TextView>(ResourceConstant.Id.chat_automation_pill_text)!;
-        _automationPill.Click += (_, _) => ChatAutomationPolicySheet.Show(ChildFragmentManager);
-        if (!IsRemote) RenderAutomationPill();
-
         // 弹层结果：斜杠命令只填入输入框并聚焦；插件切换后立即重渲染底栏胶囊宽度与文案。
         // 本 Fragment 直接实现 IFragmentResultListener，避免额外匿名实现被 GC 提前回收。
         ChildFragmentManager.SetFragmentResultListener
@@ -428,10 +408,6 @@ public sealed class ChatFragment : Fragment, IFragmentResultListener
         {
             _bridge.Agent.ChatPluginSlots.StateChanged += OnChatPluginSlotsStateChanged;
             RenderChatPluginSlots(_bridge.Agent.ChatPluginSlots.Snapshot);
-            // S3：会话页在可见期间跟随中继启停与策略变更实时刷新手机操控胶囊。
-            CsRelay.StateChanged -= OnAutomationStateChanged;
-            CsRelay.StateChanged += OnAutomationStateChanged;
-            RenderAutomationPill();
         }
 
         _vm.SetUiVisible(true);
@@ -460,8 +436,6 @@ public sealed class ChatFragment : Fragment, IFragmentResultListener
         {
             // 仅本地宿主：远程 SSH 会话有独立栈，不展示本地插件槽。刷新受服务内开关与冷却约束。
             _ = _bridge.Agent.RefreshChatPluginSlotsAsync(false);
-            // 回到前台时策略可能已在别处变更，主动刷新一次手机操控胶囊。
-            RenderAutomationPill();
         }
     }
 
@@ -472,20 +446,13 @@ public sealed class ChatFragment : Fragment, IFragmentResultListener
         _bridge.Changed -= OnBridgeChanged;
         _bridge.Agent.Inbox.StateChanged -= OnInboxStateChanged;
         if (!IsRemote) _bridge.Agent.ChatPluginSlots.StateChanged -= OnChatPluginSlotsStateChanged;
-        CsRelay.StateChanged -= OnAutomationStateChanged;
-        _automationPill?.RemoveCallbacks(_automationTicker);
         _ = _vm.FlushPendingHoldsAsync();
         base.OnStop();
     }
 
     public override void OnDestroyView()
     {
-        // 防止后台 StateChanged 回写已销毁视图：解绑中继事件并置空全部底栏状态胶囊引用。
-        CsRelay.StateChanged -= OnAutomationStateChanged;
-        _automationPill?.RemoveCallbacks(_automationTicker);
-        _automationPill = null!;
-        _automationPillIcon = null!;
-        _automationPillText = null!;
+        // 防止后台回调回写已销毁视图：置空底栏状态胶囊与权限按钮引用。
         _permissionBtn = null!;
         _pluginStatusPill = null!;
         _pluginStatusDot = null!;
@@ -561,6 +528,18 @@ public sealed class ChatFragment : Fragment, IFragmentResultListener
     }
 
     /// <summary>
+    ///     盾牌与「+」托盘统一打开合并后的会话权限弹层：上半区 DSH 预设，本地会话额外显示手机操控。
+    ///     当前预设与本地标识经 Arguments 持久化，旋转重建后仍能正确回填选中态与下半区可见性。
+    /// </summary>
+    private void ShowPermissionSheet()
+    {
+        if (View is null) return;
+
+        ChatPermissionPresetSheet.Show
+            (ChildFragmentManager, CurrentPermissionPreset, !IsRemote, SetPermissionPresetAsync);
+    }
+
+    /// <summary>
     ///     UI-S5：聊天工具卡的文件胶囊不再通过 <c>ClearTop</c> 跳回 <see cref="MainActivity" />（那会摧毁
     ///     <see cref="ChatActivity" /> 返回栈与对话滚动位置）。Diff 直接打开独立全屏审查页，普通文件直接打开
     ///     全屏编辑器；两者都在目标页内复用工作区安全路径校验（含 .dsh/ 保护）。系统返回即回到对话原位。
@@ -630,111 +609,6 @@ public sealed class ChatFragment : Fragment, IFragmentResultListener
                  if (revisionChanged && (snapshot.Enabled || wasEnabled)) ScheduleRender();
              }
             );
-    }
-
-    /// <summary>
-    ///     S3：中继启停 / 策略变更回调。事件可能来自后台线程，先切回主线程并确认视图存活。
-    /// </summary>
-    private void OnAutomationStateChanged()
-    {
-        Activity?.RunOnUiThread
-            (() =>
-             {
-                 if (View is not null) RenderAutomationPill();
-             }
-            );
-    }
-
-    /// <summary>限时托管倒计时：每 15s 只重算分钟与步数，不重建任何控件。</summary>
-    private void OnAutomationTicker()
-    {
-        if (View is not null) RenderAutomationPill();
-    }
-
-    /// <summary>
-    ///     S3：把手机操控策略收敛到底栏单枚胶囊。远程会话隐藏；本地会话按中继开关与四档策略
-    ///     切换文案与色调，限时托管额外投递 <see cref="_automationTicker" /> 刷新剩余分钟。
-    /// </summary>
-    private void RenderAutomationPill()
-    {
-        if (View is null || _automationPill is null || _automationPillIcon is null || _automationPillText is null)
-            return;
-
-        // 先撤销旧倒计时：只有限时托管会在末尾重新投递，避免重复渲染时任务叠加。
-        _automationPill.RemoveCallbacks(_automationTicker);
-
-        if (IsRemote)
-        {
-            _automationPill.Visibility = ViewStates.Gone;
-            BalanceComposerWidths();
-            return;
-        }
-
-        var host = CsRelay.Host;
-        var status = host?.PolicyStatus;
-        // 未开启中继（或策略明确关闭）时不在底栏常驻占位，把空间完整还给输入控制行。
-        if (!CsRelay.GuestFacing || host is null || status is null || status.Mode == RelayPolicyMode.Off)
-        {
-            _automationPill.Visibility = ViewStates.Gone;
-            BalanceComposerWidths();
-            return;
-        }
-
-        _automationPill.Visibility = ViewStates.Visible;
-
-        if (status.Mode == RelayPolicyMode.ReadOnly)
-        {
-            ApplyAutomationPillAppearance
-                (
-                 GetString(ResourceConstant.String.chat_automation_pill_readonly),
-                 ResourceConstant.Attribute.colorSecondaryContainer,
-                 ResourceConstant.Attribute.colorSecondary,
-                 ResourceConstant.Attribute.colorOnSecondaryContainer,
-                 ResourceConstant.Attribute.colorOnSecondaryContainer
-                );
-        }
-        else if (status.Mode == RelayPolicyMode.SafeAsk)
-        {
-            // 已有会话授权时用主色描边提示“正在免弹窗放行”，否则保持常规灰调。
-            var emphasized = status.HasActiveSessionGrants;
-            ApplyAutomationPillAppearance
-                (
-                 GetString(ResourceConstant.String.chat_automation_pill_safe),
-                 ResourceConstant.Attribute.colorSurfaceContainerHigh,
-                 emphasized ? ResourceConstant.Attribute.colorPrimary : ResourceConstant.Attribute.colorOutlineVariant,
-                 ResourceConstant.Attribute.colorOnSurface,
-                 emphasized ? ResourceConstant.Attribute.colorPrimary : ResourceConstant.Attribute.colorOnSurfaceVariant
-                );
-        }
-        else if (status.Mode == RelayPolicyMode.TimedSession)
-        {
-            var now = RelayClock.MonotonicNow();
-            var minutes = Math.Max
-                (1, (int)((Math.Max(0L, (status.ExpiresAtMs ?? now) - now) + 59_999L) / 60_000L));
-            ApplyAutomationPillAppearance
-                (
-                 GetString(ResourceConstant.String.chat_automation_pill_timed_fmt, minutes, status.RemainingSteps),
-                 ResourceConstant.Attribute.colorPrimaryContainer,
-                 ResourceConstant.Attribute.colorPrimary,
-                 ResourceConstant.Attribute.colorOnPrimaryContainer,
-                 ResourceConstant.Attribute.colorOnPrimaryContainer
-                );
-            // 页内分钟显示需要定时刷新；非限时托管在方法开头已撤销回调。
-            _automationPill.PostDelayed(_automationTicker, AutomationTickerIntervalMs);
-        }
-
-        // 可见性或文案已变化，重新分配底栏内模型 / 操控 / 插件三段文本宽度。
-        BalanceComposerWidths();
-    }
-
-    /// <summary>统一绑定胶囊文案、卡片底色 / 描边与文字 / 图标色调。</summary>
-    private void ApplyAutomationPillAppearance(string text, int backgroundAttr, int strokeAttr, int textAttr, int iconAttr)
-    {
-        _automationPillText.Text = text;
-        _automationPill.SetCardBackgroundColor(new Color(Rows.Color(_automationPill, backgroundAttr)));
-        _automationPill.StrokeColor = Rows.Color(_automationPill, strokeAttr);
-        _automationPillText.SetTextColor(new Color(Rows.Color(_automationPill, textAttr)));
-        _automationPillIcon.ImageTintList = ColorStateList.ValueOf(new Color(Rows.Color(_automationPill, iconAttr)));
     }
 
     /// <summary>
@@ -868,11 +742,11 @@ public sealed class ChatFragment : Fragment, IFragmentResultListener
     }
 
     /// <summary>
-    ///     窄屏防挤压：底栏同时存在模型胶囊、手机操控胶囊与插件胶囊时，先扣除 + / 发送按钮、
-    ///     各胶囊的固定图标 / 圆点 / 内外边距与插件角标，再按权重给三段文本分配 MaxWidth；
+    ///     窄屏防挤压：底栏同时存在模型胶囊与插件胶囊时，先扣除 + / 发送按钮、
+    ///     两枚胶囊的固定图标 / 圆点 / 内外边距与插件角标，再按权重给两段文本分配 MaxWidth；
     ///     各段分配总和不超过可用宽度，从结构上保证发送按钮始终完整留在屏幕内。
     ///     权限盾牌位于输入卡片同一行的独立容器中，不占用本控制行的测量宽度。
-    ///     两枚状态胶囊都隐藏时恢复模型胶囊默认 200dp 上限。
+    ///     插件胶囊隐藏时恢复模型胶囊默认 200dp 上限。
     /// </summary>
     private void BalanceComposerWidths()
     {
@@ -893,59 +767,47 @@ public sealed class ChatFragment : Fragment, IFragmentResultListener
 
         var density = Resources.DisplayMetrics!.Density;
         var modelDefaultPx = (int)Math.Round(200f * density);
-        var automationTextDefaultPx = (int)Math.Round(108f * density);
         var pluginTextDefaultPx = (int)Math.Round(140f * density);
 
-        // 先恢复两枚状态胶囊的默认文本上限；只有实际可见的胶囊才参与后续收紧。
-        _automationPillText.SetMaxWidth(automationTextDefaultPx);
+        // 先恢复插件胶囊的默认文本上限；只有实际可见的胶囊才参与后续收紧。
         _pluginStatusText.SetMaxWidth(pluginTextDefaultPx);
 
-        var automationVisible = _automationPill.Visibility == ViewStates.Visible;
         var pluginVisible = _pluginStatusPill.Visibility == ViewStates.Visible;
-        if (!automationVisible && !pluginVisible)
+        if (!pluginVisible)
         {
             _modelPill.SetMaxWidth(modelDefaultPx);
             return;
         }
 
         // 固定占用（dp）：+ 40、发送 40、模型胶囊外边距 4 + 内边距 / 图标 38、
-        // 手机操控胶囊外边距 12 + 图标 / 内边距 / 文本间距 36、
         // 插件胶囊外边距 6 + 圆点 / 内边距 / 文本间距 29，另加可选「+N」角标。
         const float modelMarginDp = 4f;
         const float modelChromeDp = 10f + 16f + 2f + 10f;
         var plusDp = _plusBtn.Visibility == ViewStates.Visible ? 40f : 0f;
-        var automationChromeDp = automationVisible ? 6f + 6f + 8f + 14f + 6f + 8f : 0f;
-        var pluginChromeDp = pluginVisible ? 6f + 8f + 7f + 6f + 8f : 0f;
-        var badgePx = pluginVisible && _pluginStatusMoreBadge.Visibility == ViewStates.Visible
+        var pluginChromeDp = 6f + 8f + 7f + 6f + 8f;
+        var badgePx = _pluginStatusMoreBadge.Visibility == ViewStates.Visible
                           ? Math.Max(_pluginStatusMoreBadge.Width, (int)Math.Round(18f * density)) +
                             (int)Math.Round(4f * density)
                           : 0;
         var fixedPx = (int)Math.Round
-                          (
-                           (plusDp + 40f + modelMarginDp + modelChromeDp + automationChromeDp + pluginChromeDp)
-                         * density
-                          ) +
+                          ((plusDp + 40f + modelMarginDp + modelChromeDp + pluginChromeDp) * density) +
                       badgePx;
         var availableTextPx = Math.Max(0, _composerControls.Width - fixedPx);
 
-        // 权重：两枚状态胶囊同时出现时模型 2:1:1，只出现一枚时 3:2（模型 60%）。
-        var modelWeight = 3d;
-        var automationWeight = automationVisible ? (pluginVisible ? 1.5d : 2d) : 0d;
-        var pluginWeight = pluginVisible ? (automationVisible ? 1.5d : 2d) : 0d;
-        var totalWeight = modelWeight + automationWeight + pluginWeight;
+        // 权重：模型与插件胶囊同时出现时 3:2（模型 60%）。
+        const double modelWeight = 3d;
+        const double pluginWeight = 2d;
+        const double totalWeight = modelWeight + pluginWeight;
 
         var modelChromePx = (int)Math.Round(modelChromeDp * density);
         var modelTextCapPx = Math.Max(0, modelDefaultPx - modelChromePx);
-        // 每段先按权重向下取整，再按各自上限封顶；因此三段之和必不超过可用宽度。
+        // 每段先按权重向下取整，再按各自上限封顶；因此两段之和必不超过可用宽度。
         var modelTextPx = Math.Min
             (modelTextCapPx, (int)Math.Floor(availableTextPx * modelWeight / totalWeight));
-        var automationTextPx = Math.Min
-            (automationTextDefaultPx, (int)Math.Floor(availableTextPx * automationWeight / totalWeight));
         var pluginTextPx = Math.Min
             (pluginTextDefaultPx, (int)Math.Floor(availableTextPx * pluginWeight / totalWeight));
 
         _modelPill.SetMaxWidth(modelTextPx + modelChromePx);
-        _automationPillText.SetMaxWidth(automationTextPx);
         _pluginStatusText.SetMaxWidth(pluginTextPx);
     }
 

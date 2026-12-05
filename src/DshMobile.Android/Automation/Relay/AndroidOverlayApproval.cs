@@ -1,5 +1,6 @@
 #region
 
+using _Microsoft.Android.Resource.Designer;
 using Android.Content;
 using Android.Graphics;
 using Android.OS;
@@ -17,17 +18,18 @@ using OperationCanceledException = System.OperationCanceledException;
 namespace DshMobile.App.Automation.Relay;
 
 /// <summary>
-///     The floating approval card (ADR-0011, upstream <c>OverlayApprovalPresenter</c>): a TYPE_APPLICATION_OVERLAY window
-///     over everything, so the user is asked on the spot while the assistant works in another app. The only condition is
-///     the user's "display over other apps" grant; without it this returns UNABLE_TO_SHOW and the queue takes the next
-///     route (the notification card). A granted overlay can still be hidden by the platform (a window with
+///     The floating approval card (ADR-0011, upstream <c>OverlayApprovalPresenter</c>): a window over everything, so the
+///     user is asked on the spot while the assistant works in another app. When the user has bound this app's own
+///     accessibility service (<see cref="DshAccessibilityService" />), the card rides a TYPE_ACCESSIBILITY_OVERLAY window
+///     (no extra "display over other apps" grant needed); otherwise it falls back to a TYPE_APPLICATION_OVERLAY window,
+///     which needs that grant. Without either it returns UNABLE_TO_SHOW and the queue takes the next route (the
+///     notification card). A granted overlay can still be hidden by the platform (a window with
 ///     HIDE_NON_SYSTEM_OVERLAY_WINDOWS on any screen): the only evidence is window focus, so the card that never gets
-///     focus
-///     is withdrawn and reported UNABLE_TO_SHOW instead of letting the user stare at nothing until the call times out.
-///     Security (ADR-0008 / ADR-0011): this window belongs to this app, so while it is listed Relay refuses every gesture,
-///     node action and key on the host display (HostWindowRule); <see cref="OnScreen" /> makes the a11y platform count it
-///     even when the system leaves it out of the window list. FLAG_SECURE keeps it out of screen capture, every button
-///     filters obscured touches, and an allow is handed back only after the window is gone (the same reason as
+///     focus is withdrawn and reported UNABLE_TO_SHOW instead of letting the user stare at nothing until the call times
+///     out. Security (ADR-0008 / ADR-0011): this window belongs to this app, so while it is listed Relay refuses every
+///     gesture, node action and key on the host display (HostWindowRule); <see cref="OnScreen" /> makes the a11y platform
+///     count it even when the system leaves it out of the window list. FLAG_SECURE keeps it out of screen capture, every
+///     button filters obscured touches, and an allow is handed back only after the window is gone (the same reason as
 ///     RelayApprovalConfirmActivity: an approved write runs at once and must not meet our own window).
 /// </summary>
 [SuppressMessage
@@ -82,7 +84,8 @@ internal sealed class AndroidOverlayApproval : IOverlayApprovalChannel
 
     public bool CanShow()
     {
-        return Settings.CanDrawOverlays(_context);
+        // 优先无障碍覆盖层（TYPE_ACCESSIBILITY_OVERLAY，免额外悬浮窗权限）；否则退回系统悬浮窗授权。
+        return DshAccessibilityService.Instance is not null || Settings.CanDrawOverlays(_context);
     }
 
     public bool IsPresented()
@@ -149,62 +152,88 @@ internal sealed class AndroidOverlayApproval : IOverlayApprovalChannel
             owner = await OnMain
                         (() =>
                          {
-                             var wm = _context.GetSystemService(Context.WindowService).JavaCast<IWindowManager>()!;
+                             // 优先无障碍覆盖层（TYPE_ACCESSIBILITY_OVERLAY，免额外悬浮窗权限）；若添加失败且系统悬浮窗
+                             // 已授权，自动回退到 TYPE_APPLICATION_OVERLAY。两种窗口共用同一套卡片与安全参数。
                              WindowOwner? self = null;
-                             var card = new ApprovalCardView
-                                 (
-                                  _context, prompt, Volatile.Read(ref _waiting), selection =>
-                                  {
-                                      // A late click (the caller already went with "still waiting") goes to the queue's mailbox for the
-                                      // next retry of the same call; either way the window closes now and the answer follows its removal.
-                                      var late = handedOff && !_closed;
-                                      clicked = true;
-                                      self?.Retire();
-                                      _main.PostDelayed
-                                          (
-                                           () =>
-                                           {
-                                               choice.TrySetResult(selection);
-                                               if (late) OnParkedChoice?.Invoke(prompt, selection);
-                                           }, AnswerAfterCloseMs
-                                          );
-                                  }
-                                 );
-                             var root = new FocusAwareLayout(_context);
-                             var density = _context.Resources!.DisplayMetrics!.Density;
-                             root.AddView
-                                 (
-                                  card.View, new FrameLayout.LayoutParams
-                                      (ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
+
+                             WindowOwner Build(IWindowManager wm, Context viewContext, WindowManagerTypes windowType)
+                             {
+                                 var card = new ApprovalCardView
+                                     (
+                                      viewContext, prompt, Volatile.Read(ref _waiting), selection =>
                                       {
-                                          Gravity = GravityFlags.Top,
-                                          TopMargin = (int)(52 * density),
-                                          LeftMargin = (int)(16 * density),
-                                          RightMargin = (int)(16 * density)
+                                          // A late click (the caller already went with "still waiting") goes to the queue's mailbox for the
+                                          // next retry of the same call; either way the window closes now and the answer follows its removal.
+                                          var late = handedOff && !_closed;
+                                          clicked = true;
+                                          self?.Retire();
+                                          _main.PostDelayed
+                                              (
+                                               () =>
+                                               {
+                                                   choice.TrySetResult(selection);
+                                                   if (late) OnParkedChoice?.Invoke(prompt, selection);
+                                               }, AnswerAfterCloseMs
+                                              );
                                       }
-                                 );
-                             self = new WindowOwner(this, wm, root, card);
-                             _current = self;
-                             root.FocusLost = self.ReportHiddenOnce;
-                             var lp = new WindowManagerLayoutParams
-                                 (
-                                  ViewGroup.LayoutParams.MatchParent,
-                                  ViewGroup.LayoutParams.WrapContent,
-                                  WindowManagerTypes.ApplicationOverlay,
-                                  // 顶部紧凑悬浮窗：宽度占满、高度随卡片收窄，不再是一整块全屏窗口。
-                                  // 非模态（NotTouchModal）：卡片下方的页面照常可点；窗口自身仍可聚焦，
-                                  // 用于接收返回键、做焦点检测与点击劫持防护。FLAG_SECURE 保证卡片不被截图 / 录屏。
-                                  WindowManagerFlags.LayoutInScreen | WindowManagerFlags.Secure |
-                                  WindowManagerFlags.NotTouchModal,
-                                  Format.Translucent
-                                 )
+                                     );
+                                 var root = new FocusAwareLayout(viewContext);
+                                 var density = viewContext.Resources!.DisplayMetrics!.Density;
+                                 root.AddView
+                                     (
+                                      card.View, new FrameLayout.LayoutParams
+                                          (ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
+                                          {
+                                              Gravity = GravityFlags.Top,
+                                              TopMargin = (int)(52 * density),
+                                              LeftMargin = (int)(16 * density),
+                                              RightMargin = (int)(16 * density)
+                                          }
+                                     );
+                                 var lp = new WindowManagerLayoutParams
+                                     (
+                                      ViewGroup.LayoutParams.MatchParent,
+                                      ViewGroup.LayoutParams.WrapContent,
+                                      windowType,
+                                      // 顶部紧凑悬浮窗：宽度占满、高度随卡片收窄，不再是一整块全屏窗口。
+                                      // 非模态（NotTouchModal）：卡片下方的页面照常可点；窗口自身仍可聚焦，
+                                      // 用于接收返回键、做焦点检测与点击劫持防护。FLAG_SECURE 保证卡片不被截图 / 录屏。
+                                      WindowManagerFlags.LayoutInScreen | WindowManagerFlags.Secure |
+                                      WindowManagerFlags.NotTouchModal,
+                                      Format.Translucent
+                                     )
+                                     {
+                                         Gravity = GravityFlags.Top | GravityFlags.Start
+                                     };
+                                 var owner = new WindowOwner(this, wm, root, card);
+                                 // 先 AddView 成功，再登记 _current / s_onScreen：添加失败不会残留半拉子状态。
+                                 wm.AddView(root, lp);
+                                 self = owner;
+                                 _current = owner;
+                                 root.FocusLost = owner.ReportHiddenOnce;
+                                 s_onScreen = true;
+                                 card.Start();
+                                 return owner;
+                             }
+
+                             if (DshAccessibilityService.Instance is { } a11yService)
+                             {
+                                 // TYPE_ACCESSIBILITY_OVERLAY 必须使用无障碍服务自身的 WindowManager（其 token 由系统绑定），
+                                 // 用 Application Context 的 WindowManager 会抛 BadTokenException。
+                                 var a11yWm = a11yService.GetSystemService(Context.WindowService).JavaCast<IWindowManager>()!;
+                                 var themed = new ContextThemeWrapper(a11yService, ResourceConstant.Style.Theme_DshMobile);
+                                 try
                                  {
-                                     Gravity = GravityFlags.Top | GravityFlags.Start
-                                 };
-                             wm.AddView(root, lp);
-                             s_onScreen = true;
-                             card.Start();
-                             return self;
+                                     return Build(a11yWm, themed, WindowManagerTypes.AccessibilityOverlay);
+                                 }
+                                 catch (Java.Lang.Exception) when (Settings.CanDrawOverlays(_context))
+                                 {
+                                     // 无障碍覆盖层不可用（BadTokenException / 窗口上限等），且系统悬浮窗已授权：自动回退。
+                                 }
+                             }
+
+                             var appWm = _context.GetSystemService(Context.WindowService).JavaCast<IWindowManager>()!;
+                             return Build(appWm, _context, WindowManagerTypes.ApplicationOverlay);
                          }
                         ).ConfigureAwait(false);
 
