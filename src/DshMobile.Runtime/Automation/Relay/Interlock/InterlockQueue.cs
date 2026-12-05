@@ -29,9 +29,13 @@ public sealed record ApprovalPrompt
     int CallIndexInSession,
     string? ParamDetail,
     bool AllowsSessionGrant,
-    long DeadlineAtMs
+    long DeadlineAtMs,
+    RelayCapabilityGroup Group = RelayCapabilityGroup.None
 )
 {
+    /// <summary>能力组的中文展示标签（卡片用于说明“本次会话允许”的范围）；未归组为 null。</summary>
+    public string? GroupLabel => RelayGatePolicy.GroupDisplayLabel(Group);
+
     /// <summary>
     ///     Upstream <c>terminatesWhenAnswerDropped</c>: a dropped late answer ends the question (no session tier to fall
     ///     back to).
@@ -79,6 +83,33 @@ public static class InterlockChoices
 public interface IInterlockPresenter
 {
     Task<InterlockChoice> PresentAsync(ApprovalPrompt prompt, CancellationToken cancellationToken);
+
+    /// <summary>
+    ///     停放交接前的内联等待：超时返回 <see cref="InterlockChoice.Awaiting" /> 时保持 <c>Awaiting</c> 并留下
+    ///     交接标记，让停放续体接管同一张卡片之前到达的点击不会被当成迟到答案丢弃。
+    ///     默认实现退化为一次普通呈现，便于测试替身逐步迁移。
+    /// </summary>
+    Task<InterlockChoice> PresentForParkAsync(ApprovalPrompt prompt, CancellationToken cancellationToken)
+    {
+        return PresentAsync(prompt, cancellationToken);
+    }
+
+    /// <summary>释放 <see cref="PresentForParkAsync" /> 留下的交接态（交接没有发生：停放槽已满 / scope 已取消）。</summary>
+    void ReleaseParkHandoff(ApprovalPrompt prompt)
+    {
+        _ = prompt;
+    }
+
+    /// <summary>
+    ///     停放后的连续等待：同一张卡片一直等到用户应答或截止时刻，不释放 <c>Awaiting</c>，因此易逝目标在等待
+    ///     末尾的点击不会被当成迟到答案丢弃。默认实现退化为一次普通呈现，便于测试替身逐步迁移。
+    /// </summary>
+    async Task<InterlockChoice> PresentParkedAsync
+        (ApprovalPrompt prompt, long waitBudgetMs, CancellationToken cancellationToken)
+    {
+        _ = waitBudgetMs;
+        return await PresentAsync(prompt, cancellationToken).ConfigureAwait(false);
+    }
 }
 
 /// <summary>Upstream <c>OverlayApprovalChannel</c>: the floating card route (DSH Mobile does not wire one today).</summary>
@@ -225,7 +256,19 @@ public sealed class InterlockQueue : IInterlockPresenter
         }
     }
 
-    public async Task<InterlockChoice> PresentAsync(ApprovalPrompt prompt, CancellationToken cancellationToken)
+    public Task<InterlockChoice> PresentAsync(ApprovalPrompt prompt, CancellationToken cancellationToken)
+    {
+        return PresentCoreAsync(prompt, false, cancellationToken);
+    }
+
+    public Task<InterlockChoice> PresentForParkAsync(ApprovalPrompt prompt, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(prompt);
+        return PresentCoreAsync(prompt, true, cancellationToken);
+    }
+
+    private async Task<InterlockChoice> PresentCoreAsync
+        (ApprovalPrompt prompt, bool parkHandoff, CancellationToken cancellationToken)
     {
         switch (_lateAnswers.Take(prompt))
         {
@@ -247,10 +290,12 @@ public sealed class InterlockQueue : IInterlockPresenter
 
         switch (Acquire(prompt))
         {
+            case Slot.Answered answered:
+                return answered.Choice;
             case Slot.Full:
                 return InterlockChoice.WaitingTurn;
             case Slot.Queued queued:
-                return await WaitForAnswerAsync(queued.Request, cancellationToken);
+                return await WaitForAnswerAsync(queued.Request, parkHandoff, cancellationToken);
             case Slot.Displayed displayed:
                 var request = displayed.Request;
                 if (displayed.Via == InterlockChannel.Overlay)
@@ -270,7 +315,9 @@ public sealed class InterlockQueue : IInterlockPresenter
                         case InterlockChoice.Awaiting:
                             lock (_lock)
                             {
-                                request.Awaiting = false;
+                                // 交接期保持 Awaiting：点击要么在此被 Resolve，要么由停放续体从邮箱取走。
+                                request.Awaiting = parkHandoff;
+                                request.ParkHandoffWaiting = parkHandoff;
                             }
 
                             return InterlockChoice.Awaiting;
@@ -285,6 +332,7 @@ public sealed class InterlockQueue : IInterlockPresenter
                     lock (_lock)
                     {
                         request.Awaiting = false;
+                        request.ParkHandoffWaiting = false;
                         RememberSettledLocked(request.Prompt);
                         _deadEndReason = ReasonFor(DeadEndsLocked());
                     }
@@ -293,9 +341,186 @@ public sealed class InterlockQueue : IInterlockPresenter
                     return InterlockChoice.UnableToShow;
                 }
 
-                return await WaitForAnswerAsync(request, cancellationToken);
+                return await WaitForAnswerAsync(request, parkHandoff, cancellationToken);
             default:
                 throw new InvalidOperationException("unknown slot");
+        }
+    }
+
+    /// <summary>
+    ///     停放后的连续等待（修复“8 秒轮次 + 500ms 退避 + 最后 5 秒死区”）：占用同一张卡片，等待期间保持
+    ///     <c>Awaiting = true</c>，直到用户应答或卡片截止时刻；到点仍未应答则主动撤下卡片并返回
+    ///     <see cref="InterlockChoice.Expired" />，由上层严格 fail-closed。
+    /// </summary>
+    public async Task<InterlockChoice> PresentParkedAsync
+        (ApprovalPrompt prompt, long waitBudgetMs, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(prompt);
+        switch (_lateAnswers.Take(prompt))
+        {
+            case LateVerdict.Discarded:
+                return InterlockChoice.Expired;
+            case LateVerdict.Answered answered:
+                return answered.Choice;
+        }
+
+        if (NoRouteAtAll() is { } deadEnds)
+        {
+            lock (_lock)
+            {
+                _deadEndReason = ReasonFor(deadEnds);
+            }
+
+            return InterlockChoice.UnableToShow;
+        }
+
+        switch (Acquire(prompt))
+        {
+            case Slot.Answered answered:
+                return answered.Choice;
+            case Slot.Full:
+                return InterlockChoice.WaitingTurn;
+            case Slot.Queued queued:
+                return await WaitParkedAsync(queued.Request, waitBudgetMs, cancellationToken).ConfigureAwait(false);
+            case Slot.Displayed displayed:
+                var request = displayed.Request;
+                if (displayed.Via == InterlockChannel.Overlay && _overlay is { } overlay)
+                {
+                    var overlayChoice = await overlay.PresentAsync(prompt, cancellationToken).ConfigureAwait(false);
+                    if (overlayChoice.IsAnswer())
+                    {
+                        Close(request);
+                        return overlayChoice;
+                    }
+
+                    if (overlayChoice == InterlockChoice.Awaiting)
+                        // 悬浮卡已经在屏幕停放：即便通知被关闭也不能在此判死，继续等同一张卡片。
+                        return await WaitParkedAsync(request, waitBudgetMs, cancellationToken).ConfigureAwait(false);
+
+                    if (overlayChoice == InterlockChoice.UnableToShow)
+                        lock (_lock)
+                        {
+                            _overlayExhaustedFor = request.Id;
+                            // 与 PresentAsync 一致：重新仲裁路由，让通知栏卡片接替浮层。
+                            EmitRoutingLocked(true);
+                        }
+                }
+
+                if (!_isForegroundCapable() && !_canNotify())
+                {
+                    lock (_lock)
+                    {
+                        request.Awaiting = false;
+                        request.ParkHandoffWaiting = false;
+                        RememberSettledLocked(request.Prompt);
+                        _deadEndReason = ReasonFor(DeadEndsLocked());
+                    }
+
+                    Close(request);
+                    return InterlockChoice.UnableToShow;
+                }
+
+                return await WaitParkedAsync(request, waitBudgetMs, cancellationToken).ConfigureAwait(false);
+            default:
+                throw new InvalidOperationException("unknown slot");
+        }
+    }
+
+    /// <summary>
+    ///     释放 <see cref="PresentForParkAsync" /> 留下的交接态：停放没有真正发生（停放槽已满 / scope 取消）时，
+    ///     卡片不再由停放续体接管，必须把 <c>Awaiting</c> 收回，避免它一直显示为“仍在等待”。
+    /// </summary>
+    public void ReleaseParkHandoff(ApprovalPrompt prompt)
+    {
+        ArgumentNullException.ThrowIfNull(prompt);
+        lock (_lock)
+        {
+            Request? target = _pending is { } pending && pending.Matches(prompt)
+                                  ? pending
+                                  : _waiting.FirstOrDefault(r => r.Matches(prompt));
+            if (target is null || !target.ParkHandoffWaiting) return;
+            target.ParkHandoffWaiting = false;
+            target.Awaiting = false;
+        }
+    }
+
+    /// <summary>连续等待一张已在队列里的卡片；超时到点会撤下该卡片，绝不让调用方误以为仍在等待。</summary>
+    private async Task<InterlockChoice> WaitParkedAsync
+        (Request request, long waitBudgetMs, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var budgetMs = Math.Max(0L, Math.Min(waitBudgetMs, request.Prompt.DeadlineAtMs - _now()));
+            if (budgetMs <= 0L)
+            {
+                Abandon(request.Id);
+                return InterlockChoice.Expired;
+            }
+
+            InterlockChoice? choice = null;
+            try
+            {
+                choice = await request.Answer.WaitAsync(TimeSpan.FromMilliseconds(budgetMs), cancellationToken)
+                                        .ConfigureAwait(false);
+            }
+            catch (TimeoutException)
+            {
+                // 到点：下面统一按 fail-closed 收尾。
+            }
+
+            if (choice is { } answered)
+            {
+                Close(request);
+                return answered;
+            }
+
+            if (request.PeekAnswered() is { } late)
+            {
+                Close(request);
+                return late;
+            }
+
+            Abandon(request.Id);
+            return InterlockChoice.Expired;
+        }
+        finally
+        {
+            // 应答、超时、取消或提前返回后都不再遗留“仍有人等待”的标记。
+            lock (_lock)
+            {
+                request.Awaiting = false;
+            }
+        }
+    }
+
+    /// <summary>
+    ///     主动放弃一张仍在排队或展示中的卡片（停放等待到点 / 策略直接拒绝时使用）：撤销呈现者并将其从队列移除。
+    ///     返回是否真的撤下了一张卡片。
+    /// </summary>
+    public bool Abandon(int requestId)
+    {
+        lock (_lock)
+        {
+            Request? target = _pending is { } pending && pending.Id == requestId
+                                  ? pending
+                                  : _waiting.FirstOrDefault(r => r.Id == requestId);
+            if (target is null) return false;
+            target.ParkHandoffWaiting = false;
+            RememberSettledLocked(target.Prompt);
+            _onRevokePresenters(target);
+            if (ReferenceEquals(_pending, target))
+            {
+                if (target.Awaiting) target.Resolve(InterlockChoice.Expired);
+                CloseSlotLocked(target);
+            }
+            else
+            {
+                _waiting.Remove(target);
+                if (target.Awaiting) target.Resolve(InterlockChoice.Expired);
+                EmitRoutingLocked(true);
+            }
+
+            return true;
         }
     }
 
@@ -325,6 +550,7 @@ public sealed class InterlockQueue : IInterlockPresenter
         lock (_lock)
         {
             if (_pending is not { } request || request.Id != requestId) return false;
+            request.ParkHandoffWaiting = false;
             RememberSettledLocked(request.Prompt);
             _onRevokePresenters(request);
             if (request.Awaiting) request.Resolve(InterlockChoice.Expired);
@@ -349,7 +575,16 @@ public sealed class InterlockQueue : IInterlockPresenter
             if (!choice.IsAnswer()) return;
             if (_pending is { } live && live.Matches(prompt))
             {
-                if (live.Awaiting)
+                if (live.ParkHandoffWaiting)
+                {
+                    // 卡片仍在屏幕上、只是正在向停放续体交接：按活卡片应答记入邮箱，易逝目标也不丢。
+                    live.ParkHandoffWaiting = false;
+                    _lateAnswers.Put(live.Prompt, choice.DowngradedFor(live.Prompt), live.Prompt.DeadlineAtMs);
+                    RememberSettledLocked(live.Prompt);
+                    _onRevokePresenters(live);
+                    CloseSlotLocked(live);
+                }
+                else if (live.Awaiting)
                 {
                     live.Resolve(choice.DowngradedFor(live.Prompt));
                     RememberSettledLocked(live.Prompt);
@@ -375,6 +610,16 @@ public sealed class InterlockQueue : IInterlockPresenter
             var displayedBefore = _pending;
             PruneExpiredLocked();
 
+            // 与“复用还是新建卡片”在同一把锁内消费迟到答案：否则 PresentParkedAsync 顶部的
+            // Take 可能落空，用户恰在交接空窗点击后这里会新建一张无人回答的卡片并一直等到超时。
+            switch (_lateAnswers.Take(prompt))
+            {
+                case LateVerdict.Discarded:
+                    return new Slot.Answered(InterlockChoice.Expired);
+                case LateVerdict.Answered answered:
+                    return new Slot.Answered(answered.Choice);
+            }
+
             void EmitIfDisplayMoved()
             {
                 if (!ReferenceEquals(_pending, displayedBefore)) EmitRoutingLocked(true);
@@ -382,12 +627,15 @@ public sealed class InterlockQueue : IInterlockPresenter
 
             if (_pending is { } current && current.Matches(prompt))
             {
+                // 停放续体接管同一张卡片：交接完成，卡片恢复常规等待。
+                current.ParkHandoffWaiting = false;
                 current.Awaiting = true;
                 return new Slot.Displayed(current, CurrentRouteLocked());
             }
 
             if (_waiting.FirstOrDefault(r => r.Matches(prompt)) is { } queued)
             {
+                queued.ParkHandoffWaiting = false;
                 queued.Awaiting = true;
                 EmitIfDisplayMoved();
                 return new Slot.Queued(queued);
@@ -464,6 +712,7 @@ public sealed class InterlockQueue : IInterlockPresenter
     {
         if (_pending is { } p && p.Prompt.DeadlineAtMs - _now() <= 0)
         {
+            p.ParkHandoffWaiting = false;
             RememberSettledLocked(p.Prompt);
             _onRevokePresenters(p);
             if (p.Awaiting) p.Resolve(InterlockChoice.Expired);
@@ -473,7 +722,12 @@ public sealed class InterlockQueue : IInterlockPresenter
         if (_waiting.Count > 0)
         {
             var expired = _waiting.Where(r => r.Prompt.DeadlineAtMs - _now() <= 0).ToList();
-            foreach (var r in expired) _waiting.Remove(r);
+            foreach (var r in expired)
+            {
+                r.ParkHandoffWaiting = false;
+                _waiting.Remove(r);
+            }
+
             foreach (var r in expired.Where(r => r.Awaiting)) r.Resolve(InterlockChoice.Expired);
         }
 
@@ -535,10 +789,12 @@ public sealed class InterlockQueue : IInterlockPresenter
     }
 
     /// <summary>Wait at most the inline window (narrowed to the remaining deadline); no answer → AWAITING, the request stays.</summary>
-    private async Task<InterlockChoice> WaitForAnswerAsync(Request request, CancellationToken cancellationToken)
+    private async Task<InterlockChoice> WaitForAnswerAsync
+        (Request request, bool parkHandoff, CancellationToken cancellationToken)
     {
         var budget = Math.Max(0L, Math.Min(_inlineWaitMs, request.Prompt.DeadlineAtMs - _now()));
         InterlockChoice? choice;
+        var timedOut = false;
         try
         {
             choice = await request.Answer.WaitAsync(TimeSpan.FromMilliseconds(budget), cancellationToken);
@@ -546,12 +802,24 @@ public sealed class InterlockQueue : IInterlockPresenter
         catch (TimeoutException)
         {
             choice = null;
+            timedOut = true;
         }
         finally
         {
             lock (_lock)
             {
-                request.Awaiting = false;
+                if (timedOut && parkHandoff && request.PeekAnswered() is null)
+                {
+                    // 内联等待超时但即将交接给停放续体：同一把锁内保持 Awaiting 并留下交接标记，
+                    // 绝不留下 Awaiting=false 的空窗期。
+                    request.ParkHandoffWaiting = true;
+                    request.Awaiting = true;
+                }
+                else
+                {
+                    request.ParkHandoffWaiting = false;
+                    request.Awaiting = false;
+                }
             }
         }
 
@@ -580,6 +848,21 @@ public sealed class InterlockQueue : IInterlockPresenter
         {
             if (_pending is not { } request || (requestId != AnyRequest && request.Id != requestId)) return false;
             var effective = choice.DowngradedFor(request.Prompt);
+            if (request.ParkHandoffWaiting)
+            {
+                // 用户点击的是正在向停放续体交接的同一张活卡片：即使是易逝目标也不能丢，
+                // 直接写入邮箱交给停放续体；交接标记在同一把锁内清掉。
+                request.ParkHandoffWaiting = false;
+                _lateAnswers.Put(request.Prompt, effective, request.Prompt.DeadlineAtMs);
+                RememberSettledLocked(request.Prompt);
+                _onRevokePresenters(request);
+                CloseSlotLocked(request);
+                return true;
+            }
+
+            // 锁定向量 tests/TestVectors/relay-approval.json 依赖“先结算、再判断迟到答案”的顺序：
+            // 已结算问题在 Awaiting=false 时的迟到点击必须被丢弃，不得进入邮箱。交接窗口由
+            // ParkHandoffWaiting 单独处理，不再依赖这里的顺序。
             RememberSettledLocked(request.Prompt);
             if (request.Awaiting)
                 request.Resolve(effective);
@@ -625,6 +908,8 @@ public sealed class InterlockQueue : IInterlockPresenter
             _pending = null;
             queued = [.. _waiting];
             _waiting.Clear();
+            if (current is not null) current.ParkHandoffWaiting = false;
+            foreach (var r in queued) r.ParkHandoffWaiting = false;
             if (current is not null || queued.Count > 0)
             {
                 foreach (var r in current is null ? queued : [.. queued, current]) RememberSettledLocked(r.Prompt);
@@ -680,6 +965,12 @@ public sealed class InterlockQueue : IInterlockPresenter
             internal set => _awaiting = value;
         }
 
+        /// <summary>
+        ///     卡片正在由 <see cref="PresentForParkAsync" /> 交给停放续体（<see cref="PresentParkedAsync" />）接管：
+        ///     期间 <see cref="Awaiting" /> 保持 true，点击按活卡片应答记入邮箱而不是被当作迟到答案丢弃。
+        /// </summary>
+        public bool ParkHandoffWaiting { get; set; }
+
         internal Task<InterlockChoice> Answer => _deferred.Task;
 
         internal void Resolve(InterlockChoice choice)
@@ -712,5 +1003,7 @@ public sealed class InterlockQueue : IInterlockPresenter
         public sealed record Queued(Request Request) : Slot;
 
         public sealed record Full : Slot;
+
+        public sealed record Answered(InterlockChoice Choice) : Slot;
     }
 }

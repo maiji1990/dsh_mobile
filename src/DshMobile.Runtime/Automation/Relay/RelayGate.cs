@@ -1,3 +1,10 @@
+#region
+
+using DshMobile.Runtime.Automation.Relay.Interlock;
+using DshMobile.Runtime.Automation.Relay.Logging;
+
+#endregion
+
 namespace DshMobile.Runtime.Automation.Relay;
 
 /// <summary>The assistant's access tier for one capability (upstream <c>AccessTier</c>).</summary>
@@ -51,6 +58,54 @@ public enum ApprovalOutcome
     CannotPresent
 }
 
+/// <summary>
+///     手机操控的四档策略模式：关闭、只读、安全审批（默认）与限时托管。
+///     无论处于哪一档，<see cref="TierCeiling.AskOnly" /> 与系统同意界面都必须逐次审批。
+/// </summary>
+public enum RelayPolicyMode
+{
+    /// <summary>关闭：全部能力拒绝，包括把宿主应用切到前台。</summary>
+    Off,
+
+    /// <summary>只读：仅界面观察组（且未配置为拒绝、不是系统同意界面）免弹窗放行。</summary>
+    ReadOnly,
+
+    /// <summary>安全审批（默认）：沿用既有档位与审批闸门，支持能力组级会话授权。</summary>
+    SafeAsk,
+
+    /// <summary>限时托管：在时限与步数额度内，界面观察与界面交互组免弹窗放行。</summary>
+    TimedSession
+}
+
+/// <summary>能力组：界面观察、界面交互，或不属于任何可托管能力组。</summary>
+public enum RelayCapabilityGroup
+{
+    /// <summary>未归组：不参与只读 / 限时托管的自动放行。</summary>
+    None,
+
+    /// <summary>读屏与界面观察（<c>ui.snapshot</c> / <c>ui.node</c> / <c>ui.waitFor</c>）。</summary>
+    UiRead,
+
+    /// <summary>界面交互操作（点击、滚动、输入、启动应用等）。</summary>
+    UiInteract
+}
+
+/// <summary>
+///     策略状态快照（只读）：当前模式、限时托管到期时刻、已用步数与步数上限，以及是否存在有效的会话授权。
+/// </summary>
+public sealed record RelayPolicyStatus
+(
+    RelayPolicyMode Mode,
+    long? ExpiresAtMs,
+    int UsedSteps,
+    int MaxSteps,
+    bool HasActiveSessionGrants
+)
+{
+    /// <summary>限时托管下剩余可用步数；其他模式恒为 0。</summary>
+    public int RemainingSteps => Mode == RelayPolicyMode.TimedSession ? Math.Max(0, MaxSteps - UsedSteps) : 0;
+}
+
 /// <summary>The system-side snapshot plus what the user would have to turn on (upstream <c>ProbeResult</c>).</summary>
 /// <param name="Gaps">"accessibility", "notificationListener", "shizuku" or "permission:&lt;name&gt;".</param>
 public sealed record ProbeResult(SystemGrantState State, IReadOnlyList<string> Gaps)
@@ -81,7 +136,54 @@ public static class RelayGatePolicy
     public const long DefaultApprovalWindowMs = 60_000;
     public const long MinPromptWindowMs = 5_000;
     public const int ScreenshotMinSdk = 30;
+
+    /// <summary>限时托管的默认时长：15 分钟。</summary>
+    public static readonly TimeSpan DefaultTimedSessionDuration = TimeSpan.FromMinutes(15);
+
+    /// <summary>限时托管的默认最大自动放行步数：25 步。</summary>
+    public const int DefaultTimedSessionMaxSteps = 25;
+
     internal const int ApprovalIdentityCapacity = 64;
+
+    /// <summary>能力到能力组的静态映射；未列出的能力不属于任何可托管组。</summary>
+    private static readonly Dictionary<string, RelayCapabilityGroup> GroupTable = new(StringComparer.Ordinal)
+    {
+        ["ui.snapshot"] = RelayCapabilityGroup.UiRead,
+        ["ui.node"] = RelayCapabilityGroup.UiRead,
+        ["ui.waitFor"] = RelayCapabilityGroup.UiRead,
+        ["ui.click"] = RelayCapabilityGroup.UiInteract,
+        ["ui.longClick"] = RelayCapabilityGroup.UiInteract,
+        ["ui.select"] = RelayCapabilityGroup.UiInteract,
+        ["ui.dismiss"] = RelayCapabilityGroup.UiInteract,
+        ["ui.scroll"] = RelayCapabilityGroup.UiInteract,
+        ["ui.setValue"] = RelayCapabilityGroup.UiInteract,
+        ["ui.setProgress"] = RelayCapabilityGroup.UiInteract,
+        ["ui.imeAction"] = RelayCapabilityGroup.UiInteract,
+        ["ui.tap"] = RelayCapabilityGroup.UiInteract,
+        ["ui.swipe"] = RelayCapabilityGroup.UiInteract,
+        ["ui.text"] = RelayCapabilityGroup.UiInteract,
+        ["ui.key"] = RelayCapabilityGroup.UiInteract,
+        ["app.launch"] = RelayCapabilityGroup.UiInteract
+    };
+
+    /// <summary>能力所属的能力组；未归组（含未知能力）返回 <see cref="RelayCapabilityGroup.None" />。</summary>
+    public static RelayCapabilityGroup GroupOf(string wire)
+    {
+        return wire is not null && GroupTable.TryGetValue(wire, out var group)
+                   ? group
+                   : RelayCapabilityGroup.None;
+    }
+
+    /// <summary>能力组在审批卡片上的中文标签；未归组没有标签。</summary>
+    public static string? GroupDisplayLabel(RelayCapabilityGroup group)
+    {
+        return group switch
+               {
+                   RelayCapabilityGroup.UiRead     => "读屏与界面观察",
+                   RelayCapabilityGroup.UiInteract => "界面交互操作",
+                   _                               => null
+               };
+    }
 
     private static readonly Dictionary<string, (TierCeiling Ceiling, string[] Permissions)> Table = new
         (StringComparer.Ordinal)
@@ -382,27 +484,75 @@ public static class RelaySystemProbe
 }
 
 /// <summary>
-///     Upstream <c>TierStore</c>: tiers live in the host's private "relay" preferences (key
-///     <c>tier_&lt;wire with . → _&gt;</c>,
-///     the exact enum name), default "ask" except <c>sys.shell</c> (denied until the user turns it on); session grants are
-///     in memory only and expire.
+///     上游 <c>TierStore</c> 的 C# 实现：档位保存在宿主私有 <c>relay</c> 偏好（键
+///     <c>tier_&lt;wire 的 . → _&gt;</c>，值为枚举名），默认 "ask"（<c>sys.shell</c> 在用户开启前为 denied）；
+///     会话授权仅存于内存并会过期。本实现另外承载四档策略模式、能力组级授权与限时托管的步数/时限收敛。
 /// </summary>
 public sealed class RelayTierStore
 {
+    private readonly Dictionary<RelayCapabilityGroup, long> _groupGrants = [];
+    private readonly Lock _lock = new();
+    private readonly Func<long> _monotonicNowMs;
     private readonly Func<string, string?> _readPref;
     private readonly Dictionary<string, long> _sessionGrants = new(StringComparer.Ordinal);
+    private long? _expiresAtMs;
+    private int _maxSteps;
+    private RelayPolicyMode _mode = RelayPolicyMode.SafeAsk;
+    private int _usedSteps;
 
-    public RelayTierStore(Func<string, string?> readPref)
+    /// <param name="readPref">读取档位偏好的函数（<see cref="Key" /> 为键）。</param>
+    /// <param name="monotonicNowMs">单调时钟（毫秒）；默认使用 <see cref="RelayClock.MonotonicNow" />。</param>
+    public RelayTierStore(Func<string, string?> readPref, Func<long>? monotonicNowMs = null)
     {
         _readPref = readPref;
+        _monotonicNowMs = monotonicNowMs ?? RelayClock.MonotonicNow;
     }
+
+    /// <summary>策略或会话授权发生变化时在锁外触发；监听方可以安全地回调本对象。</summary>
+    public event Action<RelayPolicyStatus>? PolicyChanged;
 
     public static string Key(string wire)
     {
         return "tier_" + wire.Replace('.', '_');
     }
 
+    /// <summary>当前有效策略模式（限时托管到点 / 步数用尽后按 <see cref="RelayPolicyMode.SafeAsk" /> 收敛）。</summary>
+    public RelayPolicyMode PolicyMode
+    {
+        get
+        {
+            var now = _monotonicNowMs();
+            RelayPolicyStatus? changed = null;
+            RelayPolicyMode mode;
+            lock (_lock)
+            {
+                if (ConvergeTimedSessionLocked(now)) changed = StatusLocked(now);
+                mode = _mode;
+            }
+
+            if (changed is { } status) RaisePolicyChanged(status);
+            return mode;
+        }
+    }
+
+    /// <summary>
+    ///     按策略模式收敛后的有效档位：<c>Off</c> 全部拒绝；<c>ReadOnly</c> 只保留界面观察组。
+    ///     本方法只读，不做策略收敛，供 <c>DecideWithoutPrompt</c> 与能力列表等纯读取路径使用。
+    /// </summary>
     public AccessTier TierOf(string wire)
+    {
+        var configured = ConfiguredTierOf(wire);
+        return EffectivePolicyMode() switch
+               {
+                   RelayPolicyMode.Off => AccessTier.Denied,
+                   RelayPolicyMode.ReadOnly when RelayGatePolicy.GroupOf(wire) != RelayCapabilityGroup.UiRead =>
+                       AccessTier.Denied,
+                   _ => configured
+               };
+    }
+
+    /// <summary>配置中的档位（不含策略模式收敛），供策略层与测试对照使用。</summary>
+    public AccessTier ConfiguredTierOf(string wire)
     {
         return _readPref(Key(wire)) switch
                {
@@ -413,35 +563,281 @@ public sealed class RelayTierStore
                };
     }
 
+    /// <summary>
+    ///     当前有效策略模式：限时托管在步数用尽或到期后按 <see cref="RelayPolicyMode.SafeAsk" /> 对待。
+    ///     本方法只读，不清理状态，供 <c>DecideWithoutPrompt</c> 等纯判定路径使用。
+    /// </summary>
+    public RelayPolicyMode EffectivePolicyMode(long? nowMs = null)
+    {
+        lock (_lock)
+        {
+            return EffectiveModeLocked(nowMs ?? _monotonicNowMs());
+        }
+    }
+
+    /// <summary>
+    ///     读取状态快照，并顺带把已到期 / 步数用尽的限时托管收敛回安全审批（清理临时托管状态与全部会话授权）。
+    /// </summary>
+    public RelayPolicyStatus GetPolicyStatus(long? nowMs = null)
+    {
+        var now = nowMs ?? _monotonicNowMs();
+        RelayPolicyStatus status;
+        bool changed;
+        lock (_lock)
+        {
+            changed = ConvergeTimedSessionLocked(now);
+            status = StatusLocked(now);
+        }
+
+        if (changed) RaisePolicyChanged(status);
+        return status;
+    }
+
+    /// <summary>
+    ///     切换策略模式。<paramref name="duration" /> / <paramref name="maxSteps" /> 仅对限时托管生效。
+    ///     每次切换都会清空组 / 单能力会话授权；进入限时托管时从 0 步开始。
+    /// </summary>
+    public void SetPolicyMode
+        (RelayPolicyMode mode, TimeSpan? duration = null, int? maxSteps = null, long? nowMs = null)
+    {
+        var now = nowMs ?? _monotonicNowMs();
+        RelayPolicyStatus status;
+        lock (_lock)
+        {
+            _sessionGrants.Clear();
+            _groupGrants.Clear();
+            if (mode == RelayPolicyMode.TimedSession)
+            {
+                var window = duration ?? RelayGatePolicy.DefaultTimedSessionDuration;
+                var steps = maxSteps ?? RelayGatePolicy.DefaultTimedSessionMaxSteps;
+                _mode = RelayPolicyMode.TimedSession;
+                _expiresAtMs = now + Math.Max(0L, (long)window.TotalMilliseconds);
+                _maxSteps = Math.Max(0, steps);
+                _usedSteps = 0;
+                // 0 步或 0 时长的会话立即回落，避免出现“已进入托管但永远不能自动放行”的不一致状态。
+                _ = ConvergeTimedSessionLocked(now);
+            }
+            else
+            {
+                _mode = mode;
+                _expiresAtMs = null;
+                _maxSteps = 0;
+                _usedSteps = 0;
+            }
+
+            status = StatusLocked(now);
+        }
+
+        RaisePolicyChanged(status);
+    }
+
+    /// <summary>
+    ///     撤销全部组 / 单能力会话授权；若正处于限时托管，也一并回落安全审批并清零
+    ///     到期时刻 / 步数上限 / 已用步数（与 <see cref="ClearSession" /> 一致）。
+    /// </summary>
+    public void RevokeSessionGrants(long? nowMs = null)
+    {
+        var now = nowMs ?? _monotonicNowMs();
+        RelayPolicyStatus status;
+        lock (_lock)
+        {
+            _sessionGrants.Clear();
+            _groupGrants.Clear();
+            if (_mode == RelayPolicyMode.TimedSession)
+            {
+                _mode = RelayPolicyMode.SafeAsk;
+                _expiresAtMs = null;
+                _maxSteps = 0;
+                _usedSteps = 0;
+            }
+
+            status = StatusLocked(now);
+        }
+
+        RaisePolicyChanged(status);
+    }
+
+    /// <summary>
+    ///     会话边界（<see cref="RelayHost.Stop" /> 调用）：清空全部会话授权；若正处于限时托管，则一并回落安全审批。
+    /// </summary>
+    public void ClearSession()
+    {
+        var now = _monotonicNowMs();
+        RelayPolicyStatus status;
+        lock (_lock)
+        {
+            _sessionGrants.Clear();
+            _groupGrants.Clear();
+            if (_mode == RelayPolicyMode.TimedSession)
+            {
+                _mode = RelayPolicyMode.SafeAsk;
+                _expiresAtMs = null;
+                _maxSteps = 0;
+                _usedSteps = 0;
+            }
+
+            status = StatusLocked(now);
+        }
+
+        RaisePolicyChanged(status);
+    }
+
+    /// <summary>把已到期 / 步数用尽的限时托管收敛回安全审批；没有变化时不做任何事。</summary>
+    public void ConvergePolicy(long? nowMs = null)
+    {
+        var now = nowMs ?? _monotonicNowMs();
+        RelayPolicyStatus status;
+        bool changed;
+        lock (_lock)
+        {
+            changed = ConvergeTimedSessionLocked(now);
+            status = StatusLocked(now);
+        }
+
+        if (changed) RaisePolicyChanged(status);
+    }
+
+    /// <summary>授予单能力的会话授权（旧调用点兼容：不检查组归属）。</summary>
     public void GrantForSession(string wire, long expiresAtMs)
     {
-        lock (_sessionGrants)
+        lock (_lock)
         {
             _sessionGrants[wire] = expiresAtMs;
         }
     }
 
-    public bool SessionGranted(string wire, long nowMs)
+    /// <summary>授予整个能力组的会话授权；<see cref="RelayCapabilityGroup.None" /> 不授予。</summary>
+    public void GrantGroupForSession(RelayCapabilityGroup group, long expiresAtMs)
     {
-        lock (_sessionGrants)
+        if (group == RelayCapabilityGroup.None) return;
+        lock (_lock)
         {
-            if (!_sessionGrants.TryGetValue(wire, out var expires)) return false;
-            if (expires <= nowMs)
-            {
-                _sessionGrants.Remove(wire);
-                return false;
-            }
-
-            return true;
+            _groupGrants[group] = expiresAtMs;
         }
     }
 
-    public void ClearSession()
+    /// <summary>授予“本次会话”：界面读写能力组授予组级授权，未归组能力保持单 wire 授权。</summary>
+    public void GrantSessionOrGroup(string wire, long expiresAtMs)
     {
-        lock (_sessionGrants)
+        var group = RelayGatePolicy.GroupOf(wire);
+        lock (_lock)
         {
-            _sessionGrants.Clear();
+            if (group == RelayCapabilityGroup.None)
+                _sessionGrants[wire] = expiresAtMs;
+            else
+                _groupGrants[group] = expiresAtMs;
         }
+    }
+
+    /// <summary>该能力当前是否被单能力或所属能力组的有效会话授权覆盖。</summary>
+    public bool SessionGranted(string wire, long nowMs)
+    {
+        lock (_lock)
+        {
+            if (ActiveGrantLocked(_sessionGrants, wire, nowMs)) return true;
+            var group = RelayGatePolicy.GroupOf(wire);
+            return group != RelayCapabilityGroup.None && ActiveGroupGrantLocked(group, nowMs);
+        }
+    }
+
+    /// <summary>
+    ///     限时托管成功自动放行一次后原子地记 1 步：锁内再次确认仍处于限时托管、未到期且未超步数才扣步并返回
+    ///     <c>true</c>；并发竞争下已耗尽 / 到期则返回 <c>false</c>（并由 <see cref="RelayGate" /> 回退到正常审批）。
+    ///     只有真正放行的调用才应调用本方法，纯判定路径不得扣步。
+    /// </summary>
+    public bool TryConsumeTimedSessionStep(long? nowMs = null)
+    {
+        var now = nowMs ?? _monotonicNowMs();
+        RelayPolicyStatus? changed = null;
+        bool consumed;
+        lock (_lock)
+        {
+            if (_mode != RelayPolicyMode.TimedSession)
+            {
+                consumed = false;
+            }
+            else if (IsTimedSessionExhaustedLocked(now))
+            {
+                consumed = false;
+                if (ConvergeTimedSessionLocked(now)) changed = StatusLocked(now);
+            }
+            else
+            {
+                _usedSteps++;
+                consumed = true;
+                if (ConvergeTimedSessionLocked(now)) changed = StatusLocked(now);
+            }
+        }
+
+        if (changed is { } status) RaisePolicyChanged(status);
+        return consumed;
+    }
+
+    private static bool ActiveGrantLocked(Dictionary<string, long> grants, string key, long nowMs)
+    {
+        if (!grants.TryGetValue(key, out var expiresAtMs)) return false;
+        if (expiresAtMs > nowMs) return true;
+        grants.Remove(key);
+        return false;
+    }
+
+    private bool ActiveGroupGrantLocked(RelayCapabilityGroup group, long nowMs)
+    {
+        if (!_groupGrants.TryGetValue(group, out var expiresAtMs)) return false;
+        if (expiresAtMs > nowMs) return true;
+        _groupGrants.Remove(group);
+        return false;
+    }
+
+    private bool ConvergeTimedSessionLocked(long nowMs)
+    {
+        if (_mode != RelayPolicyMode.TimedSession) return false;
+        if (!IsTimedSessionExhaustedLocked(nowMs)) return false;
+        _mode = RelayPolicyMode.SafeAsk;
+        _expiresAtMs = null;
+        _maxSteps = 0;
+        _usedSteps = 0;
+        _sessionGrants.Clear();
+        _groupGrants.Clear();
+        return true;
+    }
+
+    private RelayPolicyMode EffectiveModeLocked(long nowMs)
+    {
+        if (_mode != RelayPolicyMode.TimedSession) return _mode;
+        return IsTimedSessionExhaustedLocked(nowMs) ? RelayPolicyMode.SafeAsk : RelayPolicyMode.TimedSession;
+    }
+
+    private bool HasActiveGrantsLocked(long nowMs)
+    {
+        foreach (var key in _sessionGrants.Keys.ToList())
+            if (ActiveGrantLocked(_sessionGrants, key, nowMs))
+                return true;
+        foreach (var group in _groupGrants.Keys.ToList())
+            if (ActiveGroupGrantLocked(group, nowMs))
+                return true;
+        return false;
+    }
+
+    private bool IsTimedSessionExhaustedLocked(long nowMs)
+    {
+        return _expiresAtMs is not { } expiresAtMs || nowMs >= expiresAtMs || _usedSteps >= _maxSteps;
+    }
+
+    private void RaisePolicyChanged(RelayPolicyStatus status)
+    {
+        PolicyChanged?.Invoke(status);
+    }
+
+    private RelayPolicyStatus StatusLocked(long nowMs)
+    {
+        return new RelayPolicyStatus
+            (
+             _mode, _mode == RelayPolicyMode.TimedSession ? _expiresAtMs : null,
+             _mode == RelayPolicyMode.TimedSession ? _usedSteps : 0,
+             _mode == RelayPolicyMode.TimedSession ? _maxSteps : 0,
+             HasActiveGrantsLocked(nowMs)
+            );
     }
 }
 
@@ -488,15 +884,36 @@ public sealed class RelayGate
     /// <summary>
     ///     The decision when it needs no prompt, or null when the call would be put to the user. Nothing is counted
     ///     toward the approval frequency for a null answer from here: <see cref="AuthorizeAsync" /> does that.
+    ///     本方法保持纯只读：不扣限时托管步数，也不清理任何策略状态。
     /// </summary>
     public GateResult? DecideWithoutPrompt(GateCall call)
     {
         ArgumentNullException.ThrowIfNull(call);
+        var mode = _tiers.EffectivePolicyMode(_now());
         var tier = _tiers.TierOf(call.Capability);
         var system = call.System.State;
+        var group = RelayGatePolicy.GroupOf(call.Capability);
+        // 关闭模式：连“把宿主切到前台”也拒绝，这是四档里唯一的全拒绝语义。
+        if (mode == RelayPolicyMode.Off)
+            return new GateResult(false, false, RelayError.GateHostDenied, system, AccessTier.Denied, "tier_denied");
         if (call.HostBringToFront) return new GateResult(true, false, null, system, tier, "host_bring_to_front");
+        // 只读：非界面观察组直接拒绝（把宿主切到前台已在上方放行）。
+        if (mode == RelayPolicyMode.ReadOnly && group != RelayCapabilityGroup.UiRead)
+            return new GateResult(false, false, RelayError.GateHostDenied, system, AccessTier.Denied, "tier_denied");
         var ceiling = RelayGatePolicy.CeilingOf(call.Capability);
         if (RelayGatePolicy.Verdict(system, tier, ceiling) is { } verdict) return verdict;
+        if (mode == RelayPolicyMode.ReadOnly)
+        {
+            // 界面观察组在非同意界面下免弹窗放行。
+            return call.ConsentScreen
+                       ? null
+                       : new GateResult(true, false, null, system, tier, "auto_readonly");
+        }
+
+        // 限时托管：仅界面观察 / 界面交互组，且非 AskOnly、非同意界面、底层档位未拒绝时自动放行。
+        if (mode == RelayPolicyMode.TimedSession && group != RelayCapabilityGroup.None &&
+            ceiling != TierCeiling.AskOnly && !call.ConsentScreen && tier != AccessTier.Denied)
+            return new GateResult(true, false, null, system, tier, "auto_timed_session");
         var sessionGranted = !call.ConsentScreen && _tiers.SessionGranted(call.Capability, _now());
         return RelayGatePolicy.RequiresApproval(tier, ceiling, sessionGranted, call.ConsentScreen)
                    ? null
@@ -509,7 +926,10 @@ public sealed class RelayGate
     {
         ArgumentNullException.ThrowIfNull(call);
         ArgumentNullException.ThrowIfNull(present);
-        if (DecideWithoutPrompt(call) is { } decided) return decided;
+        // 决策前先收敛：到期 / 步数用尽的限时托管在这里回落安全审批并清空会话授权。
+        _tiers.ConvergePolicy(_now());
+        if (DecideWithStepBudget(call) is { } decided) return decided;
+
         var tier = _tiers.TierOf(call.Capability);
         var system = call.System.State;
         if (CountsTowardApprovalFrequency
@@ -527,17 +947,102 @@ public sealed class RelayGate
              RelayGatePolicy.CeilingOf(call.Capability) != TierCeiling.AskOnly && !call.ConsentScreen, index
             );
         var outcome = await RequestAsync(prompt, call.BudgetMs, present, ct).ConfigureAwait(false);
+        return ApplyOutcome(call, tier, system, outcome, prompt.AllowsSessionGrant);
+    }
+
+    /// <summary>
+    ///     停放后的连续等待：沿用同一张审批卡片，一直等到用户应答或卡片截止时刻，不再拆成 8 秒轮次，
+    ///     也不在最后 5 秒留下无人等待的死区。到点仍无应答时严格返回 <c>E_GATE_APPROVAL_TIMEOUT</c>（fail-closed）。
+    ///     等待期间若策略变化到可直接放行 / 拒绝，会先经 <see cref="DecideWithoutPrompt" /> 即时收敛。
+    /// </summary>
+    public async Task<GateResult> ContinueParkedAsync
+    (
+        GateCall call,
+        ApprovalPrompt parkedPrompt,
+        IInterlockPresenter presenter,
+        CancellationToken ct
+    )
+    {
+        ArgumentNullException.ThrowIfNull(call);
+        ArgumentNullException.ThrowIfNull(parkedPrompt);
+        ArgumentNullException.ThrowIfNull(presenter);
+        _tiers.ConvergePolicy(_now());
+        if (DecideWithStepBudget(call) is { } decided) return decided;
+
+        var tier = _tiers.TierOf(call.Capability);
+        var system = call.System.State;
+        var waitBudgetMs = parkedPrompt.DeadlineAtMs - _now();
+        if (waitBudgetMs <= 0L) return TimedOutGate(system, tier);
+        InterlockChoice choice;
+        try
+        {
+            choice = await presenter.PresentParkedAsync(parkedPrompt, waitBudgetMs, ct)
+                               .WaitAsync(TimeSpan.FromMilliseconds(waitBudgetMs), ct)
+                               .ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            return TimedOutGate(system, tier);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            // 等待窗口真实到点：绝不伪造成功。
+            return TimedOutGate(system, tier);
+        }
+
+        return ApplyOutcome
+            (call, tier, system, RelayGatePolicy.OutcomeOf(choice), parkedPrompt.AllowsSessionGrant);
+    }
+
+    /// <summary>把审批结果映射为闸门结果；只有允许会话授权的提示才写入会话授权。</summary>
+    private GateResult ApplyOutcome
+        (GateCall call, AccessTier tier, SystemGrantState system, ApprovalOutcome outcome, bool allowsSessionGrant)
+    {
         switch (outcome)
         {
             case ApprovalOutcome.AllowedOnce:
                 return new GateResult(true, true, null, system, tier, "approved_once");
             case ApprovalOutcome.AllowedForSession:
-                _tiers.GrantForSession(call.Capability, _now() + RelayGatePolicy.SessionGrantMs);
+                // 安全红线：AskOnly / 同意界面即便收到 ALLOW_SESSION，也只按“本次允许”处理，不落任何授权。
+                if (allowsSessionGrant)
+                    _tiers.GrantSessionOrGroup(call.Capability, _now() + RelayGatePolicy.SessionGrantMs);
                 return new GateResult(true, true, null, system, tier, "approved_session");
             default:
                 var error = RelayGatePolicy.ErrorFor(outcome) ?? RelayError.GateHostDenied;
                 return new GateResult(false, true, error, system, tier, RelayGatePolicy.ApprovalLabel(outcome, error));
         }
+    }
+
+    /// <summary>
+    ///     先走免提示判定；限时托管自动放行时原子扣 1 步。若并发竞争下额度已被耗尽 / 到期，则按收敛后的状态
+    ///     重新判定（可能变成需要正常审批，此时返回 null 交给调用方走审批流程）。纯判定路径不扣步。
+    /// </summary>
+    private GateResult? DecideWithStepBudget(GateCall call)
+    {
+        var decided = DecideWithoutPrompt(call);
+        if (decided is null) return null;
+        if (TryConsumeTimedStepIfNeeded(decided)) return decided;
+        // 托管额度在竞争下已耗尽：重新判定；仍不可自动放行就交给正常审批。
+        return DecideWithoutPrompt(call) is { } retried && TryConsumeTimedStepIfNeeded(retried) ? retried : null;
+    }
+
+    /// <summary>
+    ///     限时托管的策略自动放行真正发生时扣 1 步（逐次审批不占托管额度）；达到上限或到期立即回落安全审批。
+    ///     纯判定路径（<see cref="DecideWithoutPrompt" />）不扣步。
+    /// </summary>
+    private bool TryConsumeTimedStepIfNeeded(GateResult result)
+    {
+        if (!result.Allowed || result.DecisionLabel != "auto_timed_session") return true;
+        return _tiers.TryConsumeTimedSessionStep(_now());
+    }
+
+    private static GateResult TimedOutGate(SystemGrantState system, AccessTier tier)
+    {
+        return new GateResult
+            (
+             false, true, RelayError.GateApprovalTimeout, system, tier,
+             RelayGatePolicy.ApprovalLabel(ApprovalOutcome.TimedOut, RelayError.GateApprovalTimeout)
+            );
     }
 
     /// <summary>Upstream <c>InterlockBroker.request</c>: too short a window is "still awaiting", never a prompt.</summary>

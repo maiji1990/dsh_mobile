@@ -72,6 +72,12 @@ public sealed class RelayHostPlatform
 
     public IRelayAskSurface AskSurface { get; init; } = IRelayAskSurface.Unavailable;
 
+    /// <summary>
+    ///     审批卡片的内联等待时长（毫秒）：等待这么久仍无人应答就转为停放，由停放续体继续等待同一张卡片。
+    ///     默认与 <see cref="InterlockQueue.InlineApprovalWaitMs" /> 一致；测试可设为 0 以确定性地进入停放路径。
+    /// </summary>
+    public long ApprovalInlineWaitMs { get; init; } = InterlockQueue.InlineApprovalWaitMs;
+
     /// <summary>Upstream <c>RelayText.charCount</c> ("%1$d characters").</summary>
     public Func<int, string> CharCount { get; init; } = n => n.ToString(CultureInfo.InvariantCulture) + " characters";
 
@@ -142,7 +148,14 @@ public sealed class RelayHost : IDisposable
         _ledger = new QuotaLedger(Paths.QuotaFile);
         _reaper = new StorageReaper(Paths, _ledger, RunLog);
         _requestStateStore = new RequestStateStore(Paths.RequestStateDir, runLog: RunLog);
-        _tiers = new RelayTierStore(key => platform.Prefs.GetString(RelaySurfaces.PrefsFile, key));
+        _tiers = new RelayTierStore
+            (key => platform.Prefs.GetString(RelaySurfaces.PrefsFile, key), mono);
+        // 策略或会话授权变化：转发给宿主 UI，并重铺 capabilities.json（锁外回调，避免重入）。
+        _tiers.PolicyChanged += status =>
+        {
+            PolicyChanged?.Invoke(status);
+            ScheduleRefresh(true);
+        };
         _auditLog = new AuditLog
             (
              Paths.AuditDir, DigestSalt(),
@@ -156,7 +169,9 @@ public sealed class RelayHost : IDisposable
              TrustedDisplayReady,
              () => platform.Notifications?.CanShow() == true,
              platform.AskSurface.IsPresented,
-             request => platform.Notifications?.CancelFor(request.Id)
+             request => platform.Notifications?.CancelFor(request.Id),
+             now: mono,
+             inlineWaitMs: platform.ApprovalInlineWaitMs
             );
         ScreenProjection = new ScreenProjection(platform.Projection, _reaper, RunLog, time);
         Func<long, CancellationToken, Task> delay = (ms, ct) => Task.Delay(TimeSpan.FromMilliseconds(ms), time, ct);
@@ -218,6 +233,7 @@ public sealed class RelayHost : IDisposable
              Paths, _reaper, RunLog, _coordinator.Handler,
              platform.DeviceInteractive,
              OnMaintenance,
+             now: mono,
              stateStore: _requestStateStore,
              controlFactory: (mailbox, scope) =>
              {
@@ -287,6 +303,27 @@ public sealed class RelayHost : IDisposable
 
     /// <summary>The approval routing moved (pending request + where it is shown); the in-app card renders from this.</summary>
     public event Action<InterlockQueue.Presentation>? ApprovalRoutingChanged;
+
+    /// <summary>策略模式或会话授权发生变化（四档切换、限时托管到点 / 步数用尽、撤销授权、停止会话）。</summary>
+    public event Action<RelayPolicyStatus>? PolicyChanged;
+
+    /// <summary>当前策略状态快照（读取时会顺带收敛已到期的限时托管）。</summary>
+    public RelayPolicyStatus PolicyStatus => _tiers.GetPolicyStatus();
+
+    /// <summary>切换四档策略模式；限时托管可指定时长与最大自动放行步数。</summary>
+    public void SetPolicyMode
+        (RelayPolicyMode mode, TimeSpan? duration = null, int? maxSteps = null)
+    {
+        _tiers.SetPolicyMode(mode, duration, maxSteps);
+        // 关闭手机操控：立即撤下当前等待中的审批卡片，不留“已关闭却仍在等用户批准”的悬空请求。
+        if (mode == RelayPolicyMode.Off) _approvalQueue.CancelAll();
+    }
+
+    /// <summary>撤销全部组 / 单能力会话授权（保留当前模式）。</summary>
+    public void RevokeSessionGrants()
+    {
+        _tiers.RevokeSessionGrants();
+    }
 
     /// <summary>The system probe on the decided route, with the two facts only the host knows filled in.</summary>
     /// <remarks>

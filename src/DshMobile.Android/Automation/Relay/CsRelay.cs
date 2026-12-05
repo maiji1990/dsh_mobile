@@ -63,10 +63,22 @@ public static class CsRelay
 
     public static RelayHost? Host { get; private set; }
 
+    /// <summary>
+    ///     S3（ChatFragment / ChatAutomationPolicySheet）订阅点：Host 启停、PhaseChanged 与 PolicyChanged 任一变化。
+    ///     事件可能在后台线程触发，订阅方需自行切回主线程刷新界面。
+    /// </summary>
+    public static event Action? StateChanged;
+
     public static RelayRuntimePhase Phase => Host?.Phase ?? RelayRuntimePhase.Stopped;
 
     /// <summary>The C# host is up on the guest's mailbox.</summary>
     public static bool GuestFacing => Phase is not RelayRuntimePhase.Stopped;
+
+    /// <summary>会话切换 / 关闭时安全回收全部临时授权（保留当前策略模式）。</summary>
+    public static void RevokeSessionGrantsOnBoundary()
+    {
+        Host?.RevokeSessionGrants();
+    }
 
     private static void Start(Context context)
     {
@@ -76,6 +88,8 @@ public static class CsRelay
         {
             Host ??= Build(app, RelayPathPolicy.DshMobile);
             Host.Start();
+            // 停止后再次开启走同一 Host：Build 只发生一次，重新绑定原位审批协调器。
+            ForegroundApprovalCoordinator.Bind(Host);
             _ticker ??= new Timer(_ => Tick(), null, TimeSpan.Zero, TimeSpan.FromSeconds(3));
         }
     }
@@ -85,9 +99,12 @@ public static class CsRelay
         _ticker?.Dispose();
         _ticker = null;
         _lastShizuku = null;
+        // S2：先解绑原位审批协调器，避免 host.Stop 的撤下路由事件把弹窗重新拉起来。
+        ForegroundApprovalCoordinator.Unbind();
         // No floating card left behind for a channel that no longer answers.
         _overlay?.Withdraw();
         Host?.Stop();
+        StateChanged?.Invoke();
     }
 
     /// <summary>
@@ -176,9 +193,8 @@ public static class CsRelay
                  Projection = new AndroidProjectionPlatform(app, () => AppInForeground(app)),
                  Shizuku = shizuku,
                  DeviceFacts = () => DeviceFacts(app),
-                 // ADR-0011: the in-page card while the 手机操控 page is in front (the queue routes PAGE first), then the
-                 // floating card, then the notification card (whose allow goes through the in-app confirmation page).
-                 UiInForeground = () => _pageCardShown,
+                 // ADR-0011 / S2：手机操控页内卡片在场，或任意本 App Activity 可承载原位审批弹窗时，都算前台可展示。
+                 UiInForeground = () => _pageCardShown || ForegroundApprovalCoordinator.CanShowInForeground,
                  Overlay = _overlay,
                  AppInForeground = () => AppInForeground(app),
                  DeviceInteractive = ()
@@ -210,6 +226,10 @@ public static class CsRelay
             );
         shizuku.Backend = host.Shizuku;
         RelayApprovalReceiver.Resolve = host.ResolveApproval;
+        // S2 / S3：状态变化统一从 StateChanged 转发；原位审批协调器在第一次启动后即绑定到该 Host。
+        host.PhaseChanged += _ => StateChanged?.Invoke();
+        host.PolicyChanged += _ => StateChanged?.Invoke();
+        ForegroundApprovalCoordinator.Bind(host);
         var bound = host.OnAccessibilityBoundChanged;
         DshAccessibilityService.BoundChanged += bound;
         _unhook = () => DshAccessibilityService.BoundChanged -= bound;

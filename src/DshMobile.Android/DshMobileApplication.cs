@@ -1,6 +1,7 @@
 #region
 
 using Android.Runtime;
+using DshMobile.App.Automation.Relay;
 using DshMobile.App.Bridge;
 using DshMobile.App.Ui;
 using Google.Android.Material.Color;
@@ -33,14 +34,18 @@ public sealed class DshMobileApplication : Android.App.Application, Android.App.
 
     public void OnActivityDestroyed(Activity activity)
     {
+        // S2：释放原位审批弹窗引用；不结算请求，由 OnForegroundChanged 重路由到悬浮窗 / 通知。
+        ForegroundApprovalCoordinator.OnActivityDestroyed(activity);
     }
 
     public void OnActivityPaused(Activity activity)
     {
+        ForegroundApprovalCoordinator.OnActivityPaused(activity);
     }
 
     public void OnActivityResumed(Activity activity)
     {
+        ForegroundApprovalCoordinator.OnActivityResumed(activity);
     }
 
     public void OnActivitySaveInstanceState(Activity activity, Bundle outState)

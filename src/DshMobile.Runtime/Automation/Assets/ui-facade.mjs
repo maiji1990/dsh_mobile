@@ -167,11 +167,13 @@ const sleep = (ms, signal) =>
  * Any other outcome is returned at once. Those two codes mean nothing ran (Relay parks the user's later answer for
  * the identical call), so the retry is safe for writes too: a write runs only once Relay says it may.
  */
-export async function relayRead(relayCli, capability, args, { waitMs = 90000, attemptTimeoutMs = 30000, pauseMs = 1000, signal, now = Date.now } = {}) {
+export async function relayRead(relayCli, capability, args, { waitMs = 90000, attemptTimeoutMs = 90000, pauseMs = 1000, signal, now = Date.now } = {}) {
   const deadline = now() + waitMs;
+  // 单次尝试不得超出总等待预算，也不得短到连 Relay 的 90 s 默认超时都覆盖不了。
+  const attemptMs = Math.max(1000, Math.min(waitMs, attemptTimeoutMs));
   let last;
   for (;;) {
-    last = await relayOnce(relayCli, capability, args, { timeoutMs: attemptTimeoutMs, signal });
+    last = await relayOnce(relayCli, capability, args, { timeoutMs: attemptMs, signal });
     if (last.ok || !WAITING_CODES.has(last.relayCode)) return last;
     if (signal?.aborted || now() + pauseMs >= deadline) return last;
     await sleep(pauseMs, signal);

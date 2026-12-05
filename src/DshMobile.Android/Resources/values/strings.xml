@@ -27,6 +27,10 @@
     <string name="relay_card_risk_medium">风险：中</string>
     <string name="relay_card_risk_high">风险：高</string>
     <string name="relay_card_countdown">剩余 %1$d 秒（超时视为未获批准）</string>
+    <!-- S2：原位审批卡的分组说明与退后台提示（只做解释，不改变任何默认放行语义） -->
+    <string name="relay_card_group_hint_ui_read">选择「本次会话允许读屏」后，本会话内所有读屏与界面观察操作（ui.snapshot / ui.node / ui.waitFor）将免弹窗放行；高危操作与系统授权界面仍逐次确认。</string>
+    <string name="relay_card_group_hint_ui_interact">选择「本次会话允许交互」后，本会话内所有常规界面交互操作（点击、滑动、输入、启动应用等）将免弹窗放行；高危操作与系统授权界面仍逐次确认。</string>
+    <string name="relay_card_move_to_back_hint">批准后将自动退至后台，以便在目标应用执行操作</string>
     <string name="relay_gap_title">需要无障碍服务</string>
     <string name="relay_gap_revoked">DSH 刚才请求了 %1$s，但「DSH Mobile 手机操控」无障碍服务没有开启，这次请求已被拒绝。请在系统设置里由你本人开启它（App 不会替你开启）。</string>
     <string name="relay_gap_not_bound">DSH 刚才请求了 %1$s。「DSH Mobile 手机操控」无障碍服务在设置里是开启的，但系统没有连接它（常见于重装或被系统清理后）。请在设置里把它关闭再开启一次。</string>
@@ -100,6 +104,8 @@
     <string name="relay_approval_channel">手机操控审批</string>
     <string name="relay_approval_allow_once">允许一次</string>
     <string name="relay_approval_allow_session">本次会话允许</string>
+    <string name="relay_approval_allow_session_ui_read">本次会话允许读屏</string>
+    <string name="relay_approval_allow_session_ui_interact">本次会话允许交互</string>
     <string name="relay_approval_deny">拒绝</string>
     <string name="relay_approval_confirm_title">确认手机操控请求</string>
     <string name="relay_approval_confirm_hint">此页面显示期间，Agent 的点击、滑动与按键会被暂停，只有你本人能按下允许。</string>
@@ -1038,4 +1044,46 @@
     <string name="terminal_semantic_highlight">语义着色（命令与输出）</string>
     <string name="terminal_status_starting">正在打开终端…</string>
     <string name="terminal_status_exited">终端已退出</string>
+
+    <!-- S3：会话页手机操控权限胶囊与策略弹层 -->
+    <string name="chat_automation_pill_desc">手机操控权限与策略</string>
+    <string name="chat_automation_pill_off">操控已关</string>
+    <string name="chat_automation_pill_readonly">仅只读</string>
+    <string name="chat_automation_pill_safe">安全确认</string>
+    <string name="chat_automation_pill_timed_fmt">托管 %1$dm·%2$d步</string>
+    <string name="sheet_auto_title">手机操控策略</string>
+    <string name="sheet_auto_subtitle">按当前会话调节 ai/ui_* 操控边界；离开或切换会话自动回收临时授权</string>
+    <string name="sheet_auto_relay_title">手机操控中继</string>
+    <string name="sheet_auto_relay_on_sub">运行中 · 可响应沙箱内 ui_* 请求</string>
+    <string name="sheet_auto_relay_starting_sub">正在启动中继通道…</string>
+    <string name="sheet_auto_relay_degraded_sub">通道降级：%1$s</string>
+    <string name="sheet_auto_relay_off_sub">已关闭 · 模型无法操作本机界面</string>
+    <string name="sheet_auto_dsh_restart_title">需重启 DSH 后模型才可见 ui_* 工具</string>
+    <string name="sheet_auto_dsh_restart_body">中继与 ui_* 工具层已注册，但当前 DSH 启动时未加载它们。</string>
+    <string name="sheet_auto_dsh_restart_btn">重启 DSH</string>
+    <string name="sheet_auto_dsh_restarting">正在重启 DSH…</string>
+    <string name="sheet_auto_mode_section">当前会话权限策略</string>
+    <string name="sheet_auto_mode_off_title">关闭操控</string>
+    <string name="sheet_auto_mode_off_sub">拒绝全部读取与交互请求，保留中继状态</string>
+    <string name="sheet_auto_mode_readonly_title">仅只读观察</string>
+    <string name="sheet_auto_mode_readonly_sub">自动放行读屏（ui.snapshot / ui.node / ui.waitFor），拒绝全部写操作</string>
+    <string name="sheet_auto_mode_safe_title">安全确认（推荐）</string>
+    <string name="sheet_auto_mode_safe_sub">高危每次问；常规读写支持按读屏 / 交互能力组在本会话授权</string>
+    <string name="sheet_auto_mode_timed_title">临时托管（15分钟 · 25步）</string>
+    <string name="sheet_auto_mode_timed_sub">限时自动放行常规读屏与交互，到期或满步数自动回落安全确认</string>
+    <string name="sheet_auto_mode_footnote">安全边界：高危操作（Shell / 安装 / 剪贴板）与系统授权框在任何模式下均强制逐次确认。</string>
+    <string name="sheet_auto_mode_relay_required">请先开启上方手机操控中继，再切换策略模式</string>
+    <string name="sheet_auto_grant_section">临时授权状态</string>
+    <string name="sheet_auto_grant_timed_fmt">临时托管生效中 · 剩余约 %1$d 分钟 · 剩余 %2$d / %3$d 步</string>
+    <string name="sheet_auto_grant_session_active">存在已授予的「本次会话允许」能力组或单能力授权</string>
+    <string name="sheet_auto_grant_none">当前无活跃临时托管或会话级授权</string>
+    <string name="sheet_auto_revoke_btn">立即撤销临时授权</string>
+    <string name="sheet_auto_revoked_toast">已撤销临时托管与全部会话授权</string>
+    <string name="sheet_auto_perms_section">系统权限状态</string>
+    <string name="sheet_auto_perm_a11y">无障碍服务</string>
+    <string name="sheet_auto_perm_overlay">悬浮审批卡</string>
+    <string name="sheet_auto_perm_notify">系统通知</string>
+    <string name="sheet_auto_perm_notify_on">已开启：后台或未允许悬浮窗时可展示审批通知</string>
+    <string name="sheet_auto_perm_notify_off">未开启：请点此前往系统通知设置允许通知</string>
+    <string name="sheet_auto_open_full_btn">打开完整手机操控设置</string>
 </resources>

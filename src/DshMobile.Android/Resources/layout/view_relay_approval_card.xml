@@ -86,6 +86,26 @@
             android:textAppearance="?attr/textAppearanceBodySmall"
             android:textColor="?attr/colorOnSurfaceVariant" />
 
+        <!-- S2：本次会话授权的适用范围说明；只读、默认隐藏，文案由 ApprovalCardView 按能力组填入 -->
+        <TextView
+            android:id="@+id/relay_card_group_hint"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:textAppearance="?attr/textAppearanceBodySmall"
+            android:textColor="?attr/colorOnSurfaceVariant"
+            android:visibility="gone" />
+
+        <!-- S2：批准后本 App 退到后台的提示；只读、默认隐藏，仅在需要让出宿主屏时显示 -->
+        <TextView
+            android:id="@+id/relay_card_move_to_back_hint"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:textAppearance="?attr/textAppearanceBodySmall"
+            android:textColor="?attr/colorPrimary"
+            android:visibility="gone" />
+
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
