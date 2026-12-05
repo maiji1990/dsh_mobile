@@ -220,6 +220,15 @@ public sealed class InterlockQueue : IInterlockPresenter
     private string? _deadEndReason;
     private int _ids;
     private RoutingKey? _lastRoutingKey;
+    /// <summary>
+    ///     已经为哪个请求发起/呈现过悬浮窗（按 <see cref="Request.Id" /> 记录，0 = 无）。<see cref="Reroute" />
+    ///     用它避免同一张卡重复拉起；它不再阻止 <see cref="PresentCoreAsync" /> / <see cref="PresentParkedAsync" />
+    ///     按契约再次调用 <see cref="IOverlayApprovalChannel.PresentAsync" />。
+    /// </summary>
+    private int _overlayAttemptFor;
+
+    /// <summary>Reroute 拉起的后台悬浮窗呈现是否仍在进行中（按 <see cref="Request.Id" />，0 = 无）。</summary>
+    private int _rerouteOverlayInFlightFor;
     private int? _overlayExhaustedFor;
     private Request? _pending;
 
@@ -300,8 +309,13 @@ public sealed class InterlockQueue : IInterlockPresenter
                 var request = displayed.Request;
                 if (displayed.Via == InterlockChannel.Overlay)
                 {
+                    var overlayChannel = _overlay;
+                    if (overlayChannel is not null && !TryBeginDirectOverlayPresentation(request.Id))
+                        // 仅当 Reroute 拉起的后台呈现仍在进行时才避让：否则按契约照常呈现（同一请求也可能再次呈现）。
+                        return await WaitForAnswerAsync(request, parkHandoff, cancellationToken);
+
                     InterlockChoice? choice =
-                        _overlay is null ? null : await _overlay.PresentAsync(prompt, cancellationToken);
+                        overlayChannel is null ? null : await overlayChannel.PresentAsync(prompt, cancellationToken);
                     switch (choice)
                     {
                         case null or InterlockChoice.UnableToShow:
@@ -386,6 +400,10 @@ public sealed class InterlockQueue : IInterlockPresenter
                 var request = displayed.Request;
                 if (displayed.Via == InterlockChannel.Overlay && _overlay is { } overlay)
                 {
+                    if (!TryBeginDirectOverlayPresentation(request.Id))
+                        // 仅当 Reroute 的后台呈现仍在进行时才避让并继续等同一张卡。
+                        return await WaitParkedAsync(request, waitBudgetMs, cancellationToken).ConfigureAwait(false);
+
                     var overlayChoice = await overlay.PresentAsync(prompt, cancellationToken).ConfigureAwait(false);
                     if (overlayChoice.IsAnswer())
                     {
@@ -535,12 +553,116 @@ public sealed class InterlockQueue : IInterlockPresenter
         }
     }
 
-    /// <summary>Re-arbitrate after a visibility change; idempotent.</summary>
+    /// <summary>
+    ///     Re-arbitrate after a visibility change; idempotent. 路由切到 <see cref="InterlockChannel.Overlay" /> 且这张卡还
+    ///     没在悬浮窗出现过时，这里必须主动拉起 <see cref="IOverlayApprovalChannel.PresentAsync" />：只发一次
+    ///     <c>OnRouting</c> 事件然后继续原地等待，会让“切后台后转悬浮窗”的请求永远等不到卡片（用户只能等超时）。
+    /// </summary>
     public void Reroute()
     {
+        Request? present = null;
         lock (_lock)
         {
             EmitRoutingLocked(false);
+            if (_overlay is { } overlay && _pending is { } request && CurrentRouteLocked() == InterlockChannel.Overlay
+                && _overlayAttemptFor != request.Id && !overlay.IsPresented())
+            {
+                // 同一 request.Id 只认领一次：并发 Reroute 不会叠出第二张卡；后台呈现期间让直接呈现路径避让。
+                _overlayAttemptFor = request.Id;
+                _rerouteOverlayInFlightFor = request.Id;
+                present = request;
+            }
+        }
+
+        if (present is not null) _ = Task.Run(() => PresentOnOverlayAsync(present));
+    }
+
+    /// <summary>
+    ///     重路由之后的悬浮窗呈现：答案按 <see cref="Request.Id" /> 交回队列（期间已被回答 / 取消 / 超时的请求不会被
+    ///     迟到结果覆盖）；<see cref="InterlockChoice.Awaiting" /> 表示卡片已停在屏幕上继续等；其余结果（Blocked /
+    ///     隐藏 / 失败）把悬浮窗标记为耗尽并立刻重路由，让通知栏降级路径接替。
+    /// </summary>
+    private async Task PresentOnOverlayAsync(Request request)
+    {
+        var overlay = _overlay;
+        if (overlay is null) return;
+        try
+        {
+            InterlockChoice choice;
+            try
+            {
+                choice = await overlay.PresentAsync(request.Prompt, CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                choice = InterlockChoice.UnableToShow;
+            }
+#pragma warning disable CA1031 // 悬浮窗任何异常都只能降级到通知栏，不能把审批卡死在半路
+            catch (Exception)
+#pragma warning restore CA1031
+            {
+                choice = InterlockChoice.UnableToShow;
+            }
+
+            try
+            {
+                if (choice.IsAnswer())
+                {
+                    // 只有仍是当前请求才会被结算；否则这张迟到的卡要撤下来。
+                    if (!ResolveCurrent(choice, request.Id)) overlay.Withdraw();
+                    return;
+                }
+
+                if (choice == InterlockChoice.Awaiting)
+                {
+                    // 卡片已停放等点击；若请求已被别处结算，就不能把它留在屏幕上。
+                    bool settled;
+                    lock (_lock)
+                    {
+                        settled = _pending?.Id != request.Id;
+                    }
+
+                    if (settled) overlay.Withdraw();
+                    return;
+                }
+
+                lock (_lock)
+                {
+                    if (_pending is null || _pending.Id != request.Id) return;
+                    if (CurrentRouteLocked() != InterlockChannel.Overlay) return;
+                    _overlayExhaustedFor = request.Id;
+                    // 立即重路由：CurrentRouteLocked 不再给出 Overlay，通知栏（若可用）接替同一张卡。
+                    EmitRoutingLocked(true);
+                }
+            }
+#pragma warning disable CA1031 // 回调期间状态已被别处改变：什么都不覆盖
+            catch (Exception)
+#pragma warning restore CA1031
+            {
+                // 状态已变，保持现状。
+            }
+        }
+        finally
+        {
+            lock (_lock)
+            {
+                if (_rerouteOverlayInFlightFor == request.Id) _rerouteOverlayInFlightFor = NoneRequestId;
+            }
+        }
+    }
+
+    /// <summary>
+    ///     直接呈现路径（<see cref="PresentCoreAsync" /> / <see cref="PresentParkedAsync" />）开始一次悬浮窗呈现。
+    ///     仅当同一请求的 Reroute 后台呈现仍在进行中时返回 false 并避让；否则在锁内记录
+    ///     <see cref="_overlayAttemptFor" /> 后照常调用 <see cref="IOverlayApprovalChannel.PresentAsync" />。
+    /// </summary>
+    private bool TryBeginDirectOverlayPresentation(int requestId)
+    {
+        lock (_lock)
+        {
+            if (_rerouteOverlayInFlightFor == requestId) return false;
+            _overlayAttemptFor = requestId;
+            return true;
         }
     }
 

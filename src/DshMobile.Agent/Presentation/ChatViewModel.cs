@@ -152,7 +152,8 @@ public sealed class ChatViewModel : IChatActions, IAsyncDisposable
                           SessionTitle = title,
                           StatusKey = "chat.status.cache_only",
                           FailureCode = null,
-                          Transcript = snap
+                          Transcript = snap,
+                          PermissionPreset = snap.PermissionPreset
                       }
             );
     }
@@ -193,7 +194,8 @@ public sealed class ChatViewModel : IChatActions, IAsyncDisposable
                           SessionTitle = title,
                           StatusKey = "chat.status.cache_only",
                           FailureCode = null,
-                          Transcript = snap
+                          Transcript = snap,
+                          PermissionPreset = snap.PermissionPreset
                       }
             );
         return snap.Rows.Count > 0;
@@ -321,6 +323,55 @@ public sealed class ChatViewModel : IChatActions, IAsyncDisposable
             );
     }
 
+    /// <summary>
+    ///     切换当前会话的 DSH 操作权限预设：复用 `/permission &lt;preset&gt;` 命令路径，本地与远程会话行为一致。
+    ///     网关若尚未立即回推 `permission/preset`，命令成功后先保持 UI 状态一致；后续事件到达时再以事件为准。
+    /// </summary>
+    public async Task<bool> SetPermissionPresetAsync(string preset, CancellationToken ct = default)
+    {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+        if (PermissionPresets.Normalize(preset) is not { } normalizedPreset)
+        {
+            PublishState(s => s with { FailureCode = nameof(DshFailureCode.InvalidState) });
+            return false;
+        }
+
+        var current = State;
+        if (!current.IsConnected || !current.Capabilities.SlashCommands)
+        {
+            PublishState(s => s with { FailureCode = nameof(DshFailureCode.Unsupported) });
+            return false;
+        }
+
+        PublishState(s => s with { IsSending = true, FailureCode = null });
+        var commandLine = $"/permission {normalizedPreset}";
+        var outcome = await _gateway.ExecuteCommandAsync
+                          (current.ActiveSession.SessionId, commandLine, null, ct).ConfigureAwait(false);
+        if (!outcome.IsOk)
+        {
+            PublishState
+                (s => s with
+                 {
+                     IsSending = false,
+                     FailureCode = outcome.Error!.DiagnosticKey ?? outcome.Error.Code.ToString()
+                 }
+                );
+            return false;
+        }
+
+        // 命令成功但网关事件可能稍后到达：先同步 UI 状态，避免盾牌按钮与弹层选中态滞后。
+        PublishState
+            (s => s with
+             {
+                 IsSending = false,
+                 FailureCode = null,
+                 PermissionPreset = normalizedPreset,
+                 Transcript = s.Transcript with { PermissionPreset = normalizedPreset }
+             }
+            );
+        return true;
+    }
+
     public Task AnswerApprovalAsync(string eventId, ApprovalDecision decision, CancellationToken ct = default)
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
@@ -427,7 +478,12 @@ public sealed class ChatViewModel : IChatActions, IAsyncDisposable
             var drained = await handle.WaitForIdleDrainAsync(ct).ConfigureAwait(false);
             PublishState
                 (s => s.ActiveSession == current.ActiveSession
-                          ? s with { IsLoadingOlderHistory = false, Transcript = drained }
+                          ? s with
+                          {
+                              IsLoadingOlderHistory = false,
+                              Transcript = drained,
+                              PermissionPreset = drained.PermissionPreset
+                          }
                           : s with { IsLoadingOlderHistory = false }
                 );
         }
@@ -670,6 +726,7 @@ public sealed class ChatViewModel : IChatActions, IAsyncDisposable
                  IsSending = false,
                  StatusKey = "chat.status.session_removed",
                  FailureCode = null,
+                 PermissionPreset = null,
                  Transcript = new ChatSnapshot
                      (0, emptyKey, -1, RunPhase.Idle, false, false, null, [], TranscriptCounters.Zero),
                  PendingRequests = []
@@ -921,6 +978,7 @@ public sealed class ChatViewModel : IChatActions, IAsyncDisposable
                      StatusKey = reconcileOutcome.IsOk ? "chat.status.ready" : "chat.status.partial_history",
                      FailureCode = reconcileOutcome.IsOk ? null : reconcileOutcome.Error!.Code.ToString(),
                      Transcript = snap,
+                     PermissionPreset = snap.PermissionPreset,
                      PendingRequests = FilterPendingForSession(scope, _requests.Snapshot()),
                      IsArchived = archivedSet.Contains(resolvedSessionId)
                  }
@@ -1106,7 +1164,8 @@ public sealed class ChatViewModel : IChatActions, IAsyncDisposable
                  SessionTitle = !string.IsNullOrWhiteSpace(handle.CurrentSnapshot.SessionTitle)
                                     ? handle.CurrentSnapshot.SessionTitle
                                     : sessionTitle,
-                 Transcript = handle.CurrentSnapshot
+                 Transcript = handle.CurrentSnapshot,
+                 PermissionPreset = handle.CurrentSnapshot.PermissionPreset
              }
             );
     }
@@ -1118,6 +1177,7 @@ public sealed class ChatViewModel : IChatActions, IAsyncDisposable
                       ? s with
                       {
                           Transcript = snapshot,
+                          PermissionPreset = snapshot.PermissionPreset,
                           SessionTitle = !string.IsNullOrWhiteSpace(snapshot.SessionTitle)
                                              ? snapshot.SessionTitle
                                              : s.SessionTitle

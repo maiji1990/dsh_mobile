@@ -90,6 +90,7 @@ public sealed class ChatFragment : Fragment, IFragmentResultListener
     private OnBackPressedCallback? _panelBackCallback;
     private string? _pendingFocusEventId;
     private bool _balanceWidthPosted;
+    private MaterialButton _permissionBtn = null!;
     private View _pluginStatusPill = null!;
     private View _pluginStatusDot = null!;
     private TextView _pluginStatusText = null!;
@@ -118,6 +119,7 @@ public sealed class ChatFragment : Fragment, IFragmentResultListener
     private MaterialToolbar _toolbar = null!;
     private bool _trayExpanded;
     private MaterialButton _trayImagesBtn = null!;
+    private MaterialButton _trayPhoneBtn = null!;
     private MaterialButton _traySlashBtn = null!;
     private IMenuItem? _unarchiveMenuItem;
     private View _unknownBanner = null!;
@@ -247,13 +249,16 @@ public sealed class ChatFragment : Fragment, IFragmentResultListener
         _modelPill = view.FindViewById<MaterialButton>(ResourceConstant.Id.chat_model_pill)!;
         _sendBtn = view.FindViewById<MaterialButton>(ResourceConstant.Id.chat_send_btn)!;
         _plusBtn = view.FindViewById<MaterialButton>(ResourceConstant.Id.chat_plus_btn)!;
+        _permissionBtn = view.FindViewById<MaterialButton>(ResourceConstant.Id.chat_permission_btn)!;
         _trayImagesBtn = view.FindViewById<MaterialButton>(ResourceConstant.Id.chat_composer_tray_images)!;
         _traySlashBtn = view.FindViewById<MaterialButton>(ResourceConstant.Id.chat_composer_tray_slash)!;
+        _trayPhoneBtn = view.FindViewById<MaterialButton>(ResourceConstant.Id.chat_composer_tray_phone)!;
         _composerControls = view.FindViewById(ResourceConstant.Id.chat_composer_controls)!;
         _composerTray = view.FindViewById(ResourceConstant.Id.chat_composer_tray)!;
 
         _modelPill.Click += (_, _) => OpenModelPicker();
         _plusBtn.Click += (_, _) => ToggleComposerTray();
+        _permissionBtn.Click += (_, _) => ChatPermissionPresetSheet.Show(ChildFragmentManager);
         _trayImagesBtn.Click += (_, _) =>
         {
             CollapseComposerTray();
@@ -263,6 +268,11 @@ public sealed class ChatFragment : Fragment, IFragmentResultListener
         {
             CollapseComposerTray();
             ShowSlashBar();
+        };
+        _trayPhoneBtn.Click += (_, _) =>
+        {
+            CollapseComposerTray();
+            ChatAutomationPolicySheet.Show(ChildFragmentManager);
         };
         _sendBtn.Click += (_, _) => _ = SendOrCancelAsync();
 
@@ -476,6 +486,7 @@ public sealed class ChatFragment : Fragment, IFragmentResultListener
         _automationPill = null!;
         _automationPillIcon = null!;
         _automationPillText = null!;
+        _permissionBtn = null!;
         _pluginStatusPill = null!;
         _pluginStatusDot = null!;
         _pluginStatusText = null!;
@@ -537,6 +548,16 @@ public sealed class ChatFragment : Fragment, IFragmentResultListener
         }
 
         if (View is not null) RenderState(_vm.State);
+    }
+
+    /// <summary>权限弹层读取的当前生效预设；未收到网关事件时按 DSH 默认完全权限展示。</summary>
+    internal string CurrentPermissionPreset =>
+        PermissionPresets.Normalize(_vm.State.PermissionPreset) ?? PermissionPresets.DangerFullAccess;
+
+    /// <summary>权限弹层下发切换的入口，复用 <see cref="ChatViewModel.SetPermissionPresetAsync" /> 的命令路径。</summary>
+    internal Task<bool> SetPermissionPresetAsync(string preset)
+    {
+        return _vm.SetPermissionPresetAsync(preset);
     }
 
     /// <summary>
@@ -649,21 +670,19 @@ public sealed class ChatFragment : Fragment, IFragmentResultListener
             return;
         }
 
+        var host = CsRelay.Host;
+        var status = host?.PolicyStatus;
+        // 未开启中继（或策略明确关闭）时不在底栏常驻占位，把空间完整还给输入控制行。
+        if (!CsRelay.GuestFacing || host is null || status is null || status.Mode == RelayPolicyMode.Off)
+        {
+            _automationPill.Visibility = ViewStates.Gone;
+            BalanceComposerWidths();
+            return;
+        }
+
         _automationPill.Visibility = ViewStates.Visible;
 
-        if (!CsRelay.GuestFacing || CsRelay.Host is not { } host || host.PolicyStatus is not { } status ||
-            status.Mode == RelayPolicyMode.Off)
-        {
-            ApplyAutomationPillAppearance
-                (
-                 GetString(ResourceConstant.String.chat_automation_pill_off),
-                 ResourceConstant.Attribute.colorSurfaceContainerHigh,
-                 ResourceConstant.Attribute.colorOutlineVariant,
-                 ResourceConstant.Attribute.colorOnSurface,
-                 ResourceConstant.Attribute.colorOnSurfaceVariant
-                );
-        }
-        else if (status.Mode == RelayPolicyMode.ReadOnly)
+        if (status.Mode == RelayPolicyMode.ReadOnly)
         {
             ApplyAutomationPillAppearance
                 (
@@ -716,6 +735,40 @@ public sealed class ChatFragment : Fragment, IFragmentResultListener
         _automationPill.StrokeColor = Rows.Color(_automationPill, strokeAttr);
         _automationPillText.SetTextColor(new Color(Rows.Color(_automationPill, textAttr)));
         _automationPillIcon.ImageTintList = ColorStateList.ValueOf(new Color(Rows.Color(_automationPill, iconAttr)));
+    }
+
+    /// <summary>
+    ///     按当前会话权限预设收敛输入框左侧盾牌按钮的容器色与图标色；
+    ///     未收到网关事件时按 DSH 默认的 <c>danger-full-access</c> 展示，并同步无障碍描述。
+    /// </summary>
+    private void RenderPermissionButton(ChatUiState state)
+    {
+        if (_permissionBtn is null) return;
+
+        var preset = PermissionPresets.Normalize(state.PermissionPreset) ?? PermissionPresets.DangerFullAccess;
+        var (titleResId, backgroundAttr, foregroundAttr) = preset switch
+                                                           {
+                                                               PermissionPresets.ReadOnly => (
+                                                                   ResourceConstant.String.chat_permission_readonly_title,
+                                                                   ResourceConstant.Attribute.colorSecondaryContainer,
+                                                                   ResourceConstant.Attribute.colorOnSecondaryContainer),
+                                                               PermissionPresets.WorkspaceWrite => (
+                                                                   ResourceConstant.String
+                                                                       .chat_permission_workspace_write_title,
+                                                                   ResourceConstant.Attribute.colorPrimaryContainer,
+                                                                   ResourceConstant.Attribute.colorOnPrimaryContainer),
+                                                               _ => (ResourceConstant.String.chat_permission_danger_title,
+                                                                     ResourceConstant.Attribute.colorErrorContainer,
+                                                                     ResourceConstant.Attribute.colorOnErrorContainer)
+                                                           };
+        _permissionBtn.ContentDescription = GetString
+            (
+             ResourceConstant.String.chat_permission_btn_desc_fmt,
+             new Java.Lang.String(GetString(titleResId))
+            );
+        _permissionBtn.BackgroundTintList = ColorStateList.ValueOf
+            (new Color(Rows.Color(_permissionBtn, backgroundAttr)));
+        _permissionBtn.IconTint = ColorStateList.ValueOf(new Color(Rows.Color(_permissionBtn, foregroundAttr)));
     }
 
     /// <summary>
@@ -818,6 +871,7 @@ public sealed class ChatFragment : Fragment, IFragmentResultListener
     ///     窄屏防挤压：底栏同时存在模型胶囊、手机操控胶囊与插件胶囊时，先扣除 + / 发送按钮、
     ///     各胶囊的固定图标 / 圆点 / 内外边距与插件角标，再按权重给三段文本分配 MaxWidth；
     ///     各段分配总和不超过可用宽度，从结构上保证发送按钮始终完整留在屏幕内。
+    ///     权限盾牌位于输入卡片同一行的独立容器中，不占用本控制行的测量宽度。
     ///     两枚状态胶囊都隐藏时恢复模型胶囊默认 200dp 上限。
     /// </summary>
     private void BalanceComposerWidths()
@@ -895,20 +949,24 @@ public sealed class ChatFragment : Fragment, IFragmentResultListener
         _pluginStatusText.SetMaxWidth(pluginTextPx);
     }
 
-    /// <summary>「+」只由原生能力（图片 / 斜杠）控制显隐；第三方插件动作已收敛到底栏胶囊。</summary>
+    /// <summary>「+」由原生能力（图片 / 斜杠）与本地手机操控入口共同控制显隐；插件动作已收敛到底栏胶囊。</summary>
     private void UpdateComposerPlusVisibility(ChatUiState state)
     {
         var hasNativeCapabilities = state.Capabilities.PromptImages || state.Capabilities.SlashCommands;
+        // 手机操控只在本地会话可用；远程 SSH 会话不展示该系统级入口。
+        var hasPhoneShortcut = !IsRemote;
 
         _trayImagesBtn.Visibility = state.Capabilities.PromptImages ? ViewStates.Visible : ViewStates.Gone;
         _traySlashBtn.Visibility = state.Capabilities.SlashCommands ? ViewStates.Visible : ViewStates.Gone;
+        _trayPhoneBtn.Visibility = hasPhoneShortcut ? ViewStates.Visible : ViewStates.Gone;
 
         // 「+」显隐会改变输入行的固定占用宽度，必须同步重新分配模型胶囊与插件胶囊的上限。
+        var hasTrayActions = hasNativeCapabilities || hasPhoneShortcut;
         var previousPlusVisibility = _plusBtn.Visibility;
-        _plusBtn.Visibility = hasNativeCapabilities ? ViewStates.Visible : ViewStates.Gone;
+        _plusBtn.Visibility = hasTrayActions ? ViewStates.Visible : ViewStates.Gone;
         if (previousPlusVisibility != _plusBtn.Visibility) BalanceComposerWidths();
 
-        if (!hasNativeCapabilities && _trayExpanded) CollapseComposerTray();
+        if (!hasTrayActions && _trayExpanded) CollapseComposerTray();
     }
 
     /// <summary>从工具组插件面板入口直接打开对应插件的原生面板。</summary>
@@ -974,6 +1032,7 @@ public sealed class ChatFragment : Fragment, IFragmentResultListener
              GetString(ResourceConstant.String.chat_model_pill_fallback)
             );
         _modelPill.Enabled = s.IsConnected;
+        RenderPermissionButton(s);
         // 模型名长度变化会影响与插件胶囊的宽度分配，这里同步收敛一次。
         BalanceComposerWidths();
 

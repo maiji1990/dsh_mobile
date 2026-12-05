@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline';
 
 import {
-  UiFacade, callTool, mapRelayCode, lastJsonLine, roleOf, relayRead, TOOLS, DEVICE_ID,
+  UiFacade, callTool, mapRelayCode, lastJsonLine, roleOf, relayRead, TOOLS, DEVICE_ID, INSTRUCTIONS,
 } from '../../src/DshMobile.Runtime/Automation/Assets/ui-facade.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -83,6 +83,20 @@ test('maps the write-path Relay codes', () => {
 
 // ---------------------------------------------------------------- facade over the fake CLI
 
+test('instructions make ui_snapshot primary and ui_screenshot a last-resort fallback', () => {
+  assert.match(INSTRUCTIONS, /ALWAYS starts with ui_snapshot/);
+  assert.match(INSTRUCTIONS, /ui_screenshot is a last-resort fallback/);
+  assert.match(INSTRUCTIONS, /one press on the phone completes the approval/);
+  assert.doesNotMatch(INSTRUCTIONS, /then confirm in DSH Mobile/);
+  const snapshot = TOOLS.find((t) => t.name === 'ui_snapshot');
+  assert.match(snapshot.description, /primary observation tool/);
+  assert.match(snapshot.description, /on-screen card or notification/);
+  assert.doesNotMatch(snapshot.description, /approve a notification/);
+  const screenshot = TOOLS.find((t) => t.name === 'ui_screenshot');
+  assert.match(screenshot.description, /fallback only/i);
+  assert.match(screenshot.description, /after ui_snapshot/);
+});
+
 test('snapshot builds contract elements; compact drops layout-only nodes', async () => {
   const r = await callTool(facade(), 'ui_snapshot', {});
   assert.equal(r.isError, undefined);
@@ -94,14 +108,21 @@ test('snapshot builds contract elements; compact drops layout-only nodes', async
   assert.deepEqual(s.elements.map((e) => e.ref), ['e5', 'e6', 'e9', 'e20', 'e66']);
   const close = s.elements.find((e) => e.ref === 'e9');
   assert.deepEqual(close, {
-    ref: 'e9', provider: 'android-relay', role: 'button', name: '收起', text: null, nativeId: null,
-    bounds: { x: 1133, y: 536, width: 56, height: 63 }, visible: true, actions: ['click'],
-    extra: { class: 'android.widget.Button', nodeId: 9 },
+    ref: 'e9', provider: 'android-relay', role: 'button', name: '收起', text: null,
+    nativeId: 'com.android.systemui:id/collapse',
+    bounds: { x: 1133, y: 536, width: 56, height: 63 }, visible: true, enabled: true, actions: ['click'],
+    extra: { class: 'android.widget.Button', nodeId: 9, selected: true },
   });
   const off = s.elements.find((e) => e.ref === 'e5');
   assert.equal(off.bounds, null);
   assert.equal(off.visible, false);
-  assert.equal('enabled' in close, false, 'snapshot must not invent enabled');
+  assert.equal(off.nativeId, null);
+  assert.equal(off.enabled, false, 'a disabled node carries enabled:false');
+  const edit = s.elements.find((e) => e.ref === 'e20');
+  assert.equal(edit.extra.focused, true);
+  assert.equal('focused' in close.extra, false);
+  assert.equal(s.elements.some((e) => e.ref === 'e0'), false,
+    'a bare view id must not make a layout-only container interesting in compact mode');
   assert.deepEqual(calls().map((c) => c.capability), ['ui.snapshot']);
 });
 
@@ -185,6 +206,7 @@ test('no answer within the wait is APPROVAL_REQUIRED, with the Relay code attach
   assert.equal(r.error.code, 'APPROVAL_REQUIRED');
   assert.equal(r.error.relay.code, 'E_AWAITING_CONSENT');
   assert.equal(r.error.relay.exitCode, 5);
+  assert.match(r.error.hint, /on-screen card or the notification/);
 });
 
 test('a denial is POLICY_DENIED and is not retried', async () => {

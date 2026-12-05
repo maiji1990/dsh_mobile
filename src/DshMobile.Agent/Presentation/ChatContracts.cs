@@ -27,7 +27,8 @@ public sealed record ChatUiState
     IReadOnlyList<ModelProviderGroupView>? ModelGroups = null,
     bool NeedsCredentialOnboarding = false,
     bool IsLoadingOlderHistory = false,
-    bool IsArchived = false
+    bool IsArchived = false,
+    string? PermissionPreset = null
 )
 {
     public bool CanSend => IsConnected && Capabilities.Prompt && !IsSending;
@@ -52,6 +53,9 @@ public interface IChatActions
 
     Task RunSlashCommandAsync
         (string commandLine, IReadOnlyList<PromptAttachmentImage>? images = null, CancellationToken ct = default);
+
+    /// <summary>切换当前会话的 DSH 操作权限预设，底层通过 `/permission &lt;preset&gt;` 下发。</summary>
+    Task<bool> SetPermissionPresetAsync(string preset, CancellationToken ct = default);
 
     Task AnswerApprovalAsync(string eventId, ApprovalDecision decision, CancellationToken ct = default);
     Task UndoApprovalAsync(string eventId, CancellationToken ct = default);

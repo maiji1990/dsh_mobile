@@ -17,13 +17,23 @@ public sealed class RelayGuestAssetsTests : IDisposable
     /// <summary>The legacy Relay's version.json on the device: the hashes of what it published.</summary>
     private const string DeviceScriptHash = "9cb271f6a1adb50509ebc0293c9f9947fb2c09b71b5c0968942dfbdba0d8ff9b";
 
-    private const string DeviceUsageHash = "40470726a2ec2dce817033ebaa171d728fac2046804edd042559e46d7fe96dd8";
+    /// <summary>
+    ///     SHA-256 of the usage manual rendered for this app's guest paths. Intentional change from the legacy device
+    ///     value: 改造 5 re-orders the manual to make <c>ui.snapshot</c> the primary observation and <c>screen.capture</c>
+    ///     an explicit fallback, so the pin was recomputed for the revised text (paths unchanged).
+    /// </summary>
+    private const string DeviceUsageHash = "1877a29be2706c1a4331e2ae4957f43e3643a87dccb396e12bd70067afc29bdd";
 
     /// <summary>SHA-256 of interlock-relay-core <c>assets/relay/relay-client.cjs</c> at DSHBox 7c9d33c.</summary>
     private const string UpstreamScriptHash = "9cb271f6a1adb50509ebc0293c9f9947fb2c09b71b5c0968942dfbdba0d8ff9b";
 
-    /// <summary>SHA-256 of <c>GuestAssets.kt</c> <c>USAGE_TEMPLATE</c> after Kotlin's trimIndent, at DSHBox 7c9d33c.</summary>
-    private const string UpstreamUsageTemplateHash = "e655efd9db93a8b81ab305087db1779ef0a6fe86a204bc07b25aa3e533b2e26f";
+    /// <summary>
+    ///     SHA-256 of this repository's <c>relay-usage.template.md</c> (upstream <c>GuestAssets.kt</c>
+    ///     <c>USAGE_TEMPLATE</c> at DSHBox 7c9d33c, after Kotlin's trimIndent). Deliberately changed by 改造 5: the
+    ///     manual now prefers <c>ui.snapshot</c> / <c>ui.node</c> and demotes <c>screen.capture</c> to a fallback, so
+    ///     this pin tracks the revised template rather than the original upstream bytes.
+    /// </summary>
+    private const string UpstreamUsageTemplateHash = "9b8bcf93d1e849370e79ca8b6336af345d20cb7976c36f145872fada7e1a6e25";
 
     private const string DeviceCapabilitiesHash = "50e5ea8eabe42e330acf65736620311d8b2ab7643cde8ffb8eca9be81de5734c";
 
@@ -65,7 +75,7 @@ public sealed class RelayGuestAssetsTests : IDisposable
     }
 
     [Fact]
-    public void Embedded_usage_template_is_upstreams_trimmed_raw_string()
+    public void Embedded_usage_template_matches_the_pinned_manual()
     {
         Assert.Equal(UpstreamUsageTemplateHash, Sha(RelayGuestAssetFiles.UsageTemplate()));
     }

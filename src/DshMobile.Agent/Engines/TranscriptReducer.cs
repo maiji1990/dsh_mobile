@@ -66,6 +66,15 @@ public sealed class TranscriptReducer
     private string? _sessionTitle;
     private long _subagentNoticeSeq;
 
+    /// <summary>当前会话生效的 DSH 操作权限预设；未收到网关事件前保持 <c>null</c>。</summary>
+    private string? _permissionPreset;
+
+    /// <summary>是否已收到显式 `permission/preset`；为 true 后 `sandbox/mode` 不再参与推导。</summary>
+    private bool _permissionPresetExplicit;
+
+    /// <summary>当前会话生效的审批策略（`approval/policy.policy`），仅记录供后续展示。</summary>
+    private string? _approvalPolicy;
+
     private ImmutableDictionary<string, ToolInvocationSummary> _toolCallsSnapshot =
         ImmutableDictionary<string, ToolInvocationSummary>.Empty.WithComparers(StringComparer.Ordinal);
 
@@ -382,9 +391,30 @@ public sealed class TranscriptReducer
                 if (!string.IsNullOrEmpty(nextTitle)) _sessionTitle = nextTitle;
                 break;
 
+            case "permission/preset":
+                // 显式权限事件优先级最高：收到后即以 data.preset 为准。
+                if (PermissionPresets.Normalize(TryGetString(wireEvent.Data, "preset")) is { } explicitPreset)
+                {
+                    _permissionPreset = explicitPreset;
+                    _permissionPresetExplicit = true;
+                }
+
+                break;
+
+            case "sandbox/mode":
+                // 兼容只推 sandbox/mode 的网关；一旦有 permission/preset，沙箱模式不再覆盖权限预设。
+                if (!_permissionPresetExplicit &&
+                    PermissionPresets.Normalize(TryGetString(wireEvent.Data, "mode")) is { } derivedPreset)
+                    _permissionPreset = derivedPreset;
+                break;
+
+            case "approval/policy":
+                if (TryGetString(wireEvent.Data, "policy")?.Trim() is { Length: > 0 } policy)
+                    _approvalPolicy = policy;
+                break;
+
             case "agent-preset/selected":
             case "agent/inbox/spliced":
-            case "approval/policy":
             case "approval/asked":
             case "approval/decided":
             case "assistant/attempt":
@@ -406,11 +436,9 @@ public sealed class TranscriptReducer
             case "llm/retry":
             case "llm/retry-started":
             case "model/selection":
-            case "permission/preset":
             case "plan/mode":
             case "request/context":
             case "request/header":
-            case "sandbox/mode":
             case "schedule/change":
             case "session-log-deepseek/delivery-accepted":
             case "session/end-seed":
@@ -610,6 +638,15 @@ public sealed class TranscriptReducer
         prefix.SealActiveTurnIfPresent(true);
 
         if (_sessionTitle is null && prefix._sessionTitle is not null) _sessionTitle = prefix._sessionTitle;
+        if (!_permissionPresetExplicit && prefix._permissionPreset is not null)
+        {
+            // 早期历史里的显式 permission/preset 优先于当前由 sandbox/mode 推导的值。
+            _permissionPreset = prefix._permissionPreset;
+            _permissionPresetExplicit = prefix._permissionPresetExplicit;
+        }
+
+        if (_approvalPolicy is null && prefix._approvalPolicy is not null)
+            _approvalPolicy = prefix._approvalPolicy;
 
         if (prefix._settledTurnRows.Count > 0)
         {
@@ -685,7 +722,9 @@ public sealed class TranscriptReducer
                  SnapshotCounters(publishes, skippedWhileHidden, historyVisits),
                  _sessionTitle,
                  _earliestSeq,
-                 BuildTurnDurations()
+                 BuildTurnDurations(),
+                 _permissionPreset,
+                 _approvalPolicy
                 );
 
         _derives++;
@@ -722,7 +761,9 @@ public sealed class TranscriptReducer
              SnapshotCounters(publishes, skippedWhileHidden, historyVisits),
              _sessionTitle,
              _earliestSeq,
-             BuildTurnDurations()
+             BuildTurnDurations(),
+             _permissionPreset,
+             _approvalPolicy
             );
     }
 
@@ -811,6 +852,10 @@ public sealed class TranscriptReducer
         _arrivalOrder = 0;
         _detachedTurnDurationsMs = null;
         _isDetachedCache = false;
+        // 离线缓存不持久化权限预设；切回实时流时先清空，等待网关重新回放。
+        _permissionPreset = null;
+        _permissionPresetExplicit = false;
+        _approvalPolicy = null;
         _dirty = true;
     }
 
@@ -844,6 +889,9 @@ public sealed class TranscriptReducer
         _phase = RunPhase.Idle;
         _failureCode = null;
         _sessionTitle = null;
+        _permissionPreset = null;
+        _permissionPresetExplicit = false;
+        _approvalPolicy = null;
         _isDetachedCache = false;
         _isPartialHistory = false;
         NeedsCalibration = false;

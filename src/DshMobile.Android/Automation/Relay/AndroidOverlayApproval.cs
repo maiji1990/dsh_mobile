@@ -46,6 +46,14 @@ internal sealed class AndroidOverlayApproval : IOverlayApprovalChannel
     /// <summary>How long after removing the window an allow is handed back (RelayApprovalConfirmActivity.AnswerAfterCloseMs).</summary>
     private const int AnswerAfterCloseMs = 500;
 
+    /// <summary>
+    ///     刚切后台的瞬时失焦重试：窗口焦点可能晚几十毫秒才到，一次 <c>OnWindowFocusChanged(false)</c> 就判死会让
+    ///     卡片直接锁成 Blocked、退回通知栏。这里用 3 次小退避（约 360ms）确认后才报告隐藏。
+    /// </summary>
+    private const int FocusRetryAttempts = 3;
+
+    private const int FocusRetryDelayMs = 120;
+
     private static volatile bool s_onScreen;
 
     private readonly Context _context;
@@ -181,11 +189,13 @@ internal sealed class AndroidOverlayApproval : IOverlayApprovalChannel
                              var lp = new WindowManagerLayoutParams
                                  (
                                   ViewGroup.LayoutParams.MatchParent,
-                                  ViewGroup.LayoutParams.MatchParent,
+                                  ViewGroup.LayoutParams.WrapContent,
                                   WindowManagerTypes.ApplicationOverlay,
-                                  // Focusable (no NOT_FOCUSABLE): focus is the on-screen evidence and the buttons need it.
-                                  WindowManagerFlags.LayoutInScreen | WindowManagerFlags.LayoutNoLimits |
-                                  WindowManagerFlags.Secure,
+                                  // 顶部紧凑悬浮窗：宽度占满、高度随卡片收窄，不再是一整块全屏窗口。
+                                  // 非模态（NotTouchModal）：卡片下方的页面照常可点；窗口自身仍可聚焦，
+                                  // 用于接收返回键、做焦点检测与点击劫持防护。FLAG_SECURE 保证卡片不被截图 / 录屏。
+                                  WindowManagerFlags.LayoutInScreen | WindowManagerFlags.Secure |
+                                  WindowManagerFlags.NotTouchModal,
                                   Format.Translucent
                                  )
                                  {
@@ -263,11 +273,15 @@ internal sealed class AndroidOverlayApproval : IOverlayApprovalChannel
     private async Task<bool> AwaitOnScreenAsync(WindowOwner owner, long budgetMs, CancellationToken ct)
     {
         var until = RelayClock.MonotonicNow() + budgetMs;
+        var delayMs = 16;
         while (true)
         {
             if (await OnMain(() => owner.HasFocus).ConfigureAwait(false)) return true;
             if (RelayClock.MonotonicNow() >= until) return false;
-            await Task.Delay(16, ct).ConfigureAwait(false);
+            await Task.Delay((int)Math.Min(delayMs, Math.Max(1L, until - RelayClock.MonotonicNow())), ct)
+                      .ConfigureAwait(false);
+            // 温和退避：刚切后台时焦点可能晚到，别用 16ms 的空转把 CPU 打满。
+            delayMs = Math.Min(delayMs * 2, 100);
         }
     }
 
@@ -319,6 +333,7 @@ internal sealed class AndroidOverlayApproval : IOverlayApprovalChannel
         (AndroidOverlayApproval channel, IWindowManager wm, FocusAwareLayout root, ApprovalCardView card)
     {
         private bool _closed;
+        private bool _hiddenProbeScheduled;
         private bool _hiddenReported;
         private long _parkDeadlineMs;
 
@@ -344,8 +359,33 @@ internal sealed class AndroidOverlayApproval : IOverlayApprovalChannel
             if (!_closed) Retire();
         }
 
-        /// <summary>Once, and never after removal (removing the window also moves focus).</summary>
+        /// <summary>
+        ///     焦点丢失先温和复检（3 × 120ms）：刚切后台时窗口焦点会短暂缺席，一次就判死会让卡片直接退回通知栏。
+        ///     只有确认仍然没有焦点才报告隐藏；期间恢复焦点则完全当作没发生。
+        /// </summary>
         public void ReportHiddenOnce()
+        {
+            if (_closed || _hiddenReported || _hiddenProbeScheduled) return;
+            _hiddenProbeScheduled = true;
+            ProbeHidden(0);
+        }
+
+        private void ProbeHidden(int attempt)
+        {
+            _hiddenProbeScheduled = false;
+            if (_closed || _hiddenReported) return;
+            if (root.HasWindowFocus) return;
+            if (attempt >= FocusRetryAttempts)
+            {
+                ReportHiddenNow();
+                return;
+            }
+
+            _hiddenProbeScheduled = true;
+            channel._main.PostDelayed(() => ProbeHidden(attempt + 1), FocusRetryDelayMs);
+        }
+
+        private void ReportHiddenNow()
         {
             if (_closed || _hiddenReported) return;
             _hiddenReported = true;

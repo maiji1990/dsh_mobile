@@ -4,6 +4,7 @@ using DshMobile.Agent.Domain;
 using DshMobile.Agent.Engines;
 using DshMobile.Agent.Presentation;
 using DshMobile.Agent.Rendering;
+using System.Text.Json;
 
 #endregion
 
@@ -111,10 +112,69 @@ public sealed class ChatViewModelAndMarkdownTests
         Assert.Equal("/compact", Assert.Single(gw.ExecutedCommands));
     }
 
+    [Fact]
+    public async Task ChatViewModel_SetPermissionPreset_SendsPermissionCommandAndUpdatesUiState()
+    {
+        var gw = new StubChatGateway();
+        await using var transcripts = new TranscriptEngine(coalesceWindow: TimeSpan.FromMilliseconds(5));
+        await using var requests = new RequestsEngine(gw, gw, transcripts);
+        var sends = new SendStateMachine(gw, gw);
+        var reconciler = new HistoryReconciler(gw, gw);
+        await using var vm = new ChatViewModel(gw, transcripts, requests, sends, reconciler);
+
+        await vm.ConnectAndAttachAsync("sess-1");
+
+        Assert.True(await vm.SetPermissionPresetAsync("read-only"));
+        Assert.True(await vm.SetPermissionPresetAsync("workspace-write"));
+        Assert.True(await vm.SetPermissionPresetAsync("danger-full-access"));
+
+        Assert.Equal
+            (
+             ["/permission read-only", "/permission workspace-write", "/permission danger-full-access"],
+             gw.ExecutedCommands
+            );
+        Assert.Equal("danger-full-access", vm.State.PermissionPreset);
+        Assert.Equal("danger-full-access", vm.State.Transcript.PermissionPreset);
+
+        // 未知预设不下发命令，也不覆盖当前生效值。
+        Assert.False(await vm.SetPermissionPresetAsync("root-unlimited"));
+        Assert.Equal(3, gw.ExecutedCommands.Count);
+        Assert.Equal("danger-full-access", vm.State.PermissionPreset);
+        Assert.Equal(nameof(DshFailureCode.InvalidState), vm.State.FailureCode);
+
+        // 断开连接后不能假装切换成功。
+        await vm.NotifyHostStoppingAsync();
+        Assert.False(await vm.SetPermissionPresetAsync("read-only"));
+        Assert.Equal(nameof(DshFailureCode.Unsupported), vm.State.FailureCode);
+    }
+
+    [Fact]
+    public async Task ChatViewModel_ProjectsPermissionPresetFromReconciledSessionEvents()
+    {
+        var gw = new StubChatGateway();
+        gw.SessionEvents.Add
+            (
+             new SessionWireEventView
+                 ("permission/preset", 0, 100, JsonElement.Parse("""{"preset":"workspace-write"}"""))
+            );
+
+        await using var transcripts = new TranscriptEngine(coalesceWindow: TimeSpan.FromMilliseconds(5));
+        await using var requests = new RequestsEngine(gw, gw, transcripts);
+        var sends = new SendStateMachine(gw, gw);
+        var reconciler = new HistoryReconciler(gw, gw);
+        await using var vm = new ChatViewModel(gw, transcripts, requests, sends, reconciler);
+
+        await vm.ConnectAndAttachAsync("sess-1");
+
+        Assert.Equal(PermissionPresets.WorkspaceWrite, vm.State.Transcript.PermissionPreset);
+        Assert.Equal(PermissionPresets.WorkspaceWrite, vm.State.PermissionPreset);
+    }
+
     private sealed class StubChatGateway : DefaultDshGateway
     {
         public List<PromptSendRequest> SentPrompts { get; } = [];
         public List<string> ExecutedCommands { get; } = [];
+        public List<SessionWireEventView> SessionEvents { get; } = [];
 
         public override DshCapabilities Capabilities { get; } = new
             (
@@ -208,7 +268,8 @@ public sealed class ChatViewModelAndMarkdownTests
             CancellationToken ct = default
         )
         {
-            return Task.FromResult(Outcome<SessionPageView>.Ok(new SessionPageView([], false, 0)));
+            var cursor = SessionEvents.Count > 0 ? SessionEvents[^1].Seq : 0;
+            return Task.FromResult(Outcome<SessionPageView>.Ok(new SessionPageView(SessionEvents, false, cursor)));
         }
 
         public override Task<Outcome<IAsyncDisposable>> FollowSessionAsync
