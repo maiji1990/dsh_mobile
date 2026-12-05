@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- S2：全 App 前台原位安全审批弹窗（BottomSheetDialog）的静态 XML 容器；根视图与内容槽都显式防叠加点击劫持，不带任何默认允许暗示 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/relay_approval_dialog_root"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:filterTouchesWhenObscured="true"
+    android:orientation="vertical"
+    android:paddingStart="16dp"
+    android:paddingEnd="16dp"
+    android:paddingBottom="16dp">
+
+    <!-- 安全顶部留白：保留与其它 BottomSheet 一致的视觉握把；拖拽与折叠由协调器在 Show 前显式禁用 -->
+    <com.google.android.material.bottomsheet.BottomSheetDragHandleView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:filterTouchesWhenObscured="true" />
+
+    <!-- 审批卡片插入点：由 ForegroundApprovalCoordinator 放入 ApprovalCardView 的 XML 根视图 -->
+    <FrameLayout
+        android:id="@+id/relay_approval_dialog_slot"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:filterTouchesWhenObscured="true" />
+</LinearLayout>

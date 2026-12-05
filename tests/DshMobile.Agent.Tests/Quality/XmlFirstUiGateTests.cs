@@ -80,9 +80,12 @@ public sealed partial class XmlFirstUiGateTests
 
         var cardXml = File.ReadAllText(Path.Combine(layoutRoot, "view_relay_approval_card.xml"));
         var confirmXml = File.ReadAllText(Path.Combine(layoutRoot, "activity_relay_approval_confirm.xml"));
+        var dialogXml = File.ReadAllText(Path.Combine(layoutRoot, "dialog_relay_approval.xml"));
 
         Assert.Contains("android:filterTouchesWhenObscured=\"true\"", cardXml, StringComparison.Ordinal);
         Assert.Contains("android:filterTouchesWhenObscured=\"true\"", confirmXml, StringComparison.Ordinal);
+        // S2 前台原位弹窗的静态容器同样必须防叠加点击劫持。
+        Assert.Contains("android:filterTouchesWhenObscured=\"true\"", dialogXml, StringComparison.Ordinal);
     }
 
     [Fact]

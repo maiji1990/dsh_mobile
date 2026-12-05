@@ -42,7 +42,8 @@ internal sealed class ApprovalCardView
         ApprovalPrompt prompt,
         int waitingCount,
         Action<InterlockChoice> onChoose,
-        Action? onDeadline = null
+        Action? onDeadline = null,
+        bool showMoveToBackHint = false
     )
     {
         ArgumentNullException.ThrowIfNull(context);
@@ -86,6 +87,8 @@ internal sealed class ApprovalCardView
              }
             );
         _countdown = card.FindViewById<TextView>(ResourceConstant.Id.relay_card_countdown)!;
+        var groupHint = card.FindViewById<TextView>(ResourceConstant.Id.relay_card_group_hint)!;
+        var moveToBackHint = card.FindViewById<TextView>(ResourceConstant.Id.relay_card_move_to_back_hint)!;
 
         WireChoiceButton
             (
@@ -95,12 +98,40 @@ internal sealed class ApprovalCardView
         if (prompt.AllowsSessionGrant)
         {
             sessionBtn.Visibility = ViewStates.Visible;
+            sessionBtn.SetText
+                (
+                 prompt.Group switch
+                 {
+                     RelayCapabilityGroup.UiRead     => ResourceConstant.String.relay_approval_allow_session_ui_read,
+                     RelayCapabilityGroup.UiInteract => ResourceConstant.String.relay_approval_allow_session_ui_interact,
+                     _                               => ResourceConstant.String.relay_approval_allow_session
+                 }
+                );
             WireChoiceButton(sessionBtn, InterlockChoice.AllowSession, onChoose);
+            // S2：只有可托管的界面观察 / 交互组才展示“本次会话允许”的适用范围，避免扩大暗示。
+            if (prompt.Group is RelayCapabilityGroup.UiRead or RelayCapabilityGroup.UiInteract)
+            {
+                groupHint.Visibility = ViewStates.Visible;
+                groupHint.SetText
+                    (
+                     prompt.Group == RelayCapabilityGroup.UiRead
+                         ? ResourceConstant.String.relay_card_group_hint_ui_read
+                         : ResourceConstant.String.relay_card_group_hint_ui_interact
+                    );
+            }
+            else
+            {
+                groupHint.Visibility = ViewStates.Gone;
+            }
         }
         else
         {
             sessionBtn.Visibility = ViewStates.Gone;
+            groupHint.Visibility = ViewStates.Gone;
         }
+
+        // S2：原位审批弹窗在需要让出宿主屏时提示用户“批准后将自动退至后台”；其他宿主保持隐藏。
+        moveToBackHint.Visibility = showMoveToBackHint ? ViewStates.Visible : ViewStates.Gone;
 
         WireChoiceButton
             (

@@ -57,7 +57,6 @@ public sealed class RelayCoordinator
 {
     private const string WaitingKindRelay = "relay";
     private const long ApprovalReplyMarginMs = 1_500L;
-    private const long ApprovalRoundBackoffMs = 500L;
     private const long DecisionHandoffGraceMs = 2_000L;
     private const long MinDispatchAfterApprovalMs = 2_000L;
     private const long ApprovalWindowCapMs = 60_000L;
@@ -135,15 +134,37 @@ public sealed class RelayCoordinator
              ConsentTarget(request.Args), system, decision, budgetMs, startedAt, canonical
             );
         var gateStartedAt = Now();
-        var gate = await AuthorizeAsync(question, budgetMs - ApprovalReplyMarginMs, bringToFront, ct).ConfigureAwait
-                       (false);
+        // 审批卡片与停放使用同一个截止时刻：窗口先扣除回复余量与审批后最小派发时间，再封顶 60 秒。
+        var approvalWindowMs = MaxApprovalWindowForBudget(budgetMs, 0L);
+        var approvalDeadlineAtMs = approvalWindowMs > 0L
+                                       ? gateStartedAt + approvalWindowMs
+                                       : gateStartedAt + Math.Min
+                                           (
+                                            RelayGatePolicy.DefaultApprovalWindowMs,
+                                            Math.Max(0L, budgetMs - ApprovalReplyMarginMs)
+                                           );
+        // 首轮呈现时就决定是否走“停放交接”：能停放则让内联等待保留交接态，避免点击落在交接空窗里。
+        var allowParkHandoff = CanPark(budgetMs, gateStartedAt);
+        var gate = await AuthorizeAsync
+                       (
+                        question, budgetMs - ApprovalReplyMarginMs, bringToFront, approvalDeadlineAtMs,
+                        allowParkHandoff, ct
+                       )
+                       .ConfigureAwait(false);
         if (!gate.Allowed && gate.Error == RelayError.GateAwaitingConsent && CanPark(budgetMs, gateStartedAt))
         {
             LogWaitingUser(request.Id);
-            return ParkForApproval(question, gateStartedAt, gate);
+            return ParkForApproval(question, approvalDeadlineAtMs, gate);
         }
 
-        if (!gate.Allowed && gate.Error == RelayError.GateAwaitingConsent) LogWaitingUser(request.Id);
+        if (!gate.Allowed && gate.Error == RelayError.GateAwaitingConsent)
+        {
+            // 停放没有发生（释放槽被占满 / scope 在此期间取消）：收回交接态，卡片不再显示为“仍在等待”。
+            if (allowParkHandoff)
+                _p.Presenter.ReleaseParkHandoff(ParkedPrompt(question, approvalDeadlineAtMs));
+            LogWaitingUser(request.Id);
+        }
+
         return Done(await FinishAfterGateAsync(question, gate, ct).ConfigureAwait(false));
     }
 
@@ -153,23 +174,45 @@ public sealed class RelayCoordinator
     }
 
     /// <summary>One round of the gate; the prompt carries the labels, risk and deadline the broker would set.</summary>
-    private Task<GateResult> AuthorizeAsync(Question q, long budgetMs, bool hostBringToFront, CancellationToken ct)
+    private Task<GateResult> AuthorizeAsync
+    (
+        Question q,
+        long budgetMs,
+        bool hostBringToFront,
+        long approvalDeadlineAtMs,
+        bool allowParkHandoff,
+        CancellationToken ct
+    )
     {
         return _p.Gate.AuthorizeAsync
             (
              new GateCall(q.Wire, q.ArgsIdentity, q.System, budgetMs, q.ConsentScreen, hostBringToFront),
-             (gp, token) => _p.Presenter.PresentAsync
-                 (
-                  new ApprovalPrompt
-                      (
-                       gp.Capability, gp.ArgsIdentity, q.VolatileTarget, q.TargetLabel, RiskOf(gp.Capability),
-                       gp.CallIndexInSession,
-                       q.ParamDetail, gp.AllowsSessionGrant,
-                       Now() + Math.Min(RelayGatePolicy.DefaultApprovalWindowMs, budgetMs)
-                      ),
-                  token
-                 ),
+             (gp, token) =>
+             {
+                 var prompt = new ApprovalPrompt
+                     (
+                      gp.Capability, gp.ArgsIdentity, q.VolatileTarget, q.TargetLabel, RiskOf(gp.Capability),
+                      gp.CallIndexInSession,
+                      q.ParamDetail, gp.AllowsSessionGrant,
+                      approvalDeadlineAtMs,
+                      RelayGatePolicy.GroupOf(gp.Capability)
+                     );
+                 return allowParkHandoff
+                            ? _p.Presenter.PresentForParkAsync(prompt, token)
+                            : _p.Presenter.PresentAsync(prompt, token);
+             },
              ct
+            );
+    }
+
+    /// <summary>停放等待沿用同一问题的审批卡片，截止时刻与首轮提示严格一致。</summary>
+    private static ApprovalPrompt ParkedPrompt(Question q, long approvalDeadlineAtMs)
+    {
+        var allowsSessionGrant = RelayGatePolicy.CeilingOf(q.Wire) != TierCeiling.AskOnly && !q.ConsentScreen;
+        return new ApprovalPrompt
+            (
+             q.Wire, q.ArgsIdentity, q.VolatileTarget, q.TargetLabel, RiskOf(q.Wire), 0, q.ParamDetail,
+             allowsSessionGrant, approvalDeadlineAtMs, RelayGatePolicy.GroupOf(q.Wire)
             );
     }
 
@@ -187,9 +230,13 @@ public sealed class RelayCoordinator
             var deniedElapsed = Now() - q.StartedAt;
             var deadEnd = gate.Error == RelayError.GateNoForeground ? _p.ApprovalDeadEnd() : null;
             var denied = _p.Stage.AfterGate(request, q.Decision, gate, deniedElapsed, deadEnd)!;
+            // 仍在等用户 / 审批等待超时 都不是用户拒绝：审计结果必须区分，否则会被误读成 denied。
+            var outcome = gate.Error == RelayError.GateAwaitingConsent ? "awaiting"
+                        : gate.Error == RelayError.GateApprovalTimeout ? "timeout"
+                        : "denied";
             Record
                 (
-                 request.Id, q.Wire, gate.SystemState, gate.Tier, gate.DecisionLabel, "denied", null, null, 0L,
+                 request.Id, q.Wire, gate.SystemState, gate.Tier, gate.DecisionLabel, outcome, null, null, 0L,
                  gate.Error ?? RelayError.GateHostDenied, deniedElapsed, q.TargetLabel, null
                 );
             LogApprovalVerdict(request.Id, gate);
@@ -255,17 +302,21 @@ public sealed class RelayCoordinator
         return _p.ParkScope?.Invoke();
     }
 
-    /// <summary>Worth parking only when the bridge has room, the channel runs, and the budget outlasts the approval window.</summary>
-    private bool CanPark(long budgetMs, long gateStartedAt)
+    /// <summary>
+    ///     本次请求可用的审批窗口：总预算先扣除已耗时、回复余量（1500ms）与审批后最小派发时间（2000ms），
+    ///     再封顶 <see cref="ApprovalWindowCapMs" />（60 秒）；剩余为负时返回 0（不可停放）。
+    /// </summary>
+    internal static long MaxApprovalWindowForBudget(long budgetMs, long elapsedMs)
     {
-        if (_p.ParkBridge is not { } bridge || !bridge.HasParkCapacity() || ParkScope() is null) return false;
-        var afterApproval = budgetMs - (Now() - gateStartedAt) - ApprovalWindowMs(budgetMs) - ApprovalReplyMarginMs;
-        return afterApproval >= MinDispatchAfterApprovalMs;
+        var usable = budgetMs - elapsedMs - ApprovalReplyMarginMs - MinDispatchAfterApprovalMs;
+        return usable <= 0L ? 0L : Math.Min(usable, ApprovalWindowCapMs);
     }
 
-    private static long ApprovalWindowMs(long budgetMs)
+    /// <summary>Worth parking only when the bridge has room, the channel runs, and the approval window is non-zero.</summary>
+    internal bool CanPark(long budgetMs, long gateStartedAt)
     {
-        return Math.Min(budgetMs - ApprovalReplyMarginMs, ApprovalWindowCapMs);
+        if (_p.ParkBridge is not { } bridge || !bridge.HasParkCapacity() || ParkScope() is null) return false;
+        return MaxApprovalWindowForBudget(budgetMs, Now() - gateStartedAt) > 0L;
     }
 
     private static string ParkKey(string wire, string argsIdentity)
@@ -273,11 +324,11 @@ public sealed class RelayCoordinator
         return wire + ":" + argsIdentity;
     }
 
-    private HandlerResult ParkForApproval(Question q, long gateStartedAt, GateResult gate)
+    private HandlerResult ParkForApproval(Question q, long approvalDeadlineAtMs, GateResult gate)
     {
         var request = q.Request;
         var bridge = _p.ParkBridge!;
-        var deadlineAtMs = gateStartedAt + ApprovalWindowMs(q.BudgetMs);
+        var deadlineAtMs = approvalDeadlineAtMs;
         var key = ParkKey(q.Wire, q.ArgsIdentity);
         var verdict = new TaskCompletionSource<GateResult>(TaskCreationOptions.RunContinuationsAsynchronously);
         var park = new ParkedRequest
@@ -339,12 +390,15 @@ public sealed class RelayCoordinator
         }
 
         _ = Task.Run
-            (() => ApprovalWaitRoundsAsync(q, gate, deadlineAtMs, verdict, key, entry, scope), CancellationToken.None);
+            (() => ApprovalWaitAsync(q, gate, deadlineAtMs, verdict, key, entry, scope), CancellationToken.None);
         return new HandlerResult.Parked(park);
     }
 
-    /// <summary>The wait loop outside the execution slot: plain gate rounds until a final verdict; it executes nothing.</summary>
-    private async Task ApprovalWaitRoundsAsync
+    /// <summary>
+    ///     停放后的等待任务（不占用执行槽）：连续等待同一张卡片直到用户应答或截止时刻，不再拆成 8 秒轮次，
+    ///     也没有退避空窗或最后 5 秒死区；执行本身仍由停放续体在拿到最终判定后进行。
+    /// </summary>
+    private async Task ApprovalWaitAsync
     (
         Question q,
         GateResult gate,
@@ -358,34 +412,18 @@ public sealed class RelayCoordinator
         var requestId = q.Request.Id;
         try
         {
-            var outcome = gate;
-            while (true)
+            GateResult outcome;
+            if (ParkScope() is null) return;
+            if (_p.IsCancelRequested?.Invoke(requestId) == true)
+                outcome = CancelledGate(gate);
+            else if (deadlineAtMs - Now() <= 0L)
+                outcome = ApprovalTimedOutGate(gate);
+            else
             {
-                if (ParkScope() is null) return;
-                var remaining = deadlineAtMs - Now();
-                if (remaining <= 0L)
-                {
-                    outcome = ApprovalTimedOutGate(gate);
-                    break;
-                }
-
-                if (_p.IsCancelRequested?.Invoke(requestId) == true)
-                {
-                    outcome = CancelledGate(gate);
-                    break;
-                }
-
-                if (ParkScope() is null) return;
-                var round = await AuthorizeAsync(q, remaining, false, scope).ConfigureAwait(false);
-                if (round.Allowed || (round.Error != RelayError.GateAwaitingConsent &&
-                                      round.Error != RelayError.GateWaitingTurn))
-                {
-                    outcome = round;
-                    break;
-                }
-
-                await Task.Delay(TimeSpan.FromMilliseconds(ApprovalRoundBackoffMs), _p.Time, scope).ConfigureAwait
-                    (false);
+                var call = new GateCall(q.Wire, q.ArgsIdentity, q.System, q.BudgetMs, q.ConsentScreen, false);
+                outcome = await _p.Gate
+                                   .ContinueParkedAsync(call, ParkedPrompt(q, deadlineAtMs), _p.Presenter, scope)
+                                   .ConfigureAwait(false);
             }
 
             verdict.TrySetResult(outcome);
@@ -395,7 +433,7 @@ public sealed class RelayCoordinator
         {
             // The channel stopped: the park and its continuation are void; the backstop settles it.
         }
-#pragma warning disable CA1031 // upstream catch (t: Throwable): a broken loop must not leave the park hanging
+#pragma warning disable CA1031 // 上游 catch (t: Throwable)：等待循环出错也不能让停放请求悬空
         catch (Exception)
 #pragma warning restore CA1031
         {
