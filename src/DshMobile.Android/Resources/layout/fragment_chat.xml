@@ -401,7 +401,7 @@
                         app:iconTint="?attr/colorOnSurfaceVariant"
                         app:strokeWidth="0dp" />
 
-                    <!-- 手机操控入口：中继关闭时底栏不再常驻占位，统一从 + 托盘进入策略弹层 -->
+                    <!-- 手机操控入口：统一从 + 托盘打开合并后的会话权限与手机操控弹层 -->
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/chat_composer_tray_phone"
                         style="@style/Widget.Material3.Button.TextButton"
@@ -503,7 +503,7 @@
                 </com.google.android.material.card.MaterialCardView>
             </LinearLayout>
 
-            <!-- 下层规整工具控制行：+ / 模型 / 手机操控（仅中继开启时） / 插件 / 发送（运行中切换停止） -->
+            <!-- 下层规整工具控制行：+ / 模型 / 插件 / 发送（运行中切换停止） -->
             <LinearLayout
                 android:id="@+id/chat_composer_controls"
                 android:layout_width="match_parent"
@@ -565,55 +565,6 @@
                     android:layout_width="0dp"
                     android:layout_height="0dp"
                     android:layout_weight="1" />
-
-                <!-- S3：会话页手机操控胶囊；仅在手机操控中继开启或活跃托管时显示，图标固定为手机语义。
-                     与插件状态胶囊各自保留 6dp 外侧间距，任意显隐组合下都不贴边、不重叠。 -->
-                <com.google.android.material.card.MaterialCardView
-                    android:id="@+id/chat_automation_pill"
-                    android:layout_width="wrap_content"
-                    android:layout_height="34dp"
-                    android:layout_marginStart="6dp"
-                    android:layout_marginEnd="6dp"
-                    android:clickable="true"
-                    android:contentDescription="@string/chat_automation_pill_desc"
-                    android:focusable="true"
-                    android:foreground="?attr/selectableItemBackground"
-                    android:visibility="gone"
-                    app:cardBackgroundColor="?attr/colorSurfaceContainerHigh"
-                    app:cardCornerRadius="10dp"
-                    app:cardElevation="0dp"
-                    app:strokeColor="?attr/colorOutlineVariant"
-                    app:strokeWidth="@dimen/dshm_hairline">
-
-                    <LinearLayout
-                        android:layout_width="wrap_content"
-                        android:layout_height="match_parent"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal"
-                        android:paddingStart="8dp"
-                        android:paddingEnd="8dp">
-
-                        <ImageView
-                            android:id="@+id/chat_automation_pill_icon"
-                            android:layout_width="14dp"
-                            android:layout_height="14dp"
-                            android:importantForAccessibility="no"
-                            android:src="@drawable/ic_phone"
-                            app:tint="?attr/colorOnSurfaceVariant" />
-
-                        <TextView
-                            android:id="@+id/chat_automation_pill_text"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginStart="6dp"
-                            android:ellipsize="end"
-                            android:maxWidth="108dp"
-                            android:singleLine="true"
-                            android:textAppearance="@style/TextAppearance.DshMobile.Label"
-                            android:textColor="?attr/colorOnSurface"
-                            android:textSize="12sp" />
-                    </LinearLayout>
-                </com.google.android.material.card.MaterialCardView>
 
                 <!-- ADR-0046：底栏紧凑插件状态胶囊（单枚，取代原顶栏 3+1 胶囊条）。
                      点击打开 ChatPluginQuickSheet；文本单行省略，+N 角标独立放置，窄屏下不被省略号截断。 -->

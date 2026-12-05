@@ -64,7 +64,7 @@ public static class CsRelay
     public static RelayHost? Host { get; private set; }
 
     /// <summary>
-    ///     S3（ChatFragment / ChatAutomationPolicySheet）订阅点：Host 启停、PhaseChanged 与 PolicyChanged 任一变化。
+    ///     S3（ChatFragment / ChatPermissionPresetSheet）订阅点：Host 启停、PhaseChanged 与 PolicyChanged 任一变化。
     ///     事件可能在后台线程触发，订阅方需自行切回主线程刷新界面。
     /// </summary>
     public static event Action? StateChanged;

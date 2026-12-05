@@ -73,3 +73,16 @@
   - 无障碍读取比对（第七、八段影子）与双中继比对里旧侧的 `ui.*` 不再能取得活体树，这些影子此后只能得到 Inconclusive / 旧侧失败。
 - 验证：Runtime 单测（缺口提示的发布 / 跳过 / 静默 / 重置、审批撤下提示、悬浮卡路由与答案、`Status()`、偏好即时重铺）；
   真机：本页卡片、其他应用中的悬浮卡、悬浮卡显示期间 `ui.tap` 被挂起、无障碍关闭时的缺口对话框、状态行、偏好重铺。
+
+## 修订记录
+
+- **2026-12（分支 `feat/chat-automation-permission-flow`）**：`AndroidOverlayApproval` 的首选后台弹窗载体从
+  `TYPE_APPLICATION_OVERLAY` 改为 `TYPE_ACCESSIBILITY_OVERLAY`，`TYPE_APPLICATION_OVERLAY` 作为回退。
+  - 原因：`TYPE_ACCESSIBILITY_OVERLAY` 由本 App 已绑定的无障碍服务（`DshAccessibilityService`）承载，无需
+    `SYSTEM_ALERT_WINDOW` 授权；此前后台直接弹窗必须依赖「显示在其他应用上层」授权，未授权时只能退到状态栏通知卡。
+  - 规则：`CanShow()` 改为 `DshAccessibilityService.Instance is not null || Settings.CanDrawOverlays(context)`；
+    弹窗时优先用无障碍服务自身的 `IWindowManager`（`GetSystemService(Context.WindowService)`，否则抛
+    `BadTokenException`）添加 `TYPE_ACCESSIBILITY_OVERLAY`，失败且系统悬浮窗已授权时自动回退
+    `TYPE_APPLICATION_OVERLAY`；两者均不可用才降级通知栏。安全红线（`FLAG_SECURE`、`filterTouchesWhenObscured`、
+    `OnScreen` 计入 `HostWindowRule`、关闭后 500ms 投递允许）不变；`overlayBlind`（Shizuku 可信虚拟屏存活时跳过悬浮窗）
+    保持不变。
