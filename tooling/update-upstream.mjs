@@ -164,6 +164,19 @@ async function dsh(check) {
   summary('DSH upgrade '+old+' => '+version+'; upstream commit '+commit);
 }
 
+/**
+ * 对账只重建 runtime / dsh 两条；预览规格里的 app 条目由 app-release 的规格 PR 维护（ADR-0049），
+ * 必须原样保留，否则每晚都会把 preview 通道里的 App 删掉。
+ * @param {object} baseSpec 本次重建的规格（runtime + dsh）。
+ * @param {string} oldSpecText 现有 release/preview.json 文本；空表示文件不存在。
+ * @returns {object} 合并后的规格。
+ */
+export function mergePreviewSpec(baseSpec, oldSpecText) {
+  if (!oldSpecText) return baseSpec;
+  const apps = (JSON.parse(oldSpecText).artifacts ?? []).filter((a) => a.kind === 'app');
+  return apps.length === 0 ? baseSpec : { ...baseSpec, artifacts: [...baseSpec.artifacts, ...apps] };
+}
+
 async function assets(check) {
   let lockText = "# Pinned assets from this repository's immutable versioned Releases. Never use floating latest.\n# Format: file SHA256 url\n";
   const t=lock(), parts=[
@@ -211,8 +224,10 @@ async function assets(check) {
   if(spec.artifacts[1].sourceRepo!=='deepseek-ai/deepseek-harness' ||
      spec.artifacts[1].sourceTag!=='dsh-v'+parts[0].version)
     throw Error('unexpected provenance source');
-  const previewPath=p('release','preview.json'), next=JSON.stringify(spec,null,2)+'\n';
+  const previewPath=p('release','preview.json');
   let oldSpec='';try{oldSpec=readFileSync(previewPath,'utf8')}catch(e){if(e.code!=='ENOENT')throw e;}
+  const merged=mergePreviewSpec(spec,oldSpec);
+  const next=JSON.stringify(merged,null,2)+'\n';
   if(next!==oldSpec)put(previewPath,next,check);
   summary('Assets: reconciled release digests and reviewed preview spec for '+parts.map(x=>x.kind+'-'+x.version).join(', '));
 }
