@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseVersions, updateKey, nextBundleVersion, selectDshTag, lsRemoteTagNames, sha } from '../../tooling/update-upstream.mjs';
+import { parseVersions, updateKey, nextBundleVersion, selectDshTag, lsRemoteTagNames, sha, appVersionFromProps } from '../../tooling/update-upstream.mjs';
 import { buildManifest } from '../../tooling/release-manifest-build.mjs';
 import { readFileSync } from 'node:fs';
 
@@ -38,6 +38,18 @@ test('lock mutations preserve all unrelated pinned values', () => {
   assert.equal(nextBundleVersion('0.2.0'),'0.2.1');
   assert.match(sha(Buffer.from('abc')),/^[a-f0-9]{64}$/);
 });
+test('app version is read from PackageIdentity.props with or without attributes', () => {
+  assert.equal(appVersionFromProps('<ApplicationDisplayVersion>0.1.0</ApplicationDisplayVersion>'), '0.1.0');
+  // ADR-0049 gives the element a Condition so a release build can override it via -p:.
+  assert.equal(
+    appVersionFromProps('<ApplicationDisplayVersion Condition="\'$(ApplicationDisplayVersion)\' == \'\'">0.1.1</ApplicationDisplayVersion>'),
+    '0.1.1');
+  assert.throws(
+    () => appVersionFromProps('<ApplicationDisplayVersion Condition="x"></ApplicationDisplayVersion>'),
+    /cannot be read/u);
+  assert.throws(() => appVersionFromProps('<Project />'), /cannot be read/u);
+});
+
 test('reviewed preview spec matches the App parser input schema', () => {
   const p=JSON.parse(readFileSync(new URL('../../release/preview.json',import.meta.url),'utf8'));
   const manifest=buildManifest(p,{channel:'preview',generatedAt:'2026-11-16T00:00:00Z',

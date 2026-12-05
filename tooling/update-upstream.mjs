@@ -46,6 +46,21 @@ export function nextBundleVersion(current) {
   return m[1]+'.'+m[2]+'.'+(Number(m[3])+1);
 }
 export const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
+
+/**
+ * 从 PackageIdentity.props 读取默认 App 版本号（ADR-0049 之后该元素带 Condition 属性，
+ * 以支持 -p:ApplicationDisplayVersion 覆盖，所以属性部分必须可选）。
+ * @param {string} propsText PackageIdentity.props 内容。
+ * @returns {string} 形如 0.1.0 的正式版本号。
+ */
+export function appVersionFromProps(propsText) {
+  const version = /<ApplicationDisplayVersion(?:\s[^>]*)?>([^<]+)<\/ApplicationDisplayVersion>/
+    .exec(propsText)?.[1]?.trim();
+  if (!/^\d+\.\d+\.\d+$/.test(version ?? '')) {
+    throw Error('app version cannot be read from PackageIdentity.props');
+  }
+  return version;
+}
 /** Tag names from `git ls-remote --tags` output, peeled ("^{}") duplicates removed. */
 export function lsRemoteTagNames(output) {
   const names=new Set();
@@ -181,9 +196,7 @@ async function assets(check) {
   }
   const current=readFileSync(p('runtime-bundle','runtime-assets.lock'),'utf8');
   if(current!==lockText)put(p('runtime-bundle','runtime-assets.lock'),lockText,check);
-  const appProps=readFileSync(p('src','DshMobile.Android','PackageIdentity.props'),'utf8');
-  const appVersion=/<ApplicationDisplayVersion>([^<]+)<\/ApplicationDisplayVersion>/.exec(appProps)?.[1];
-  if(!/^\d+\.\d+\.\d+$/.test(appVersion??''))throw Error('app version cannot be read from PackageIdentity.props');
+  const appVersion=appVersionFromProps(readFileSync(p('src','DshMobile.Android','PackageIdentity.props'),'utf8'));
   const nodeVersion=locked(t,'NODE_VERSION');
   const spec={
     repository:'maiji1990/dsh_mobile',
