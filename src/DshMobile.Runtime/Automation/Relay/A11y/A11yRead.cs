@@ -193,6 +193,11 @@ public static class A11ySnapshot
         if (node.IsClickable) o["clickable"] = true;
         if (node.IsEditable) o["editable"] = true;
         if (node.IsChecked) o["checked"] = true;
+        // 低成本高信号字段：只有偏离默认值时才写，保持快照紧凑（缺省 enabled=true / focused=false / selected=false）。
+        if (node.ViewId is { Length: > 0 } viewId) o["id"] = viewId;
+        if (!node.IsEnabled) o["enabled"] = false;
+        if (node.IsFocused) o["focused"] = true;
+        if (node.IsSelected) o["selected"] = true;
         output.Add((JsonNode)o);
         for (var i = 0; i < node.ChildCount; i++) Collect(node.GetChild(i), output, depth + 1, screen);
     }

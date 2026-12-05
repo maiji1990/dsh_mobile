@@ -400,6 +400,32 @@
                         app:iconSize="22dp"
                         app:iconTint="?attr/colorOnSurfaceVariant"
                         app:strokeWidth="0dp" />
+
+                    <!-- 手机操控入口：中继关闭时底栏不再常驻占位，统一从 + 托盘进入策略弹层 -->
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/chat_composer_tray_phone"
+                        style="@style/Widget.Material3.Button.TextButton"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:gravity="center"
+                        android:insetTop="0dp"
+                        android:insetBottom="0dp"
+                        android:minWidth="0dp"
+                        android:minHeight="0dp"
+                        android:paddingTop="10dp"
+                        android:paddingBottom="10dp"
+                        android:text="@string/chat_composer_tray_phone"
+                        android:textAppearance="@style/TextAppearance.DshMobile.Label"
+                        android:textColor="?attr/colorOnSurface"
+                        android:textSize="12sp"
+                        app:cornerRadius="8dp"
+                        app:icon="@drawable/ic_phone"
+                        app:iconGravity="top"
+                        app:iconPadding="4dp"
+                        app:iconSize="22dp"
+                        app:iconTint="?attr/colorOnSurfaceVariant"
+                        app:strokeWidth="0dp" />
                 </LinearLayout>
 
                 <View
@@ -409,41 +435,75 @@
                     android:background="?attr/colorOutlineVariant" />
             </LinearLayout>
 
-            <!-- 停靠输入槽：12dp 工程圆角 + 1dp 结构框，横屏软键盘保留 flagNoExtractUi -->
-            <com.google.android.material.card.MaterialCardView
-                android:id="@+id/chat_composer_box"
-                style="@style/Widget.Material3.CardView.Filled"
+            <!-- 输入行：左侧紧凑权限盾牌 + 右侧自适应输入卡片；多行增高时盾牌保持底部对齐 -->
+            <LinearLayout
+                android:id="@+id/chat_composer_row"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                app:cardBackgroundColor="?attr/colorSurface"
-                app:cardCornerRadius="@dimen/dshm_radius_composer"
-                app:cardElevation="0dp"
-                app:strokeColor="?attr/colorOutlineVariant"
-                app:strokeWidth="@dimen/dshm_hairline">
+                android:gravity="bottom"
+                android:orientation="horizontal">
 
-                <EditText
-                    android:id="@+id/chat_input"
-                    android:layout_width="match_parent"
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/chat_permission_btn"
+                    style="@style/Widget.Material3.Button.IconButton.Filled"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:contentDescription="@string/chat_permission_btn_desc"
+                    android:gravity="center"
+                    android:insetLeft="0dp"
+                    android:insetTop="0dp"
+                    android:insetRight="0dp"
+                    android:insetBottom="0dp"
+                    android:minWidth="48dp"
+                    android:minHeight="48dp"
+                    android:padding="0dp"
+                    app:backgroundTint="?attr/colorSurfaceContainerHigh"
+                    app:cornerRadius="14dp"
+                    app:icon="@drawable/ic_shield"
+                    app:iconGravity="textStart"
+                    app:iconPadding="0dp"
+                    app:iconSize="22dp"
+                    app:iconTint="?attr/colorOnSurfaceVariant"
+                    app:strokeWidth="0dp" />
+
+                <!-- 停靠输入槽：12dp 工程圆角 + 1dp 结构框，横屏软键盘保留 flagNoExtractUi -->
+                <com.google.android.material.card.MaterialCardView
+                    android:id="@+id/chat_composer_box"
+                    style="@style/Widget.Material3.CardView.Filled"
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:background="@android:color/transparent"
-                    android:gravity="start|center_vertical"
-                    android:hint="@string/chat_composer_hint"
-                    android:imeOptions="actionNone|flagNoEnterAction|flagNoExtractUi"
-                    android:importantForAutofill="no"
-                    android:inputType="textMultiLine|textCapSentences"
-                    android:maxLines="5"
-                    android:minHeight="44dp"
-                    android:minLines="1"
-                    android:paddingStart="14dp"
-                    android:paddingTop="10dp"
-                    android:paddingEnd="14dp"
-                    android:paddingBottom="10dp"
-                    android:textAppearance="@style/TextAppearance.DshMobile.Body"
-                    android:textColor="?attr/colorOnSurface"
-                    android:textColorHint="?attr/colorOnSurfaceVariant" />
-            </com.google.android.material.card.MaterialCardView>
+                    android:layout_marginStart="6dp"
+                    android:layout_weight="1"
+                    app:cardBackgroundColor="?attr/colorSurface"
+                    app:cardCornerRadius="@dimen/dshm_radius_composer"
+                    app:cardElevation="0dp"
+                    app:strokeColor="?attr/colorOutlineVariant"
+                    app:strokeWidth="@dimen/dshm_hairline">
 
-            <!-- 下层规整工具控制行：+ / 模型选择 / 弹簧 / 发送（运行中切换停止） -->
+                    <EditText
+                        android:id="@+id/chat_input"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:background="@android:color/transparent"
+                        android:gravity="start|center_vertical"
+                        android:hint="@string/chat_composer_hint"
+                        android:imeOptions="actionNone|flagNoEnterAction|flagNoExtractUi"
+                        android:importantForAutofill="no"
+                        android:inputType="textMultiLine|textCapSentences"
+                        android:maxLines="5"
+                        android:minHeight="44dp"
+                        android:minLines="1"
+                        android:paddingStart="14dp"
+                        android:paddingTop="10dp"
+                        android:paddingEnd="14dp"
+                        android:paddingBottom="10dp"
+                        android:textAppearance="@style/TextAppearance.DshMobile.Body"
+                        android:textColor="?attr/colorOnSurface"
+                        android:textColorHint="?attr/colorOnSurfaceVariant" />
+                </com.google.android.material.card.MaterialCardView>
+            </LinearLayout>
+
+            <!-- 下层规整工具控制行：+ / 模型 / 手机操控（仅中继开启时） / 插件 / 发送（运行中切换停止） -->
             <LinearLayout
                 android:id="@+id/chat_composer_controls"
                 android:layout_width="match_parent"
@@ -506,7 +566,7 @@
                     android:layout_height="0dp"
                     android:layout_weight="1" />
 
-                <!-- S3：会话页手机操控权限胶囊；默认隐藏，仅在手机操控中继或策略需要提示时显示。
+                <!-- S3：会话页手机操控胶囊；仅在手机操控中继开启或活跃托管时显示，图标固定为手机语义。
                      与插件状态胶囊各自保留 6dp 外侧间距，任意显隐组合下都不贴边、不重叠。 -->
                 <com.google.android.material.card.MaterialCardView
                     android:id="@+id/chat_automation_pill"
@@ -538,7 +598,7 @@
                             android:layout_width="14dp"
                             android:layout_height="14dp"
                             android:importantForAccessibility="no"
-                            android:src="@drawable/ic_shield"
+                            android:src="@drawable/ic_phone"
                             app:tint="?attr/colorOnSurfaceVariant" />
 
                         <TextView

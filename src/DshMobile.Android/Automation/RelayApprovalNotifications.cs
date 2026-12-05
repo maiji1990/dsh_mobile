@@ -11,8 +11,10 @@ using DshMobile.Runtime.Automation.Relay.Interlock;
 namespace DshMobile.App.Automation;
 
 /// <summary>
-///     The C# Relay approval surface (PR-07 step 4): the same heads-up card as the legacy RelayApproval.kt — "allow once /
-///     allow for this session / deny", no overlay permission. Only the C# approval queue posts it.
+///     The C# Relay approval surface (PR-07 step 4): a heads-up card that never carries a one-tap approval of its own.
+///     Tapping the notification body or 「查看并审批」opens <see cref="RelayApprovalConfirmActivity" />, where the one
+///     shared approval card shows the full target, parameters, risk and live countdown; the user's single press there is
+///     the final answer. 「拒绝」stays a one-step broadcast. No overlay permission is needed.
 ///     Notifications blocked → <see cref="CanShow" /> false → the call fails closed; nothing here approves.
 /// </summary>
 public sealed class RelayApprovalNotifications(Context context) : IApprovalNotificationSurface
@@ -60,10 +62,13 @@ public sealed class RelayApprovalNotifications(Context context) : IApprovalNotif
         var headline = ApprovalNotificationContent.Text(capability, waitingCount);
         var text = ApprovalNotificationContent.Detail
             (capability, waitingCount, request.Prompt.TargetLabel, request.Prompt.ParamDetail);
-        var launch = _context.PackageManager?.GetLaunchIntentForPackage(_context.PackageName!);
-        var open = launch is null
-                       ? null
-                       : PendingIntent.GetActivity(_context, request.Id, launch, PendingIntentFlags.Immutable);
+        var token = RelayApprovalReceiver.Tokens.Issue(request.Id);
+        const PendingIntentFlags flags = PendingIntentFlags.Immutable | PendingIntentFlags.UpdateCurrent;
+        // 通知栏不再挂需要再确认一遍的“允许一次 / 本次会话允许”伪直批按钮：
+        // 正文点击与主操作都进入确认页，由用户在唯一审批卡上按一次即为最终答复；拒绝保留一步广播。
+        var confirm = ConfirmIntent(request, waitingCount, token);
+        var confirmPending = PendingIntent.GetActivity
+            (_context, ApprovalNotificationContent.RequestCode(request.Id, InterlockChoice.AllowOnce), confirm, flags);
         var builder = new Notification.Builder(_context, ApprovalNotificationContent.Channel)
                      .SetSmallIcon(Android.Resource.Drawable.IcDialogAlert)
                      .SetContentTitle(capability)
@@ -72,17 +77,18 @@ public sealed class RelayApprovalNotifications(Context context) : IApprovalNotif
                      .SetCategory(Notification.CategoryCall)
                      .SetOngoing(true)
                      .SetAutoCancel(false)
-                     .SetContentIntent(open);
-        var token = RelayApprovalReceiver.Tokens.Issue(request.Id);
-        foreach (var choice in ApprovalNotificationContent.Actions)
-            builder.AddAction
-                (
-                 new Notification.Action.Builder
-                     (
-                      null, Label(choice),
-                      Action(request.Id, choice, token, capability, text)
-                     ).Build()
-                );
+                     .SetContentIntent(confirmPending)
+                     .AddAction
+                          (
+                           new Notification.Action.Builder
+                               (null, _context.GetString(ResourceConstant.String.relay_approval_view_and_approve),
+                                confirmPending).Build()
+                          )
+                     .AddAction
+                          (
+                           new Notification.Action.Builder
+                               (null, Label(InterlockChoice.Deny), DenyAction(request.Id, token, flags)).Build()
+                          );
         try
         {
             nm.Notify(ApprovalNotificationContent.Tag, request.Id, builder.Build());
@@ -124,38 +130,51 @@ public sealed class RelayApprovalNotifications(Context context) : IApprovalNotif
     }
 
     /// <summary>
-    ///     Deny is a direct broadcast; every allow opens <see cref="RelayApprovalConfirmActivity" />, where the final press
-    ///     happens in this app's own window (host gestures are suspended there). Both carry the card's one-time token.
+    ///     打开展示完整请求的站内确认页；页面上的唯一审批卡给出三项选择，用户按一次即完成放行或拒绝。
     /// </summary>
-    private PendingIntent Action(int requestId, InterlockChoice choice, string token, string title, string text)
+    private Intent ConfirmIntent(InterlockQueue.Request request, int waitingCount, string token)
     {
-        var code = ApprovalNotificationContent.RequestCode(requestId, choice);
-        const PendingIntentFlags flags = PendingIntentFlags.Immutable | PendingIntentFlags.UpdateCurrent;
-        if (ApprovalNotificationContent.NeedsConfirmation(choice))
-        {
-            var confirm = new Intent(_context, typeof(RelayApprovalConfirmActivity))
-                         .AddFlags(ActivityFlags.NewTask)
-                         .PutExtra(ApprovalNotificationContent.ExtraRequestId, requestId)
-                         .PutExtra(ApprovalNotificationContent.ExtraChoice, choice.Wire())
-                         .PutExtra(ApprovalNotificationContent.ExtraToken, token)
-                         .PutExtra(ApprovalNotificationContent.ExtraTitle, title)
-                         .PutExtra(ApprovalNotificationContent.ExtraText, text)
-                         .PutExtra
-                              (ApprovalNotificationContent.ExtraReceiver, ApprovalNotificationContent.ReceiverCSharp);
-            return PendingIntent.GetActivity(_context, code, confirm, flags)!;
-        }
+        var prompt = request.Prompt;
+        return new Intent(_context, typeof(RelayApprovalConfirmActivity))
+              .AddFlags(ActivityFlags.NewTask)
+              .PutExtra(ApprovalNotificationContent.ExtraRequestId, request.Id)
+              .PutExtra(ApprovalNotificationContent.ExtraToken, token)
+              .PutExtra(ApprovalNotificationContent.ExtraReceiver, ApprovalNotificationContent.ReceiverCSharp)
+              .PutExtra(ApprovalNotificationContent.ExtraTitle, prompt.Capability)
+              .PutExtra
+                   (
+                    ApprovalNotificationContent.ExtraText,
+                    ApprovalNotificationContent.Detail
+                        (prompt.Capability, waitingCount, prompt.TargetLabel, prompt.ParamDetail)
+                   )
+              .PutExtra(RelayApprovalConfirmExtras.Capability, prompt.Capability)
+              .PutExtra(RelayApprovalConfirmExtras.ArgsIdentity, prompt.ArgsIdentity)
+              .PutExtra(RelayApprovalConfirmExtras.VolatileTarget, prompt.VolatileTarget)
+              .PutExtra(RelayApprovalConfirmExtras.TargetLabel, prompt.TargetLabel)
+              .PutExtra(RelayApprovalConfirmExtras.Risk, (int)prompt.Risk)
+              .PutExtra(RelayApprovalConfirmExtras.CallIndex, prompt.CallIndexInSession)
+              .PutExtra(RelayApprovalConfirmExtras.ParamDetail, prompt.ParamDetail)
+              .PutExtra(RelayApprovalConfirmExtras.AllowsSessionGrant, prompt.AllowsSessionGrant)
+              .PutExtra(RelayApprovalConfirmExtras.DeadlineAtMs, prompt.DeadlineAtMs)
+              .PutExtra(RelayApprovalConfirmExtras.Group, (int)prompt.Group)
+              .PutExtra(RelayApprovalConfirmExtras.WaitingCount, waitingCount);
+    }
 
+    /// <summary>Deny is a direct broadcast: one step, no page, and still gated by the card's one-time token.</summary>
+    private PendingIntent DenyAction(int requestId, string token, PendingIntentFlags flags)
+    {
         var intent = new Intent(_context, typeof(RelayApprovalReceiver))
                     .SetAction(RelayApprovalReceiver.ActionName)
                     .PutExtra(ApprovalNotificationContent.ExtraRequestId, requestId)
-                    .PutExtra(ApprovalNotificationContent.ExtraChoice, choice.Wire())
+                    .PutExtra(ApprovalNotificationContent.ExtraChoice, InterlockChoice.Deny.Wire())
                     .PutExtra(ApprovalNotificationContent.ExtraToken, token);
-        return PendingIntent.GetBroadcast(_context, code, intent, flags)!;
+        return PendingIntent.GetBroadcast
+            (_context, ApprovalNotificationContent.RequestCode(requestId, InterlockChoice.Deny), intent, flags)!;
     }
 }
 
 /// <summary>
-///     Receives the C# card's answers (deny directly, allow via the confirmation page). Not exported, and since guest
+///     Receives the C# card's answers (deny directly, approve via the confirmation page). Not exported, and since guest
 ///     processes share this app's UID an answer counts only with the card's one-time token (<see cref="Tokens" />). The
 ///     answer
 ///     goes to <see cref="Resolve" /> (the C# queue's ResolveCurrent, pinned to the card's request id); with no sink wired

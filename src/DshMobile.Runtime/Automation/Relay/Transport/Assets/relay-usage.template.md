@@ -66,6 +66,11 @@ display is not by itself a display whose controls you can read.
 
 ## Call
 
+When you need to see the screen, read the accessibility tree first: `ui.snapshot` is the primary observation path and
+`ui.node` re-reads one control from it. Drive node-level capabilities (`ui.click`, `ui.setValue`, ...) against those
+refs. `screen.capture` is a fallback only - use it when the tree is empty, or when the task genuinely needs visual
+content the tree cannot express (images, canvas, maps, custom-drawn views) - never as the first way to look at a screen.
+
 The entry knows seven commands. `call` runs one capability: it travels the
 v2 control channel whenever the host's control directories exist, and falls
 back to the v1 mailbox only when the submission provably never landed there -
@@ -78,7 +83,11 @@ without overturning the static verdict. `capabilities` prints the manifest
 `cat {{CAPS}}` shows:
 
     {{ENTRY}} doctor [--probe]
-    {{ENTRY}} call <capability-id> --json '{"package":"com.example"}'
+    {{ENTRY}} call ui.snapshot
+    {{ENTRY}} call ui.node --json '{"nodeId":12}'
+    {{ENTRY}} call ui.click --json '{"nodeId":12}'
+    {{ENTRY}} call ui.setValue --json '{"nodeId":12,"text":"hello"}'
+    # fallback only when the accessibility tree is empty or misses visual content:
     {{ENTRY}} call screen.capture
     {{ENTRY}} call screen.capture --out {{OUT}}/shot/now.png
     {{ENTRY}} call screen.record --json '{"seconds":5}' --timeout 120000
@@ -742,8 +751,8 @@ retryAfterMs and queueDepth in the reason - wait that long instead of hammering.
   exactly one of them is used at a time, chosen in this order: (1) the card inside
   the assistant page, whenever that page is in front; (2) a floating card above
   everything else, when the page is not in front and the "display over other apps"
-  grant is held; (3) the notification shade, where the user answers with an
-  "Allow" / "Deny" action after pulling it down - used when neither of the first two
+  grant is held; (3) the notification shade, where tapping the notification opens the
+  confirmation page and the user answers there with one press - used when neither of the first two
   is available, because the screen in front hides other apps' floating windows
   (system Settings pages do) or a trusted virtual display is running (in that mode
   the assistant's own overlay is hidden across screens) while the page is not in
@@ -792,8 +801,8 @@ retryAfterMs and queueDepth in the reason - wait that long instead of hammering.
   What the retry then sees depends on whether the user has any way out of being
   asked again:
   - capabilities that offer "allow for this session": the retry raises a fresh
-    dialog. If the user says they already tapped Allow, that is what happened -
-    ask them to tap the new one.
+    dialog. If the user says they already approved on the card, that is what happened -
+    ask them to approve the new one.
   - capabilities that must ask every time (app.install, audio.capture, clip.read,
     loc.read, media.write, and anything aimed at a system consent screen): the
     "system consent screen" test looks at **who owns the window** - a permission

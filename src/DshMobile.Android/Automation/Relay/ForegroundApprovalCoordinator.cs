@@ -259,14 +259,17 @@ internal static class ForegroundApprovalCoordinator
             (
              () =>
              {
+                 // 先落定安全期，再结算：此时窗口已经关闭、应答马上投递，下一条排队请求在 ResolveApproval 内部
+                 // 重路由时必须看到真实的前后台状态。若仍挂着 _waitingPostAllowDelay，UiInForeground 会假装
+                 // 还在前台，把下一个请求判成已退后台的 Page 路由，悬浮窗 / 通知都不会出现。
+                 Interlocked.Exchange(ref _deliveringRequestId, 0);
+                 _waitingPostAllowDelay = false;
                  try
                  {
                      host.ResolveApproval(choice, requestId);
                  }
                  finally
                  {
-                     Interlocked.Exchange(ref _deliveringRequestId, 0);
-                     _waitingPostAllowDelay = false;
                      // 多请求排队时，退后台后的下一个请求要立刻重路由到悬浮窗 / 通知，不能等到下一次生命周期事件。
                      if (host.ApprovalRouting?.Request is not null) TriggerForegroundChanged();
                  }

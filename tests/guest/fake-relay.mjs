@@ -19,11 +19,11 @@ const fail = (code, exitCode, retryable = false) =>
   out({ v: 2, id: 'fake', ok: false, elapsedMs: 5, reason: `${code}/x`, error: { code, retryable, exitCode }, state: 'FAILED' }, exitCode);
 
 const BASE_NODES = [
-  { nodeId: 0, class: 'android.widget.FrameLayout', left: 0, top: 0, right: 1280, bottom: 2800 },
-  { nodeId: 5, class: 'android.widget.Button', offscreen: true, clickable: true },
+  { nodeId: 0, class: 'android.widget.FrameLayout', id: 'com.android.systemui:id/root', left: 0, top: 0, right: 1280, bottom: 2800 },
+  { nodeId: 5, class: 'android.widget.Button', offscreen: true, clickable: true, enabled: false },
   { nodeId: 6, class: 'android.widget.TextView', text: 'DSH Mobile', left: 231, top: 539, right: 460, bottom: 596 },
-  { nodeId: 9, class: 'android.widget.Button', desc: '收起', left: 1133, top: 536, right: 1189, bottom: 599, clickable: true },
-  { nodeId: 20, class: 'android.widget.EditText', text: '', left: 40, top: 900, right: 1240, bottom: 1000, editable: true },
+  { nodeId: 9, class: 'android.widget.Button', desc: '收起', id: 'com.android.systemui:id/collapse', selected: true, left: 1133, top: 536, right: 1189, bottom: 599, clickable: true },
+  { nodeId: 20, class: 'android.widget.EditText', text: '', focused: true, left: 40, top: 900, right: 1240, bottom: 1000, editable: true },
   { nodeId: 66, class: 'android.widget.ImageView', desc: '清除所有通知', left: 543, top: 2397, right: 736, bottom: 2590, clickable: true },
 ];
 // mode "with-list": a scrollable list joins the tree (window-level ui_scroll picks the largest one).

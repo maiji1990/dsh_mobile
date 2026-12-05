@@ -106,41 +106,43 @@
             android:textColor="?attr/colorPrimary"
             android:visibility="gone" />
 
+        <!-- 三个动作等权竖排、全宽：不使用主色实心按钮暗示“默认允许”，也不使用横向排列挤压点击目标 -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:orientation="horizontal">
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/relay_card_btn_deny"
-                style="@style/Widget.Material3.Button.OutlinedButton"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginEnd="8dp"
-                android:layout_weight="1"
-                android:filterTouchesWhenObscured="true"
-                android:text="@string/relay_approval_deny" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/relay_card_btn_allow_session"
-                style="@style/Widget.Material3.Button.OutlinedButton"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginEnd="8dp"
-                android:layout_weight="1"
-                android:filterTouchesWhenObscured="true"
-                android:text="@string/relay_approval_allow_session"
-                android:visibility="gone" />
+            android:layout_marginTop="8dp"
+            android:orientation="vertical">
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/relay_card_btn_allow_once"
                 style="@style/Widget.Material3.Button.OutlinedButton"
-                android:layout_width="0dp"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_weight="1"
+                android:layout_marginTop="8dp"
                 android:filterTouchesWhenObscured="true"
+                android:minHeight="48dp"
                 android:text="@string/relay_approval_allow_once" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/relay_card_btn_allow_session"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:filterTouchesWhenObscured="true"
+                android:minHeight="48dp"
+                android:text="@string/relay_approval_allow_session"
+                android:visibility="gone" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/relay_card_btn_deny"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:filterTouchesWhenObscured="true"
+                android:minHeight="48dp"
+                android:text="@string/relay_approval_deny" />
         </LinearLayout>
     </LinearLayout>
 </com.google.android.material.card.MaterialCardView>

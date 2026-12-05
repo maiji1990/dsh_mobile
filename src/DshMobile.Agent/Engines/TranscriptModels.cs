@@ -41,6 +41,27 @@ public enum RunPhase
     Cancelled
 }
 
+/// <summary>DSH 会话操作权限预设的归一化常量，与网关 `permission/preset` 事件取值保持一致。</summary>
+public static class PermissionPresets
+{
+    public const string ReadOnly = "read-only";
+    public const string WorkspaceWrite = "workspace-write";
+    public const string DangerFullAccess = "danger-full-access";
+
+    /// <summary>归一化预设字符串；未知或空值返回 <c>null</c>，调用方不得伪造默认权限。</summary>
+    public static string? Normalize(string? preset)
+    {
+        if (string.IsNullOrWhiteSpace(preset)) return null;
+        return preset.Trim().ToLowerInvariant().Replace('_', '-') switch
+               {
+                   "read-only" or "readonly" => ReadOnly,
+                   "workspace-write" or "workspacewrite" => WorkspaceWrite,
+                   "danger-full-access" or "dangerfullaccess" => DangerFullAccess,
+                   _ => null
+               };
+    }
+}
+
 public static class ToolPhaseTransitions
 {
     public static bool IsTerminal(this ToolPhase phase)
@@ -200,5 +221,7 @@ public sealed record ChatSnapshot
     TranscriptCounters Counters,
     string? SessionTitle = null,
     long? EarliestSeq = null,
-    IReadOnlyDictionary<long, long>? TurnDurationsMs = null
+    IReadOnlyDictionary<long, long>? TurnDurationsMs = null,
+    string? PermissionPreset = null,
+    string? ApprovalPolicy = null
 );

@@ -75,6 +75,37 @@ public sealed class RelayA11yReadParityTests
     }
 
     [Fact]
+    public void Snapshot_CarriesViewIdEnabledFocusedAndSelectedOnlyWhenUseful()
+    {
+        // id 只在节点真有 view id 时出现；enabled/focused/selected 只在偏离默认值（true/false/false）时出现。
+        var main = V.GetProperty("snapshot")[0];
+        var mainNodes = Assert.IsType<BackendResult.Ok>(A11ySnapshot.Snapshot(TreeOf(main))).Data["nodes"]!.AsArray();
+        Assert.Equal("com.example:id/ok", mainNodes[2]!["id"]!.GetValue<string>());
+        Assert.Null(mainNodes[2]!["enabled"]);
+        Assert.True(mainNodes[1]!["focused"]!.GetValue<bool>());
+        Assert.True(mainNodes[4]!["focused"]!.GetValue<bool>());
+        Assert.Null(mainNodes[1]!["selected"]);
+
+        var noPackage = V.GetProperty("snapshot")[1];
+        var noPackageNodes = Assert.IsType<BackendResult.Ok>(A11ySnapshot.Snapshot(TreeOf(noPackage)))
+                                                .Data["nodes"]!.AsArray();
+        Assert.False(noPackageNodes[1]!["enabled"]!.GetValue<bool>());
+
+        FakeNode custom;
+        using (var doc = JsonDocument.Parse
+                   ("""
+                    {"cls":"android.widget.Button","b":[0,0,10,10],"pkg":"com.example",
+                     "flags":["enabled","focused","selected"],"actions":[],"kids":[],"text":"tab"}
+                    """))
+            custom = new FakeNode(doc.RootElement, 0);
+        var tree = new A11yTree(0, new Bounds(0, 0, 100, 100), 160, () => custom);
+        var node = Assert.IsType<BackendResult.Ok>(A11ySnapshot.Snapshot(tree)).Data["nodes"]![0]!;
+        Assert.Null(node["enabled"]);
+        Assert.True(node["focused"]!.GetValue<bool>());
+        Assert.True(node["selected"]!.GetValue<bool>());
+    }
+
+    [Fact]
     public void ReadNode_MatchesTheVectorTextByteForByte()
     {
         var n = 0;

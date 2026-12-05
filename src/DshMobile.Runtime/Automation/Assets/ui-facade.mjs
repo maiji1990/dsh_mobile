@@ -28,10 +28,12 @@ const SERVER_INFO = { name: 'dshmobile-ui', version: '0.2.0' };
 const LEGACY_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const FALLBACK_VERSION = '2025-06-18';
 
-const INSTRUCTIONS = [
+export const INSTRUCTIONS = [
   'Read and operate the phone screen through the ui_* contract (deviceId "android-local").',
-  'Every Relay call needs the user to approve it on the phone ("允许一次" / "本次会话允许", then confirm in DSH Mobile).',
-  'Call ui_snapshot first; refs (e.g. "e12") are only valid for the snapshotId they came from.',
+  'Reading the screen ALWAYS starts with ui_snapshot: call it before any other observation. Do not call ui_screenshot before a ui_snapshot, and do not call it when the accessibility tree already answers the question.',
+  'ui_screenshot is a last-resort fallback only for visual content the tree cannot express (images, canvas, maps, custom-drawn views). It is never the first or default way to look at the screen.',
+  'Every Relay call needs the user to approve it on the phone (the on-screen approval card or the notification): one press on the phone completes the approval.',
+  'Refs (e.g. "e12") are only valid for the snapshotId they came from.',
   'After ui_click / ui_set_text / ui_press_key / ui_scroll the refs are retired: call ui_snapshot again to verify the result.',
   'STALE_ELEMENT means the screen changed: take a new snapshot instead of retrying the ref.',
   'APPROVAL_REQUIRED means the user has not answered yet; POLICY_DENIED means they declined: do not loop.',
@@ -96,7 +98,7 @@ export function mapRelayCode(relayCode) {
 }
 
 const HINTS = {
-  APPROVAL_REQUIRED: 'Ask the user to approve the DSH notification on the phone, then call again.',
+  APPROVAL_REQUIRED: 'Ask the user to approve on the phone (the on-screen card or the notification), then call again.',
   POLICY_DENIED: 'The user declined or did not answer in time. Do not retry automatically.',
   PROVIDER_UNAVAILABLE: 'Check DSH Mobile > 手机操控: relay started, accessibility service on, notifications allowed.',
   STALE_ELEMENT: 'The screen changed since that snapshot. Call ui_snapshot again and use the new refs.',
@@ -230,7 +232,10 @@ function actionsOf(node) {
   return a;
 }
 
-/** Snapshot node -> contract element. `enabled` is not in Relay snapshots, so it is omitted (see ui_get_element). */
+/**
+ * Snapshot node -> contract element. Relay only emits `enabled` when the node is disabled, so a missing value means
+ * enabled (same rule as `A11ySnapshot.Collect`); ui_get_element still re-reads the complete live node for details.
+ */
 export function elementOf(node) {
   const el = {
     ref: `e${node.nodeId}`,
@@ -238,19 +243,26 @@ export function elementOf(node) {
     role: roleOf(node),
     name: node.desc ?? node.text ?? null,
     text: node.text ?? null,
-    nativeId: null,
+    nativeId: node.id ?? null,
     bounds: boundsOf(node),
     visible: !node.offscreen,
+    enabled: typeof node.enabled === 'boolean' ? node.enabled : true,
     actions: actionsOf(node),
     extra: { class: node.class ?? '', nodeId: node.nodeId },
   };
   if (node.checked) el.extra.checked = true;
+  if (node.focused === true) el.extra.focused = true;
+  if (node.selected === true) el.extra.selected = true;
   return el;
 }
 
-/** Layout-only nodes carry nothing an agent can read or target; compact mode drops them. */
+/**
+ * Layout-only nodes carry nothing an agent can read or target; compact mode drops them. A bare view `id` alone is not
+ * enough (containers have ids), but focus / selection is a real signal worth keeping.
+ */
 function isInteresting(node) {
-  return Boolean(node.text || node.desc || node.clickable || node.editable || node.scrollable || node.checked);
+  return Boolean(node.text || node.desc || node.clickable || node.editable || node.scrollable || node.checked
+    || node.focused || node.selected);
 }
 
 /** Same control? Class and label must match; bounds may drift a little (animations, status bar). */
@@ -594,7 +606,7 @@ export const TOOLS = [
   },
   {
     name: 'ui_snapshot',
-    description: 'Read the accessibility tree of the phone screen in front. Needs the user to approve a notification on the phone. Returns snapshotId and elements with refs ("e12") valid only for this snapshot.',
+    description: 'Read the accessibility tree of the phone screen in front — the primary observation tool: call this before ui_screenshot or any action. Needs the user to approve on the phone (on-screen card or notification). Returns snapshotId and elements with refs ("e12") valid only for this snapshot.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -702,7 +714,7 @@ export const TOOLS = [
   },
   {
     name: 'ui_screenshot',
-    description: 'Screenshot fallback, only when the accessibility tree is not enough. Needs approval; secure windows are refused (SECURE_CONTENT).',
+    description: 'Screenshot fallback only: use it after ui_snapshot, and only when the accessibility tree cannot express the visual content (images, canvas, maps, custom-drawn views). Never use it as the first observation. Needs approval; secure windows are refused (SECURE_CONTENT).',
     inputSchema: { type: 'object', properties: { ...DEVICE_PROP }, additionalProperties: false },
     annotations: READ_ONLY,
   },

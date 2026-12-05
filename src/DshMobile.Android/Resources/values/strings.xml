@@ -108,7 +108,8 @@
     <string name="relay_approval_allow_session_ui_interact">本次会话允许交互</string>
     <string name="relay_approval_deny">拒绝</string>
     <string name="relay_approval_confirm_title">确认手机操控请求</string>
-    <string name="relay_approval_confirm_hint">此页面显示期间，Agent 的点击、滑动与按键会被暂停，只有你本人能按下允许。</string>
+    <string name="relay_approval_view_and_approve">查看并审批</string>
+    <string name="relay_approval_confirm_hint">下面展示完整操作对象、参数、风险与实时倒计时：在卡片上按一次「允许一次」「本次会话允许」或「拒绝」即为最终答复。此页面显示期间，Agent 的点击、滑动与按键会被暂停。</string>
     <string name="relay_approval_cancel">取消</string>
     <string name="automation_shizuku_connect">连接 Shizuku</string>
     <string name="automation_shizuku_requested">已请求 Shizuku 授权：请在 Shizuku 弹出的对话框里确认（由你本人决定）。返回本页后状态会刷新。</string>
@@ -891,6 +892,21 @@
     <string name="chat_composer_plus_desc">更多输入操作</string>
     <string name="chat_composer_tray_images">相册图片</string>
     <string name="chat_composer_tray_slash">斜杠命令</string>
+    <string name="chat_composer_tray_phone">手机操控</string>
+
+    <!-- DSH 会话操作权限预设（文件 / 命令边界） -->
+    <string name="chat_permission_sheet_title">会话权限</string>
+    <string name="chat_permission_sheet_subtitle">选择 DSH 在当前会话中可执行的操作范围，切换后立即生效。</string>
+    <string name="chat_permission_readonly_title">仅可查看</string>
+    <string name="chat_permission_readonly_sub">只读浏览文件，禁止修改与执行写入命令</string>
+    <string name="chat_permission_workspace_write_title">工作区内修改</string>
+    <string name="chat_permission_workspace_write_sub">仅允许在当前工作区内读写和执行</string>
+    <string name="chat_permission_danger_title">完全权限</string>
+    <string name="chat_permission_danger_sub">允许完整文件与命令操作</string>
+    <string name="chat_permission_sheet_footnote">完全权限可读写工作区外的文件并执行任意命令，请仅在可信任务中使用。</string>
+    <string name="chat_permission_btn_desc">切换会话权限</string>
+    <string name="chat_permission_btn_desc_fmt">会话权限：%1$s</string>
+    <string name="chat_permission_switch_failed">切换会话权限失败，请检查连接后重试</string>
     <string name="chat_stop_guard_hint">刚发送消息，请稍后再停止</string>
     <string name="chat_attachment_remove_fmt">移除图片 %1$s</string>
     <string name="chat_attachment_remove">移除图片</string>
