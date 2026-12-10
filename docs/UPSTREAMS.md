@@ -173,6 +173,7 @@
 | 2026-11-29 | deepseek-ai/deepseek-harness | 0.2.3-alpha.2 | 0.2.3-alpha.3 | tag dsh-v0.2.3-alpha.3 commit 841f76d3c51966375ebed9b25512ebce4ac02079；npm-lock SHA256 b6be43eb53eb654fb149cd474e0c7349ea73693f880427c717dc31027e2f9834；profiles/MCP/真机待验 |
 | 2026-12-01 | Node.js | 26.13.1 | 26.14.0 | 官方 arm64 SHA256 99064162db575e6a4cf77a6c34ea278b41d535808078766ec6ebd833915e872b；ARM64/DSH/真机待验，stable 禁止自动放行 |
 | 2026-12-06 | deepseek-ai/deepseek-harness | 0.2.3-alpha.3 | 0.2.3-alpha.4 | tag dsh-v0.2.3-alpha.4 commit da0d9842537f4ce472691d53ad9467eaa5a0b0a8；npm-lock SHA256 778953395404a123fed926c9618429fde5ca4ce09072328ec0bece39ec139809；profiles/MCP/真机待验 |
+| 2026-12-09 | Node.js | 26.14.0 | 26.15.0 | 官方 arm64 SHA256 9e5b85bcf94d014fa1790a3215f9d72974ad5832fa9f9b9459fa01d415fd30af；ARM64/DSH/真机待验，stable 禁止自动放行 |
 
 ## 2026-11-16：本仓库自主发行与上游跟踪
 
