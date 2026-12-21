@@ -169,6 +169,14 @@
                         app:dividerInsetStart="56dp" />
 
                     <include
+                        android:id="@+id/more_row_web_touch"
+                        layout="@layout/view_setting_switch_row" />
+
+                    <include
+                        android:id="@+id/more_row_sandbox_probe"
+                        layout="@layout/view_setting_nav_row" />
+
+                    <include
                         android:id="@+id/more_row_webui_primary"
                         layout="@layout/view_setting_switch_row" />
 

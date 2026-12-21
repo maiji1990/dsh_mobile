@@ -156,6 +156,13 @@ public sealed class MoreFragment : Fragment, ITabRoot, HostQuickControlBottomShe
              OnWebUiCompatSwitchChanged
             );
 
+        Rows.BindSwitchRow(view.FindViewById(ResourceConstant.Id.more_row_web_touch)!,
+            ResourceConstant.Drawable.ic_extension, GetString(ResourceConstant.String.web_touch),
+            GetString(ResourceConstant.String.web_touch_sub), UiPrefs.WebTouch(ctx),
+            enabled => UiPrefs.SetWebTouch(ctx, enabled));
+        Rows.BindNavRow(view.FindViewById(ResourceConstant.Id.more_row_sandbox_probe)!,
+            ResourceConstant.Drawable.ic_storage, GetString(ResourceConstant.String.sandbox_probe),
+            GetString(ResourceConstant.String.sandbox_probe_sub), CheckSandbox);
         _browserRow = view.FindViewById(ResourceConstant.Id.more_row_webui_primary)!;
         _browserSwitch = Rows.BindSwitchRow(_browserRow, ResourceConstant.Drawable.ic_open_in_new,
             GetString(ResourceConstant.String.web_primary), GetString(ResourceConstant.String.web_primary_sub),
@@ -764,6 +771,24 @@ public sealed class MoreFragment : Fragment, ITabRoot, HostQuickControlBottomShe
                           : ResourceConstant.String.appearance_dynamic_off_hint
                      )
                 );
+    }
+
+    private async void CheckSandbox()
+    {
+        if (!IsAdded || Activity is not { } owner) return;
+        var result = await Task.Run(() => _bridge.CheckCommandSandboxAsync());
+        if (!IsAdded || Activity != owner || View == null || owner.IsFinishing || owner.IsDestroyed) return;
+        if (result == null) { Toast(GetString(ResourceConstant.String.sandbox_probe_busy)); return; }
+        static string Describe(string state) => state switch
+        {
+            "full" => "完整支持", "partial" => "部分支持", "missing" => "找不到可执行文件",
+            "denied" => "系统拒绝执行", "unsupported" => "系统不支持", "timeout" => "检查超时",
+            "module" => "缺少运行层模块", "sigsys" => "系统调用被拦截", "signal" => "进程被终止",
+            "rejected" => "后端探测失败", _ => "无法判断"
+        };
+        Rows.ShowScrollableTextDialog(RequireContext(), ResourceConstant.String.sandbox_probe,
+            $"{result.Code}\nBubblewrap · {Describe(result.Bubblewrap)}\nLandlock · {Describe(result.Landlock)}\n\n" +
+            GetString(ResourceConstant.String.sandbox_probe_hint));
     }
 
     private void ShowLicenses()

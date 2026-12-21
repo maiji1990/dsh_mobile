@@ -3,12 +3,32 @@ using DshMobile.App.Ui;
 using DshMobile.Application.Runtime;
 using DshMobile.Runtime;
 using DshMobile.Runtime.Hosting;
+using DshMobile.Runtime.Guest;
 
 namespace DshMobile.App.Bridge;
 
 public sealed partial class BridgeHost
 {
     private int _openingBrowser;
+
+    internal async Task<GuestSandboxProbe?> CheckCommandSandboxAsync()
+    {
+        GuestSandboxProbe? result = null;
+        await RunExclusive("sandbox.probe", async () =>
+        {
+            try
+            {
+                result = await GuestSandboxProbe.CheckAsync(new ProotGuestProcess(Layout), CancellationToken.None)
+                    .ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                result = new("error", "error");
+            }
+            Append($"sandbox.probe {result.Code} bwrap={result.Bubblewrap} landlock={result.Landlock}");
+        }).ConfigureAwait(false);
+        return result;
+    }
     private readonly Lock _draftGate = new();
     private readonly HashSet<Guid> _drafts = [];
     private TaskCompletionSource<WebGeneration>? _landing;

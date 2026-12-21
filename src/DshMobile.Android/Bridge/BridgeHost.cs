@@ -139,7 +139,9 @@ public sealed partial class BridgeHost : IDisposable, IDiagnosticsLog
             ShouldUseTrimmedWeb)
             {
                 GuestNetworkProvider = () => Network.Environment,
-                UseWebPrimary = () => RequestedMode == WebUiMode.Browser
+                UseWebPrimary = () => RequestedMode == WebUiMode.Browser,
+                UseWebTouch = () => UiPrefs.WebTouch(_context),
+                TouchStatus = status => Append(status)
             };
         // An update the previous process did not finish is reported once (its layer was already restored by recovery).
         if (UpdateInstaller.SettleInterrupted() is { } interrupted)

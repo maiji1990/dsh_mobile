@@ -69,6 +69,8 @@ public sealed record DshHostOptions
 
     // Explicit Web primary only. Compatibility mode still uses the native handshake.
     public Func<bool>? UseWebPrimary { get; init; }
+    public Func<bool>? UseWebTouch { get; init; }
+    public Action<string>? TouchStatus { get; init; }
     public Func<IDshTokenSource, CancellationToken, Task<DshHostResult>>? ReadOnlyObserver { get; init; }
 
     /// <summary>显式启动与探测读取偏好，原地重启沿用本代已生效的配置。</summary>
@@ -813,7 +815,8 @@ public sealed class DshHost : IDshTokenSource, IDshHost
         // may pick up a newly confirmed preference. Network and relay overlays remain dynamic.
         effectiveTrimmedWeb = inPlaceRestart && runningTrimmedWeb.HasValue
             ? runningTrimmedWeb.Value : options.ResolveTrimmedWeb();
-        var argv = builder.DshCommand(inPlaceRestart: inPlaceRestart, effectiveTrimmedWeb, webPrimary);
+        var argv = builder.DshCommand(inPlaceRestart: inPlaceRestart, effectiveTrimmedWeb, webPrimary,
+            webPrimary && options.UseWebTouch?.Invoke() == true, options.TouchStatus);
         effectiveTrimmedWeb = argv.Contains(GuestAssetProvisioner.GuestWebTrimPatch);
         if (inPlaceRestart && runningTrimmedWeb == true && !effectiveTrimmedWeb)
             throw new InvalidOperationException("Web trim patch missing during restart");

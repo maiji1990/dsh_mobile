@@ -8,6 +8,7 @@
 # Guest-side scripts run inside the Linux sandbox
 src/DshMobile.Runtime/Automation/Assets/** text eol=lf
 src/DshMobile.Runtime/Guest/Assets/** text eol=lf
+src/DshMobile.Runtime/Plugins/Responsive/** text eol=lf
 tests/guest/** text eol=lf
 # APK assets vendored from DSHBox v1.5.1 (byte-exact; SHA-256 pinned in src/DshMobile.Android/Assets/README.md)
 src/DshMobile.Android/Assets/dshmobile/** -text

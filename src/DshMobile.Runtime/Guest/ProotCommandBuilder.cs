@@ -123,7 +123,8 @@ public sealed class ProotCommandBuilder(RuntimeLayout layout)
     ///     When <paramref name="trimmedWeb" /> is true and the staged Route B trim patch exists, passes it via <c>--patch</c>
     ///     before user/plugin overlays. Both profiles leave opening the page to the authenticated portal.
     /// </summary>
-    public IReadOnlyList<string> DshCommand(bool inPlaceRestart = false, bool trimmedWeb = false, bool webPrimary = false)
+    public IReadOnlyList<string> DshCommand(bool inPlaceRestart = false, bool trimmedWeb = false, bool webPrimary = false,
+        bool webTouch = false, Action<string>? touchStatus = null)
     {
         var shim = File.Exists(layout.ShimFile) ? layout.ShimDir : null;
         var guestCache = layout.GuestCacheDir;
@@ -172,6 +173,12 @@ public sealed class ProotCommandBuilder(RuntimeLayout layout)
         {
             argv.Add("--patch");
             argv.Add(managed);
+        }
+
+        if (webPrimary && !trimmedWeb && webTouch && ResponsivePlugin.Prepare(layout, touchStatus) is { } touch)
+        {
+            argv.Add("--patch");
+            argv.Add(touch);
         }
 
         foreach (var patch in DshOverlayGuestPaths())

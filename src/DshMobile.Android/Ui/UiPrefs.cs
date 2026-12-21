@@ -20,6 +20,13 @@ public static class UiPrefs
 {
     private const string File = "dshmobile-ui";
     private const string DeveloperKey = "developer_options";
+    private const string TouchKey = "web_plugin_touch_v1";
+
+    internal static bool WebTouch(Context context) =>
+        context.GetSharedPreferences(File, FileCreationMode.Private)!.GetBoolean(TouchKey, false);
+
+    internal static void SetWebTouch(Context context, bool enabled) =>
+        context.GetSharedPreferences(File, FileCreationMode.Private)!.Edit()!.PutBoolean(TouchKey, enabled)!.Apply();
 
     /// <summary>Taps on the version row that turn developer options on.</summary>
     public const int DeveloperTaps = 7;
