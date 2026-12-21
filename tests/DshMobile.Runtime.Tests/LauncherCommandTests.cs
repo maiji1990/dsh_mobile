@@ -17,6 +17,16 @@ public sealed class LauncherCommandTests : IDisposable
 {
     private readonly string _dir = Directory.CreateTempSubdirectory("dshm-launch-").FullName;
 
+    [Fact]
+    public void WebPrimaryPinsPermissionEvenWhenLayerEnvironmentIsUnavailable()
+    {
+        var builder = new ProotCommandBuilder(DeviceLikeLayout().Layout);
+        var legacy = builder.Environment("dsh");
+        Assert.Equal("workspace-write", builder.DshEnvironment(null, true)["DSH_PERMISSION_MODE"]);
+        Assert.Equal(legacy, builder.DshEnvironment(null, false));
+        Assert.Equal(legacy, builder.Environment("dsh"));
+    }
+
     public void Dispose()
     {
         Directory.Delete(_dir, true);

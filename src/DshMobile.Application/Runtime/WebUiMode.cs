@@ -4,7 +4,7 @@ namespace DshMobile.Application.Runtime;
 public enum WebUiMode { Native, Compatible, Browser, Embedded }
 public enum WebUiTarget { Local, Remote }
 public enum WebUiSurface { Native, Browser, Embedded }
-public enum WebUiProfile { Trimmed, Full }
+public enum WebUiProfile { Trimmed, Full, Compatible }
 
 public readonly record struct WebUiChoice(WebUiMode Mode, WebUiTarget Target = WebUiTarget.Local)
 {
@@ -17,13 +17,17 @@ public readonly record struct WebUiChoice(WebUiMode Mode, WebUiTarget Target = W
 
     // Remote selections do not own the local DSH process.
     public WebUiProfile? LocalProfile => Target != WebUiTarget.Local ? null :
-        Mode == WebUiMode.Native ? WebUiProfile.Trimmed : WebUiProfile.Full;
+        Mode switch
+        {
+            WebUiMode.Native => WebUiProfile.Trimmed,
+            WebUiMode.Compatible => WebUiProfile.Compatible,
+            _ => WebUiProfile.Full
+        };
 
     public bool IsAllowed(bool embeddedEnabled, bool remoteIsolated) =>
         Enum.IsDefined(Mode) && Enum.IsDefined(Target) &&
         (Mode != WebUiMode.Embedded || embeddedEnabled) &&
-        (Target == WebUiTarget.Local ||
-         Mode == WebUiMode.Browser || (Mode == WebUiMode.Embedded && remoteIsolated));
+        (Target == WebUiTarget.Local || remoteIsolated && Mode is WebUiMode.Browser or WebUiMode.Embedded);
 }
 
 public readonly record struct WebUiPreferences(WebUiMode Requested, WebUiMode? LastSuccessful)

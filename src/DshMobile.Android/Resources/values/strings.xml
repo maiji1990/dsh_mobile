@@ -608,7 +608,7 @@
     <string name="web_primary">浏览器主模式（试用）</string>
     <string name="web_primary_sub">在官方页面聊天和审批。设备操作仍需单独授权。</string>
     <string name="web_primary_on">使用官方 WebUI？</string>
-    <string name="web_primary_confirm">保存草稿并结束任务后再切换。原生精简模式需要重启 DSH。聊天和 DSH 审批交给官方页面。设备操作由应用逐次审批，会话授权和限时托管暂停生效。当前无法观察网页任务，自动停机将暂停。优先使用应用内浏览器标签页，不可用时允许用系统浏览器打开。</string>
+    <string name="web_primary_confirm">先保存草稿并结束任务。从原生或兼容模式切换会重启 DSH。官方页面负责聊天和审批，启动时使用工作区写入模式。缺少沙箱时部分命令可能被拒绝。设备操作仍由应用逐次审批，会话授权和限时托管暂停生效。网页任务状态未知，自动停机暂停。优先使用应用内浏览器标签页，不可用时可用系统浏览器。</string>
     <string name="web_primary_off">退出浏览器主模式？</string>
     <string name="web_primary_exit">将撤销网页访问并恢复原来的本机选择。服务会保持停止，下次由你手动启动。</string>
     <string name="web_primary_start">切换并打开</string>

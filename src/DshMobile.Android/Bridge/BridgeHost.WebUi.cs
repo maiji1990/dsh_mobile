@@ -44,10 +44,13 @@ public sealed partial class BridgeHost
             if (enable == (before.Requested == WebUiMode.Browser)) { result = "WEBUI_STALE"; return; }
             var prior = Runtime.Host;
             var wasRunning = Runtime.HostOwnsProcesses;
-            var running = Runtime.HostTrimmedWebAtStart switch
+            var running = !wasRunning ? null : Runtime.HostTrimmedWebAtStart switch
             {
-                true => WebUiProfile.Trimmed, false => WebUiProfile.Full, _ => (WebUiProfile?)null
+                true => WebUiProfile.Trimmed,
+                false => prior?.WebPrimary == true ? WebUiProfile.Full : WebUiProfile.Compatible,
+                _ => (WebUiProfile?)null
             };
+            if (wasRunning && running is null) { result = "WEBUI_STOP_REQUIRED"; return; }
             bool draft;
             lock (_draftGate) draft = _drafts.Count != 0;
             var guard = new WebUiSwitchGuard(draft, Governance.Leases.HasActiveLease || !Agent.IsAgentIdleForIdleStop,
@@ -76,7 +79,6 @@ public sealed partial class BridgeHost
             Move(WebUiStep.Confirm, WebUiSignal.Confirmed);
             result = "WEBUI_SWITCH_FAILED";
             var stopped = false;
-            var transferred = false;
             using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(3));
             var ct = deadline.Token;
             try
@@ -97,13 +99,6 @@ public sealed partial class BridgeHost
                     var start = await Runtime.StartAsync(DshProfile.Web, ct).ConfigureAwait(false);
                     if (!start.Ok) { result = start.Code; return; }
                     Move(WebUiStep.Start, WebUiSignal.Started);
-                }
-                else
-                {
-                    // Compatible already runs the full profile. Drain native replies once without a process restart.
-                    if (prior is null || !prior.TrySetWebPrimary(true)) return;
-                    transferred = true;
-                    await Agent.SuspendNativeAsync(ct).ConfigureAwait(false);
                 }
 
                 var landing = new TaskCompletionSource<WebGeneration>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -139,13 +134,7 @@ public sealed partial class BridgeHost
                     RevokeLocalWebUiPortal();
                     try
                     {
-                        if (transferred && prior is not null)
-                        {
-                            if (!prior.TrySetWebPrimary(false) ||
-                                !(await Agent.PerformStartupHandshakeAsync(prior, _ => { }, null, CancellationToken.None)
-                                    .ConfigureAwait(false)).Ok) result = "WEBUI_RECOVERY_FAILED";
-                        }
-                        else if (stopped || !wasRunning)
+                        if (stopped || !wasRunning)
                         {
                             var clean = !Runtime.HostOwnsProcesses ||
                                 (await Runtime.StopAsync(CancellationToken.None).ConfigureAwait(false)).Ok;

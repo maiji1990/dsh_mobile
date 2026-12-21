@@ -674,8 +674,6 @@ public sealed class AgentConnectionScope : IDisposable
         }
     }
 
-    internal Task SuspendNativeAsync(CancellationToken ct) => NotifyHostStoppingAsync(ct);
-
     private async Task NotifyHostStoppingAsync(CancellationToken ct)
     {
         if (Volatile.Read(ref _disposed) != 0) return;

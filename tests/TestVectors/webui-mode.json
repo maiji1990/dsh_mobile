@@ -9,6 +9,13 @@
     [true,"browser","browser","Browser"],
     [true,"embedded","embedded","Embedded"]
   ],
+  "switchProfile": [
+    ["Native","Browser","Stop"],
+    ["Compatible","Browser","Stop"],
+    ["Browser","Compatible","Stop"],
+    ["Browser","Embedded","Authenticate"],
+    ["Embedded","Browser","Authenticate"]
+  ],
   "messages": {
     "OK": "操作已受理",
     "WEBUI_BUSY": "正在切换，请稍候",

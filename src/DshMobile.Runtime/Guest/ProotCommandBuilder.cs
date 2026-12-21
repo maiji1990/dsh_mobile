@@ -254,6 +254,16 @@ public sealed class ProotCommandBuilder(RuntimeLayout layout)
         return argv;
     }
 
+    internal IReadOnlyDictionary<string, string> DshEnvironment(GuestNetworkEnvironment? network, bool webPrimary)
+    {
+        var env = Environment("dsh", network);
+        // ADR-0051. Pin after every layer and the network overlay, including the missing-profile path.
+        return !webPrimary ? env : new Dictionary<string, string>(env, StringComparer.Ordinal)
+        {
+            ["DSH_PERMISSION_MODE"] = "workspace-write"
+        };
+    }
+
     /// <summary><c>buildProotEnv(runtimeCurrentDir(), role)</c> for role <c>guest</c> or <c>dsh</c>.</summary>
     public IReadOnlyDictionary<string, string> Environment(string role)
     {

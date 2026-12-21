@@ -99,7 +99,7 @@ public sealed class WebUiModeTests
     {
         var flow = new WebUiSwitch(Initial, Native, WebUiProfile.Full);
         var next = new WebUiChoice(WebUiMode.Browser, target);
-        Assert.Equal("OK", flow.Request(next, false));
+        Assert.Equal("OK", flow.Request(next, false, remoteIsolated: target == WebUiTarget.Remote));
         foreach (var ev in new[] { WebUiSignal.Confirmed, WebUiSignal.Revoked, WebUiSignal.Authenticated, WebUiSignal.Opened })
             Assert.Equal("OK", flow.Advance(flow.Generation, flow.Step, ev));
         Assert.Equal(next, flow.Active);
@@ -108,11 +108,31 @@ public sealed class WebUiModeTests
     }
 
     [Fact]
+    public void RestartForPermissionChangesButNotForContainerChanges()
+    {
+        using var data = Vectors();
+        var rows = data.RootElement.GetProperty("switchProfile");
+        Assert.True(rows.GetArrayLength() >= 5);
+        foreach (var row in rows.EnumerateArray())
+        {
+            var from = new WebUiChoice(Enum.Parse<WebUiMode>(row[0].GetString()!));
+            var to = new WebUiChoice(Enum.Parse<WebUiMode>(row[1].GetString()!));
+            var flow = new WebUiSwitch(new(from.Mode, from.Mode), from, from.LocalProfile);
+            Assert.Equal("OK", flow.Request(to, false, true));
+            Assert.Equal("OK", flow.Advance(flow.Generation, WebUiStep.Confirm, WebUiSignal.Confirmed));
+            Assert.Equal("OK", flow.Advance(flow.Generation, WebUiStep.Revoke, WebUiSignal.Revoked));
+            Assert.Equal(row[2].GetString(), flow.Step.ToString());
+            Assert.Equal(from.Mode, flow.Preferences.Requested);
+        }
+    }
+
+    [Fact]
     public void UnsupportedTargetsDoNotMutateState()
     {
         var flow = new WebUiSwitch(Initial, Native, WebUiProfile.Trimmed);
         Assert.Equal("WEBUI_UNAVAILABLE", flow.Request(new(WebUiMode.Embedded), false));
         Assert.Equal("WEBUI_UNAVAILABLE", flow.Request(new(WebUiMode.Compatible, WebUiTarget.Remote), false));
+        Assert.Equal("WEBUI_UNAVAILABLE", flow.Request(new(WebUiMode.Browser, WebUiTarget.Remote), false));
         Assert.Equal("WEBUI_UNAVAILABLE", flow.Request(new(WebUiMode.Embedded, WebUiTarget.Remote), false, true));
         Assert.Equal("WEBUI_UNAVAILABLE", flow.Request(new((WebUiMode)99), false));
         Assert.Equal(WebUiStep.Idle, flow.Step);
