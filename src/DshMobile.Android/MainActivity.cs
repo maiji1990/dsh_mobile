@@ -120,6 +120,14 @@ public sealed class MainActivity : AppCompatActivity
         SelectNav(target);
     }
 
+#if DSH_PORTAL_LAB
+    internal void OpenOfficialChat()
+    {
+        if (_tab != ResourceConstant.Id.nav_chats) OpenTab(ResourceConstant.Id.nav_chats);
+        if (Current() is ChatsFragment chats) chats.ConfirmDiagnostic();
+    }
+#endif
+
     /// <summary>同步两个导航控件的选中态；底部栏在窄屏仅作为不可见状态载体，不参与布局高度。</summary>
     private void SelectNav(int id)
     {

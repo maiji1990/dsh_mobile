@@ -98,8 +98,15 @@ public static class HostQuickControlSupport
             case HomeAction.OpenChat:
                 if (bridge.BrowserSelected)
                 {
+#if DSH_PORTAL_LAB
+                    // Both the chats banner and the quick controls (including More) use one tab.
+                    if (owner.Activity is MainActivity shell && !shell.SupportFragmentManager.IsStateSaved &&
+                        !shell.IsFinishing && !shell.IsDestroyed)
+                        shell.OpenOfficialChat();
+#else
                     DshMobile.App.Plugins.PluginBrowserDialogs.ConfirmAndOpenLocalWebUi(
                         owner.RequireContext(), owner.View, bridge);
+#endif
                     break;
                 }
                 owner.StartActivity(new Intent(owner.RequireContext(), typeof(ChatActivity)));

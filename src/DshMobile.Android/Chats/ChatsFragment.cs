@@ -139,6 +139,13 @@ public sealed partial class ChatsFragment : Fragment,
 
     public void OnReselected()
     {
+#if DSH_PORTAL_LAB
+        if (_bridge.BrowserSelected && _bridge.CanOpenLocalWebUiPortal)
+        {
+            ConfirmDiagnostic();
+            return;
+        }
+#endif
         if (_bridge.BrowserSelected) return;
         _list.SmoothScrollToPosition(0);
         _ = RefreshIfReadyAsync();
@@ -192,13 +199,6 @@ public sealed partial class ChatsFragment : Fragment,
                 ? HomeAction.OpenChat : _shownStatus?.Primary ?? HomeAction.None);
         _hostSecondary.Click += (_, _) =>
         {
-#if DSH_PORTAL_LAB
-            if (_bridge.BrowserSelected && _bridge.CanOpenLocalWebUiPortal)
-            {
-                ConfirmDiagnostic();
-                return;
-            }
-#endif
             if (_secondaryCancelsDownload)
             {
                 _bridge.CancelUpdate();
@@ -437,16 +437,16 @@ public sealed partial class ChatsFragment : Fragment,
                 _hostText.SetText(_bridge.Runtime.Host?.Web.Error == "WEB_TOKEN_TIMEOUT"
                     ? ResourceConstant.String.plugins_webui_token_timeout : ResourceConstant.String.web_primary_chat);
                 _hostProgress.Visibility = _hostSecondary.Visibility = ViewStates.Gone;
-#if DSH_PORTAL_LAB
-                if (_bridge.CanOpenLocalWebUiPortal)
-                {
-                    _hostSecondary.Visibility = ViewStates.Visible;
-                    _hostSecondary.Enabled = true;
-                    _hostSecondary.Text = "内嵌官方页（诊断）";
-                }
-#endif
                 BindActionButton(_hostAction, HomeAction.OpenChat, HomePhase.Ready);
+#if DSH_PORTAL_LAB
+                _hostTitle.SetText(ResourceConstant.String.web_inline_title);
+                _hostAction.SetText(ResourceConstant.String.web_inline_open);
+                _hostAction.Enabled = _bridge.CanOpenLocalWebUiPortal;
+                if (_bridge.CanOpenLocalWebUiPortal)
+                    _hostText.SetText(ResourceConstant.String.web_inline_description);
+#else
                 _hostAction.SetText(ResourceConstant.String.more_open_webui);
+#endif
             }
             return;
         }

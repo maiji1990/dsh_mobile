@@ -1,0 +1,94 @@
+using DshMobile.Runtime.Guest;
+using DshMobile.Runtime.Hosting;
+using DshMobile.Runtime.Plugins;
+using System.Text;
+
+namespace DshMobile.Runtime.Tests;
+
+public sealed class WebMobileRevisionTests : IDisposable
+{
+    private readonly RuntimeLayout _layout = new(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")), null, "lib");
+
+    [Fact]
+    public void ProbeAcceptsOnlyFixedFieldsAndSuccessfulExit()
+    {
+        var vectors = Repo.Vectors("web-guest-sandbox.json");
+        Assert.True(vectors.GetArrayLength() >= 10);
+        foreach (var row in vectors.EnumerateArray())
+        {
+            var line = "DSH_SANDBOX_V1 " + row[0].GetString();
+            var result = GuestSandboxProbe.Parse(new(true, 0, "noise\n" + line + "\r\n", null));
+            Assert.Equal(row[1].GetString(), result.Code);
+            Assert.Equal("SANDBOX_UNKNOWN", GuestSandboxProbe.Parse(new(false, 1, line, null)).Code);
+            Assert.Equal("SANDBOX_UNKNOWN", GuestSandboxProbe.Parse(new(true, 0, line + "\n" + line, null)).Code);
+        }
+        Assert.Contains("read-only", GuestSandboxProbe.Script);
+        Assert.DoesNotContain("danger-full-access", GuestSandboxProbe.Script);
+    }
+
+    [Fact]
+    public void PackageIsIdempotentAndUserEditsBlockActivation()
+    {
+        Assert.True(ResponsivePlugin.Install(_layout));
+        Assert.True(ResponsivePlugin.Install(_layout));
+        var dir = Path.Combine(GuestPluginService.WebProfileNodeModulesHostDir(_layout), ResponsivePlugin.Package);
+        var script = Path.Combine(dir, "client.js");
+        File.WriteAllText(script, "owned by user");
+        Assert.False(ResponsivePlugin.Install(_layout));
+        Assert.Equal("owned by user", File.ReadAllText(script));
+        Assert.False(File.Exists(GuestPluginService.WebProfilePatchFile(_layout)));
+    }
+
+    [Fact]
+    public void ForeignRegistrationBlocksInstallation()
+    {
+        Directory.CreateDirectory(GuestPluginService.WebProfileHostDir(_layout));
+        var file = GuestPluginService.WebProfilePatchFile(_layout);
+        File.WriteAllText(file, "- id: " + ResponsivePlugin.Package);
+        Assert.False(ResponsivePlugin.Install(_layout));
+        Assert.Equal("- id: " + ResponsivePlugin.Package, File.ReadAllText(file));
+    }
+
+    [Fact]
+    public void NoPatchOnNativeTrimmedOffOrUnreviewed()
+    {
+        var builder = new ProotCommandBuilder(_layout);
+        foreach (var (web, trim, enable) in new[] { (false, false, true), (true, true, true), (true, false, false), (true, false, true) })
+        {
+            string? status = null;
+            var argv = builder.DshCommand(false, trim, web, enable, code => status = code);
+            Assert.DoesNotContain(ResponsivePlugin.Overlay, argv);
+            Assert.Equal(web && !trim && enable ? "WEB_TOUCH_INCOMPATIBLE" : null, status);
+        }
+    }
+
+    [Fact]
+    public async Task RejectsModifiedOrDynamicBootResources()
+    {
+        var path = Path.Combine(_layout.LayerDir("dsh"), "node_modules", "@deepseek-ai", "dsh-web-frontend", "dist", "assets");
+        Directory.CreateDirectory(path);
+        await File.WriteAllBytesAsync(Path.Combine(path, "index-B-Ft6Qw2.css"), new byte[4242]);
+        foreach (var target in new[] { "/", "/api/", "/plugins/a", "/assets/index-B-Ft6Qw2.css",
+                     "/assets/index-B-Ft6Qw2.css?token=synthetic", "/assets/index-next.js", "/assets/../index-DhwETCdw.js" })
+            Assert.Null(await PortalBootAsset.ReadAsync(_layout, target, default));
+    }
+
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("\"old\"", false)]
+    [InlineData("\"pin\"", true)]
+    public async Task RevalidationUsesExactTagAndNoBodyOn304(string? tag, bool unchanged)
+    {
+        using var output = new MemoryStream();
+        await new PortalBootAsset("text/css", "\"pin\"", "body"u8.ToArray()).SendAsync(output, tag, default);
+        var text = Encoding.ASCII.GetString(output.ToArray());
+        Assert.StartsWith(unchanged ? "HTTP/1.1 304 " : "HTTP/1.1 200 ", text);
+        Assert.Contains("private, no-cache, must-revalidate", text);
+        Assert.EndsWith(unchanged ? "\r\n\r\n" : "\r\n\r\nbody", text);
+    }
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_layout.FilesDir)) Directory.Delete(_layout.FilesDir, true);
+    }
+}

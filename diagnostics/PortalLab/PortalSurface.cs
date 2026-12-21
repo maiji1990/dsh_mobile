@@ -21,7 +21,7 @@ namespace DshMobile.App.Bridge
         private readonly Lock _diagnosticGate = new();
         private LoopbackPortalProxy? _diagnosticPortal;
 
-        internal LoopbackPortalProxy? BeginDiagnosticPortal(WebGeneration key)
+        internal LoopbackPortalProxy? BeginDiagnosticPortal(WebGeneration key, bool accelerate)
         {
             var host = Runtime.Host;
             bool Current() => host is { WebPrimary: true } && ReferenceEquals(host, Runtime.Host) &&
@@ -39,7 +39,12 @@ namespace DshMobile.App.Bridge
                         if (text == "portal: socket upgraded") Android.Util.Log.Info("DshMobile", "portal-lab socket upgraded");
                     }, generation: () => host?.Web.Key ?? default,
                     authenticated: id => host?.ReportPortal(id, false))
-                    { Restricted = true, AcquireUpload = AcquireUploadLease };
+                    {
+                        Restricted = true, AcquireUpload = AcquireUploadLease,
+                        DiagnosticAssets = accelerate ? Layout : null,
+                        DiagnosticTiming = (kind, ms) => Android.Util.Log.Info("DshMobile",
+                            $"portal-lab transfer={kind} elapsed_ms={ms}")
+                    };
             }
         }
 
@@ -70,14 +75,20 @@ namespace DshMobile.App.Chats
             if (saved?.GetBoolean("portalWasOpen") == true) Hint("网页已回收，请重新打开。未提交的草稿未恢复。");
         }
 
-        private void ConfirmDiagnostic()
+        internal void ConfirmDiagnostic()
         {
             if (_surface != null || IsHidden || !IsResumed) return;
+            if (!_bridge.BrowserSelected || !_bridge.CanOpenLocalWebUiPortal)
+            {
+                Hint("本机服务尚未就绪，请稍后再试。");
+                return;
+            }
             new MaterialAlertDialogBuilder(RequireContext())
                 .SetTitle("在当前标签页打开官方 DSH？")!
                     .SetMessage("先保存浏览器草稿、结束任务并关闭浏览器标签页。打开后将撤销旧网页访问。请只使用可信的本机插件，官方组件需要执行动态表达式。关闭或回收页面后未提交的草稿不会恢复。")!
                 .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })
-                .SetPositiveButton("打开", (_, _) => OpenDiagnostic()).Show();
+                .SetNeutralButton("静态资源加速", (_, _) => OpenDiagnostic(true))!
+                .SetPositiveButton("打开", (_, _) => OpenDiagnostic(false)).Show();
         }
 
         private void Hint(string text)
@@ -85,7 +96,7 @@ namespace DshMobile.App.Chats
             if (Context is { } context) Toast.MakeText(context, text, ToastLength.Long)?.Show();
         }
 
-        private void OpenDiagnostic()
+        private void OpenDiagnostic(bool accelerate)
         {
             if (_surface != null || !IsResumed || IsHidden || View is not ViewGroup root ||
                 _bridge.Runtime.Host is not { WebPrimary: true } host) return;
@@ -94,7 +105,7 @@ namespace DshMobile.App.Chats
             try
             {
                 if (AView.CurrentWebViewPackage == null) { Hint("系统网页引擎不可用，请使用浏览器。"); return; }
-                proxy = _bridge.BeginDiagnosticPortal(key);
+                proxy = _bridge.BeginDiagnosticPortal(key, accelerate);
                 if (proxy == null)
                 {
                     Hint("请先关闭浏览器标签页，断开远程连接并结束传输，确认本机服务就绪。");
@@ -313,6 +324,11 @@ namespace DshMobile.App.Chats
                     if (raw != null && !request.IsRedirect && request.HasGesture)
                         scope.ConfirmLink(raw);
                     return true;
+                }
+
+                public override void OnPageCommitVisible(AView? view, string? url)
+                {
+                    if (scope.Current && scope.Allows(url, PortalRequestKind.Navigate)) scope.Mark("commit");
                 }
 
                 public override void OnPageFinished(AView? view, string? url)

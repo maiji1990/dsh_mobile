@@ -69,6 +69,8 @@ public sealed class LoopbackPortalProxy : IDisposable
     public Action<WebGeneration>? RootServed { private get; init; }
     public Func<IDisposable>? AcquireUpload { private get; init; }
     public bool Restricted { private get; init; }
+    public RuntimeLayout? DiagnosticAssets { private get; init; }
+    public Action<string, long>? DiagnosticTiming { private get; init; }
 
     /// <summary>
     ///     创建回环代理。代理按需在 <c>127.0.0.1:0</c> 上启动监听，只向上游回环端口转发。
@@ -685,8 +687,26 @@ public sealed class LoopbackPortalProxy : IDisposable
         }
 
         using var upload = connection.Uploading ? AcquireUpload?.Invoke() : null;
+        var started = Environment.TickCount64;
+        if (Restricted && DiagnosticAssets is { } layout && request.Method == "GET" &&
+            !request.Headers.Any(h => h.Name.ToLowerInvariant() is "range" or "if-range" or "if-match" or
+                "if-unmodified-since" or "transfer-encoding" or "content-length" or "upgrade") &&
+            await PortalBootAsset.ReadAsync(layout, request.Target, ct).ConfigureAwait(false) is { } asset)
+        {
+            if (ct.IsCancellationRequested || !_isUpstreamEligible() || _generation() != session.Generation ||
+                _tokenSource.TokenRevision != session.TokenRevision) return;
+            request.TryGet("If-None-Match", out var validator);
+            await asset.SendAsync(client, validator, ct).ConfigureAwait(false);
+            DiagnosticTiming?.Invoke("verified", Environment.TickCount64 - started);
+            return;
+        }
         await ProxyToUpstreamAsync(client, reader, request, session, upstreamPort.Value, connection, ct)
            .ConfigureAwait(false);
+        if (Restricted && request.Method == "GET" && !IsWebSocketUpgrade(request))
+            DiagnosticTiming?.Invoke(request.Target == "/" ? "root" :
+                request.Target.StartsWith("/assets/", StringComparison.Ordinal) ? "asset" :
+                request.Target.StartsWith("/plugins/", StringComparison.Ordinal) ? "plugin" : "other",
+                Environment.TickCount64 - started);
     }
 
     private async Task ProxyToUpstreamAsync
