@@ -1,6 +1,6 @@
 # DSH Mobile 官方 WebUI 回归与移动端适配任务清单
 
-> 依据 [主方案 V1.0](DSH_Mobile_官方WebUI回归与移动端适配实施方案.md) 第 9、10 节编排，基线为 `main @ 5246114`。所有事项待实施。W00–W19 是计划编号，实际 PR 号由仓库分配。
+> 依据 [主方案 V1.0](DSH_Mobile_官方WebUI回归与移动端适配实施方案.md) 第 9、10 节编排，基线为 `main @ 5246114`。勾选表示该条已有证据，整卡仍须满足所有验收项和共同门槛。W00–W19 是计划编号，实际 PR 号由仓库分配。
 > 本文供拆分 PR、评审和真机验收使用。实际进度和证据以 [MIGRATION.md](../MIGRATION.md) 为准。本文不改变现行 ADR、默认配置或任何安全门禁。
 
 ## 如何执行
@@ -218,13 +218,15 @@ pwsh tooling/build-clean-release-apk.ps1 -Configuration Release
 <a id="w07"></a>
 ### W07　唯一受限 WebView 与 APK 门禁
 
+2026-12-21　[导航预检与准入复核](../migration/parity/2026-12-21-webui-W07-preflight.md)仅覆盖 W07-01。尚未创建内嵌实例。W05-A2 与 W06-A2 的真机验证及内嵌准入仍待完成。
+
 **依赖**　[W04](#w04)、[W06](#w06)　·　**关联验收**　T07、T09、T11
 
 **定位**　[安全基线](../SECURITY.md)、[零 WebView 门禁](../../tests/DshMobile.Agent.Tests/Quality/NoBusinessWebViewGateTests.cs)、[净构建脚本](../../tooling/build-clean-release-apk.ps1)、[Android CI](../../.github/workflows/android-dotnet.yml)、[发布流程](../../.github/workflows/app-release.yml)
 
 **实施任务**
 
-- [ ] **W07-01**　核对新 ADR 授权范围。先给原始 URI、导航与重定向、子资源、表单、新窗口、外链和下载建立允许及拒绝向量。禁止复用旧直传 token 规则。
+- [x] **W07-01**　核对新 ADR 授权范围。先给原始 URI、导航与重定向、子资源、表单、新窗口、外链和下载建立允许及拒绝向量。禁止复用旧直传 token 规则。
 - [ ] **W07-02**　在唯一已批准边界通过工厂创建本机受限实例，默认仅诊断可用。绑定目标和代次。禁止通用 JS 桥、直接文件访问、任意弹窗、第三方 Cookie 与 Release 调试。
 - [ ] **W07-03**　验证所需 JS 与存储能力，拒绝自动授予设备权限。检查代理、响应策略、导航、WS、Worker 和跨源资源整体边界，不能只靠单个 WebView 回调。
 - [ ] **W07-04**　同步更新源码、XML、依赖、Manifest、签名 APK 的断言及两条 CI 调用。保留无容器构建的零 WebView 检查，验证违规测试夹具确实会失败。

@@ -24,7 +24,7 @@ public sealed class LoopbackPortalProxy : IDisposable
     private const int MaxPendingTickets = 16;
     private const int MaxHeadBytes = 64 * 1024;
     private const int MaxReadBufferBytes = MaxHeadBytes + 64 * 1024;
-    private const string LaunchPath = "/__dshmobile/launch";
+    internal const string LaunchPath = "/__dshmobile/launch";
     private const string PortalCookieName = "__dshmobile_portal";
     private const string UpstreamCookiePrefix = "dsh-auth-";
     private const string TicketRejectedBody = "一次性访问票据已失效或已使用，请返回应用重新打开。";
