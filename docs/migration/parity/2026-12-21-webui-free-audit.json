@@ -1,0 +1,160 @@
+{
+  "before": {
+    "version": "0.2.2-rc.5",
+    "node": ">=24.9.0",
+    "sha256": "6328e42b6ff34cb873958cf579b0d89166c7856b6c9bab168e5bf00a566caffe",
+    "js": "index-Ciz7DZxv.js",
+    "webPatch": "58dffac57b73cd06b84fb81e6adcfcf3ba7175952e607c0753b5535712388afe",
+    "signature": "not-verified",
+    "sourceCommit": "not-verified",
+    "rules": {
+      "modules": {
+        "conversation": "changed",
+        "sidebar": "changed",
+        "plugin-manager": "changed",
+        "primitives": "absent",
+        "connectors": "absent",
+        "cordis": "changed"
+      },
+      "eligible": false
+    },
+    "draftPhase": true,
+    "digests": {
+      "conversation": "3d166eab312749bf8c528dd7d26d95340df75a27fec668b3510e4558fe9b343b",
+      "sidebar": "4fa43eb1a1166a5cae250a9e77a8c5bae4dc08a19daeb9ac6704dbe1fd617061",
+      "plugin-manager": "ec1e18683032730be2f97e76847fc1638e59f86df937af727e9b885991983064",
+      "primitives": null,
+      "connectors": null,
+      "cordis": "2de0e6f09d0e34b847ac3ae29cbbb59c657396c07cfcd8f373cbed580fbd052e"
+    }
+  },
+  "after": {
+    "version": "0.3.0-rc.3",
+    "node": "^24.22.3 || >=26.13.1",
+    "sha256": "6fa603dea047373df9fec6f6f9e646868f5761ad0f1921c12cfbf716fce1e825",
+    "js": "index-DhwETCdw.js",
+    "webPatch": "b35257903a28d7a94f44539cf0a05b4b8b8163165e52b98fab295323cb704773",
+    "signature": "not-verified",
+    "sourceCommit": "not-verified",
+    "rules": {
+      "modules": {
+        "conversation": "matched",
+        "sidebar": "matched",
+        "plugin-manager": "matched",
+        "primitives": "matched",
+        "connectors": "matched",
+        "cordis": "matched"
+      },
+      "eligible": true
+    },
+    "draftPhase": true,
+    "digests": {
+      "conversation": "6bc8a50d7032c42eca5ba2b16b73777a5cf3624fb1586ee1b98f0df95b623d53",
+      "sidebar": "740231709ef256538dc9e9fb83b4a8367b2fc96e4d35c98642925c4f92dae65b",
+      "plugin-manager": "9d75c17b7d3f36420020fa755d2a3d8d0d114db11eefaba7ac974dca90bfe56d",
+      "primitives": "61ee51dd5af12681961a3c2f7ad7d98596b721c663afb6682c0c3cb281213d2b",
+      "connectors": "ff8b65238fa37a03923cbad38b1f33574ee81ec1bf3baec07f645d02b282fc65",
+      "cordis": "8a6a24489c98f56969b5106d32e5c13bf4d30e2e4187de2f4d758b189e840122"
+    }
+  },
+  "candidate": {
+    "apk": "11f0129fb232cace9e23b9d1eb5c110f92cff3d29f84557d69ed8a813f683cab",
+    "layer": "6fa603dea047373df9fec6f6f9e646868f5761ad0f1921c12cfbf716fce1e825"
+  },
+  "review": {
+    "checks": {
+      "status": "keep-native",
+      "missing": [
+        "T01",
+        "T02",
+        "T03",
+        "T04",
+        "T05",
+        "T06",
+        "T07",
+        "T08",
+        "T09",
+        "T10",
+        "T11",
+        "T12",
+        "T13",
+        "P1",
+        "P2",
+        "P3",
+        "P4",
+        "P5",
+        "P6",
+        "P7"
+      ]
+    },
+    "gaps": {
+      "nativeSsh": [
+        "SSH-native"
+      ],
+      "remoteBrowser": [
+        "SSH-browser",
+        "SSH-isolation"
+      ],
+      "remoteEmbedded": [
+        "SSH-embedded",
+        "SSH-isolation"
+      ],
+      "upgrade": [
+        "signed-pair",
+        "layer-recovery",
+        "page-recovery",
+        "tool-conflicts"
+      ],
+      "preview": [
+        "min-api",
+        "android-17",
+        "vendor-rom",
+        "engines",
+        "opt-out",
+        "offline-recovery"
+      ],
+      "cleanup": [
+        "observation",
+        "consumer-review",
+        "replacement",
+        "rollback"
+      ]
+    },
+    "local": "keep-native",
+    "remote": "disabled",
+    "cleanup": "retain"
+  },
+  "references": {
+    "ChatTimelineAdapter": [
+      "src/DshMobile.Android/Chat/ChatFragment.cs"
+    ],
+    "ChatMarkdownBinder": [
+      "src/DshMobile.Android/Chat/ChatTimelineAdapter.cs",
+      "src/DshMobile.Android/Plugins/PluginDetailFragment.cs"
+    ],
+    "ChatFragment": [
+      "src/DshMobile.Android/Automation/Relay/CsRelay.cs",
+      "src/DshMobile.Android/Chat/ChatActivity.cs",
+      "src/DshMobile.Android/Chat/ChatPermissionPresetSheet.cs",
+      "src/DshMobile.Android/Chat/ChatPluginQuickSheet.cs",
+      "src/DshMobile.Android/Chats/ChatsFragment.cs",
+      "src/DshMobile.Android/MainActivity.cs"
+    ],
+    "ChatsFragment": [
+      "src/DshMobile.Android/MainActivity.cs"
+    ],
+    "SduiHostPluginInstallerCore": [
+      "src/DshMobile.Runtime/Plugins/SduiAdaptersPluginInstaller.cs",
+      "src/DshMobile.Runtime/Plugins/SduiDescribePluginInstaller.cs",
+      "src/DshMobile.Runtime/Plugins/WebPrimaryOverlay.cs"
+    ],
+    "CsRemoteConnection": [
+      "src/DshMobile.Android/More/MoreFragment.cs",
+      "src/DshMobile.Android/Remote/RemoteActivity.cs"
+    ],
+    "WebUiPreferences": [
+      "src/DshMobile.Android/Ui/UiPrefs.cs",
+      "src/DshMobile.Application/Runtime/WebUiMode.cs"
+    ]
+  }
+}

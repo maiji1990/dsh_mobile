@@ -85,7 +85,7 @@ function check(v, markup) {
         block.scrollLeft = block.scrollWidth;
         verify(block.scrollLeft > 0 && block.scrollLeft + block.clientWidth >= block.scrollWidth - 1, selector);
       }
-      for (const selector of ['#refresh','#account','#save','#remove','#source','#close','#ok','#cancel',
+      for (const selector of ['#refresh','#uninstall','#account','#save','#remove','#source','#close','#ok','#cancel',
           '[data-cordis-approve]','[data-cordis-decline]','[data-cordis-remove]']) {
         const rect = bounds(selector);
         verify(rect.height >= v.target && rect.width >= v.target, 'small ' + selector);
@@ -102,6 +102,18 @@ function check(v, markup) {
       el('#account').value = 'sample@example.invalid';
       verify(el('#account').checkValidity(), 'field correction');
       el('#account').value = '';
+      frame.height = 99;
+      const editor = el('#shortDraft');
+      editor.focus();
+      verify(style('#draftCard').position === 'fixed' && bounds('#shortDraft').top >= -1 &&
+        bounds('#shortDraft').bottom <= 100, 'short keyboard viewport');
+      el('#emptyDraft').dataset.contentPhase = 'active';
+      verify(style('#draftCard').position !== 'fixed','existing chat moved');
+      el('#emptyDraft').dataset.contentPhase = 'hero';
+      frame.height = v.shortHeight;
+      verify(style('#draftCard').position !== 'fixed' && doc.activeElement === editor &&
+        editor.textContent === '本地草稿', 'draft not retained on resize');
+      editor.blur();
       for (const [index, name] of v.rules.entries()) {
         const rule = doc.getElementById('dshmobile-web-responsive-' + name);
         rule.sheet.disabled = true;

@@ -127,6 +127,35 @@ public sealed class WebUiModeTests
     }
 
     [Fact]
+    public void InterruptedRemoteSwitchesCannotCommitAcrossGenerationsOrStopLocalRuntime()
+    {
+        var saved = new WebUiPreferences(WebUiMode.Browser, WebUiMode.Browser);
+        var flow = new WebUiSwitch(saved, Browser, WebUiProfile.Full);
+        var remote = new WebUiChoice(WebUiMode.Browser, WebUiTarget.Remote);
+        // Exercise the future isolated transport contract with synthetic identities only.
+        foreach (var signal in new[] { WebUiSignal.Authenticated, WebUiSignal.Opened })
+        {
+            Assert.Equal("WEBUI_UNAVAILABLE", flow.Request(remote, false));
+            Assert.Equal("OK", flow.Request(remote, false, remoteIsolated: true));
+            var old = flow.Generation;
+            Assert.Equal("OK", flow.Advance(old, WebUiStep.Confirm, WebUiSignal.Confirmed));
+            Assert.Equal("OK", flow.Advance(old, WebUiStep.Revoke, WebUiSignal.Revoked));
+            if (signal == WebUiSignal.Opened)
+                Assert.Equal("OK", flow.Advance(old, WebUiStep.Authenticate, WebUiSignal.Authenticated));
+            var late = flow.Step;
+            flow.Invalidate(WebUiProfile.Full);
+            Assert.Equal("WEBUI_STALE", flow.Advance(old, late, signal));
+            Assert.Null(flow.Active);
+            Assert.Equal(saved, flow.Preferences);
+            Assert.Equal(WebUiProfile.Full, flow.Running);
+        }
+        Assert.Equal("OK", flow.Request(Browser, false));
+        foreach (var ev in new[] { WebUiSignal.Confirmed, WebUiSignal.Revoked, WebUiSignal.Authenticated, WebUiSignal.Opened })
+            Assert.Equal("OK", flow.Advance(flow.Generation, flow.Step, ev));
+        Assert.Equal(Browser, flow.Active);
+    }
+
+    [Fact]
     public void UnsupportedTargetsDoNotMutateState()
     {
         var flow = new WebUiSwitch(Initial, Native, WebUiProfile.Trimmed);

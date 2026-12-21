@@ -3,7 +3,7 @@ function observeComposer() {
   if (window.location?.hostname !== '127.0.0.1' || window.top !== window ||
       typeof MutationObserver !== 'function') return () => {};
   const selector = '[data-composer-card] [data-composer-input][role="textbox"]';
-  let frame, timeout, editor, change, stopped = false;
+  let frame, timeout, editor, change, found = false, stopped = false;
   console.info('dshmobile:mounted');
   const events = new AbortController();
   const observer = new MutationObserver(schedule);
@@ -21,6 +21,10 @@ function observeComposer() {
   function check() {
     frame = 0;
     if (!editor?.isConnected) editor = document.querySelector(selector);
+    if (editor && !found) {
+      found = true;
+      console.info('dshmobile:editor-found');
+    }
     if (!editor || !editor.isContentEditable || editor.closest('[inert],[aria-disabled="true"],[aria-hidden="true"]')) return;
     const rect = editor.getBoundingClientRect();
     const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
@@ -72,6 +76,36 @@ function observeComposer() {
   return stop;
 }
 
+// Diagnostic only. Emit transition categories, never field values, identifiers or URLs.
+function observeViewport() {
+  const vp = window.visualViewport;
+  if (window.location?.hostname !== '127.0.0.1' || window.top !== window ||
+      !vp?.addEventListener) return () => {};
+  const events = new AbortController();
+  const options = {passive:true, capture:true, signal:events.signal};
+  let frame = 0, last = '';
+  function measure() {
+    frame = 0;
+    const field = document.activeElement;
+    if (!field?.matches?.('input,textarea,select,[contenteditable="true"]')) { last = ''; return; }
+    const rect = field.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const state = rect.top < vp.offsetTop - 1 || rect.bottom > vp.offsetTop + vp.height + 1 ||
+      rect.left < vp.offsetLeft - 1 || rect.right > vp.offsetLeft + vp.width + 1 ?
+      'field-clipped' : 'field-visible';
+    if (last !== state) console.info('dshmobile:' + state);
+    last = state;
+  }
+  function schedule() {
+    if (!frame) frame = requestAnimationFrame(measure);
+  }
+  vp.addEventListener('resize', schedule, options);
+  vp.addEventListener('scroll', schedule, options);
+  document.addEventListener('focusin', schedule, options);
+  document.addEventListener('focusout', schedule, options);
+  return () => { events.abort(); cancelAnimationFrame(frame); };
+}
+
 // Per-surface rules for the verified rc.3 modules. No interaction handlers or DOM rewrites.
 // Keep each style independently disposable. A missing panel or unsupported selector is a no-op.
 const pluginRules = {
@@ -101,6 +135,9 @@ const pluginRules = {
       overflow-wrap: anywhere;
     }
     [data-plugin-panel] [data-plugin-toolbar] button,
+    [data-plugin-panel] [data-client-sync-failure] button,
+    [data-plugin-panel] :is([data-plugin-item-detail], [data-plugin-row-detail], [data-plugin-detail])
+      > [data-window-drag] button[type="button"][aria-label]:not([role]),
     [data-plugin-panel] [data-plugin-group] h3 + button,
     [data-plugin-panel] :is([data-plugin-item-detail], [data-plugin-row-detail], [data-plugin-detail])
       > [data-window-drag] > button[aria-label] {
@@ -276,6 +313,80 @@ const pluginRules = {
   `
 };
 
+// Only the C# installer can select the variant for a pinned client at DSH start.
+const verifiedFreeModels = false;
+if (verifiedFreeModels) {
+  pluginRules.openCodeFree = `
+    body > button.ozf-launcher[aria-label] {
+      min-block-size: 48px;
+      max-inline-size: calc(100% - 28px);
+      top: min(calc(50% + 64px), calc(100% - 32px));
+    }
+    body > aside.ozf-drawer:not(.open) {
+      visibility: hidden;
+    }
+    body > aside.ozf-drawer, body > .ozf-auth-overlay, body > .ozf-overlay {
+      box-sizing: border-box;
+      overflow-wrap: anywhere;
+    }
+    body > aside.ozf-drawer .ozf-drawer-body {
+      min-block-size: 0;
+      overscroll-behavior: contain;
+    }
+    body > aside.ozf-drawer :is(button, .ozf-btn, .ozf-foot a, .ozf-setup input),
+    body > .ozf-auth-overlay .ozf-auth-box :is(input,button),
+    body > .ozf-overlay .ozf-dialog button {
+      box-sizing: border-box;
+      min-block-size: 48px;
+      min-inline-size: min(48px, 100%);
+      max-inline-size: 100%;
+      scroll-margin-block: 8px;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+    body > aside.ozf-drawer :is(.ozf-foot a,.ozf-btn) {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    body > aside.ozf-drawer :is(.ozf-batch-bar,.ozf-code),
+    body > .ozf-overlay .ozf-dialog .ozf-actions {
+      flex-wrap: wrap;
+    }
+    body > aside.ozf-drawer :is(.ozf-name,.ozf-article-title,.ozf-code code) {
+      min-inline-size: 0;
+      overflow-wrap: anywhere;
+      white-space: normal;
+    }
+    body > aside.ozf-drawer .ozf-code code {
+      flex-basis: 10em;
+      user-select: text;
+    }
+    body > .ozf-auth-overlay, body > .ozf-overlay:has(> .ozf-dialog) {
+      padding: 12px;
+    }
+    body > .ozf-auth-overlay > .ozf-auth-box[role="dialog"],
+    body > .ozf-overlay > .ozf-dialog {
+      box-sizing: border-box;
+      max-block-size: 100%;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      padding: 16px;
+    }
+    body > .ozf-auth-overlay .ozf-auth-box h3 {
+      min-block-size: 42px;
+      padding-inline-end: 48px;
+    }
+    body > .ozf-auth-overlay .ozf-auth-box input,
+    body > aside.ozf-drawer .ozf-setup input {
+      font-size: 16px;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      body > aside.ozf-drawer, body > button.ozf-launcher { transition: none; }
+    }
+  `;
+}
+
 function mountRule(name, css) {
   const id = 'dshmobile-web-responsive-' + name;
   if (document.getElementById(id)) return () => {};
@@ -313,8 +424,8 @@ window.__ModuleLoader__.load({
             }
             button[data-sidebar-opener],
             [data-conversation-header-corner] button[aria-label]:not([role="switch"]) {
-              min-inline-size: 44px;
-              min-block-size: 44px;
+              min-inline-size: 48px;
+              min-block-size: 48px;
               touch-action: manipulation;
             }
             [data-plugin-panel] :is([data-plugin-name], [data-plugin-source], [data-plugin-runtime-error],
@@ -329,6 +440,30 @@ window.__ModuleLoader__.load({
               max-inline-size: 100%;
               min-block-size: 48px;
               font-size: max(16px, 1em);
+            }
+          }
+          /* At ~100 CSS px with a landscape IME the empty welcome pane cannot
+             fit both the hero and the editor. Only lift the focused draft. */
+          @media (max-height: 180px) and (pointer: coarse), (max-height: 180px) and (max-width: 767px) {
+            [data-conversation-content][data-content-phase="hero"] [data-composer-card]:focus-within {
+              position: fixed;
+              inset: auto 8px 0;
+              margin-inline: auto;
+              width: calc(100% - 16px);
+              max-block-size: 100dvh;
+              padding-block-start: 0;
+              gap: 0;
+              overflow-y: auto;
+              overscroll-behavior-block: contain;
+              z-index: 12;
+            }
+            [data-content-phase="hero"] [data-composer-card]:focus-within [data-input-scroll] {
+              max-block-size: clamp(32px, 40dvh, 56px);
+              flex-shrink: 0;
+            }
+            [data-content-phase="hero"] [data-composer-card]:focus-within [data-composer-input] {
+              min-block-size: 32px;
+              padding-block: 2px;
             }
           }
           @media (max-width: 600px), (max-height: 480px) and (pointer: coarse) {
@@ -351,6 +486,8 @@ window.__ModuleLoader__.load({
         }
         try { dispose.push(observeComposer()); }
         catch { /* Optional timing must not prevent style cleanup. */ }
+        try { dispose.push(observeViewport()); }
+        catch { /* Optional visual viewport API. */ }
         return () => { for (const remove of dispose.splice(0).reverse()) remove(); };
       });
     }

@@ -62,13 +62,16 @@ public sealed class WebMobileRevisionTests : IDisposable
     [InlineData("0.2.2")]
     [InlineData("0.3.0")]
     [InlineData("0.3.1")]
+    [InlineData("0.3.2")]
+    [InlineData("0.4.0")]
+    [InlineData("0.4.1")]
     public void KnownPartialUpgradeIsRepairableButUnknownContentPreventsAnyWrites(string oldVersion)
     {
         Assert.True(ResponsivePlugin.Install(_layout));
         var dir = Path.Combine(GuestPluginService.WebProfileNodeModulesHostDir(_layout), ResponsivePlugin.Package);
         var manifest = Path.Combine(dir, "package.json");
         var current = File.ReadAllText(manifest);
-        var previous = current.Replace("0.3.2", oldVersion, StringComparison.Ordinal);
+        var previous = current.Replace("0.4.2", oldVersion, StringComparison.Ordinal);
         Assert.NotEqual(previous, current);
         File.WriteAllText(manifest, previous);
         var extra = Path.Combine(dir, "user.txt");
@@ -91,6 +94,28 @@ public sealed class WebMobileRevisionTests : IDisposable
         Assert.False(ResponsivePlugin.Install(_layout));
         Assert.Equal("owned by user", File.ReadAllText(script));
         Assert.False(File.Exists(GuestPluginService.WebProfilePatchFile(_layout)));
+    }
+
+    [Fact]
+    public void UnknownFreeClientSkipsOnlyItsRuleAndStaleVariantIsRemoved()
+    {
+        var modules = GuestPluginService.WebProfileNodeModulesHostDir(_layout);
+        var pkg = Path.Combine(modules, "dsh-opencode-free-models");
+        Directory.CreateDirectory(Path.Combine(pkg, "lib"));
+        File.WriteAllBytes(Path.Combine(pkg, "package.json"), new byte[1616]);
+        File.WriteAllBytes(Path.Combine(pkg, "lib", "client.cjs"), new byte[79184]);
+        Assert.False(ResponsivePlugin.HasKnownFreeClient(_layout));
+        Assert.True(ResponsivePlugin.Install(_layout));
+        var file = Path.Combine(modules, ResponsivePlugin.Package, "client.js");
+        var standard = File.ReadAllBytes(file);
+        var variant = ResponsivePlugin.FreeVariant(standard);
+        Assert.Contains("const verifiedFreeModels = true;", Encoding.UTF8.GetString(variant));
+        File.WriteAllBytes(file, variant);
+        Assert.True(ResponsivePlugin.Install(_layout));
+        Assert.Equal(standard, File.ReadAllBytes(file));
+        File.WriteAllBytes(file, [..variant, 32]);
+        Assert.False(ResponsivePlugin.Install(_layout));
+        Assert.Equal(variant.Length + 1, new FileInfo(file).Length);
     }
 
     [Fact]

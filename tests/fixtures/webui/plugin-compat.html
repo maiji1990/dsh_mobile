@@ -45,7 +45,7 @@
   <span id="desc">隔离样本，不连接任何服务</span></div></div></div>
   <div data-plugin-row-detail>
     <div data-window-drag><button type="button" aria-label="返回插件">返回</button>
-      <div><button id="detailToggle" role="switch" aria-checked="false" aria-label="启用样本"></button></div></div>
+      <div><button id="uninstall" type="button" aria-label="卸载样本">卸载</button><button id="detailToggle" role="switch" aria-checked="false" aria-label="启用样本"></button></div></div>
     <div data-plugin-source><dl><div><dt>来源</dt><dd><code>https://example.invalid/a/0123456789abcdef0123456789abcdef0123456789abcdef</code></dd></div></dl></div>
     <div data-plugin-config>
       <button role="switch" id="ownedToggle" aria-label="插件自有开关" aria-checked="false"></button>
@@ -58,6 +58,12 @@
     </div>
   </div>
 </section>
+<div data-conversation-content data-content-phase="hero" id="emptyDraft">
+  <div data-composer-card id="draftCard">
+    <div data-input-scroll><div id="shortDraft" data-composer-input contenteditable="true" role="textbox">本地草稿</div></div>
+    <button>操作样本</button>
+  </div>
+</div>
 <section data-custom-server-page>
   <fieldset><legend>环境变量</legend>
     <div class="line"><span><input aria-label="键" id="key"></span><span><input aria-label="值" id="value" type="password"></span><label><input type="checkbox">敏感</label><button id="remove" aria-label="删除变量">×</button></div>

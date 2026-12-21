@@ -48,6 +48,51 @@ export function summarize(rows) {
   return summary;
 }
 
+// One capture must come from a single app process. Emit only numeric timings
+// and fixed categories. A visible editor is not evidence of accepted input.
+export function portalStages(lines) {
+  const pages = new Map();
+  const allowed = new Set(['navigate','commit','document','mounted','editor-found','editable',
+    'focus','beforeinput','input','mutation','feedback','field-clipped','field-visible']);
+  for(const line of lines) {
+    const stage = line.match(/portal-lab stage=([a-z-]+) elapsed_ms=(\d{1,9}) width=\d+ height=\d+ page_id=(\d{1,9})\s*$/);
+    const hold = line.match(/portal-lab hold=(True|False) page_id=(\d{1,9}) elapsed_ms=(\d{1,9})\s*$/);
+    if (stage && allowed.has(stage[1])) {
+      const [,name,elapsed,id] = stage;
+      if (name === 'navigate') {
+        if (pages.has(id)) throw Error('WEB_REUSED_PAGE_ID');
+        pages.set(id,{stages:{},heldMs:0,holds:0,clipped:0});
+      }
+      const page = pages.get(id);
+      if (!page) continue;
+      if(name === 'field-clipped') page.clipped++;
+      page.stages[name] ??= Number(elapsed);
+    } else if(hold) {
+      const [,flag,id,elapsed] = hold, page = pages.get(id);
+      if(!page) continue;
+      if(flag === 'True') {
+        if(page.start != null) throw Error('WEB_DUPLICATE_HOLD');
+        page.start = Number(elapsed);
+        page.holds++;
+      } else {
+        if(page.start == null || +elapsed < page.start) throw Error('WEB_UNPAIRED_HOLD');
+        page.heldMs += +elapsed - page.start;
+        delete page.start;
+      }
+    }
+  }
+  if(!pages.size) throw Error('WEB_NO_SAMPLES');
+  return Array.from(pages.values(),({stages:s,heldMs,holds,clipped,start})=>{
+    const diff = (a,b) => a != null && b != null && b >= a ? b-a : null;
+    const accepted = s.input ?? s.mutation;
+    return {stages:s,holds,clipped,heldMs:start == null ? heldMs : null,
+      documentToEditor:diff(s.document,s['editor-found']),
+      editorToEditable:diff(s['editor-found'],s.editable),
+      inputFeedback:accepted != null && accepted >= s.beforeinput && s.feedback >= accepted ?
+        diff(s.beforeinput,s.feedback) : null};
+  });
+}
+
 export const compare = (baseline, candidate) => (positive(candidate) - positive(baseline)) / baseline;
 
 const digest = v => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v);
@@ -67,10 +112,14 @@ function verified(root, id, ref, candidate) {
   } catch { return false; }
 }
 
+export function missingClaims(evidence, candidate, root, ids) {
+  return ids.filter(id => !verified(root, id, evidence?.[id], candidate));
+}
+
 export function decision(evidence, candidate, root = process.cwd()) {
   const ids = [...Array.from({length:13}, (_,i) => 'T' + String(i+1).padStart(2,'0')),
     ...Array.from({length:7}, (_,i) => 'P' + (i+1))];
-  const missing = ids.filter(id => !verified(root, id, evidence?.[id], candidate));
+  const missing = missingClaims(evidence, candidate, root, ids);
   return {status:missing.length ? 'keep-native' : 'manual-review-required', missing};
 }
 
@@ -78,6 +127,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const input = JSON.parse(readFileSync(process.argv[2], 'utf8'));
   const result = { decision:decision(input.evidence, input.candidate), layout:(input.boxes ?? []).map(layout) };
   if (input.samples) result.measurements = summarize(input.samples);
+  if (input.portalLog) result.pages = portalStages(input.portalLog);
   if (input.layers) {
     const {previous, candidate} = input.layers;
     const keys = ['sourceCommit','version','sha256','signature','node','auth','modules','slots','isolation','tools','rules'];

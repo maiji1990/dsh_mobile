@@ -9,6 +9,7 @@ using Android.Webkit;
 using DshMobile.App.Bridge;
 using DshMobile.App.Remote;
 using DshMobile.Application.Ui;
+using DshMobile.Application.Runtime;
 using DshMobile.Runtime.Hosting;
 using AView = Android.Webkit.WebView;
 
@@ -18,6 +19,14 @@ namespace DshMobile.App.Bridge
     {
         private readonly Lock _diagnosticGate = new();
         private LoopbackPortalProxy? _diagnosticPortal;
+
+        internal bool CanPrepareBlankEngine()
+        {
+            var (low, saving) = DshMobile.App.Ui.UiPrefs.WarmupPower(_context);
+            return WarmupPolicy.Decide(true, Volatile.Read(ref _userStopped) != 0, false,
+                Runtime.HostOwnsProcesses, low, saving, Governance.CurrentHeatGovernance().Tier)
+                == WarmupDecision.Start;
+        }
 
         internal LoopbackPortalProxy? BeginDiagnosticPortal(DshHost host, WebGeneration key, bool accelerate)
         {
@@ -74,6 +83,7 @@ namespace DshMobile.App.Chats
         private (DshHost Host, WebGeneration Key)? _failed;
         private AView? _prepared;
         private bool _prepareAttempted;
+        private bool _firstFrame;
         private bool _queued;
         private bool _paused;
 
@@ -81,6 +91,14 @@ namespace DshMobile.App.Chats
         {
             var root = (FrameLayout)inflater.Inflate(ResourceConstant.Layout.portal_panel, container, false)!;
             _chatRoot = root;
+            _firstFrame = false;
+            // Only speculative engine creation waits for the first draw. A ready page never waits on it.
+            root.PostOnAnimation(new Java.Lang.Runnable(() => root.Post(() =>
+            {
+                if (!ReferenceEquals(_chatRoot, root) || !root.IsAttachedToWindow) return;
+                _firstFrame = root.IsLaidOut;
+                EnsureChatVisible();
+            })));
             _status = root.FindViewById(ResourceConstant.Id.portal_status)!;
             _message = root.FindViewById<TextView>(ResourceConstant.Id.portal_message)!;
             _wait = root.FindViewById(ResourceConstant.Id.portal_wait)!;
@@ -157,11 +175,12 @@ namespace DshMobile.App.Chats
                 {
                     Status("正在连接本机 DSH…", true);
                     // Prepare one blank engine during a real startup. No ticket, URL or network request yet.
-                    if (!_prepareAttempted && _bridge.Runtime.HostOwnsProcesses)
+                    if (_firstFrame && !_prepareAttempted && _bridge.Runtime.HostOwnsProcesses)
                     {
                         _prepareAttempted = true;
                         try
                         {
+                            if (!_bridge.CanPrepareBlankEngine()) return;
                             // Let Android measure and attach the empty engine behind the status layer.
                             _prepared = Surface.Create(RequireContext());
                             _prepared.ImportantForAccessibility = ImportantForAccessibility.NoHideDescendants;
@@ -353,7 +372,8 @@ namespace DshMobile.App.Chats
                 if (_held != (state == WebPageState.Hold))
                 {
                     _held = !_held;
-                    Android.Util.Log.Info("DshMobile", $"portal-lab hold={_held} page_id={_id}");
+                    var elapsed = Android.OS.SystemClock.ElapsedRealtime() - _startedAt;
+                    Android.Util.Log.Info("DshMobile", $"portal-lab hold={_held} page_id={_id} elapsed_ms={elapsed}");
                 }
                 return null;
             }
@@ -406,7 +426,14 @@ namespace DshMobile.App.Chats
                 Page.ImportantForAccessibility = ImportantForAccessibility.Auto;
                 Page.LayoutChange += (_, e) =>
                 {
-                    if (e.Right != e.OldRight || e.Bottom != e.OldBottom) Mark("layout");
+                    if (e.Right == e.OldRight && e.Bottom == e.OldBottom) return;
+                    Mark("layout");
+                    if (Current && Page.RootWindowInsets is { } insets)
+                    {
+                        var ime = insets.GetInsets(WindowInsets.Type.Ime())?.Bottom ?? 0;
+                        var bars = insets.GetInsets(WindowInsets.Type.SystemBars() | WindowInsets.Type.DisplayCutout());
+                        Android.Util.Log.Info("DshMobile", $"portal-lab insets page_id={_id} ime={ime} top={bars?.Top} bottom={bars?.Bottom}");
+                    }
                 };
                 Mark("navigate");
                 if (Page.Width > 0 && Page.Height > 0) Mark("layout");
@@ -513,14 +540,21 @@ namespace DshMobile.App.Chats
 
             private sealed class Chrome(Surface scope) : WebChromeClient
             {
+                private int _fieldChanges;
                 public override bool OnConsoleMessage(ConsoleMessage? message)
                 {
                     // Never emit console text, URLs, account data or script arguments.
                     var text = message?.Message() ?? "";
                     // Untrusted diagnostic hints only. No signal can authorize or drive an action.
+                    if (text is "dshmobile:field-clipped" or "dshmobile:field-visible" && _fieldChanges < 32)
+                    {
+                        _fieldChanges++;
+                        scope.Mark(text == "dshmobile:field-visible" ? "field-visible" : "field-clipped", diagnostic: true);
+                    }
                     var stage = text switch
                     {
                         "dshmobile:mounted" => "mounted",
+                        "dshmobile:editor-found" => "editor-found",
                         "dshmobile:editable" => "editable",
                         "dshmobile:focus" => "focus",
                         "dshmobile:beforeinput" => "beforeinput",
