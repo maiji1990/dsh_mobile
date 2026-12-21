@@ -5,6 +5,8 @@
 
 ## 如何执行
 
+2026-12-21 实施顺序更新　根据用户要求，将剩余代码改动集中后再统一运行测试。逐卡保留原验收条件，旧包证据不自动继承。见 [ADR-0051](../ADR/0051-webui-diagnostic-scope.md) 和[分项复验记录](../migration/parity/2026-12-21-webui-consolidated.md)。只有独立诊断包可包含实验容器。正式默认与删除仍需单独验收。
+
 先做 [W00](#w00) 的现场对照和架构决策。完成一项后，用[交付模板](#handoff)记录结果。每个 PR 同时满足本卡验收项和[共同门槛](#gates)。任务编号可直接贴入 PR 描述，例如 `W04-03` 为实施项，`W04-A2` 为验收项。勾选验收项须有对应证据。
 
 | 阶段 | 主线 | 阶段结束时必须能演示 |
@@ -226,6 +228,8 @@ pwsh tooling/build-clean-release-apk.ps1 -Configuration Release
 <a id="w07"></a>
 ### W07　唯一受限 WebView 与 APK 门禁
 
+后续[独立诊断包复验](../migration/parity/2026-12-21-webui-consolidated.md)已能进入官方页、建立 WS 并聚焦输入，正式包仍保持零业务 WebView。以下早期预检保留为历史。生产准入未通过。
+
 2026-12-21　[导航预检与准入复核](../migration/parity/2026-12-21-webui-W07-preflight.md)仅覆盖 W07-01。尚未创建内嵌实例。W05-A2 与 W06-A2 的真机验证及内嵌准入仍待完成。
 
 **依赖**　[W04](#w04)、[W06](#w06)　·　**关联验收**　T07、T09、T11
@@ -237,7 +241,7 @@ pwsh tooling/build-clean-release-apk.ps1 -Configuration Release
 - [x] **W07-01**　核对新 ADR 授权范围。先给原始 URI、导航与重定向、子资源、表单、新窗口、外链和下载建立允许及拒绝向量。禁止复用旧直传 token 规则。
 - [ ] **W07-02**　在唯一已批准边界通过工厂创建本机受限实例，默认仅诊断可用。绑定目标和代次。禁止通用 JS 桥、直接文件访问、任意弹窗、第三方 Cookie 与 Release 调试。
 - [ ] **W07-03**　验证所需 JS 与存储能力，拒绝自动授予设备权限。检查代理、响应策略、导航、WS、Worker 和跨源资源整体边界，不能只靠单个 WebView 回调。
-- [ ] **W07-04**　同步更新源码、XML、依赖、Manifest、签名 APK 的断言及两条 CI 调用。保留无容器构建的零 WebView 检查，验证违规测试夹具确实会失败。
+- [x] **W07-04**　同步更新源码、XML、依赖、Manifest、签名 APK 的断言及两条 CI 调用。保留无容器构建的零 WebView 检查，验证违规测试夹具确实会失败。
 
 **验收标准**
 
@@ -374,6 +378,8 @@ pwsh tooling/build-clean-release-apk.ps1 -Configuration Release
 <a id="w13"></a>
 ### W13　长内容、表单与触摸修复
 
+[实机触摸范围](../migration/parity/2026-12-21-webui-consolidated.md)记录了官方内置插件开关的可访问边界约为 36 × 21 dp。未验证可扩大触摸区的公开槽或参数，W13-A2 保持未通过。
+
 **依赖**　[W12](#w12)　·　**关联验收**　T03、T04、T05、T06　·　[M1–M5](#phone)
 
 **定位**　[主方案交互规范](DSH_Mobile_官方WebUI回归与移动端适配实施方案.md#mobile)、W12 的规则登记与测试样例
@@ -423,6 +429,8 @@ pwsh tooling/build-clean-release-apk.ps1 -Configuration Release
 
 <a id="w15"></a>
 ### W15　四组性能对照与逐项优化
+
+[诊断组 C 首批探索](../migration/parity/2026-12-21-webui-consolidated.md)记录 10 轮重开、5 次工作区切换与 20 次前后台切换。ADB 确认输入焦点包含取样延迟，不能替代用户实际耗时。P3 目标待验。
 
 **依赖**　[W08](#w08)、[W14](#w14)　·　**关联验收**　T03、T04、T05、T11、T13　·　[P1–P7](#perf)
 

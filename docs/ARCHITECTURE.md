@@ -98,3 +98,5 @@ MainActivity ─▶ BridgeHost ─▶ RuntimeCoordinator ─▶ DshHost ─▶ e
 [W06 对照](migration/parity/2026-12-21-M2007J1SC-A17-webui-W06/README.md)。原生对话首页在主模式下只提供受控门户与恢复入口。SDUI 不在主模式启动时安装。已知受管激活项仅用临时补丁停用，文件归属不明则保留。门户上传与打开终端分别占用工作租约。停机判断同时复核门户近期活动、终端数和已知空闲状态，网页任务未知时不自动停机。
 
 [Relay 审批补验](migration/parity/2026-12-21-webui-W05-W06-relay.md)。宿主经 RelayHostPlatform 提供逐次审批策略和租约工厂。RelayCoordinator 固定单次请求的授权范围，在内联等待转入停放前交接审批租约。设备审批不经过网页，网页任务状态未知时继续禁止空闲停机。
+
+[ADR-0051](ADR/0051-webui-diagnostic-scope.md) 将 Web 主模式权限与进程绑定。旧兼容和主模式之间不能就地移交。隔离 Debug 实验在首栏持有一个受限页面和独立代理，正式包不链接该工厂。主模式解绑原生会话刷新、收件箱监听和宽屏详情。恢复原选择后重新装配。详见[统一复验](migration/parity/2026-12-21-webui-consolidated.md)。

@@ -9,7 +9,7 @@
 - 不提交密钥、Keystore、Token、测试私钥（`.gitignore` 已排除 `*.keystore` / `*.jks` / `*.p12`）。
 - 日志不得记录密码、Token、Cookie、SSH 私钥、完整屏幕内容；运行时日志只记录操作 / 错误码 / 耗时，DSH 输出经 `LogRedactor` 脱敏。
 - 新增对 Agent 暴露的设备能力必须走 `ui_*` 与 Relay 的档位 / 上限 / 逐次与本会话审批（ADR-0008），并说明权限等级（R0–R4）。
-- 禁止引入任何业务 `WebView`（`NoBusinessWebViewGateTests` 永久门禁），外部网页统一经明确确认后交由受控系统浏览器处理。
+- 常规构建禁止引入任何业务 `WebView`（`NoBusinessWebViewGateTests` 永久门禁）。[ADR-0051](ADR/0051-webui-diagnostic-scope.md) 仅隔离 Debug 诊断包可显式编入一个本机工厂。禁止远程内嵌和任意网址，外链须二次确认。远程浏览器在证明存储隔离前停止签票，保留 SSH。Web 主模式固定工作区写入，旧兼容切换须重启。
 - Root / ADB 只在 `optional.developer` 中存在，默认关闭，Agent 默认无权使用。
 
 ## 已落实
