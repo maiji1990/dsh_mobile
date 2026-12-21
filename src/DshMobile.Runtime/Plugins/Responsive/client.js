@@ -72,6 +72,220 @@ function observeComposer() {
   return stop;
 }
 
+// Per-surface rules for the verified rc.3 modules. No interaction handlers or DOM rewrites.
+// Keep each style independently disposable. A missing panel or unsupported selector is a no-op.
+const pluginRules = {
+  manager: `
+    /* rc.3 reuses the list scroller for details. Give a newly mounted detail its
+       own scroll origin and move the trailing space inside it. Keep the list intact. */
+    [data-plugin-panel] [data-plugin-body]:has(> :is([data-plugin-item-detail], [data-plugin-row-detail], [data-plugin-detail])) {
+      padding-block-end: 0;
+    }
+    [data-plugin-panel] [data-plugin-body] > :is([data-plugin-item-detail], [data-plugin-row-detail], [data-plugin-detail]) {
+      box-sizing: border-box;
+      flex: 1 1 auto;
+      min-block-size: 0;
+      overflow-y: auto;
+      padding-block-end: 48px;
+    }
+    [data-plugin-panel] :is([data-plugin-package], [data-plugin-item]) > div > div > div > button[type="button"][aria-label]:not([role]),
+    [data-plugin-panel] [data-plugin-row] button[type="button"]:not([role]) {
+      min-inline-size: 0;
+      max-inline-size: 100%;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      text-align: start;
+    }
+    [data-plugin-panel] :is([data-plugin-package], [data-plugin-item]) > div > div > span[id] {
+      -webkit-line-clamp: 2;
+      overflow-wrap: anywhere;
+    }
+    [data-plugin-panel] [data-plugin-toolbar] button,
+    [data-plugin-panel] [data-plugin-group] h3 + button,
+    [data-plugin-panel] :is([data-plugin-item-detail], [data-plugin-row-detail], [data-plugin-detail])
+      > [data-window-drag] > button[aria-label] {
+      box-sizing: border-box;
+      min-inline-size: 48px;
+      min-block-size: 48px;
+      max-inline-size: 100%;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+    [data-plugin-panel] [data-plugin-source] dl > div {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: 4px;
+    }
+    [data-plugin-panel] [data-plugin-source] :is(dt, dd, code),
+    [data-plugin-panel] :is([data-plugin-runtime-error], [data-client-sync-failure], [data-package-meta-error]) {
+      min-inline-size: 0;
+      max-inline-size: 100%;
+      margin-inline: 0;
+      overflow-wrap: anywhere;
+      white-space: normal;
+    }
+  `,
+  content: `
+    :is([data-plugin-panel] [data-plugin-config], [data-cordis-business-view]) {
+      min-inline-size: 0;
+      max-inline-size: 100%;
+      overflow-wrap: anywhere;
+    }
+    :is([data-plugin-panel] [data-plugin-config], [data-cordis-business-view]) :is(pre, table) {
+      box-sizing: border-box;
+      max-inline-size: 100%;
+      overflow-x: auto;
+      overscroll-behavior-inline: contain;
+    }
+    :is([data-plugin-panel] [data-plugin-config], [data-cordis-business-view]) table {
+      display: block;
+    }
+    :is([data-plugin-panel] [data-plugin-config], [data-cordis-business-view]) pre {
+      white-space: pre;
+      overflow-wrap: normal;
+    }
+    :is([data-plugin-panel] [data-plugin-config], [data-cordis-business-view]) img:not([height]) {
+      max-inline-size: 100%;
+      block-size: auto;
+    }
+    [data-plugin-panel] [data-plugin-config] :is(fieldset, legend, label, [role="alert"]) {
+      box-sizing: border-box;
+      min-inline-size: 0;
+      max-inline-size: 100%;
+      overflow-wrap: anywhere;
+    }
+    [data-plugin-panel] [data-plugin-config] :is(input, select, textarea, [role="alert"]) {
+      scroll-margin-block: 16px;
+    }
+    [data-plugin-panel] [data-plugin-config] :is(input[type="password"], input[type="number"],
+      input[type="email"], input[type="search"], input[type="url"], input[type="text"], input:not([type]),
+      select, textarea, button[type="submit"], button[type="reset"]) {
+      box-sizing: border-box;
+      max-inline-size: 100%;
+      min-inline-size: min(48px, 100%);
+      min-block-size: 48px;
+      font-size: max(16px, 1em);
+    }
+  `,
+  install: `
+    /* The installer and registry use portals outside data-plugin-panel.
+       Require both the spec field and source chooser to identify the idle wizard. */
+    [role="dialog"][aria-modal="true"]:is(:has([data-install-phase]),
+      :has(input[data-modal-autofocus][type="text"]):has(button[aria-expanded][aria-controls][aria-haspopup="dialog"])) {
+      box-sizing: border-box;
+      max-inline-size: 100%;
+      max-block-size: 100%;
+      min-inline-size: 0;
+      overflow-wrap: anywhere;
+      overflow-y: auto;
+    }
+    [role="dialog"][aria-modal="true"]:is(:has([data-install-phase]),
+      :has(input[data-modal-autofocus][type="text"]):has(button[aria-expanded][aria-controls][aria-haspopup="dialog"]))
+      :is(button, input[type="text"]),
+    fieldset[data-install-registry] :is(label, input:not([type="radio"])) {
+      box-sizing: border-box;
+      min-inline-size: min(48px, 100%);
+      max-inline-size: 100%;
+      min-block-size: 48px;
+      block-size: auto;
+      overflow-wrap: anywhere;
+      white-space: normal;
+      scroll-margin-block: 12px;
+    }
+    [role="dialog"][aria-modal="true"]:has(button[aria-haspopup="dialog"][aria-controls])
+      input[type="text"][data-modal-autofocus] {
+      font-size: max(16px, 1em);
+      inline-size: 100%;
+    }
+    /* The source field has a leading indent aligned with the radio label. */
+    fieldset[data-install-registry] input[type="text"] {
+      font-size: max(16px, 1em);
+      inline-size: auto;
+      align-self: stretch;
+    }
+    fieldset[data-install-registry] {
+      max-block-size: min(60dvh, 28rem);
+      overflow-y: auto;
+      overflow-wrap: anywhere;
+    }
+    @media (max-height: 520px) {
+      [role="dialog"][aria-modal="true"]:is(:has([data-install-phase]),
+        :has(input[data-modal-autofocus][type="text"]):has(button[aria-expanded][aria-controls][aria-haspopup="dialog"])) > div {
+        flex: none;
+        overflow-y: visible;
+      }
+    }
+  `,
+  connectors: `
+    :is([data-connector-page], [data-custom-server-page]) :is(fieldset, legend, label, [role="alert"], li) {
+      box-sizing: border-box;
+      min-inline-size: 0;
+      max-inline-size: 100%;
+      overflow-wrap: anywhere;
+    }
+    :is([data-connector-page], [data-custom-server-page]) :is(input:not([type="checkbox"],[type="radio"]), textarea, select) {
+      box-sizing: border-box;
+      min-inline-size: 0;
+      max-inline-size: 100%;
+      min-block-size: 48px;
+      font-size: max(16px, 1em);
+      scroll-margin-block: 12px;
+    }
+    [data-custom-server-page] button:not([role]),
+    [data-connector-page] button:not([role]) {
+      min-block-size: 48px;
+      min-inline-size: 48px;
+      max-inline-size: 100%;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+    /* Key and value use the full line. Secret flag and remove stay in DOM order.
+       One-argument rows have only one span, so their two-column grid stays intact. */
+    [data-custom-server-page] fieldset > div:has(> span:nth-child(2) > input):has(> button:last-child) {
+      grid-template-columns: minmax(0, 1fr) auto;
+      row-gap: 8px;
+    }
+    [data-custom-server-page] fieldset > div:has(> span:nth-child(2) > input):has(> button:last-child)
+      > span:nth-child(-n+2) {
+      grid-column: 1 / -1;
+      min-inline-size: 0;
+    }
+    [data-custom-server-page] fieldset > div > label:has(input[type="checkbox"]) {
+      min-block-size: 48px;
+    }
+  `,
+  cordis: `
+    [data-cordis-panel] [data-cordis-row] > div,
+    [data-cordis-panel] [data-cordis-row] div:has(> button:is([data-cordis-approve], [data-cordis-approve-plugin],
+      [data-cordis-decline], [data-cordis-switch], [data-cordis-remove])) {
+      min-inline-size: 0;
+      max-inline-size: 100%;
+      flex-wrap: wrap;
+      overflow-wrap: anywhere;
+    }
+    [data-cordis-panel] [data-cordis-row] > div:first-child > span {
+      max-inline-size: 100%;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+    [data-cordis-panel] [data-cordis-row] button:is([data-cordis-approve], [data-cordis-approve-plugin],
+      [data-cordis-decline], [data-cordis-switch], [data-cordis-remove]) {
+      min-inline-size: 48px;
+      min-block-size: 48px;
+    }
+  `
+};
+
+function mountRule(name, css) {
+  const id = 'dshmobile-web-responsive-' + name;
+  if (document.getElementById(id)) return () => {};
+  const style = document.createElement('style');
+  style.id = id;
+  style.textContent = '@media (max-width: 767px) {\n' + css + '\n}';
+  document.head.appendChild(style);
+  return () => style.remove();
+}
+
 window.__ModuleLoader__.load({
   id: 'dshmobile-web-responsive',
   factory: () => ({
@@ -84,6 +298,8 @@ window.__ModuleLoader__.load({
         // The track stays 36 x 20. Transparent borders count towards layout and hit testing.
         style.textContent = `
           @media (pointer: coarse), (max-width: 600px) {
+            [data-plugin-panel] :is([data-plugin-item-detail], [data-plugin-row-detail], [data-plugin-detail])
+              > [data-window-drag] button[role="switch"][aria-checked],
             [data-plugin-panel] :is([data-plugin-package], [data-plugin-item], [data-plugin-row])
               button[role="switch"][aria-checked]:not([data-plugin-config] *) {
               box-sizing: border-box;
@@ -111,7 +327,7 @@ window.__ModuleLoader__.load({
               box-sizing: border-box;
               min-inline-size: 0;
               max-inline-size: 100%;
-              min-block-size: 44px;
+              min-block-size: 48px;
               font-size: max(16px, 1em);
             }
           }
@@ -128,8 +344,14 @@ window.__ModuleLoader__.load({
             }
           }`;
         document.head.appendChild(style);
-        const stop = observeComposer();
-        return () => { stop(); style.remove(); };
+        const dispose = [() => style.remove()];
+        for (const [name, css] of Object.entries(pluginRules)) {
+          try { dispose.push(mountRule(name, css)); }
+          catch { /* Other surfaces and the standard controls remain usable. */ }
+        }
+        try { dispose.push(observeComposer()); }
+        catch { /* Optional timing must not prevent style cleanup. */ }
+        return () => { for (const remove of dispose.splice(0).reverse()) remove(); };
       });
     }
   })

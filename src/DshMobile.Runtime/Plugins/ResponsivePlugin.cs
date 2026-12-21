@@ -10,19 +10,25 @@ internal static class ResponsivePlugin
     internal const string Overlay = "/root/projects/.dsh/profiles/web/node_modules/" + Package + "/enable.yml";
     private static readonly Dictionary<string, string> Pins = new()
     {
-        ["package.json"] = "35BBC609A6918FFF7CC87F9585F5BAB32432A68A819DB7DF918C6F285D6AB792",
+        ["package.json"] = "C5A4B96833E1333437FB81AEAD2C87B2A42F03981FE7445A8F382079AB4517B1",
         ["index.js"] = "633C73EA8BAB25A6B1823AA69A456DC90EE0DDD11E3D7E099264ED042096799A",
-        ["client.js"] = "B69F65DA7848F4E93BC42A2C7F56A8B08FB338DA08AEA0B60F62086D8A474764"
+        ["client.js"] = "057D6507DB0B36150860EBBA14F2438F68C06AA1C5E698A9D497550679DC4B60"
     };
 
     private static bool Previous(string name, string file) => name switch
     {
         "package.json" => Matches(file, 358, "73D5370CED015DC9BDADB52162F37702474FE7104550A8E126D19325FBCBAB9A") ||
                           Matches(file, 358, "7A28C89383105DD33CBC52F3FD87708E70A0BBBA6760867F67D07D3B1EAEEEF3") ||
-                          Matches(file, 358, "0CF0330ED307D7ABC24B5896DC35B5A3ADFCB826F13511BE214768FE2BC68194"),
+                          Matches(file, 358, "0CF0330ED307D7ABC24B5896DC35B5A3ADFCB826F13511BE214768FE2BC68194") ||
+                          Matches(file, 358, "35BBC609A6918FFF7CC87F9585F5BAB32432A68A819DB7DF918C6F285D6AB792") ||
+                          Matches(file, 358, "52299ECB77A54D1B4C4D60F9B8DB9B5F69397648FEDB41511C5A4D0CB7453D78") ||
+                          Matches(file, 358, "AE15C5AE8E16D9F9AD2531831E485B67EBE833306DA7ABDA22F0706E4E82F653"),
         "client.js" => Matches(file, 1179, "67CC69F9648DDB8F24D4E808F939C284A6E9AFCB2E5BA639F95234011125E7C7") ||
                        Matches(file, 5001, "31002E7AE7215BF327F77738FBF9F05D6441F010864B240FF5B954885B35DD02") ||
-                       Matches(file, 4966, "C22DC4328946AA8401DDA850850E814DEDC6B6DC7C6D6B353E6701F50F65831A"),
+                       Matches(file, 4966, "C22DC4328946AA8401DDA850850E814DEDC6B6DC7C6D6B353E6701F50F65831A") ||
+                       Matches(file, 5835, "B69F65DA7848F4E93BC42A2C7F56A8B08FB338DA08AEA0B60F62086D8A474764") ||
+                       Matches(file, 13878, "BA07A630D3443207494C277C847488A35A622010E3A1B1F1AA29AF14738987AF") ||
+                       Matches(file, 14228, "5B74CD82DA5EF66F641B5116D30D056E04DDDA3D1D2B532A54DE81D600D6268A"),
         _ => false
     };
 
@@ -44,6 +50,8 @@ internal static class ResponsivePlugin
         return Match("dsh-client-ui-conversation", 734837, "6bc8a50d7032c42eca5ba2b16b73777a5cf3624fb1586ee1b98f0df95b623d53") &&
                Match("dsh-client-ui-sidebar", 45515, "740231709ef256538dc9e9fb83b4a8367b2fc96e4d35c98642925c4f92dae65b") &&
                Match("dsh-client-ui-plugin-manager", 421131, "9d75c17b7d3f36420020fa755d2a3d8d0d114db11eefaba7ac974dca90bfe56d") &&
+               Match("dsh-client-ui-connectors", 178369, "ff8b65238fa37a03923cbad38b1f33574ee81ec1bf3baec07f645d02b282fc65") &&
+               Match("dsh-client-ui-cordis", 71433, "8a6a24489c98f56969b5106d32e5c13bf4d30e2e4187de2f4d758b189e840122") &&
                Match("dsh-client-ui-primitives", 1653580, "61ee51dd5af12681961a3c2f7ad7d98596b721c663afb6682c0c3cb281213d2b");
     }
 

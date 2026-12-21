@@ -615,8 +615,8 @@
     <string name="web_inline_mode_sub">在对话标签页自动载入本机官方页面，设备操作仍需单独授权。</string>
     <string name="web_primary_sub">在官方页面聊天和审批。设备操作仍需单独授权。</string>
     <string name="sandbox_probe">检查命令沙箱</string>
-    <string name="web_touch">放大插件开关触摸区</string>
-    <string name="web_touch_sub">仅限本机已适配的官方网页，下次启动 DSH 生效</string>
+    <string name="web_touch">插件与对话手机适配</string>
+    <string name="web_touch_sub">放大触摸区，适配插件配置和安装弹窗。仅限兼容的本机网页，重启 DSH 后生效。</string>
     <string name="sandbox_probe_sub">检查本机运行层，不调用模型，不更改授权</string>
     <string name="sandbox_probe_busy">运行层正忙，请稍后再试</string>
     <string name="sandbox_probe_hint">检查结果只反映后端探测。缺少组件时检查运行层版本。系统不支持时，受限命令仍会被拦截，请勿改为完全访问。</string>

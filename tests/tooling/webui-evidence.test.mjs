@@ -29,11 +29,11 @@ test('only exact candidate bytes and explicit cases enter manual review', t => {
 test('client touch rule has one owner, respects unmount, and never hooks clicks', () => {
   const source = readFileSync(new URL('../../src/DshMobile.Runtime/Plugins/Responsive/client.js', import.meta.url), 'utf8');
   let mod;
-  let current;
+  const styles = new Map();
   const document = {
-    getElementById: id => current?.id === id ? current : null,
-    createElement: tag => { assert.equal(tag, 'style'); return {remove(){current = undefined;}}; },
-    head:{appendChild(style){assert.equal(current, undefined); current = style;}}
+    getElementById: id => styles.get(id),
+    createElement: tag => { assert.equal(tag, 'style'); return {remove(){styles.delete(this.id);}}; },
+    head:{appendChild(style){assert.ok(!styles.has(style.id)); styles.set(style.id, style);}}
   };
   vm.runInNewContext(source, {window:{__ModuleLoader__:{load:m => {mod=m;}}},document});
   assert.equal(mod.id, 'dshmobile-web-responsive');
@@ -45,6 +45,15 @@ test('client touch rule has one owner, respects unmount, and never hooks clicks'
   const close = apply();
   const duplicate = apply();
   duplicate();
+  const current = styles.get('dshmobile-web-responsive-v2');
+  const vector = JSON.parse(readFileSync(new URL('../TestVectors/web-plugin-layout.json', import.meta.url)));
+  assert.equal(vector.rules.length, 5);
+  assert.equal(styles.size, vector.rules.length + 1);
+  for (const name of vector.rules) {
+    const rule = styles.get('dshmobile-web-responsive-' + name).textContent;
+    assert.match(rule, /^@media \(max-width: 767px\)/);
+    assert.doesNotMatch(rule, /overflow[^:]*:\s*(hidden|clip)|zoom|pointer-events|!important|@import|url\(/);
+  }
   assert.match(current.textContent, /\[data-plugin-panel\]/);
   assert.match(current.textContent, /width: 48px;\s+height: 48px;/);
   assert.match(current.textContent, /^\s*button\[data-sidebar-opener\],/m);
@@ -53,9 +62,18 @@ test('client touch rule has one owner, respects unmount, and never hooks clicks'
   assert.match(current.textContent, /overflow-wrap: anywhere/);
   assert.doesNotMatch(current.textContent, /overflow(?!-wrap)|zoom|pointer-events|!important/);
   close();
-  assert.equal(current, undefined);
-  apply()();
-  assert.equal(current, undefined);
+  assert.equal(styles.size, 0);
+  for (let i=0; i<20; i++) { apply()(); assert.equal(styles.size, 0); }
+  const append = document.head.appendChild;
+  document.head.appendChild = style => {
+    if (style.id.endsWith('-install')) throw Error('isolated fixture error');
+    append(style);
+  };
+  const unload = apply();
+  assert.equal(styles.size, 5);
+  assert.ok(styles.has('dshmobile-web-responsive-connectors'));
+  unload();
+  assert.equal(styles.size, 0);
 });
 
 test('composer timings wait for an editable visible hit, trust only real events and stop on unmount', () => {
