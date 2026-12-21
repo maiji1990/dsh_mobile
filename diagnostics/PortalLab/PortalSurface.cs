@@ -19,9 +19,8 @@ namespace DshMobile.App.Bridge
         private readonly Lock _diagnosticGate = new();
         private LoopbackPortalProxy? _diagnosticPortal;
 
-        internal LoopbackPortalProxy? BeginDiagnosticPortal(WebGeneration key, bool accelerate)
+        internal LoopbackPortalProxy? BeginDiagnosticPortal(DshHost host, WebGeneration key, bool accelerate)
         {
-            var host = Runtime.Host;
             bool Current() => host is { WebPrimary: true } && ReferenceEquals(host, Runtime.Host) &&
                 host.Web.Key == key && CanOpenLocalWebUiPortal;
             lock (_diagnosticGate)
@@ -72,7 +71,7 @@ namespace DshMobile.App.Chats
         private View _status = null!;
         private TextView _message = null!;
         private View _wait = null!;
-        private WebGeneration? _failed;
+        private (DshHost Host, WebGeneration Key)? _failed;
         private AView? _prepared;
         private bool _prepareAttempted;
         private bool _queued;
@@ -109,7 +108,7 @@ namespace DshMobile.App.Chats
             if (_chatRoot is not { } root) return true;
             if (!web)
             {
-                ReleaseChat();
+                ReleaseChat("mode");
                 _status.Visibility = ViewStates.Gone;
                 if (_nativeChats == null)
                 {
@@ -120,8 +119,7 @@ namespace DshMobile.App.Chats
                 return false;
             }
             if (_nativeChats != null) _nativeChats.Visibility = ViewStates.Gone;
-            if (_surface is { Current: true }) return true;
-            DestroySurface();
+            if (RetainSurface()) return true;
             EnsureChatVisible();
             return true;
         }
@@ -162,7 +160,13 @@ namespace DshMobile.App.Chats
                     if (!_prepareAttempted && _bridge.Runtime.HostOwnsProcesses)
                     {
                         _prepareAttempted = true;
-                        try { _prepared = Surface.Create(RequireContext()); }
+                        try
+                        {
+                            // Let Android measure and attach the empty engine behind the status layer.
+                            _prepared = Surface.Create(RequireContext());
+                            _prepared.ImportantForAccessibility = ImportantForAccessibility.NoHideDescendants;
+                            root.AddView(_prepared, 0, new FrameLayout.LayoutParams(-1, -1));
+                        }
                         catch (Exception) { DropPrepared(); }
                     }
                     return;
@@ -181,12 +185,13 @@ namespace DshMobile.App.Chats
                 return;
             }
             var key = host.Web.Key;
-            if (_failed == key) return; // No retry loop on renderer or authentication failure.
+            if (_failed == (host, key)) return; // No retry loop on renderer or authentication failure.
+            _failed = null;
             if (_bridge.IsBusy) { Status("正在连接本机 DSH…", true); return; }
             LoopbackPortalProxy? proxy = null;
             try
             {
-                proxy = _bridge.BeginDiagnosticPortal(key, accelerate: false);
+                proxy = _bridge.BeginDiagnosticPortal(host, key, accelerate: false);
                 if (proxy == null)
                 {
                     DropPrepared();
@@ -194,21 +199,21 @@ namespace DshMobile.App.Chats
                     return;
                 }
                 Status("正在加载对话…", true);
-                _surface = new Surface(this, proxy, key);
+                _surface = new Surface(this, host, proxy, key);
                 _paused = false;
                 _surface.Open(root);
             }
             catch (Exception)
             {
                 if (proxy != null) _bridge.CloseDiagnosticPortal(proxy);
-                Failed(key, "无法加载官方对话，请在设置中重新加载或使用浏览器。");
+                Failed(host, key, "无法加载官方对话，请在设置中重新加载或使用浏览器。");
             }
         }
 
-        private void Failed(WebGeneration key, string message)
+        private void Failed(DshHost host, WebGeneration key, string message)
         {
-            _failed = key;
-            DestroySurface();
+            _failed = (host, key);
+            DestroySurface("failure");
             DropPrepared();
             Status(message);
         }
@@ -217,30 +222,39 @@ namespace DshMobile.App.Chats
         {
             var page = _prepared;
             _prepared = null;
-            page?.Destroy();
+            if (page == null) return;
+            (page.Parent as ViewGroup)?.RemoveView(page);
+            page.Destroy();
         }
 
-        internal void ReleaseChat()
+        internal void ReleaseChat(string reason = "explicit")
         {
             _failed = null;
             _prepareAttempted = false;
-            DestroySurface();
+            DestroySurface(reason);
             DropPrepared();
         }
 
-        private void DestroySurface()
+        private bool RetainSurface()
+        {
+            if (_surface is not { } page) return false;
+            if (page.ReleaseReason() is not { } reason) return true;
+            DestroySurface(reason);
+            return false;
+        }
+
+        private void DestroySurface(string reason)
         {
             var old = _surface;
             _surface = null;
-            old?.Close();
+            old?.Close(reason);
         }
 
         private void UpdateDiagnosticVisibility(bool hidden)
         {
             if (hidden) DropPrepared();
             if (_surface is not { } page) return;
-            if (!page.Current) DestroySurface();
-            else if (hidden != _paused)
+            if (RetainSurface() && hidden != _paused)
             {
                 _paused = hidden;
                 if (hidden) page.Page.OnPause();
@@ -269,7 +283,7 @@ namespace DshMobile.App.Chats
 
         public override void OnDestroyView()
         {
-            ReleaseChat();
+            ReleaseChat("view");
             _queued = false;
             _chatRoot = null;
             _nativeChats = null;
@@ -281,7 +295,7 @@ namespace DshMobile.App.Chats
         public override void OnLowMemory()
         {
             DropPrepared();
-            if (_surface != null && IsHidden) DestroySurface();
+            if (_surface != null && IsHidden) DestroySurface("memory");
             base.OnLowMemory();
         }
 
@@ -296,8 +310,13 @@ namespace DshMobile.App.Chats
             return true;
         }
 
-        private sealed partial class Surface(ChatsFragment owner, LoopbackPortalProxy proxy, WebGeneration key)
+        private sealed partial class Surface(ChatsFragment owner, DshHost host, LoopbackPortalProxy proxy, WebGeneration key)
         {
+            private static long _sequence;
+            private readonly long _id = Interlocked.Increment(ref _sequence);
+            private readonly DshHost _host = host;
+            private bool _held;
+            private readonly HashSet<string> _signals = [];
             private readonly ChatsFragment _owner = owner;
             private readonly LoopbackPortalProxy _proxy = proxy;
             private readonly WebGeneration _key = key;
@@ -307,17 +326,37 @@ namespace DshMobile.App.Chats
             private bool _landed;
             private bool _rendererGone;
             private readonly long _startedAt = Android.OS.SystemClock.ElapsedRealtime();
-            private void Mark(string stage)
+            private void Mark(string stage, bool diagnostic = false)
             {
-                if (!Current) return;
+                if (!Current && !(diagnostic && ReferenceEquals(_owner._surface, this) &&
+                    _landed && _owner._bridge.OwnsDiagnosticPortal(_proxy) &&
+                    ReferenceEquals(_owner._bridge.Runtime.Host, _host) && _host.Web.Key == _key)) return;
                 var elapsed = Android.OS.SystemClock.ElapsedRealtime() - _startedAt;
-                Android.Util.Log.Info("DshMobile", $"portal-lab stage={stage} elapsed_ms={elapsed} width={Page.Width} height={Page.Height}");
+                Android.Util.Log.Info("DshMobile", $"portal-lab stage={stage} elapsed_ms={elapsed} width={Page.Width} height={Page.Height} page_id={_id}");
             }
             public AView Page { get; private set; } = null!;
             public bool Current => ReferenceEquals(_owner._surface, this) &&
                 _owner._bridge.OwnsDiagnosticPortal(_proxy) &&
-                _owner._bridge.Runtime.Host is { WebPrimary: true, Web.CanIssue: true } live &&
-                live.Web.Key == _key && !CsRemoteConnection.Current;
+                ReferenceEquals(_owner._bridge.Runtime.Host, _host) && _host.WebPrimary &&
+                _host.Web.Key == _key && _owner._bridge.CanOpenLocalWebUiPortal && !CsRemoteConnection.Current;
+
+            public string? ReleaseReason()
+            {
+                var bridge = _owner._bridge;
+                if (!bridge.OwnsDiagnosticPortal(_proxy)) return "revoked";
+                if (CsRemoteConnection.Current) return "remote";
+                if (!ReferenceEquals(bridge.Runtime.Host, _host)) return "host";
+                if (!_host.WebPrimary || _host.State != DshHostState.Ready || !bridge.IsFullWebUiCompatActive ||
+                    string.IsNullOrWhiteSpace(_host.Token)) return "inactive";
+                var state = _host.Web.PageState(_key, _landed);
+                if (state is not (WebPageState.Current or WebPageState.Hold)) return state.ToString();
+                if (_held != (state == WebPageState.Hold))
+                {
+                    _held = !_held;
+                    Android.Util.Log.Info("DshMobile", $"portal-lab hold={_held} page_id={_id}");
+                }
+                return null;
+            }
 
             public bool Allows(string? raw, PortalRequestKind kind) =>
                 Current && raw != null && PortalNavigation.Decide(raw, kind, _port, _key,
@@ -363,12 +402,14 @@ namespace DshMobile.App.Chats
                 Page.SetWebViewClient(new Client(this));
                 Page.SetWebChromeClient(new Chrome(this));
                 Page.SetDownloadListener(new Downloads(this));
-                root.AddView(Page, 0, new FrameLayout.LayoutParams(-1, -1));
+                if (Page.Parent == null) root.AddView(Page, 0, new FrameLayout.LayoutParams(-1, -1));
+                Page.ImportantForAccessibility = ImportantForAccessibility.Auto;
                 Page.LayoutChange += (_, e) =>
                 {
                     if (e.Right != e.OldRight || e.Bottom != e.OldBottom) Mark("layout");
                 };
                 Mark("navigate");
+                if (Page.Width > 0 && Page.Height > 0) Mark("layout");
                 Page.LoadUrl(_ticket);
                 Page.PostDelayed(() =>
                 {
@@ -377,8 +418,9 @@ namespace DshMobile.App.Chats
             }
 
 
-            public void Close()
+            public void Close(string reason)
             {
+                Android.Util.Log.Info("DshMobile", $"portal-lab release={reason} page_id={_id}");
                 _lifetime.Cancel();
                 CancelFiles();
                 _owner._bridge.CloseDiagnosticPortal(_proxy);
@@ -397,7 +439,7 @@ namespace DshMobile.App.Chats
             private void Fail(string message)
             {
                 if (!ReferenceEquals(_owner._surface, this)) return;
-                _owner.Failed(_key, message);
+                _owner.Failed(_host, _key, message);
             }
 
             private sealed class Client(Surface scope) : WebViewClient
@@ -475,6 +517,19 @@ namespace DshMobile.App.Chats
                 {
                     // Never emit console text, URLs, account data or script arguments.
                     var text = message?.Message() ?? "";
+                    // Untrusted diagnostic hints only. No signal can authorize or drive an action.
+                    var stage = text switch
+                    {
+                        "dshmobile:mounted" => "mounted",
+                        "dshmobile:editable" => "editable",
+                        "dshmobile:focus" => "focus",
+                        "dshmobile:beforeinput" => "beforeinput",
+                        "dshmobile:mutation" => "mutation",
+                        "dshmobile:input" => "input",
+                        "dshmobile:feedback" => "feedback",
+                        _ => null
+                    };
+                    if (stage != null && scope._signals.Add(stage)) scope.Mark(stage, diagnostic: true);
                     var code = text.Contains("Content Security Policy", StringComparison.OrdinalIgnoreCase) ?
                         text.Contains("eval", StringComparison.OrdinalIgnoreCase) ? "csp-eval" :
                         text.Contains("inline", StringComparison.OrdinalIgnoreCase) ? "csp-inline" : "csp-other" :

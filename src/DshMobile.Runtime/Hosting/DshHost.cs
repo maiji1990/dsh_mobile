@@ -663,6 +663,7 @@ public sealed class DshHost : IDshTokenSource, IDshHost
 
     /// <summary>Raised on an arbitrary thread when <see cref="Phase" /> changes.</summary>
     public event EventHandler? PhaseChanged;
+    public event EventHandler? WebAvailabilityChanged;
 
     /// <summary>
     ///     本机完整 WebUI 浏览器打开地址的安全门禁（ADR-0034）：
@@ -1083,7 +1084,10 @@ public sealed class DshHost : IDshTokenSource, IDshHost
                 var health = await CheckHealth(ct).ConfigureAwait(false);
                 var now = NowMs();
                 var alive = _dsh is { HasExited: false };
+                var wasEligible = WebPrimary && _web.Read().CanIssue;
                 _web.Health(_process, alive, health.HttpStatus);
+                if (WebPrimary && wasEligible != _web.Read().CanIssue)
+                    WebAvailabilityChanged?.Invoke(this, EventArgs.Empty);
                 if (WebPrimary && _options.ReadOnlyObserver is { } observer)
                     _ = _web.ObserveAsync(inner => observer(this, inner), ct);
                 var d = DshHealthPolicy.Decide

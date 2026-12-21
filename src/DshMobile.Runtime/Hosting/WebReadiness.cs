@@ -3,7 +3,19 @@ namespace DshMobile.Runtime.Hosting;
 // Ephemeral evidence only. No URL, token, cookie or browser state belongs in the runtime journal.
 public readonly record struct WebGeneration(long Process, long Credential);
 public readonly record struct WebStatus(WebGeneration Key, bool HttpAlive, bool CanIssue,
-    bool Authenticated, bool Interactive, bool Observer, string? Error);
+    bool Authenticated, bool Interactive, bool Observer, string? Error)
+{
+    // Holding an existing document never grants permission to request, upload or navigate.
+    public WebPageState PageState(WebGeneration mounted, bool landed)
+    {
+        if (Key.Process == 0 || Key.Process != mounted.Process) return WebPageState.Process;
+        if (Key.Credential == 0 || Key.Credential != mounted.Credential) return WebPageState.Credential;
+        if (CanIssue) return WebPageState.Current;
+        return landed ? WebPageState.Hold : WebPageState.Unavailable;
+    }
+}
+
+public enum WebPageState { Current, Hold, Unavailable, Process, Credential }
 
 internal sealed class WebReadiness(TimeProvider time)
 {

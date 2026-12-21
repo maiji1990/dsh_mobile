@@ -757,7 +757,8 @@ public sealed class LoopbackPortalProxy : IDisposable
             }
         }
 
-        var responseReader = new ConnectionReader(upstreamStream);
+        var responseReader = new ConnectionReader(upstreamStream, Restricted && request.Method == "GET" &&
+            request.Target.StartsWith("/plugins/", StringComparison.Ordinal));
         HttpHead response;
         while (true)
         {
@@ -1425,9 +1426,13 @@ public sealed class LoopbackPortalProxy : IDisposable
         private bool _eof;
         private int _start;
 
-        public ConnectionReader(Stream stream)
+        private readonly bool _pluginResponse;
+        private long _forwarded;
+
+        public ConnectionReader(Stream stream, bool pluginResponse = false)
         {
             _stream = stream;
+            _pluginResponse = pluginResponse;
         }
 
         public int BufferedCount => _end - _start;
@@ -1474,6 +1479,12 @@ public sealed class LoopbackPortalProxy : IDisposable
         /// <summary>精确转发指定长度的字节（先消费预读字节，再从流中补足）。</summary>
         public async Task CopyExactToAsync(Stream destination, long count, CancellationToken ct)
         {
+            // Grow only after parsing the headers. Preserve any prefetched chunk or trailer bytes.
+            if (_pluginResponse && _buffer.Length < 64 * 1024)
+            {
+                _forwarded += Math.Min(count, 128 * 1024);
+                if (_forwarded >= 128 * 1024) Array.Resize(ref _buffer, 64 * 1024);
+            }
             while (count > 0)
             {
                 if (!await EnsureBufferedAsync(ct).ConfigureAwait(false)) throw new EndOfStreamException();

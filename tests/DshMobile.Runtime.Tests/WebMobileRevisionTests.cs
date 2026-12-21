@@ -27,6 +27,56 @@ public sealed class WebMobileRevisionTests : IDisposable
     }
 
     [Fact]
+    public void OnlyAnAlreadyLandedDocumentSurvivesHealthLossInTheSameGeneration()
+    {
+        var vectors = Repo.Vectors("web-page-lifetime.json");
+        Assert.Equal(8, vectors.GetArrayLength());
+        foreach (var row in vectors.EnumerateArray())
+        {
+            var readiness = new WebReadiness(TimeProvider.System);
+            var process = readiness.Begin();
+            readiness.Rotate(process);
+            readiness.Health(process, true, 200);
+            var mounted = readiness.Read().Key;
+            var landed = row[0].GetBoolean();
+            if (landed) Assert.True(readiness.Page(mounted, false));
+            readiness.Health(process, true, null);
+            Assert.False(readiness.Read().CanIssue);
+            Assert.False(readiness.Page(mounted, false));
+            switch (row[1].GetString())
+            {
+                case "recover": readiness.Health(process, true, 200); break;
+                case "error": readiness.Health(process, true, 503); break;
+                case "rotate": readiness.Rotate(process); break;
+                case "stop": readiness.End(); break;
+                case "restart": readiness.Begin(); break;
+                case "timeout": break;
+                default: throw new InvalidDataException();
+            }
+            Assert.Equal(row[2].GetString(), readiness.Read().PageState(mounted, landed).ToString());
+        }
+    }
+
+    [Fact]
+    public void KnownPartialUpgradeIsRepairableButUnknownContentPreventsAnyWrites()
+    {
+        Assert.True(ResponsivePlugin.Install(_layout));
+        var dir = Path.Combine(GuestPluginService.WebProfileNodeModulesHostDir(_layout), ResponsivePlugin.Package);
+        var manifest = Path.Combine(dir, "package.json");
+        var current = File.ReadAllText(manifest);
+        var previous = current.Replace("0.2.2", "0.1.0", StringComparison.Ordinal);
+        Assert.NotEqual(previous, current);
+        File.WriteAllText(manifest, previous);
+        var extra = Path.Combine(dir, "user.txt");
+        File.WriteAllText(extra, "user");
+        Assert.False(ResponsivePlugin.Install(_layout));
+        Assert.Equal(previous, File.ReadAllText(manifest));
+        File.Delete(extra);
+        Assert.True(ResponsivePlugin.Install(_layout));
+        Assert.Equal(current, File.ReadAllText(manifest));
+    }
+
+    [Fact]
     public void PackageIsIdempotentAndUserEditsBlockActivation()
     {
         Assert.True(ResponsivePlugin.Install(_layout));

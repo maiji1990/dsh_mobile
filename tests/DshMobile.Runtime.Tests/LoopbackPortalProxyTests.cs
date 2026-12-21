@@ -32,6 +32,22 @@ public sealed class LoopbackPortalProxyTests
         );
 
     [Fact]
+    public async Task RestrictedLargePluginPreservesChunkBoundariesAndTrailingBytes()
+    {
+        await using var harness = new Harness(restricted: true);
+        using var client = CreateHttpClient();
+        var ticket = harness.Proxy.TryIssueLaunchUri()!;
+        using var redeemed = await client.GetAsync(ticket);
+        var cookie = PortalCookie(ExtractPortalSecret(redeemed));
+        var root = ticket.GetLeftPart(UriPartial.Authority) + "/";
+        using var page = await SendGetAsync(client, root, cookie);
+        using var module = await SendGetAsync(client, root + "plugins/large.js", cookie);
+        Assert.Equal(HttpStatusCode.OK, module.StatusCode);
+        Assert.Equal("pre" + new string('a', 100003) + new string('b', 90007) + "end",
+            await module.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
     public async Task RestrictedPortalLimitsConnectionsAndKeepsOfficialSocket()
     {
         await using var harness = new Harness(restricted: true);
@@ -1621,6 +1637,12 @@ public sealed class LoopbackPortalProxyTests
                         await WriteResponseAsync(stream, 200, "OK",
                             [("Set-Cookie", "session=server-marker"), ("WWW-Authenticate", "Bearer server-marker")],
                             "", _cts.Token);
+                        return;
+                    }
+                    if (request.Path == "/plugins/large.js")
+                    {
+                        await WriteChunkedResponseAsync(stream, ["pre", new string('a', 100003),
+                            new string('b', 90007), "end"], _cts.Token);
                         return;
                     }
                     if (request.Path == "/stream")

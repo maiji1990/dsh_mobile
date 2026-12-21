@@ -164,6 +164,9 @@ public sealed partial class BridgeHost : IDisposable, IDiagnosticsLog
         // The status line follows the journal and, while starting, the host's real milestone (ADR-0031).
         Runtime.State.Changed += (_, _) => Changed?.Invoke(this, EventArgs.Empty);
         Runtime.HostPhaseChanged += (_, _) => Changed?.Invoke(this, EventArgs.Empty);
+#if DSH_PORTAL_LAB
+        Runtime.PortalChanged += (_, _) => Changed?.Invoke(this, EventArgs.Empty);
+#endif
         var s = Runtime.State.Current;
         Append
             (

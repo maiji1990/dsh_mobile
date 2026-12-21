@@ -573,9 +573,20 @@ public sealed class RuntimeCoordinator : IDisposable
         if (host is IDshTokenSource tokenSource) tokenSource.TokenChanged += (_, _) => _hostTokenSource.RaiseChanged();
         // ADR-0031: start/stop milestones for the UI (DshHost only; the test seam stays untouched).
         if (host is DshHost concrete)
+        {
             concrete.PhaseChanged += (_, _) => HostPhaseChanged?.Invoke(this, EventArgs.Empty);
+            void RefreshPortal(object? sender, EventArgs args)
+            {
+                if (ReferenceEquals(concrete, Host) && concrete.WebPrimary)
+                    PortalChanged?.Invoke(this, EventArgs.Empty);
+            }
+            concrete.WebAvailabilityChanged += RefreshPortal;
+            concrete.TokenChanged += RefreshPortal;
+        }
         return host;
     }
+
+    public event EventHandler? PortalChanged;
 
     /// <summary>Raised on an arbitrary thread when <see cref="HostPhase" /> changes.</summary>
     public event EventHandler? HostPhaseChanged;

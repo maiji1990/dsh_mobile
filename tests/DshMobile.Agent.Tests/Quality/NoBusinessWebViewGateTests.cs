@@ -110,10 +110,13 @@ public sealed partial class NoBusinessWebViewGateTests
         Assert.DoesNotContain("RunStartAsync", surface);
         Assert.DoesNotContain("CustomTabsPortalLauncher", surface);
         Assert.Contains("if (RenderChatRoot(web)) return;", chats);
-        Assert.Contains("if (_surface is { Current: true }) return true;", surface);
+        Assert.Contains("if (RetainSurface()) return true;", surface);
+        Assert.Contains("ReferenceEquals(bridge.Runtime.Host, _host)", surface);
+        Assert.Contains("_host.Web.PageState(_key, _landed)", surface);
+        Assert.Contains("_host.Web.Key == _key && _owner._bridge.CanOpenLocalWebUiPortal", surface);
         Assert.Contains("!IsResumed || IsHidden", surface);
         Assert.Contains("!_bridge.CanOpenLocalWebUiPortal", surface);
-        Assert.Contains("if (_failed == key) return;", surface);
+        Assert.Contains("if (_failed == (host, key)) return;", surface);
         Assert.Contains("root.AddView(Page, 0, new FrameLayout.LayoutParams(-1, -1))", surface);
         Assert.Contains("EnsureChatVisible();", surface);
         Assert.Contains("!Current() || !BrowserSelected", surface);

@@ -47,9 +47,81 @@ test('client touch rule has one owner, respects unmount, and never hooks clicks'
   duplicate();
   assert.match(current.textContent, /\[data-plugin-panel\]/);
   assert.match(current.textContent, /width: 48px;\s+height: 48px;/);
-  assert.doesNotMatch(current.textContent, /overflow|zoom|pointer-events|!important/);
+  assert.match(current.textContent, /^\s*button\[data-sidebar-opener\],/m);
+  assert.match(current.textContent, /\[data-plugin-panel\] \[data-plugin-config\]/);
+  assert.match(current.textContent, /\[data-composer-card\] \[data-input-scroll\]/);
+  assert.match(current.textContent, /overflow-wrap: anywhere/);
+  assert.doesNotMatch(current.textContent, /overflow(?!-wrap)|zoom|pointer-events|!important/);
   close();
   assert.equal(current, undefined);
   apply()();
   assert.equal(current, undefined);
+});
+
+test('composer timings wait for an editable visible hit, trust only real events and stop on unmount', () => {
+  const source = readFileSync(new URL('../../src/DshMobile.Runtime/Plugins/Responsive/client.js', import.meta.url), 'utf8');
+  let mod, frame, changed, cleanup, timeout, hit = false, connected = true;
+  const signals = [], listeners = new Map();
+  const editor = {
+    isConnected:true, isContentEditable:false, closest:() => null,
+    getBoundingClientRect:() => ({left:10, top:10, width:150, height:40}),
+    contains:element => element === editor,
+    addEventListener(name, fn, options) {
+      assert.ok(options.passive);
+      listeners.set(name, fn);
+      options.signal.addEventListener('abort', () => listeners.delete(name));
+    },
+    removeEventListener(name) { listeners.delete(name); }
+  };
+  const document = {
+    body:{}, getElementById:() => null, createElement:() => ({remove(){}}), head:{appendChild(){}},
+    querySelector:() => editor, elementFromPoint:() => hit ? editor : null
+  };
+  const window = {location:{hostname:'127.0.0.1'}, __ModuleLoader__:{load:m => {mod=m;}},
+    visualViewport:{width:360, height:20, offsetTop:0, offsetLeft:0}};
+  window.top = window;
+  vm.runInNewContext(source, {window, document, AbortController,
+    MutationObserver:class {
+      constructor(fn){changed = fn;}
+      observe(){connected = true;}
+      disconnect(){connected = false;}
+    },
+    requestAnimationFrame(fn){frame = fn; return 1;}, cancelAnimationFrame(){frame = undefined;},
+    setTimeout(fn){timeout = fn; return 1;}, clearTimeout(){timeout = undefined;},
+    console:{info:msg => signals.push(msg)}
+  });
+  const start = () => mod.factory().apply({effect:fn => {cleanup = fn();}});
+  const tick = () => {const next = frame; frame = undefined; next();};
+  start();
+  tick();
+  assert.equal(frame, undefined);
+  editor.isContentEditable = true;
+  changed(); tick();
+  window.visualViewport.height = 360;
+  tick();
+  assert.deepEqual(signals, ['dshmobile:mounted']);
+  hit = true;
+  tick();
+  assert.equal(connected, false);
+  listeners.get('input')({isTrusted:false});
+  assert.deepEqual(signals, ['dshmobile:mounted','dshmobile:editable']);
+  listeners.get('focus')({isTrusted:true});
+  listeners.get('input')({isTrusted:true});
+  tick();
+  assert.deepEqual(signals, ['dshmobile:mounted','dshmobile:editable','dshmobile:focus','dshmobile:input','dshmobile:feedback']);
+  assert.equal(listeners.size, 0);
+  assert.equal(timeout, undefined);
+  cleanup();
+  start(); tick(); cleanup();
+  assert.equal(listeners.size, 0);
+  start(); tick();
+  listeners.get('beforeinput')({isTrusted:true});
+  changed();
+  tick();
+  assert.deepEqual(signals.slice(-3), ['dshmobile:beforeinput','dshmobile:mutation','dshmobile:feedback']);
+  assert.equal(listeners.size, 0);
+  cleanup();
+  start(); timeout();
+  assert.equal(connected, false);
+  assert.equal(frame, undefined);
 });
