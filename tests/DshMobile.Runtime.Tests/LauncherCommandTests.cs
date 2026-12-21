@@ -3,6 +3,7 @@
 using DshMobile.Runtime.Guest;
 using DshMobile.Runtime.Hosting;
 using DshMobile.Runtime.Supervision;
+using System.Diagnostics;
 
 #endregion
 
@@ -54,7 +55,7 @@ public sealed class LauncherCommandTests : IDisposable
 
     /// <summary>
     ///     真机向量是 legacy 抓包基线；生产按 E6-1 结论固定多一个 --preserve-symlinks。
-    ///     这里只把这一处已登记差异叠加到历史的 dshWeb 向量上，向量文件本身保持真机原样。
+    ///     W02 两种模式都追加 --no-open，向量文件本身保持真机原样。
     /// </summary>
     private static List<string> ExpectedDshWebArgv(string files, string native)
     {
@@ -62,6 +63,7 @@ public sealed class LauncherCommandTests : IDisposable
         var exposeIndex = argv.IndexOf("--expose-internals");
         Assert.True(exposeIndex >= 0, "dshWeb 向量必须包含 --expose-internals");
         argv.Insert(exposeIndex + 1, "--preserve-symlinks");
+        argv.Add("--no-open"); // ADR-0050: the historical on-device vector stays unchanged.
         return argv;
     }
 
@@ -69,6 +71,106 @@ public sealed class LauncherCommandTests : IDisposable
     private static List<string> Norm(IEnumerable<string> argv)
     {
         return argv.Select(a => a.Replace('\\', '/')).ToList();
+    }
+
+    [Fact]
+    public async Task ProbeCancellation_ReapsBothChildrenAndAllowsRetry()
+    {
+        var (layout, _, _) = DeviceLikeLayout();
+        foreach (var path in new[] { Path.Combine(layout.LayerDir("node"), "bin", "node"),
+                                     Path.Combine(layout.LayerDir("base"), "usr", "bin", "bash") })
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(path, "");
+        }
+
+        var launched = new List<int>();
+        using var first = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        using var retry = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        var cancel = first;
+        await using var host = new DshHost(layout, _ => { }, null, null, TimeSpan.Zero)
+        {
+            StartProcess = psi =>
+            {
+                var dsh = psi.ArgumentList.Contains("--profile");
+                if (dsh) Assert.Equal("--no-open", psi.ArgumentList[^1]);
+                psi.FileName = "node";
+                psi.ArgumentList.Clear();
+                psi.ArgumentList.Add("-e");
+                psi.ArgumentList.Add(dsh ? "setTimeout(()=>{},20000)" :
+                    "console.log('dshapp-sandbox-keepalive');setTimeout(()=>{},20000)");
+                var child = Process.Start(psi)!;
+                launched.Add(child.Id);
+                if (dsh) cancel.Cancel();
+                return child;
+            }
+        };
+        foreach (var attempt in new[] { first, retry })
+        {
+            cancel = attempt;
+            cancel.CancelAfter(TimeSpan.FromSeconds(15));
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => host.ProbeHealthAsync(cancel.Token));
+            Assert.Equal(DshHostState.Stopped, host.State);
+            Assert.Null(host.TrimmedWebAtStart);
+            Assert.Null(host.Token);
+        }
+        Assert.Equal(4, launched.Count);
+        foreach (var pid in launched)
+        {
+            try
+            {
+                using var child = Process.GetProcessById(pid);
+                Assert.True(await Task.Run(() => child.WaitForExit(3000), TestContext.Current.CancellationToken));
+            }
+            catch (ArgumentException) { /* Already reaped. */ }
+        }
+    }
+
+    [Fact]
+    public void Profiles_RefreshOnlyOnExplicitStartOrUpdateProbe()
+    {
+        var vectors = Repo.Vectors("guest-command-line.json");
+        var overlays = vectors.GetProperty("webOverlays").EnumerateArray().Select(e => e.GetString()!).ToArray();
+        var (layout, _, _) = DeviceLikeLayout();
+        foreach (var path in overlays)
+        {
+            var local = Path.Combine(layout.UserDataDir, path["/root/projects/".Length..]);
+            Directory.CreateDirectory(Path.GetDirectoryName(local)!);
+            File.WriteAllText(local, "- insert: []");
+        }
+        var patch = GuestAssetProvisioner.WebTrimPatchHostPath(layout);
+        Directory.CreateDirectory(Path.GetDirectoryName(patch)!);
+        var builder = new ProotCommandBuilder(layout);
+        var cases = vectors.GetProperty("webProfiles").EnumerateArray().ToArray();
+        Assert.Equal(4, cases.Length);
+        foreach (var row in cases)
+        {
+            if (row.GetProperty("asset").GetBoolean()) File.WriteAllText(patch, "- id: modules\n  disabled: true");
+            else File.Delete(patch);
+            var desired = row.GetProperty("trim").GetBoolean();
+            var expected = row.GetProperty("effective").GetBoolean();
+            var options = new DshHostOptions(UseTrimmedWeb: () => desired);
+            var first = DshHost.BuildDshArgv(builder, options, false, out var active);
+            Assert.Equal(expected, active);
+            var suffix = new List<string> { "--profile", "web" };
+            if (expected) suffix.AddRange(["--patch", vectors.GetProperty("webTrim").GetString()!]);
+            foreach (var path in overlays) suffix.AddRange(["--patch", path]);
+            suffix.AddRange(vectors.GetProperty("webTail").EnumerateArray().Select(e => e.GetString()!));
+            Assert.Equal(suffix, first.SkipWhile(a => a != "--profile"));
+            desired = !desired;
+            var restart = DshHost.BuildDshArgv(builder, options, true, out var actual, active);
+            Assert.Equal(first, restart);
+            Assert.Equal(expected, actual);
+            var probe = DshHost.BuildDshArgv(builder, options, false, out var probed);
+            Assert.Equal(desired && File.Exists(patch), probed);
+            Assert.Equal("--no-open", probe[^1]);
+            if (active)
+            {
+                File.Delete(patch);
+                Assert.Throws<InvalidOperationException>(() =>
+                    DshHost.BuildDshArgv(builder, options, true, out _, active));
+            }
+        }
     }
 
     [Fact]
@@ -199,14 +301,14 @@ public sealed class LauncherCommandTests : IDisposable
     }
 
     [Fact]
-    public void DshHost_BuildDshArgv_WithoutTrimmedWeb_HasNoTrimPatchOrNoOpen()
+    public void DshHost_BuildDshArgv_FullWebHasNoTrimPatchAndDoesNotOpenGuestBrowser()
     {
         var (layout, _, _) = DeviceLikeLayout();
 
         var argv = DshHost.BuildDshArgv(new ProotCommandBuilder(layout), new DshHostOptions(), false);
 
         Assert.DoesNotContain(GuestAssetProvisioner.GuestWebTrimPatch, argv);
-        Assert.DoesNotContain("--no-open", argv);
+        Assert.Equal("--no-open", argv[^1]);
     }
 
     [Fact]

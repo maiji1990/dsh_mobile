@@ -327,7 +327,8 @@ public sealed class BridgeHost : IDisposable, IDiagnosticsLog
 
     private bool ShouldUseTrimmedWeb()
     {
-        return !UiPrefs.FullWebUiCompatEnabled(_context);
+        var selection = new WebUiChoice(UiPrefs.ReadWebUiPreferences(_context).Requested);
+        return selection.LocalProfile == WebUiProfile.Trimmed;
     }
 
     /// <summary>同步前后台状态到后台通知通道与 <see cref="SystemGovernanceMonitor" /> 空闲优雅停机循环（N-06-04 / N-08-02）。</summary>

@@ -120,7 +120,7 @@ public sealed class ProotCommandBuilder(RuntimeLayout layout)
     ///     Builds the PRoot DSH command line, always preserving <c>guest-cache</c> and <c>startup-fs-cache-shim.mjs</c>
     ///     (including on in-place restarts, fixing the legacy omission recorded in docs/MIGRATION.md section 7).
     ///     When <paramref name="trimmedWeb" /> is true and the staged Route B trim patch exists, passes it via <c>--patch</c>
-    ///     before user/plugin overlays and appends <c>--no-open</c> after <c>--patch</c> flags.
+    ///     before user/plugin overlays. Both profiles leave opening the page to the authenticated portal.
     /// </summary>
     public IReadOnlyList<string> DshCommand(bool inPlaceRestart = false, bool trimmedWeb = false)
     {
@@ -173,7 +173,7 @@ public sealed class ProotCommandBuilder(RuntimeLayout layout)
             argv.Add(patch);
         }
 
-        if (trimmedWeb) argv.Add("--no-open");
+        argv.Add("--no-open");
         return argv;
     }
 

@@ -64,6 +64,15 @@ public sealed class WebTrimPatchContractTests
     }
 
     [Fact]
+    public void CompleteProfile_MustOmitTheLayerThatDisablesOfficialSurfaces()
+    {
+        var ids = DisabledIds();
+        foreach (var id in new[] { "modules", "ui-session", "ui-approval", "ui-chat", "ui-plugin-manager" })
+            Assert.Contains(id, ids);
+        Assert.DoesNotContain("ui-responsive", ids);
+    }
+
+    [Fact]
     public void Patch_DoesNotDisableRequiredControllersOrServices()
     {
         var disabled = DisabledIds();

@@ -102,14 +102,14 @@ pwsh tooling/build-clean-release-apk.ps1 -Configuration Release
 
 **实施任务**
 
-- [ ] **W02-01**　从 W01 的已确认配置解析本次启动参数。首启和健康循环原地重启共用构建入口，运行中修改偏好不能暗中更换本次配置。
-- [ ] **W02-02**　分离 `--no-open` 和 Web 裁剪条件。两个本机模式均抑制自动开页，完整模式不加载裁剪补丁。保留链接垫片、文件缓存、`--preserve-symlinks`、用户覆盖项和 Relay 顺序。
-- [ ] **W02-03**　追加 `guest-command-line.json` 相关向量，比较两模式、两次启动、补丁存在或缺失和更新探测的参数。只通过 argv 和 `GuestCommandLine` 处理输入。
-- [ ] **W02-04**　扩展 `ProotCommandParityTests`、`WebTrimPatchContractTests`、`ProductionTrimmedWebGateTests`，保留原生默认和共用入口断言，复核完整模式模块清单。
+- [x] **W02-01**　从 W01 的已确认配置解析本次启动参数。首启和健康循环原地重启共用构建入口，运行中修改偏好不能暗中更换本次配置。
+- [x] **W02-02**　分离 `--no-open` 和 Web 裁剪条件。两个本机模式均抑制自动开页，完整模式不加载裁剪补丁。保留链接垫片、文件缓存、`--preserve-symlinks`、用户覆盖项和 Relay 顺序。
+- [x] **W02-03**　追加 `guest-command-line.json` 相关向量，比较两模式、两次启动、补丁存在或缺失和更新探测的参数。只通过 argv 和 `GuestCommandLine` 处理输入。
+- [x] **W02-04**　扩展 `ProotCommandParityTests`、`WebTrimPatchContractTests`、`ProductionTrimmedWebGateTests`，保留原生默认和共用入口断言，复核完整模式模块清单。
 
 **验收标准**
 
-- [ ] **W02-A1**　原生行为符合原向量，完整模式可加载 `modules`、响应式服务、聊天、审批和插件。两种配置均无意外开页，自动重启后参数未漂移。
+- [x] **W02-A1**　原生行为符合原向量，完整模式可加载 `modules`、响应式服务、聊天、审批和插件。两种配置均无意外开页，自动重启后参数未漂移。
 - [ ] **W02-A2**　逐项比对设备工具清单，唯一设备工具前缀为 `ui_*`。遇到意外工具或插件依赖缺失则阻止该配置进入发布。
 - [ ] **W02-A3**　独立健康探测无需打开页面，结束后进程数回到原值。带空格和引号的测试参数按预期传递。
 

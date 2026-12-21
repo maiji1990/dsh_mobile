@@ -67,7 +67,7 @@ public sealed record DshHostOptions
     /// </summary>
     public Func<GuestNetworkEnvironment?>? GuestNetworkProvider { get; init; }
 
-    /// <summary>解析本次启动或原地重启实际生效的精简裁剪开关（优先读取动态委托，否则回退静态 <see cref="TrimmedWeb" /> 字段）。</summary>
+    /// <summary>显式启动与探测读取偏好，原地重启沿用本代已生效的配置。</summary>
     public bool ResolveTrimmedWeb()
     {
         return UseTrimmedWeb?.Invoke() ?? TrimmedWeb;
@@ -490,6 +490,7 @@ public sealed class DshHost : IDshTokenSource, IDshHost
             SetPhase(DshHostPhase.SandboxStarting);
 
             DshHostResult probeOutcome;
+            int left;
             try
             {
                 var sandboxReady = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -533,20 +534,27 @@ public sealed class DshHost : IDshTokenSource, IDshHost
             {
                 probeOutcome = new DshHostResult(false, ProotGuestProcess.SpawnFailed, e.Message);
             }
-
+            finally
+            {
+                // Cancellation must also tear down the temporary host before releasing _op.
+                SetState(DshHostState.Stopping);
+                SetPhase(DshHostPhase.Stopping);
+                try
+                {
+                    await StopDshGracefullyAsync().ConfigureAwait(false);
+                }
+                finally
+                {
+                    left = await KillEverythingAsync().ConfigureAwait(false);
+                    ReapOrphanProotLoaders();
+                    UiToolsAtStart = null;
+                    SetState(left == 0 ? DshHostState.Stopped : DshHostState.Failed);
+                    SetPhase(left == 0 ? DshHostPhase.Idle : DshHostPhase.Failed);
+                }
+            }
             var detectedVersion = probeOutcome.Ok
                                       ? InstalledVersionsReader.Read(_layout, "0.0.0").Dsh
                                       : null;
-
-            SetState(DshHostState.Stopping);
-            SetPhase(DshHostPhase.Stopping);
-            await StopDshGracefullyAsync().ConfigureAwait(false);
-            var left = await KillEverythingAsync().ConfigureAwait(false);
-            ReapOrphanProotLoaders();
-            UiToolsAtStart = null;
-            TrimmedWebAtStart = null;
-            SetState(left == 0 ? DshHostState.Stopped : DshHostState.Failed);
-            SetPhase(left == 0 ? DshHostPhase.Idle : DshHostPhase.Failed);
 
             if (!probeOutcome.Ok)
                 return new DshHealthProbeResult(false, probeOutcome.Code, probeOutcome.Message, detectedVersion);
@@ -699,7 +707,7 @@ public sealed class DshHost : IDshTokenSource, IDshHost
     {
         _window = DshWindowState.Fresh(NowMs());
         UiToolsAtStart = UiToolsRegistration.IsRegistered(_layout.UserDataDir);
-        var argv = BuildDshArgv(_builder, _options, true, out var effectiveTrimmedWeb);
+        var argv = BuildDshArgv(_builder, _options, true, out var effectiveTrimmedWeb, TrimmedWebAtStart);
         TrimmedWebAtStart = effectiveTrimmedWeb;
         var env = _builder.Environment("dsh", _options.ResolveGuestNetwork());
         return SpawnDshProcess(argv, env, null, null);
@@ -735,13 +743,21 @@ public sealed class DshHost : IDshTokenSource, IDshHost
         ProotCommandBuilder builder,
         DshHostOptions options,
         bool inPlaceRestart,
-        out bool effectiveTrimmedWeb
+        out bool effectiveTrimmedWeb,
+        bool? runningTrimmedWeb = null
     )
     {
         ArgumentNullException.ThrowIfNull(builder);
         ArgumentNullException.ThrowIfNull(options);
-        effectiveTrimmedWeb = options.ResolveTrimmedWeb();
-        return builder.DshCommand(inPlaceRestart: inPlaceRestart, effectiveTrimmedWeb);
+        // A health restart belongs to the current generation. Only an explicit start or probe
+        // may pick up a newly confirmed preference. Network and relay overlays remain dynamic.
+        effectiveTrimmedWeb = inPlaceRestart && runningTrimmedWeb.HasValue
+            ? runningTrimmedWeb.Value : options.ResolveTrimmedWeb();
+        var argv = builder.DshCommand(inPlaceRestart: inPlaceRestart, effectiveTrimmedWeb);
+        effectiveTrimmedWeb = argv.Contains(GuestAssetProvisioner.GuestWebTrimPatch);
+        if (inPlaceRestart && runningTrimmedWeb == true && !effectiveTrimmedWeb)
+            throw new InvalidOperationException("Web trim patch missing during restart");
+        return argv;
     }
 
     private Process SpawnDshProcess
@@ -1010,7 +1026,17 @@ public sealed class DshHost : IDshTokenSource, IDshHost
                     KillProcessTree(_dsh);
                     KillTreesByMarker(RuntimeConstants.DshStartScript);
                     var keep = _window;
-                    _dsh = SpawnDshInPlaceRestart();
+                    try
+                    {
+                        _dsh = SpawnDshInPlaceRestart();
+                    }
+                    catch (Exception ex) when (ex is InvalidOperationException or IOException or Win32Exception)
+                    {
+                        _log($"host: in-place restart failed ({ProotGuestProcess.SpawnFailed})");
+                        SetState(DshHostState.Failed);
+                        SetPhase(DshHostPhase.Failed);
+                        return;
+                    }
                     _window = keep; // the policy already re-armed the window for the new instance
                 }
                 else if (d.Action is DshHealthAction.Exhausted or DshHealthAction.InitialTimeout)
@@ -1186,6 +1212,8 @@ public sealed class DshHost : IDshTokenSource, IDshHost
         }
     }
 
+    internal Func<ProcessStartInfo, Process?> StartProcess { get; init; } = Process.Start;
+
     private Process Spawn
     (
         IReadOnlyList<string> argv,
@@ -1204,7 +1232,7 @@ public sealed class DshHost : IDshTokenSource, IDshHost
         };
         foreach (var a in argv.Skip(1)) psi.ArgumentList.Add(a);
         foreach (var (k, v) in env) psi.Environment[k] = v;
-        var p = Process.Start(psi) ?? throw new InvalidOperationException($"could not start {tag} PRoot");
+        var p = StartProcess(psi) ?? throw new InvalidOperationException($"could not start {tag} PRoot");
         p.StandardInput.Close(); // non-interactive, like legacy
         _ = PumpAsync(p.StandardOutput, tag, "stdout", onRawLine, onFirstOutput);
         _ = PumpAsync(p.StandardError, tag, "stderr", onRawLine, onFirstOutput);

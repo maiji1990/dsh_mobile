@@ -20,6 +20,8 @@ on:
       - runtime-bundle/**
       - native/proot/**
       - tooling/runtime-smoke.sh
+      - tooling/verify-web-profile.mjs
+      - src/DshMobile.Runtime/Automation/Assets/ui-facade.mjs
       - src/DshMobile.Runtime/Layers/**
       - src/DshMobile.Runtime/Guest/Assets/dsh-probe.mjs
       - src/DshMobile.Runtime/Guest/Assets/xdg-user-dir
@@ -41,6 +43,8 @@ on:
       - runtime-bundle/**
       - native/proot/**
       - tooling/runtime-smoke.sh
+      - tooling/verify-web-profile.mjs
+      - src/DshMobile.Runtime/Automation/Assets/ui-facade.mjs
       - src/DshMobile.Runtime/Layers/**
       - src/DshMobile.Runtime/Guest/Assets/dsh-probe.mjs
       - src/DshMobile.Runtime/Guest/Assets/xdg-user-dir

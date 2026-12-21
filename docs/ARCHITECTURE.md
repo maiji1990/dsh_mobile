@@ -84,3 +84,7 @@ MainActivity ─▶ BridgeHost ─▶ RuntimeCoordinator ─▶ DshHost ─▶ e
 ## 禁止的架构
 
 见方案 3.1 节：C# 自建 Agent Loop、直读 DSH 私有存储、把 PRoot 视为安全隔离、双 AccessibilityService、默认授予 ADB/Root。
+
+### 本机 Web profile 的启动边界（W02）
+
+[启动契约](migration/parity/2026-12-21-webui-W02.md)规定原生与完整配置共同使用 `--profile web --no-open`，非空覆盖层按既有顺序插在二者之间。仅原生偏好且已部署裁剪补丁时在所有覆盖项前加入裁剪层。健康循环冻结本次实际配置，独立更新探测重新取偏好且在取消时清理进程。远程命令维持原契约。

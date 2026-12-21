@@ -99,8 +99,9 @@ public sealed class ProotCommandParityTests : IDisposable
         Assert.Single(argv, a => a == "--preserve-symlinks");
         Assert.True(firstImportIndex > preserveIndex);
         Assert.True(preserveIndex < entryIndex);
-        // 裁剪只影响 --patch/--no-open，不得改变 Node 标志的有无或位置。
-        Assert.Equal(trimmedWeb, argv[^1] == "--no-open");
+        // Both profiles leave page opening to the Android portal (ADR-0050).
+        Assert.Equal("--no-open", argv[^1]);
+        Assert.Single(argv, a => a == "--no-open");
     }
 
     [Fact]

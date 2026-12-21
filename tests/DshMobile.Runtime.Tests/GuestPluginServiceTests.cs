@@ -686,7 +686,7 @@ public sealed class GuestPluginServiceTests : IDisposable
         var fullArgv = DshHost.BuildDshArgv(builder, options, inPlaceRestart, out var effective2);
         Assert.False(effective2);
         Assert.DoesNotContain(GuestAssetProvisioner.GuestWebTrimPatch, fullArgv);
-        Assert.DoesNotContain("--no-open", fullArgv);
+        Assert.Equal("--no-open", fullArgv[^1]);
     }
 
     [Fact]

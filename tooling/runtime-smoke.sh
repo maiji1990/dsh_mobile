@@ -86,12 +86,20 @@ workspace_ok=1
 case "$without" in "WORKSPACE-ERROR "*) ;; *) echo "runtime-smoke: expected DSH's resolver to fail without xdg-user-dir" >&2; workspace_ok=0 ;; esac
 [ "$with" = "WORKSPACE /root/projects/deepseek-harness/default-workspace" ] || { echo "runtime-smoke: default workspace wrong with the wrapper" >&2; workspace_ok=0; }
 
-# The web probe checks the running app DSH (GET / must be 401: launch-token auth enforced), so start it the way
-# ProotCommandBuilder does (role "dsh": DSH_HOME, PORT=3080, TMPDIR, SHELL; node --expose-internals bin.js --profile web).
+# W02: verify the composed profile inside the candidate layer, with its own pinned dependencies.
+# The dump stays within the pipeline. Never emit raw config or a launch URL on failure.
+sudo install -m 644 "$here/verify-web-profile.mjs" "$root/opt/dshmobile-cache/dshmobile/verify-web-profile.mjs"
+sudo install -m 644 "$repo/src/DshMobile.Runtime/Automation/Assets/ui-facade.mjs" "$root/opt/dshmobile-cache/dshmobile/ui-facade.mjs"
+guest /usr/bin/env DSH_HOME=/root/projects/.dsh /usr/local/bin/node --expose-internals --preserve-symlinks \
+  /opt/dshapp/runtime/node_modules/@deepseek-ai/dsh/lib/bin.js --profile web --dump-config |
+  guest /usr/local/bin/node /opt/dshmobile-cache/dshmobile/verify-web-profile.mjs \
+    /opt/dshapp/runtime /opt/dshmobile-cache/dshmobile/ui-facade.mjs
+
+# The web probe checks the running app DSH (GET / must be 401: launch-token auth enforced).
 sudo setsid chroot "$root" /usr/bin/env -i HOME=/root TERM=xterm-256color LANG=C.UTF-8 DSH_PERMISSION_MODE=danger-full-access \
   PATH="$shim_bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" DSH_HOME=/root/projects/.dsh PORT=3080 \
   TMPDIR=/tmp TMP=/tmp TEMP=/tmp SHELL=/bin/bash \
-  /bin/sh -c 'cd /root/projects && exec /usr/local/bin/node --expose-internals /opt/dshapp/runtime/node_modules/@deepseek-ai/dsh/lib/bin.js --profile web' \
+  /bin/sh -c 'cd /root/projects && exec /usr/local/bin/node --expose-internals --preserve-symlinks /opt/dshapp/runtime/node_modules/@deepseek-ai/dsh/lib/bin.js --profile web --no-open' \
   > "$work/web.log" 2>&1 &
 code=000
 for _ in $(seq 1 90); do
@@ -100,7 +108,11 @@ for _ in $(seq 1 90); do
   sleep 1
 done
 echo "dsh web: GET / -> $code"
-[ "$code" != 000 ] || { echo "runtime-smoke: DSH web did not start; log tail:" >&2; tail -n 40 "$work/web.log" >&2; }
+[ "$code" != 000 ] || { echo "runtime-smoke: DSH web did not start" >&2; exit 1; }
+if grep -Fq 'opening the default browser' "$work/web.log"; then
+  echo "runtime-smoke: unexpected browser launch" >&2
+  exit 1
+fi
 
 results=(); failed=0
 [ "$workspace_ok" = 1 ] || failed=1
