@@ -774,7 +774,7 @@ public sealed class DshHost : IDshTokenSource, IDshHost
     {
         _window = DshWindowState.Fresh(NowMs());
         UiToolsAtStart = UiToolsRegistration.IsRegistered(_layout.UserDataDir);
-        var argv = BuildDshArgv(_builder, _options, true, out var effectiveTrimmedWeb, TrimmedWebAtStart);
+        var argv = BuildDshArgv(_builder, _options, true, out var effectiveTrimmedWeb, TrimmedWebAtStart, WebPrimary);
         TrimmedWebAtStart = effectiveTrimmedWeb;
         var env = _builder.Environment("dsh", _options.ResolveGuestNetwork());
         return SpawnDshProcess(argv, env, null, null);
@@ -786,7 +786,7 @@ public sealed class DshHost : IDshTokenSource, IDshHost
         // DSH reads its --patch layers once at start: this is what "loaded by DSH" means for the ui_* tools.
         UiToolsAtStart = UiToolsRegistration.IsRegistered(_layout.UserDataDir);
         var commandEnv = trace?.Measure("dsh.command_env");
-        var argv = BuildDshArgv(_builder, _options, false, out var effectiveTrimmedWeb);
+        var argv = BuildDshArgv(_builder, _options, false, out var effectiveTrimmedWeb, webPrimary: WebPrimary);
         if (WebPrimary && effectiveTrimmedWeb)
             throw new InvalidOperationException("WEB_PROFILE_CONFLICT");
         TrimmedWebAtStart = effectiveTrimmedWeb;
@@ -813,7 +813,8 @@ public sealed class DshHost : IDshTokenSource, IDshHost
         DshHostOptions options,
         bool inPlaceRestart,
         out bool effectiveTrimmedWeb,
-        bool? runningTrimmedWeb = null
+        bool? runningTrimmedWeb = null,
+        bool webPrimary = false
     )
     {
         ArgumentNullException.ThrowIfNull(builder);
@@ -822,7 +823,7 @@ public sealed class DshHost : IDshTokenSource, IDshHost
         // may pick up a newly confirmed preference. Network and relay overlays remain dynamic.
         effectiveTrimmedWeb = inPlaceRestart && runningTrimmedWeb.HasValue
             ? runningTrimmedWeb.Value : options.ResolveTrimmedWeb();
-        var argv = builder.DshCommand(inPlaceRestart: inPlaceRestart, effectiveTrimmedWeb);
+        var argv = builder.DshCommand(inPlaceRestart: inPlaceRestart, effectiveTrimmedWeb, webPrimary);
         effectiveTrimmedWeb = argv.Contains(GuestAssetProvisioner.GuestWebTrimPatch);
         if (inPlaceRestart && runningTrimmedWeb == true && !effectiveTrimmedWeb)
             throw new InvalidOperationException("Web trim patch missing during restart");

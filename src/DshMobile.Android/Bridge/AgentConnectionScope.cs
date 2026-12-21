@@ -36,6 +36,7 @@ public sealed class AgentConnectionScope : IDisposable
     private readonly HiddenSessionStore _hiddenStore;
     private readonly KeptTranscriptStore _keptStore;
     private readonly RuntimeLayout _layout;
+    private readonly Func<bool> _webOwnsChat;
     private readonly Lock _leaseSyncGate = new();
     private readonly WorkLeaseManager? _leases;
     private readonly Action<string> _log;
@@ -75,6 +76,7 @@ public sealed class AgentConnectionScope : IDisposable
         ArgumentNullException.ThrowIfNull(layout);
         ArgumentNullException.ThrowIfNull(log);
         _layout = layout;
+        _webOwnsChat = () => runtime.Host?.WebPrimary == true;
         _log = log;
         _leases = leases;
 
@@ -404,7 +406,7 @@ public sealed class AgentConnectionScope : IDisposable
     /// </summary>
     public async Task RefreshChatPluginSlotsAsync(bool forcePills, CancellationToken ct = default)
     {
-        if (Volatile.Read(ref _disposed) != 0) return;
+        if (Volatile.Read(ref _disposed) != 0 || _webOwnsChat()) return;
 
         try
         {
@@ -559,7 +561,7 @@ public sealed class AgentConnectionScope : IDisposable
     /// <summary>插件列表或宿主就绪状态变化时触发；事件可能在任意线程发布，只做一次异步调度。</summary>
     private void OnPluginsStateChanged(PluginsUiState state)
     {
-        if (Volatile.Read(ref _disposed) != 0) return;
+        if (Volatile.Read(ref _disposed) != 0 || _webOwnsChat()) return;
 
         // 宿主未就绪且没有可用列表时，等就绪通知到达后再刷新，避免启动阶段空转。
         if (!state.IsHostReady && state.Entries.Count == 0) return;

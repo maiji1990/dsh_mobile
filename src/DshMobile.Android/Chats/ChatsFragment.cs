@@ -186,7 +186,9 @@ public sealed class ChatsFragment : Fragment,
         _hostProgress = view.FindViewById<LinearProgressIndicator>(ResourceConstant.Id.chats_host_progress)!;
         _hostAction = view.FindViewById<MaterialButton>(ResourceConstant.Id.chats_host_action)!;
         _hostSecondary = view.FindViewById<MaterialButton>(ResourceConstant.Id.chats_host_secondary)!;
-        _hostAction.Click += (_, _) => HandleHostAction(_shownStatus?.Primary ?? HomeAction.None);
+        _hostAction.Click += (_, _) => HandleHostAction(
+            _bridge.Runtime.Host is { WebPrimary: true, State: DshHostState.Ready }
+                ? HomeAction.OpenChat : _shownStatus?.Primary ?? HomeAction.None);
         _hostSecondary.Click += (_, _) =>
         {
             if (_secondaryCancelsDownload)
@@ -380,6 +382,26 @@ public sealed class ChatsFragment : Fragment,
         _inboxMenuItem?.SetVisible(inboxTotal > 0);
 
         RenderStatusSlot(ctx, status, hostReady);
+        var web = _bridge.BrowserSelected;
+        _list.Visibility = web ? ViewStates.Gone : ViewStates.Visible;
+        _filterChips.Visibility = web ? ViewStates.Gone : ViewStates.Visible;
+        if (web)
+        {
+            _newMenuItem?.SetVisible(false);
+            _progress.Visibility = _searchLayout.Visibility = _cachedSubheader.Visibility =
+                _empty.Visibility = ViewStates.Gone;
+            if (hostReady && !_bridge.IsBusy)
+            {
+                ApplyStatusSlotVisibility(_hostBanner);
+                _hostTitle.SetText(ResourceConstant.String.web_primary);
+                _hostText.SetText(_bridge.Runtime.Host?.Web.Error == "WEB_TOKEN_TIMEOUT"
+                    ? ResourceConstant.String.plugins_webui_token_timeout : ResourceConstant.String.web_primary_chat);
+                _hostProgress.Visibility = _hostSecondary.Visibility = ViewStates.Gone;
+                BindActionButton(_hostAction, HomeAction.OpenChat, HomePhase.Ready);
+                _hostAction.SetText(ResourceConstant.String.more_open_webui);
+            }
+            return;
+        }
 
         var cachedItems = state.EffectiveCachedSessions;
         var liveSessions = state.Sessions;
@@ -644,6 +666,7 @@ public sealed class ChatsFragment : Fragment,
 
     private async Task RefreshIfReadyAsync()
     {
+        if (_bridge.BrowserSelected || _bridge.Runtime.Host?.WebPrimary == true) return;
         if (_bridge.Runtime.Host?.State == DshHostState.Ready)
             try
             {
@@ -794,6 +817,11 @@ public sealed class ChatsFragment : Fragment,
 
     private void OpenChatSession(string sessionId, string? focusEventId)
     {
+        if (_bridge.BrowserSelected)
+        {
+            HandleHostAction(HomeAction.OpenChat);
+            return;
+        }
         // UI-S6：宽屏且停留在会话页签时，右栏内联加载 ChatFragment；窄屏保持沉浸式单栏体验。
         if (Activity is MainActivity main && main.IsWideChatsDualPane)
         {

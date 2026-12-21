@@ -124,10 +124,11 @@ public sealed partial class BridgeHost : IDisposable, IDiagnosticsLog
              log: Append,
              generation: () => Runtime.Host?.Web.Key ?? default,
              authenticated: key => Runtime.Host?.ReportPortal(key, false)
-            ) { RootServed = PageServed };
+            ) { RootServed = PageServed, AcquireUpload = AcquireUploadLease };
         Updates = _services.GetRequiredService<UpdateChecker>();
         UpdateInstaller = _services.GetRequiredService<UpdateCoordinator>();
         Governance = new SystemGovernanceMonitor(_context, Append);
+        Runtime.Terminals.Changed += TrackTerminalWork;
         Agent = new AgentConnectionScope
             (_context, Runtime, Layout, Append, RunRestartForPluginsAsync, Governance.Leases);
         // 生产宿主默认启用受控裁剪：只禁用浏览器前端插件行，保留全部后端控制器与 ui_* 工具（ADR-0033）；
@@ -275,6 +276,13 @@ public sealed partial class BridgeHost : IDisposable, IDiagnosticsLog
     public void Dispose()
     {
         OnAppBackgroundChanged(false);
+        Runtime.Terminals.Changed -= TrackTerminalWork;
+        lock (_terminalSync)
+        {
+            _terminalClosed = true;
+            _terminalLease?.Dispose();
+            _terminalLease = null;
+        }
         _localPortalProxy.Dispose();
         Governance.Dispose();
         Agent.Dispose();
@@ -361,6 +369,31 @@ public sealed partial class BridgeHost : IDisposable, IDiagnosticsLog
         }
     }
 
+    private readonly Lock _terminalSync = new();
+    private IDisposable? _terminalLease;
+    private bool _terminalClosed;
+
+    private IDisposable AcquireUploadLease() => Governance.Leases.Acquire(WorkLeaseKind.Upload, "portal.upload");
+
+    private void TrackTerminalWork()
+    {
+        lock (_terminalSync)
+        {
+            if (_terminalClosed) return;
+            if (Runtime.Terminals.Count > 0)
+                _terminalLease ??= Governance.Leases.Acquire(WorkLeaseKind.Terminal, "terminal");
+            else
+            {
+                _terminalLease?.Dispose();
+                _terminalLease = null;
+            }
+        }
+    }
+
+    private bool WorkIdle() => IdleStopPolicy.WorkIdle(
+        Runtime.Host?.WebPrimary == true ? null : Agent.IsAgentIdleForIdleStop,
+        IsLocalWebUiPortalBusy(), Runtime.Terminals.Count);
+
     private async Task IdleStopMonitorLoopAsync(CancellationToken ct)
     {
         try
@@ -370,7 +403,7 @@ public sealed partial class BridgeHost : IDisposable, IDiagnosticsLog
             {
                 var hostRunning = Runtime.Host is { State: DshHostState.Ready } or { OwnsProcesses: true };
                 var decision = Governance.EvaluateIdleStop
-                    (hostRunning, Runtime.Host?.WebPrimary != true && Agent.IsAgentIdleForIdleStop && !IsLocalWebUiPortalBusy());
+                    (hostRunning, WorkIdle());
                 if (decision == IdleStopDecision.Stop)
                     // 瞬态 busy 等失败不应让空闲回收永久退出：只有真正停机成功才结束循环，否则下一 tick 重试。
                     if (await RunIdleStopAsync().ConfigureAwait(false))
@@ -393,7 +426,7 @@ public sealed partial class BridgeHost : IDisposable, IDiagnosticsLog
                  var decision = Governance.EvaluateIdleStop
                      (
                       Runtime.Host is { State: DshHostState.Ready } or { OwnsProcesses: true },
-                      Runtime.Host?.WebPrimary != true && Agent.IsAgentIdleForIdleStop && !IsLocalWebUiPortalBusy()
+                      WorkIdle()
                      );
                  if (decision != IdleStopDecision.Stop)
                  {
@@ -420,7 +453,9 @@ public sealed partial class BridgeHost : IDisposable, IDiagnosticsLog
     public async Task<bool> TryWarmupAsync(bool enabled, bool lowBattery, bool powerSave)
     {
         var journal = Runtime.State.Current;
-        var idle = journal is { State: DshMobile.Runtime.RuntimeState.Ready, Harness: HarnessState.Stopped };
+        var idle = WarmupPolicy.LayersReady(
+            journal is { State: DshMobile.Runtime.RuntimeState.Ready, Harness: HarnessState.Stopped },
+            journal.DshVersion);
         var heat = Governance.CurrentHeatGovernance();
         var decision = WarmupPolicy.Decide
             (

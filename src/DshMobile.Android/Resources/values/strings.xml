@@ -618,6 +618,8 @@
     <string name="web_primary_relay">重启会关闭设备中继。请先在设备自动化中关闭中继，或先切到完整兼容模式。</string>
     <string name="web_primary_failed">切换未完成。请在运行管理核对服务状态并重试。</string>
     <string name="web_primary_saved">已恢复原来的本机选择</string>
+    <string name="web_primary_chat">请在官方 WebUI 中查看会话、处理审批。应用当前无法读取网页任务状态，已暂停空闲自动停机。</string>
+    <string name="web_primary_plugins">浏览器主模式下，请在官方 WebUI 的插件目录查看和修改配置。</string>
     <string name="more_webui_compat_sub">开启后加载官方浏览器前端与页面插件，重启 DSH 生效</string>
     <string name="more_open_webui">在浏览器中打开完整 WebUI</string>
     <string name="plugins_title">插件目录</string>

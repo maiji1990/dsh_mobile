@@ -11,6 +11,16 @@ namespace DshMobile.Application.Tests;
 public sealed class GovernancePolicyTests
 {
     [Fact]
+    public void IdleRequiresPositiveTaskEvidenceAndNoTerminalOrPortal()
+    {
+        Assert.False(IdleStopPolicy.WorkIdle(null, false, 0));
+        Assert.False(IdleStopPolicy.WorkIdle(false, false, 0));
+        Assert.False(IdleStopPolicy.WorkIdle(true, true, 0));
+        Assert.False(IdleStopPolicy.WorkIdle(true, false, 1));
+        Assert.True(IdleStopPolicy.WorkIdle(true, false, 0));
+    }
+
+    [Fact]
     public void WorkLeaseManager_EnforcesSingleCap_AndIdempotentRelease()
     {
         var time = new FakeTimeProvider(new DateTimeOffset(2026, 11, 24, 1, 0, 0, TimeSpan.Zero));

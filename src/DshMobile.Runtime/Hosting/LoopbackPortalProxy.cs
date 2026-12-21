@@ -66,6 +66,7 @@ public sealed class LoopbackPortalProxy : IDisposable
     private readonly Func<WebGeneration> _generation;
     private readonly Action<WebGeneration>? _authenticated;
     public Action<WebGeneration>? RootServed { private get; init; }
+    public Func<IDisposable>? AcquireUpload { private get; init; }
 
     /// <summary>
     ///     创建回环代理。代理按需在 <c>127.0.0.1:0</c> 上启动监听，只向上游回环端口转发。
@@ -660,6 +661,7 @@ public sealed class LoopbackPortalProxy : IDisposable
             return;
         }
 
+        using var upload = connection.Uploading ? AcquireUpload?.Invoke() : null;
         await ProxyToUpstreamAsync(client, reader, request, session, upstreamPort.Value, connection, ct)
            .ConfigureAwait(false);
     }

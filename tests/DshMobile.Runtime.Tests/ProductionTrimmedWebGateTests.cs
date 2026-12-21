@@ -46,7 +46,7 @@ public sealed class ProductionTrimmedWebGateTests
     public void DshHost_AllSpawnPathsGoThroughTheSharedArgvBuilder()
     {
         var source = File.ReadAllText(DshHostFile);
-        Assert.Contains("true, out var effectiveTrimmedWeb, TrimmedWebAtStart)", source, StringComparison.Ordinal);
+        Assert.Contains("true, out var effectiveTrimmedWeb, TrimmedWebAtStart, WebPrimary)", source, StringComparison.Ordinal);
         Assert.Contains("_dsh = SpawnDsh(null,", source, StringComparison.Ordinal);
 
         var sharedCalls = Regex.Count(source, Regex.Escape("BuildDshArgv(_builder, _options"));

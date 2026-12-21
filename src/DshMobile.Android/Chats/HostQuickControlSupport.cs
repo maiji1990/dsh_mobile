@@ -96,6 +96,12 @@ public static class HostQuickControlSupport
                 _ = StartDshAsync(owner, bridge);
                 break;
             case HomeAction.OpenChat:
+                if (bridge.BrowserSelected)
+                {
+                    DshMobile.App.Plugins.PluginBrowserDialogs.ConfirmAndOpenLocalWebUi(
+                        owner.RequireContext(), owner.View, bridge);
+                    break;
+                }
                 owner.StartActivity(new Intent(owner.RequireContext(), typeof(ChatActivity)));
                 break;
             case HomeAction.Stop:

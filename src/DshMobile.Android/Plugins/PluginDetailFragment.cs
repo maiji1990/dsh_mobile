@@ -837,6 +837,12 @@ public sealed class PluginDetailFragment : Fragment
         var state = _viewModel.State;
         var packageName = state.PackageName;
         if (_sduiDeriving || string.IsNullOrWhiteSpace(packageName)) return;
+        if (_bridge.Runtime.Host?.WebPrimary == true)
+        {
+            _sduiErrorText = GetString(ResourceConstant.String.web_primary_plugins);
+            ScheduleRender();
+            return;
+        }
 
         if (_bridge.Runtime.Host?.State != DshHostState.Ready)
         {

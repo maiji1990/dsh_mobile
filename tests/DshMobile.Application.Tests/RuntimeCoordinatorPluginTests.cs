@@ -112,6 +112,30 @@ public sealed class RuntimeCoordinatorPluginTests : IDisposable
     }
 
     [Fact]
+    public async Task BrowserStart_SkipsManagedSduiAndNativeRestartRestoresIt()
+    {
+        var layout = CreateLayout();
+        TestRuntime.Install(layout.FilesDir);
+        var web = true;
+        var options = new RuntimeOptions
+        {
+            HostPathExists = LayerExtractor.AndroidLikeHost,
+            HostOptions = new DshHostOptions { UseWebPrimary = () => web }
+        };
+        using var coordinator = new RuntimeCoordinator(layout,
+            new RuntimeStateMachine(_journal, RuntimeCoordinator.Implementation), _fg, _log, _log, options,
+            hostFactory: (_, _, _) => new FakeDshHost(_hostCalls));
+        var ct = TestContext.Current.CancellationToken;
+        Assert.True((await coordinator.StartAsync(DshProfile.Web, ct)).Ok);
+        Assert.False(Directory.Exists(SduiDescribePluginInstaller.PackageDirectory(layout)));
+        Assert.False(Directory.Exists(SduiAdaptersPluginInstaller.PackageDirectory(layout)));
+        web = false;
+        Assert.True((await coordinator.RestartWebHostAsync(ct)).Ok);
+        Assert.True(Directory.Exists(SduiDescribePluginInstaller.PackageDirectory(layout)));
+        Assert.True(Directory.Exists(SduiAdaptersPluginInstaller.PackageDirectory(layout)));
+    }
+
+    [Fact]
     public async Task RestartWebHostAsync_StopsRunningHostAndStartsFresh()
     {
         var layout = CreateLayout();

@@ -199,9 +199,9 @@ pwsh tooling/build-clean-release-apk.ps1 -Configuration Release
 **实施任务**
 
 - [ ] **W06-01**　列出 SDUI 安装、已生效补丁、聊天槽刷新、Markdown 派生、会话跟随和收件箱订阅。标注所属模式及替代信号，先验证只读观察者。
-- [ ] **W06-02**　完整主模式跳过无消费者的准备、轮询与刷新。对旧安装仅撤销可证明归属的受管激活项，保留同名用户文件、账号、缓存及原生偏好。
+- [x] **W06-02**　完整主模式跳过无消费者的准备、轮询与刷新。对旧安装仅撤销可证明归属的受管激活项，保留同名用户文件、账号、缓存及原生偏好。
 - [ ] **W06-03**　核查 `WorkLeaseManager`、活跃门户连接和近期请求。任务、审批、终端、更新、上传分别获取和释放租约，故障时保守保护，停机前串行复核。
-- [ ] **W06-04**　补充 `RuntimeCoordinatorPluginTests`、`SduiDescribePluginInstallerTests`、`GovernancePolicyTests` 和 `WarmupIdleCoordinationTests`。用相同设备和样本重测 B 组。
+- [x] **W06-04**　补充 `RuntimeCoordinatorPluginTests`、`SduiDescribePluginInstallerTests`、`GovernancePolicyTests` 和 `WarmupIdleCoordinationTests`。用相同设备和样本重测 B 组。
 
 **验收标准**
 

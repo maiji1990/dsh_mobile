@@ -10,6 +10,15 @@ namespace DshMobile.Application.Tests;
 public sealed class WarmupIdleCoordinationTests
 {
     [Fact]
+    public void MissingDshLayerCannotStartWarmupAfterRuntimeImport()
+    {
+        Assert.False(WarmupPolicy.LayersReady(true, null));
+        Assert.False(WarmupPolicy.LayersReady(true, " "));
+        Assert.False(WarmupPolicy.LayersReady(false, "0.3.0-rc.3"));
+        Assert.True(WarmupPolicy.LayersReady(true, "0.3.0-rc.3"));
+    }
+
+    [Fact]
     public void IdleAutoStop_KeepsWarmupEligible_WhenBackToForeground()
     {
         // 后台满 3 分钟且无租约、Agent Idle：允许空闲优雅停机。
