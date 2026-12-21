@@ -143,6 +143,11 @@ public sealed class RemoteActivity : DshActivity
     /// </summary>
     private void OpenRemoteWebUi()
     {
+        if (!CsRemoteConnection.HasIsolatedBrowser)
+        {
+            SetStatus("当前浏览器无法保证本机与远程网页数据隔离。请使用原生 SSH 会话。");
+            return;
+        }
         PluginBrowserDialogs.ConfirmAndOpenRemoteWebUi
             (
              this,

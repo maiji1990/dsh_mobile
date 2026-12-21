@@ -1,6 +1,7 @@
 #region
 
 using DshMobile.Core.Contracts;
+using DshMobile.Application.Runtime;
 using DshMobile.Runtime.Hosting;
 using DshMobile.Runtime.Remote;
 
@@ -20,6 +21,10 @@ internal static class CsRemoteConnection
     private static RemoteHostProfile? _profile;
     private static RemoteConnectAttempt? _last;
     private static LoopbackPortalProxy? _portalProxy;
+
+    // A forwarded TCP port is not a separate browser cookie jar. No provider has passed W16 yet.
+    internal static bool HasIsolatedBrowser =>
+        new WebUiChoice(WebUiMode.Browser, WebUiTarget.Remote).IsAllowed(false, remoteIsolated: false);
 
     /// <summary>True while a C# attempt is the page's current connection state (also after it failed, until cleared).</summary>
     public static bool Current
@@ -47,7 +52,7 @@ internal static class CsRemoteConnection
                 session = _last?.Session;
             }
 
-            return session is not null && IsPortalEligible(session);
+            return HasIsolatedBrowser && session is not null && IsPortalEligible(session);
         }
     }
 
@@ -133,7 +138,7 @@ internal static class CsRemoteConnection
     /// <summary>为当前会话创建票据代理；无会话时返回 <c>null</c>。</summary>
     private static LoopbackPortalProxy? CreatePortalProxy(RemoteSshSession? session)
     {
-        return session is null
+        return session is null || !HasIsolatedBrowser
                    ? null
                    : new LoopbackPortalProxy
                        (
