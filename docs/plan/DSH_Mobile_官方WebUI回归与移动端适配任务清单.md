@@ -44,6 +44,8 @@ pwsh tooling/build-clean-release-apk.ps1 -Configuration Release
 <a id="w00"></a>
 ### W00　基线对照与新 ADR
 
+2026-12-21　[实测与技术评审](../migration/parity/2026-12-21-M2007J1SC-A17-webui-W00/README.md)接受当前安装的 A/B 基线。W00-03 的长会话样本缺失，补测归入 W13 / W15，Custom Tabs 和真实模型保留待验。W00-04 的显示和可输入仅有现场观测，尚非性能达标结论。
+
 **依赖**　起点　·　**关联验收**　T01–T13
 
 **定位**　[ADR 目录](../ADR)、[ADR-0033](../ADR/0033-native-agent-client.md)、[ADR-0036](../ADR/0036-in-app-custom-tabs-and-loopback-portal-proxy.md)、[历史性能基线](../native/PERFORMANCE_BASELINE.md)
@@ -51,15 +53,15 @@ pwsh tooling/build-clean-release-apk.ps1 -Configuration Release
 **实施任务**
 
 - [x] **W00-01**　先提交新 ADR 草案。逐条写明替代范围、唯一允许的内嵌边界、原生回退期、目标隔离、通知与审批所有权、默认准入和浏览器备选路线。编号按提交时分配。见 [ADR-0050 草案](../ADR/0050-official-webui-android-host.md)（`4625f16`）。[前检记录](../migration/parity/2026-12-20-webui-W00-preflight.md)列出仍需补齐的证据。
-- [ ] **W00-02**　登记设备、ROM、APK 哈希、Node、DSH、浏览器、WebView 与插件版本。区分 [构建输入](../../runtime-bundle/runtime-build.lock) 的 rc.3、[下载清单](../../runtime-bundle/runtime-assets.lock) 的 rc.1 和实际安装值，禁止混入同一组样本。
+- [x] **W00-02**　登记设备、ROM、APK 哈希、Node、DSH、浏览器、WebView 与插件版本。区分 [构建输入](../../runtime-bundle/runtime-build.lock) 的 rc.3、[下载清单](../../runtime-bundle/runtime-assets.lock) 的 rc.1 和实际安装值，禁止混入同一组样本。
 - [ ] **W00-03**　选一个原生端缺少的上游功能、一个真实插件表单和一个长会话。保存当前偏好，先测原生 A，再从“更多 → 完整 WebUI 与页面插件兼容模式”重启并打开浏览器测 B。对比同版本桌面官方页。
-- [ ] **W00-04**　记录首帧、后端就绪、可输入、内存、失败路径和工具清单。检查新增上游 CUA 能力与设备工具唯一契约，给每个差异归因并映射 T01–T13。
+- [x] **W00-04**　记录首帧、后端就绪、可输入、内存、失败路径和工具清单。检查新增上游 CUA 能力与设备工具唯一契约，给每个差异归因并映射 T01–T13。
 
 **验收标准**
 
-- [ ] **W00-A1**　A/B 各有可复核的启动及操作记录，支持 Custom Tabs 与普通浏览器回退分表。缺设备或凭据的项目列为待验，不能借用旧报告。
-- [ ] **W00-A2**　缺口表逐项列出复现步骤、版本、预期、实际、所属层和后续编号。完成原生→完整→原生切换，工作区、会话和配置可再次读取。
-- [ ] **W00-A3**　新 ADR 明确接受范围且有评审结论才放行 W01。若仅接受浏览器路线，明确冻结 W07 及相关内嵌任务。
+- [x] **W00-A1**　A/B 各有可复核的启动及操作记录，支持 Custom Tabs 与普通浏览器回退分表。缺设备或凭据的项目列为待验，不能借用旧报告。
+- [x] **W00-A2**　缺口表逐项列出复现步骤、版本、预期、实际、所属层和后续编号。完成原生→完整→原生切换，工作区、会话和配置可再次读取。
+- [x] **W00-A3**　新 ADR 明确接受范围且有评审结论才放行 W01。若仅接受浏览器路线，明确冻结 W07 及相关内嵌任务。
 
 **交付证据**　ADR、A/B 原始样本、脱敏截图、差异清单、用例覆盖表和工具清单。
 
