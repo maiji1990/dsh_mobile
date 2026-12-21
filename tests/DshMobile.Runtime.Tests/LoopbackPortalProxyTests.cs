@@ -635,7 +635,55 @@ public sealed class LoopbackPortalProxyTests
     }
 
     [Fact]
-    public async Task PortalRequest_WithoutOrForgedPortalCookie_Returns401AndClearsCookie()
+    public async Task StrictCookieLanding_OneUnauthenticatedDocumentRetryNeverAuthorizesARequest()
+    {
+        var cases = Repo.Vectors("webui-portal.json").GetProperty("landing");
+        Assert.Equal(10, cases.GetArrayLength());
+        foreach (var row in cases.EnumerateArray())
+        {
+            await using var harness = new Harness();
+            using var client = CreateHttpClient();
+            var launch = harness.Proxy.TryIssueLaunchUri()!;
+            using var redemption = await client.GetAsync(launch);
+            var cookie = PortalCookie(ExtractPortalSecret(redemption));
+            var scenario = row.GetProperty("case").GetString();
+            if (scenario == "timeout") harness.Time.Advance(TimeSpan.FromSeconds(5));
+            if (scenario == "revoked") harness.Proxy.RevokeAll();
+            if (scenario == "rotated") harness.Generation = new WebGeneration(9, 9);
+            if (scenario == "delivered")
+            {
+                using var delivered = await SendGetAsync(client, new Uri(launch, "/").AbsoluteUri, cookie);
+                Assert.Equal(HttpStatusCode.OK, delivered.StatusCode);
+            }
+            for (var i = 0; i < 2; i++)
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(launch, row.GetProperty("target").GetString()));
+                request.Headers.TryAddWithoutValidation("Accept", "text/html,application/xhtml+xml");
+                request.Headers.TryAddWithoutValidation("Sec-Fetch-Dest", scenario == "frame" ? "iframe" : "document");
+                request.Headers.TryAddWithoutValidation("Sec-Fetch-Mode", scenario == "fetch" ? "cors" : "navigate");
+                if (scenario == "forged") request.Headers.TryAddWithoutValidation("Cookie", PortalCookie("invalid"));
+                using var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+                Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+                Assert.False(response.Headers.Contains("Set-Cookie"));
+                var retry = i == 0 && row.GetProperty("retry").GetBoolean();
+                var body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+                Assert.Equal(retry, body.Contains("0;url=/", StringComparison.Ordinal));
+                if (!retry) continue;
+                Assert.Equal("text/html", response.Content.Headers.ContentType?.MediaType);
+                Assert.Contains("default-src 'none'", Header(response, "Content-Security-Policy"), StringComparison.Ordinal);
+                Assert.DoesNotContain("script", body, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain("nonce", body, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain(cookie, body, StringComparison.Ordinal);
+            }
+            Assert.Equal(scenario == "delivered" ? 2 : 1, harness.Upstream.Requests.Count);
+            if (scenario != "initial") continue;
+            using var authorized = await SendGetAsync(client, new Uri(launch, "/").AbsoluteUri, cookie);
+            Assert.Equal(HttpStatusCode.OK, authorized.StatusCode);
+        }
+    }
+
+    [Fact]
+    public async Task ParallelRequests_WithoutValidCookie_CannotLogOutTheAuthenticatedPage()
     {
         await using var harness = new Harness();
         using var client = CreateHttpClient();
@@ -644,24 +692,36 @@ public sealed class LoopbackPortalProxyTests
         using var redemption = await client.GetAsync(launch);
         Assert.Equal(HttpStatusCode.SeeOther, redemption.StatusCode);
         var portalBase = $"http://127.0.0.1:{launch.Port}/";
-
-        using var noCookie = await SendGetAsync(client, portalBase);
-        Assert.Equal(HttpStatusCode.Unauthorized, noCookie.StatusCode);
-        Assert.Contains
-            (
-             noCookie.Headers.GetValues("Set-Cookie"),
-             value => value.StartsWith("__dshmobile_portal=;", StringComparison.Ordinal) &&
-                      value.Contains("Max-Age=0", StringComparison.Ordinal)
-            );
-
-        using var forged = await SendGetAsync(client, portalBase, PortalCookie(new string('0', 64)));
-        Assert.Equal(HttpStatusCode.Unauthorized, forged.StatusCode);
-        Assert.Contains
-            (
-             forged.Headers.GetValues("Set-Cookie"),
-             value => value.StartsWith("__dshmobile_portal=;", StringComparison.Ordinal) &&
-                      value.Contains("Max-Age=0", StringComparison.Ordinal)
-            );
+        // Replay the response order of a browser subrequest that left without its new cookie.
+        var jar = new CookieContainer();
+        jar.SetCookies(launch, Assert.Single(redemption.Headers.GetValues("Set-Cookie")));
+        var expected = PortalCookie(ExtractPortalSecret(redemption));
+        Assert.Equal(expected, jar.GetCookieHeader(launch));
+        var rows = Repo.Vectors("webui-portal.json").GetProperty("parallelRequests");
+        Assert.Equal(3, rows.GetArrayLength());
+        foreach (var row in rows.EnumerateArray())
+        {
+            var cookie = row.GetProperty("cookie").GetString() switch
+            {
+                "absent" => null,
+                "expired" => PortalCookie(new string('0', 64)),
+                "malformed" => PortalCookie("invalid"),
+                _ => throw new InvalidOperationException()
+            };
+            var target = new Uri(launch, row.GetProperty("target").GetString());
+            using var rejected = await SendGetAsync(client, target.AbsoluteUri, cookie);
+            Assert.Equal(row.GetProperty("status").GetInt32(), (int)rejected.StatusCode);
+            if (rejected.Headers.TryGetValues("Set-Cookie", out var values))
+                foreach (var value in values) jar.SetCookies(target, value);
+            Assert.Equal(row.GetProperty("mutatesSession").GetBoolean(), jar.GetCookieHeader(launch) != expected);
+            Assert.False(rejected.Headers.Contains("Set-Cookie"));
+        }
+        Assert.Single(harness.Upstream.Requests);
+        using var page = await SendGetAsync(client, portalBase, jar.GetCookieHeader(launch));
+        Assert.Equal(HttpStatusCode.OK, page.StatusCode);
+        var (tcp, socket) = await OpenWebSocketAsync(launch.Port, ExtractPortalSecret(redemption));
+        using (tcp)
+        using (socket) Assert.Equal(WebSocketState.Open, socket.State);
     }
 
     [Fact]

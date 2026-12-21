@@ -59,6 +59,7 @@ public sealed class LoopbackPortalProxy : IDisposable
     private int _activeWebSockets;
     private int _disposed;
     private long? _lastLegalRequestTimestamp;
+    private long? _pendingLanding;
 
     private TcpListener? _listener;
     private int _proxyPort;
@@ -223,6 +224,7 @@ public sealed class LoopbackPortalProxy : IDisposable
         {
             _tickets.Clear();
             _sessions.Clear();
+            _pendingLanding = null;
             _lastLegalRequestTimestamp = null;
             _revocationGeneration++;
             connections = [.. _connections];
@@ -499,6 +501,7 @@ public sealed class LoopbackPortalProxy : IDisposable
             {
                 _sessions.Add(session);
                 _lastLegalRequestTimestamp = _time.GetTimestamp();
+                _pendingLanding = _lastLegalRequestTimestamp;
                 accepted = true;
             }
         }
@@ -646,6 +649,8 @@ public sealed class LoopbackPortalProxy : IDisposable
                     _tokenSource.TokenRevision == matched.TokenRevision)
                 {
                     session = matched;
+                    if (ReferenceEquals(matched, _sessions[^1]) && request.Method == "GET" && request.Target == "/")
+                        _pendingLanding = null;
                     upstreamPort = port;
                     // A completed GET can still be waiting for socket disposal. Only an unfinished
                     // upload needs extra protection beyond the recent-request window.
@@ -657,7 +662,23 @@ public sealed class LoopbackPortalProxy : IDisposable
 
         if (session is null || upstreamPort is null)
         {
-            await WriteUnauthorizedAsync(client, ct).ConfigureAwait(false);
+            // Some external navigations omit a newly set Strict cookie on the 303 hop. Return
+            // only a local 401 document. Its one same-site GET still needs a valid cookie.
+            if (TryConsumeLanding(request))
+            {
+                _log?.Invoke("portal: retrying initial document without credentials");
+                await WriteLandingRetryAsync(client, ct).ConfigureAwait(false);
+                return;
+            }
+            // A browser may fetch an icon or other subresource without credentials while loading
+            // the page. A late Set-Cookie deletion would also log out the authenticated tab.
+            var kind = IsWebSocketUpgrade(request) ? "socket" : PathOf(request.Target) switch
+            {
+                "/" => "root",
+                "/favicon.ico" => "icon",
+                _ => "resource"
+            };
+            await WriteUnauthorizedAsync(client, kind, cookieText.Length > 0, ct).ConfigureAwait(false);
             return;
         }
 
@@ -748,6 +769,7 @@ public sealed class LoopbackPortalProxy : IDisposable
         {
             await WriteResponseHeadAsync(client, response, false, ct).ConfigureAwait(false);
             await responseReader.WritePendingToAsync(client, ct).ConfigureAwait(false);
+            _log?.Invoke("portal: socket upgraded");
             lock (_gate)
             {
                 _activeWebSockets++;
@@ -1018,10 +1040,43 @@ public sealed class LoopbackPortalProxy : IDisposable
         return WriteErrorAsync(client, 403, "Forbidden", TicketRejectedBody, false, ct);
     }
 
-    private Task WriteUnauthorizedAsync(NetworkStream client, CancellationToken ct)
+    private bool TryConsumeLanding(HttpHead request)
     {
-        _log?.Invoke("portal: rejected unauthorized request");
-        return WriteErrorAsync(client, 401, "Unauthorized", UnauthorizedBody, true, ct);
+        if (request.Method != "GET" || request.Target != "/" || request.TryGet("Upgrade", out _) ||
+            TryGetCookie(request, PortalCookieName, out _) ||
+            !request.TryGet("Accept", out var accept) || !accept.Contains("text/html", StringComparison.OrdinalIgnoreCase) ||
+            request.TryGet("Sec-Fetch-Dest", out var dest) && dest != "document" ||
+            request.TryGet("Sec-Fetch-Mode", out var mode) && mode != "navigate")
+            return false;
+
+        lock (_gate)
+        {
+            if (_pendingLanding is not { } issued || _sessions.Count == 0) return false;
+            _pendingLanding = null;
+            var last = _sessions[^1];
+            return _time.GetElapsedTime(issued) < TimeSpan.FromSeconds(5) && _isUpstreamEligible() &&
+                _getUpstreamPort() == last.Port && _generation() == last.Generation &&
+                _tokenSource.TokenRevision == last.TokenRevision && !string.IsNullOrWhiteSpace(_tokenSource.Token);
+        }
+    }
+
+    private static Task WriteLandingRetryAsync(NetworkStream client, CancellationToken ct)
+    {
+        const string body = "<!doctype html><meta charset=utf-8><meta http-equiv=refresh content=\"0;url=/\">" +
+                            "<title>DSH</title><a href=\"/\">Continue</a>";
+        const string head = "HTTP/1.1 401 Unauthorized\r\nContent-Type: text/html; charset=utf-8\r\n" +
+                            "Cache-Control: no-store\r\nReferrer-Policy: no-referrer\r\n" +
+                            "Content-Security-Policy: default-src 'none'; frame-ancestors 'none'; base-uri 'none'\r\n" +
+                            "X-Content-Type-Options: nosniff\r\nConnection: close\r\n";
+        return WriteAsciiAsync(client, head + FormattableString.Invariant($"Content-Length: {body.Length}\r\n\r\n{body}"), ct);
+    }
+
+    private Task WriteUnauthorizedAsync(NetworkStream client, string kind, bool presented, CancellationToken ct)
+    {
+        bool clear;
+        lock (_gate) clear = presented && _sessions.Count == 0 && _tickets.Count == 0;
+        _log?.Invoke($"portal: rejected unauthorized request ({kind}, {(presented ? "invalid" : "missing")})");
+        return WriteErrorAsync(client, 401, "Unauthorized", UnauthorizedBody, clear, ct);
     }
 
     // ------------------------------------------------------------------------------------------------
@@ -1055,7 +1110,7 @@ public sealed class LoopbackPortalProxy : IDisposable
             }
         }
 
-        await WriteUnauthorizedAsync(client, ct).ConfigureAwait(false);
+        await WriteUnauthorizedAsync(client, "drain", false, ct).ConfigureAwait(false);
 
         try
         {

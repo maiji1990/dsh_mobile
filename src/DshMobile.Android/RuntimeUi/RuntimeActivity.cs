@@ -661,8 +661,11 @@ public sealed class RuntimeActivity : DshActivity
             (this, ResourceConstant.String.governance_heat_fmt, tierLabel, warmupLabel, heat.MaxBackgroundConcurrency);
 
         var leases = _bridge.Governance.Leases.Snapshot();
+        var idleLabel = _bridge.Runtime.Host?.WebPrimary == true || _bridge.BrowserSelected
+                            ? ResourceConstant.String.governance_leases_web_unknown
+                            : ResourceConstant.String.governance_leases_idle;
         _leasesValue.Text = leases.Count == 0
-                                ? GetString(ResourceConstant.String.governance_leases_idle)
+                                ? GetString(idleLabel)
                                 : Rows.Fmt
                                     (
                                      this, ResourceConstant.String.governance_leases_active_fmt, leases.Count,

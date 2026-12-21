@@ -6,7 +6,7 @@
     <string name="automation_stop">关闭中继</string>
     <string name="automation_a11y_settings">打开无障碍设置</string>
     <string name="automation_selftest">只读自检</string>
-    <string name="automation_selftest_running">正在运行 relay doctor 与 ui_* 工具自检（ui_snapshot + ui_get_element）… 请下拉通知栏，在「DSH 请求执行 …」上选择：点「本次会话允许」只需答一次；点「允许一次」则会再问一次（每次约 50 秒内）。</string>
+    <string name="automation_selftest_running">正在运行 relay doctor 和只读检查（ui_snapshot、ui_get_element）。如有审批请求，请查看应用内卡片、悬浮窗或通知。浏览器主模式下，每次操作都需要单独确认。每个请求最多等待约 50 秒。</string>
     <string name="automation_surface_pref">执行面偏好（开发者）：%1$s</string>
     <string name="automation_surface_pref_fg">前台</string>
     <string name="automation_surface_pref_bg">优先后台</string>
@@ -394,7 +394,7 @@
     <string name="automation_tools">DSH 工具（mcp__ui__*）</string>
     <string name="automation_open">去设置</string>
     <string name="automation_details">详细信息</string>
-    <string name="automation_selftest_sub">relay doctor 与 ui_snapshot / ui_get_element 只读检查；需要你在通知里批准。</string>
+    <string name="automation_selftest_sub">检查设备中继和界面读取能力。请按提示处理审批请求。</string>
 
     <string name="remote_section_key">本机公钥</string>
     <string name="remote_section_host">主机</string>
@@ -721,6 +721,7 @@
     <string name="governance_heat_critical">临界高温（Critical）</string>
     <string name="governance_leases_title">活跃工作租约与空闲停机</string>
     <string name="governance_leases_idle">当前无活跃租约（后台空闲超阈值可优雅停机）</string>
+    <string name="governance_leases_web_unknown">当前无活跃租约。网页任务状态未知，已暂停空闲自动停机。</string>
     <string name="governance_leases_active_fmt">活跃租约 %1$d 项：%2$s</string>
     <string name="governance_exit_title">上次退出死因分类</string>
     <string name="governance_exit_memory_limited">检测到上次进程被 Android 17 MemoryLimiter:AnonSwap 终止（已自动安全恢复）</string>

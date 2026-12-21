@@ -12,6 +12,23 @@
     { "method": "GET", "path": "https://outside.invalid/", "origin": true, "ws": false, "allow": false },
     { "method": "GET", "path": "/?token=synthetic", "origin": true, "ws": false, "allow": false }
   ],
+  "parallelRequests": [
+    { "target": "/favicon.ico", "cookie": "absent", "status": 401, "mutatesSession": false },
+    { "target": "/", "cookie": "expired", "status": 401, "mutatesSession": false },
+    { "target": "/api/remote.mux", "cookie": "malformed", "status": 401, "mutatesSession": false }
+  ],
+  "landing": [
+    { "case": "initial", "target": "/", "retry": true },
+    { "case": "timeout", "target": "/", "retry": false },
+    { "case": "revoked", "target": "/", "retry": false },
+    { "case": "rotated", "target": "/", "retry": false },
+    { "case": "delivered", "target": "/", "retry": false },
+    { "case": "forged", "target": "/", "retry": false },
+    { "case": "frame", "target": "/", "retry": false },
+    { "case": "fetch", "target": "/", "retry": false },
+    { "case": "query", "target": "/?test=1", "retry": false },
+    { "case": "resource", "target": "/logo.png", "retry": false }
+  ],
   "locations": [
     { "value": "/", "allow": true },
     { "value": "/plugins?id=1", "allow": true },

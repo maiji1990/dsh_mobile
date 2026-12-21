@@ -168,6 +168,8 @@ pwsh tooling/build-clean-release-apk.ps1 -Configuration Release
 <a id="w05"></a>
 ### W05　浏览器主模式与单写者审批
 
+2026-12-21　[浏览器复测](../migration/parity/2026-12-21-M2007J1SC-A17-webui-recheck/README.md)覆盖 Jelly 刷新与 Firefox Custom Tabs 首次导航。传输层已恢复，Firefox 首次使用、模型发送和多入口审批待真机交互，保留验收项未勾选。
+
 2026-12-21　[隔离包实测](../migration/parity/2026-12-21-M2007J1SC-A17-webui-W05/README.md)之后，[设备审批补验](../migration/parity/2026-12-21-webui-W05-W06-relay.md)增加了逐次审批和中继切换保护。W05-04 的真机双通道场景仍未完成。
 
 **依赖**　[W04](#w04)　·　**关联验收**　T03、T08、T09、T11
@@ -193,6 +195,8 @@ pwsh tooling/build-clean-release-apk.ps1 -Configuration Release
 
 <a id="w06"></a>
 ### W06　停用重复原生工作并保留租约保护
+
+2026-12-21　[交错对照与终端租约](../migration/parity/2026-12-21-M2007J1SC-A17-webui-recheck/README.md)记录 20 轮启动及终端关闭前后计数。单因素差距缩至 0.81%，较早的整包差距仍无定论。网页任务未知时保守保护，尚缺可确认的后台空闲与并发场景。
 
 2026-12-21　[同机对照与回退](../migration/parity/2026-12-21-M2007J1SC-A17-webui-W06/README.md)已记录。此后另有[设备审批租约交接](../migration/parity/2026-12-21-webui-W05-W06-relay.md)主机测试。HTTP 就绪回退、网页任务状态和并发租约时间线仍待核验。
 
