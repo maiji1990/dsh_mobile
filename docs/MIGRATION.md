@@ -4,6 +4,8 @@
 状态取值：`未开始` / `接口已定义` / `影子比对中`（旧实现决策、C# 只读比对）/ `C# 默认（待删旧）` / `已完成（旧依赖已删）`。
 “已验证”只写有证据的：`向量`（`tests/TestVectors` 新旧双跑）/ `单测` / `真机`（附日志位置）。
 
+**2026-12-21 · W01 模式契约（接口已定义）**　[向量与构建记录](migration/parity/2026-12-21-webui-W01.md)。旧兼容开关保持原语义，状态机覆盖取消、停机失败与过期回调。净构建 APK 门禁 4/4。尚未接入新模式 UI 或实测升级。
+
 **2026-12-21 · W00 已取得 Android 17 对照，限定推进至浏览器路线**　[真机记录](migration/parity/2026-12-21-M2007J1SC-A17-webui-W00/README.md)取代下方未授权状态。实装 Debug + DSH 0.2.2-rc.5，A/B 各 10 次，点击启动至宿主完成 P50 分别为 8.214 / 10.100 s。已回切恢复。Custom Tabs、长历史、真实模型、候选 rc.3 和内嵌均未验。[ADR-0050](ADR/0050-official-webui-android-host.md) 已登记技术评审范围，尚未变更生产默认。
 
 **2026-12-20 · W00 官方 WebUI 回归前检（进行中，真机未验）**　已提交 [ADR-0050 提案](ADR/0050-official-webui-android-host.md) 和[分阶段清单](plan/DSH_Mobile_官方WebUI回归与移动端适配任务清单.md#w00)。[前检报告](migration/parity/2026-12-20-webui-W00-preflight.md)记录了 2,514 项主机测试通过、2 项 Windows 跳过、已有 APK 门禁复核及工具清单。唯一 USB 设备为 `unauthorized`，未取得本轮 A/B 或还原证据。W00-A1 至 A3 尚未满足，W01 未放行。原生入口与零业务 WebView 门禁维持现状。

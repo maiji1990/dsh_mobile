@@ -1,0 +1,34 @@
+{
+  "migration": [
+    [false,null,null,"Native"],
+    [true,null,null,"Compatible"],
+    [true,"unrecognized",null,"Native"],
+    [false,"3","native","Native"],
+    [false,"embedded","browser","Browser"],
+    [false,"browser",null,"Native"],
+    [true,"browser","browser","Browser"],
+    [true,"embedded","embedded","Embedded"]
+  ],
+  "messages": {
+    "OK": "操作已受理",
+    "WEBUI_BUSY": "正在切换，请稍候",
+    "WEBUI_UNAVAILABLE": "当前入口不可用",
+    "WEBUI_STALE": "页面状态已变化，请重新打开",
+    "WEBUI_SWITCH_FAILED": "切换失败，请从原生入口恢复",
+    "WEBUI_CANCELED": "已取消切换"
+  },
+  "cases": [
+    ["Canceled","Idle","WEBUI_CANCELED"],
+    ["Confirmed","Revoke","OK"],
+    ["Confirmed Revoked","Stop","OK"],
+    ["Confirmed Revoked Failed","Recover","WEBUI_SWITCH_FAILED"],
+    ["Confirmed Revoked Stopped","Start","OK"],
+    ["Confirmed Revoked Stopped Started","Authenticate","OK"],
+    ["Confirmed Revoked Stopped Started Authenticated","Open","OK"],
+    ["Confirmed Revoked Stopped Started Authenticated Opened","Idle","OK"],
+    ["Confirmed Revoked Stopped Started Authenticated Failed","Recover","WEBUI_SWITCH_FAILED"],
+    ["Opened","Confirm","WEBUI_STALE"],
+    ["Confirmed Revoked Started","Stop","WEBUI_STALE"],
+    ["Confirmed Revoked Stopped Started Failed Recovered","Idle","OK"]
+  ]
+}

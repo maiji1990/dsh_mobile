@@ -1,5 +1,20 @@
 # 架构概览
 
+> [ADR-0050](ADR/0050-official-webui-android-host.md) W01 已定义运行配置与页面选择的契约。当前 Android 仍只从旧兼容开关恢复原生或原生兼容模式，未启用新的默认入口。浏览器兼容模式仍走 [ADR-0036](ADR/0036-in-app-custom-tabs-and-loopback-portal-proxy.md) 的回环门户。
+
+### 页面切换契约（W01）
+
+[WebUiSwitch](../src/DshMobile.Application/Runtime/WebUiMode.cs) 只计算下一步，运行操作由调用方串行执行。运行锁之外等待用户或页面，重新进入时同时校验代次和被确认的步骤。下表是策略测试边界，容器接线按后续切片交付。
+
+| 事件 | 当前状态 | 后续动作 |
+|---|---|---|
+| 请求、确认 | Idle → Confirm | 校验能力与忙状态，确认前取消保持原选择 |
+| 冻结、吊销完成 | Revoke | 本机配置相同则复用，未启动则 Start，配置不同则先 Stop。远程不动本机进程 |
+| 停机完成、启动完成 | Stop → Start | 只有收到停止成功才允许新起进程，原生入口直接 Open，网页先 Authenticate |
+| 页面成功 | Open → Idle | 仅本机更新上次成功组合，忽略过期回调 |
+| 失败、取消 | Recover | 保留上次成功组合并阻止重复切换。恢复前按进程实况重新核对 |
+| 主机或令牌代次失效 | 任意 → Idle | 废弃旧回调并重新读取运行实况，不能复用原页面 |
+
 权威设计见 [plan/DSH_Mobile_NET11_完整架构与实施方案.md](plan/DSH_Mobile_NET11_完整架构与实施方案.md)。本文记录**当前代码实际落地**的部分。
 
 > 长期路线为 [ADR-0007](ADR/0007-source-ownership-csharp-first.md)（C#-first）。PR-10（[ADR-0018](ADR/0018-remove-dshbox.md)）删除了过渡期的

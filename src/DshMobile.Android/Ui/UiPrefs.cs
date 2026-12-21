@@ -4,6 +4,7 @@ using Android.Content;
 using Android.OS;
 using AndroidX.AppCompat.App;
 using DshMobile.App.Terminal;
+using DshMobile.Application.Runtime;
 
 #endregion
 
@@ -335,7 +336,21 @@ public static class UiPrefs
 
     public static bool FullWebUiCompatEnabled(Context context)
     {
-        return context.GetSharedPreferences(File, FileCreationMode.Private)!.GetBoolean(FullWebUiCompatKey, false);
+        return ReadWebUiPreferences(context).Requested == WebUiMode.Compatible;
+    }
+
+    // W01 only migrates the legacy two-state preference in memory. New surfaces remain disabled.
+    public static WebUiPreferences ReadWebUiPreferences(Context context)
+    {
+        var prefs = context.GetSharedPreferences(File, FileCreationMode.Private)!;
+        try
+        {
+            return WebUiPreferences.Restore(prefs.GetBoolean(FullWebUiCompatKey, false), null, null);
+        }
+        catch (Java.Lang.ClassCastException)
+        {
+            return WebUiPreferences.Restore(false, null, null);
+        }
     }
 
     public static void SetFullWebUiCompatEnabled(Context context, bool enabled)
