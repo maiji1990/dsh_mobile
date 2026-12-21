@@ -193,6 +193,16 @@ public sealed class DshHost : IDshTokenSource, IDshHost
     private readonly WebReadiness _web;
     private long _process;
     public bool WebPrimary { get; private set; }
+    // Switching the sole reply client on an already full profile must not restart DSH.
+    public bool TrySetWebPrimary(bool primary)
+    {
+        lock (_gate)
+        {
+            if (State != DshHostState.Ready || TrimmedWebAtStart != false || _process == 0) return false;
+            WebPrimary = primary;
+            return true;
+        }
+    }
     public WebStatus Web => _web.Read();
     public bool ReportPortal(WebGeneration key, bool interactive) =>
         State == DshHostState.Ready && !IsTrimmedWebActive && _web.Page(key, interactive);

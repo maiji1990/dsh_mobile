@@ -46,7 +46,7 @@ namespace DshMobile.App.Bridge;
 ///     Activity recreation (rotation, background/foreground) so in-flight work is not lost. Everything is C# since PR-10
 ///     (ADR-0018): the DSHBox bridge, its facade and the legacy fallbacks were removed.
 /// </summary>
-public sealed class BridgeHost : IDisposable, IDiagnosticsLog
+public sealed partial class BridgeHost : IDisposable, IDiagnosticsLog
 {
     public const string LogTag = "DshMobile";
     private const int MaxLogLines = 400;
@@ -124,7 +124,7 @@ public sealed class BridgeHost : IDisposable, IDiagnosticsLog
              log: Append,
              generation: () => Runtime.Host?.Web.Key ?? default,
              authenticated: key => Runtime.Host?.ReportPortal(key, false)
-            );
+            ) { RootServed = PageServed };
         Updates = _services.GetRequiredService<UpdateChecker>();
         UpdateInstaller = _services.GetRequiredService<UpdateCoordinator>();
         Governance = new SystemGovernanceMonitor(_context, Append);
@@ -138,8 +138,7 @@ public sealed class BridgeHost : IDisposable, IDiagnosticsLog
             ShouldUseTrimmedWeb)
             {
                 GuestNetworkProvider = () => Network.Environment,
-                UseWebPrimary = () => UiPrefs.ReadWebUiPreferences(_context).Requested
-                    is WebUiMode.Browser or WebUiMode.Embedded
+                UseWebPrimary = () => RequestedMode == WebUiMode.Browser
             };
         // An update the previous process did not finish is reported once (its layer was already restored by recovery).
         if (UpdateInstaller.SettleInterrupted() is { } interrupted)
@@ -331,7 +330,7 @@ public sealed class BridgeHost : IDisposable, IDiagnosticsLog
 
     private bool ShouldUseTrimmedWeb()
     {
-        var selection = new WebUiChoice(UiPrefs.ReadWebUiPreferences(_context).Requested);
+        var selection = new WebUiChoice(RequestedMode);
         return selection.LocalProfile == WebUiProfile.Trimmed;
     }
 
@@ -371,7 +370,7 @@ public sealed class BridgeHost : IDisposable, IDiagnosticsLog
             {
                 var hostRunning = Runtime.Host is { State: DshHostState.Ready } or { OwnsProcesses: true };
                 var decision = Governance.EvaluateIdleStop
-                    (hostRunning, Agent.IsAgentIdleForIdleStop && !IsLocalWebUiPortalBusy());
+                    (hostRunning, Runtime.Host?.WebPrimary != true && Agent.IsAgentIdleForIdleStop && !IsLocalWebUiPortalBusy());
                 if (decision == IdleStopDecision.Stop)
                     // 瞬态 busy 等失败不应让空闲回收永久退出：只有真正停机成功才结束循环，否则下一 tick 重试。
                     if (await RunIdleStopAsync().ConfigureAwait(false))
@@ -394,7 +393,7 @@ public sealed class BridgeHost : IDisposable, IDiagnosticsLog
                  var decision = Governance.EvaluateIdleStop
                      (
                       Runtime.Host is { State: DshHostState.Ready } or { OwnsProcesses: true },
-                      Agent.IsAgentIdleForIdleStop && !IsLocalWebUiPortalBusy()
+                      Runtime.Host?.WebPrimary != true && Agent.IsAgentIdleForIdleStop && !IsLocalWebUiPortalBusy()
                      );
                  if (decision != IdleStopDecision.Stop)
                  {

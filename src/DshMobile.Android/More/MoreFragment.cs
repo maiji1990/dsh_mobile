@@ -60,6 +60,9 @@ public sealed class MoreFragment : Fragment, ITabRoot, HostQuickControlBottomShe
     private View _rowOpenWebUi = null!;
     private View _rowWebUiCompat = null!;
     private MaterialSwitch _webUiCompatSwitch = null!;
+    private MaterialSwitch _browserSwitch = null!;
+    private View _browserRow = null!;
+    private bool _syncingBrowser;
     private NestedScrollView _scroll = null!;
     private TextView _statusDetail = null!;
     private ImageView _statusDot = null!;
@@ -153,6 +156,10 @@ public sealed class MoreFragment : Fragment, ITabRoot, HostQuickControlBottomShe
              OnWebUiCompatSwitchChanged
             );
 
+        _browserRow = view.FindViewById(ResourceConstant.Id.more_row_webui_primary)!;
+        _browserSwitch = Rows.BindSwitchRow(_browserRow, ResourceConstant.Drawable.ic_open_in_new,
+            GetString(ResourceConstant.String.web_primary), GetString(ResourceConstant.String.web_primary_sub),
+            _bridge.BrowserSelected, ConfirmBrowser);
         _rowOpenWebUi = view.FindViewById(ResourceConstant.Id.more_row_open_webui)!;
         Rows.BindNavRow
             (
@@ -477,8 +484,14 @@ public sealed class MoreFragment : Fragment, ITabRoot, HostQuickControlBottomShe
     private void RenderWebUiCompatSection(bool busy)
     {
         SyncWebUiCompatSwitch();
-        _webUiCompatSwitch.Enabled = !busy;
-        Rows.SetRowEnabled(_rowWebUiCompat, !busy);
+        var browser = _bridge.BrowserSelected;
+        _syncingBrowser = true;
+        try { _browserSwitch.Checked = browser; }
+        finally { _syncingBrowser = false; }
+        _browserSwitch.Enabled = !busy;
+        Rows.SetRowEnabled(_browserRow, !busy);
+        _webUiCompatSwitch.Enabled = !busy && !browser;
+        Rows.SetRowEnabled(_rowWebUiCompat, !busy && !browser);
 
         var canOpen = _bridge.CanOpenLocalWebUiPortal;
         var visibility = canOpen ? ViewStates.Visible : ViewStates.Gone;
@@ -544,6 +557,66 @@ public sealed class MoreFragment : Fragment, ITabRoot, HostQuickControlBottomShe
         {
             _syncingWebUiCompatSwitch = false;
         }
+    }
+
+    private void ConfirmBrowser(bool enable)
+    {
+        if (_syncingBrowser || !IsAdded || _browserSwitch is null) return;
+        RenderWebUiCompatSection(_bridge.IsBusy);
+        if (_bridge.IsBusy || enable == _bridge.BrowserSelected) return;
+        if (!enable && _bridge.Runtime.HostOwnsProcesses)
+        {
+            Toast(GetString(ResourceConstant.String.web_primary_stop_first));
+            return;
+        }
+        var ctx = RequireContext();
+        if (enable && !CustomTabsPortalLauncher.HasBrowser(ctx))
+        {
+            Toast(GetString(ResourceConstant.String.plugins_browser_not_found));
+            return;
+        }
+        new MaterialAlertDialogBuilder(ctx)
+            .SetTitle(enable ? ResourceConstant.String.web_primary_on : ResourceConstant.String.web_primary_off)!
+            .SetMessage(enable ? ResourceConstant.String.web_primary_confirm : ResourceConstant.String.web_primary_exit)!
+            .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })
+            .SetPositiveButton(enable ? ResourceConstant.String.web_primary_start : ResourceConstant.String.web_primary_restore,
+                (_, _) => _ = ApplyBrowserAsync(enable))
+            .Show();
+    }
+
+    private async Task ApplyBrowserAsync(bool enable)
+    {
+        if (!IsAdded || Activity is not { } owner || _bridge.IsBusy) return;
+        var provider = !enable || CustomTabsPortalLauncher.HasBrowser(owner);
+        Task<bool> Launch(Uri uri)
+        {
+            var done = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            owner.RunOnUiThread(() =>
+            {
+                try
+                {
+                    done.TrySetResult(IsAdded && Activity == owner && !owner.IsFinishing && !owner.IsDestroyed &&
+                        CustomTabsPortalLauncher.Launch(owner, View, uri));
+                }
+                catch (Exception) { done.TrySetResult(false); }
+            });
+            return done.Task;
+        }
+        var code = await Task.Run(() => _bridge.SwitchBrowserAsync(enable, provider, Launch));
+        if (!IsAdded || Activity != owner) return;
+        ScheduleRender();
+        if (code == "OK" && enable) return;
+        var text = code switch
+        {
+            "OK" => ResourceConstant.String.web_primary_saved,
+            "WEBUI_RELAY_ACTIVE" => ResourceConstant.String.web_primary_relay,
+            "WEBUI_NO_BROWSER" => ResourceConstant.String.plugins_browser_not_found,
+            "WEBUI_STOP_REQUIRED" => ResourceConstant.String.web_primary_stop_first,
+            "WEBUI_BUSY" => ResourceConstant.String.web_primary_blocked,
+            "WEB_TOKEN_TIMEOUT" => ResourceConstant.String.plugins_webui_token_timeout,
+            _ => ResourceConstant.String.web_primary_failed
+        };
+        Toast(GetString(text));
     }
 
     private void OpenLocalWebUi()

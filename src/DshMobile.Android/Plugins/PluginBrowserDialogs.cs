@@ -54,7 +54,7 @@ internal static class PluginBrowserDialogs
     /// </summary>
     public static void ConfirmAndOpenLocalWebUi(Context context, View? snackbarAnchor, BridgeHost bridge)
     {
-        if (!bridge.CanOpenLocalWebUiPortal)
+        if (bridge.IsBusy || !bridge.CanOpenLocalWebUiPortal)
         {
             ShowSnackbar(snackbarAnchor, bridge.Runtime.Host?.Web.Error == "WEB_TOKEN_TIMEOUT"
                 ? ResourceConstant.String.plugins_webui_token_timeout
@@ -70,6 +70,7 @@ internal static class PluginBrowserDialogs
                 (
                  ResourceConstant.String.plugins_webui_browser_confirm_open, (_, _) =>
                  {
+                     if (bridge.IsBusy) return;
                      var portalUri = bridge.TryIssueLocalWebUiPortalUri();
                      if (portalUri is null || !CustomTabsPortalLauncher.Launch(context, snackbarAnchor, portalUri))
                          ShowSnackbar(snackbarAnchor, ResourceConstant.String.plugins_webui_browser_unavailable);
@@ -144,6 +145,7 @@ internal static class PluginBrowserDialogs
                     (
                      confirmTextRes, (_, _) =>
                      {
+                         if (bridge.IsBusy || bridge.BrowserSelected) return;
                          UiPrefs.SetFullWebUiCompatEnabled(context, true);
                          onPreferenceChanged?.Invoke();
                          _ = hostRunning ? restartHostAsync() : bridge.RunStartAsync();
@@ -161,6 +163,7 @@ internal static class PluginBrowserDialogs
                 (
                  ResourceConstant.String.plugins_webui_compat_disable_confirm, (_, _) =>
                  {
+                     if (bridge.IsBusy || bridge.BrowserSelected) return;
                      UiPrefs.SetFullWebUiCompatEnabled(context, false);
                      // 关闭兼容模式即失效：立即吊销一次性票据与全部代理会话（不再等宿主重启）。
                      bridge.RevokeLocalWebUiPortal();

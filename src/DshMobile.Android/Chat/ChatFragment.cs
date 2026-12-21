@@ -47,6 +47,7 @@ public sealed class ChatFragment : Fragment, IFragmentResultListener
 {
     private const int RequestImagePick = 81;
     private const string DraftInputKey = "chat.composer.draft";
+    private readonly Guid _composerId = Guid.NewGuid();
     private const string SlashExpandedKey = "chat.slash.expanded";
     private readonly List<PromptAttachmentImage> _attachments = [];
     private readonly MarkdownRenderCache _mdCache = new();
@@ -230,6 +231,7 @@ public sealed class ChatFragment : Fragment, IFragmentResultListener
         if (savedInstanceState?.GetString(DraftInputKey) is { } restoredDraft) _input.Text = restoredDraft;
         _slashExpanded = savedInstanceState?.GetBoolean(SlashExpandedKey, false) ?? false;
         _input.TextChanged += (_, e) => OnInputTextChanged(e.Text?.ToString());
+        if (!IsRemote) _bridge.TrackComposer(_composerId, _input.Text?.Length > 0 || _attachments.Count > 0);
         // 软键盘 Enter 由 multiLine + flagNoEnterAction 保持换行；物理键盘 Enter 在 KeyPress 中发送。
         _input.KeyPress += OnInputKeyPress;
 
@@ -452,6 +454,7 @@ public sealed class ChatFragment : Fragment, IFragmentResultListener
 
     public override void OnDestroyView()
     {
+        if (!IsRemote) _bridge.TrackComposer(_composerId, false);
         // 防止后台回调回写已销毁视图：置空底栏状态胶囊与权限按钮引用。
         _permissionBtn = null!;
         _pluginStatusPill = null!;
@@ -1103,6 +1106,7 @@ public sealed class ChatFragment : Fragment, IFragmentResultListener
 
     private void OnInputTextChanged(string? text)
     {
+        if (!IsRemote) _bridge.TrackComposer(_composerId, !string.IsNullOrEmpty(text) || _attachments.Count > 0);
         var raw = text ?? string.Empty;
         var state = _vm.State;
         if (state.Capabilities.SlashCommands
@@ -1159,6 +1163,7 @@ public sealed class ChatFragment : Fragment, IFragmentResultListener
 
     private void RenderAttachments()
     {
+        if (!IsRemote) _bridge.TrackComposer(_composerId, _input.Text?.Length > 0 || _attachments.Count > 0);
         if (_attachments.Count == 0)
         {
             _attachmentsBar.Visibility = ViewStates.Gone;

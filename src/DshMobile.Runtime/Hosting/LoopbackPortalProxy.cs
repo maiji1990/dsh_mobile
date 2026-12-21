@@ -65,6 +65,7 @@ public sealed class LoopbackPortalProxy : IDisposable
     private long _revocationGeneration;
     private readonly Func<WebGeneration> _generation;
     private readonly Action<WebGeneration>? _authenticated;
+    public Action<WebGeneration>? RootServed { private get; init; }
 
     /// <summary>
     ///     创建回环代理。代理按需在 <c>127.0.0.1:0</c> 上启动监听，只向上游回环端口转发。
@@ -786,6 +787,10 @@ public sealed class LoopbackPortalProxy : IDisposable
              string.Equals(request.Method, "HEAD", StringComparison.OrdinalIgnoreCase),
              ct
             ).ConfigureAwait(false);
+        if (request.Method == "GET" && PathOf(request.Target) == "/" && response.StatusCode == 200 &&
+            response.TryGet("Content-Type", out var mime) && mime.StartsWith("text/html", StringComparison.OrdinalIgnoreCase) &&
+            !ct.IsCancellationRequested && _generation() == session.Generation)
+            RootServed?.Invoke(session.Generation);
     }
 
     private string BuildUpstreamHead(HttpHead request, int upstreamPort, string upstreamCookie, bool webSocket)

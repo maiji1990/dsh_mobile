@@ -85,7 +85,7 @@ public sealed class AgentConnectionScope : IDisposable
         _connection = new DshRemoteConnection
             (
              connOptions,
-             () => Volatile.Read(ref _activeTokenSource)?.Token ?? runtime.Host?.Token,
+             () => runtime.Host?.WebPrimary == true ? null : Volatile.Read(ref _activeTokenSource)?.Token ?? runtime.Host?.Token,
              log: log
             );
         _gateway = new RemoteDshGatewayClient(_connection);
@@ -671,6 +671,8 @@ public sealed class AgentConnectionScope : IDisposable
             slot = null;
         }
     }
+
+    internal Task SuspendNativeAsync(CancellationToken ct) => NotifyHostStoppingAsync(ct);
 
     private async Task NotifyHostStoppingAsync(CancellationToken ct)
     {

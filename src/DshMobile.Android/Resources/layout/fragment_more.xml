@@ -168,7 +168,18 @@
                         app:dividerInsetEnd="16dp"
                         app:dividerInsetStart="56dp" />
 
-                    <!-- 仅在兼容模式已开启且宿主就绪时显示；分隔线与入口行同步显隐 -->
+                    <include
+                        android:id="@+id/more_row_webui_primary"
+                        layout="@layout/view_setting_switch_row" />
+
+                    <com.google.android.material.divider.MaterialDivider
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        app:dividerColor="?attr/colorOutlineVariant"
+                        app:dividerInsetEnd="16dp"
+                        app:dividerInsetStart="56dp" />
+
+                    <!-- 两种完整模式共用门户入口。 -->
                     <include
                         android:id="@+id/more_row_open_webui"
                         layout="@layout/view_setting_nav_row"

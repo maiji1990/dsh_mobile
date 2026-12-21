@@ -339,13 +339,26 @@ public static class UiPrefs
         return ReadWebUiPreferences(context).Requested == WebUiMode.Compatible;
     }
 
-    // W01 only migrates the legacy two-state preference in memory. New surfaces remain disabled.
+    private const string BrowserOwner = "webui_confirmed_browser";
+
+    // A single atomic commit records only a successfully redeemed choice. The original boolean
+    // remains the rollback target, including when the operating system kills a pending switch.
+    public static bool CommitBrowser(Context context, bool enabled)
+    {
+        using var edit = context.GetSharedPreferences(File, FileCreationMode.Private)!.Edit()!;
+        if (enabled) edit.PutString(BrowserOwner, WebUiPreferences.Key(WebUiMode.Browser));
+        else edit.Remove(BrowserOwner);
+        return edit.Commit();
+    }
+
     public static WebUiPreferences ReadWebUiPreferences(Context context)
     {
         var prefs = context.GetSharedPreferences(File, FileCreationMode.Private)!;
         try
         {
-            return WebUiPreferences.Restore(prefs.GetBoolean(FullWebUiCompatKey, false), null, null);
+            var value = prefs.GetString(BrowserOwner, null);
+            if (value is not null && value != "browser") return WebUiPreferences.Restore(false, null, null);
+            return WebUiPreferences.Restore(prefs.GetBoolean(FullWebUiCompatKey, false), value, value);
         }
         catch (Java.Lang.ClassCastException)
         {

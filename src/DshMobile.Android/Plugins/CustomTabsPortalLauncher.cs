@@ -72,6 +72,9 @@ internal static class CustomTabsPortalLauncher
     }
 
     /// <summary>防御性校验：仅接受本机回环、固定路径、合法端口且不含启动令牌的一次性票据地址。</summary>
+    internal static bool HasBrowser(Context context) =>
+        ResolveCustomTabsPackages(context).Count != 0 || ResolveDefaultBrowserPackage(context) is not null;
+
     private static bool IsTrustedPortalUri(Uri? uri)
     {
         if (uri is null || !uri.IsAbsoluteUri) return false;
