@@ -121,11 +121,16 @@ public sealed class MainActivity : AppCompatActivity
     }
 
 #if DSH_PORTAL_LAB
-    internal void OpenOfficialChat()
+    internal void OpenOfficialChat(bool reload = false)
     {
+        if (SupportFragmentManager.IsStateSaved || IsFinishing || IsDestroyed) return;
+        if (reload) ReleaseOfficialChat();
         if (_tab != ResourceConstant.Id.nav_chats) OpenTab(ResourceConstant.Id.nav_chats);
-        if (Current() is ChatsFragment chats) chats.ConfirmDiagnostic();
+        if (Current() is ChatsFragment chats) chats.EnsureChatVisible();
     }
+
+    internal void ReleaseOfficialChat() =>
+        (SupportFragmentManager.FindFragmentByTag("chats") as ChatsFragment)?.ReleaseChat();
 #endif
 
     /// <summary>同步两个导航控件的选中态；底部栏在窄屏仅作为不可见状态载体，不参与布局高度。</summary>

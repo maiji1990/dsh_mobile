@@ -96,6 +96,31 @@ public sealed partial class NoBusinessWebViewGateTests
     private static partial Regex XmlCommentRegex();
 
     [Fact]
+    public void InlineChat_AutomaticEntryNeverStartsTheServiceOrOpensABrowser()
+    {
+        var repo = RepoLocator.FindRepoRoot();
+        var directory = Path.Combine(repo, "diagnostics", "PortalLab");
+        var layout = File.ReadAllText(Path.Combine(directory, "portal_panel.xml"));
+        var surface = File.ReadAllText(Path.Combine(directory, "PortalSurface.cs"));
+        var chats = File.ReadAllText(Path.Combine(repo, "src", "DshMobile.Android", "Chats", "ChatsFragment.cs"));
+        Assert.DoesNotContain("portal_panel_close", layout);
+        Assert.DoesNotContain("MaterialButton", layout);
+        Assert.DoesNotContain("ConfirmDiagnostic", surface);
+        Assert.DoesNotContain("ConfirmClose", surface);
+        Assert.DoesNotContain("RunStartAsync", surface);
+        Assert.DoesNotContain("CustomTabsPortalLauncher", surface);
+        Assert.Contains("if (RenderChatRoot(web)) return;", chats);
+        Assert.Contains("if (_surface is { Current: true }) return true;", surface);
+        Assert.Contains("!IsResumed || IsHidden", surface);
+        Assert.Contains("!_bridge.CanOpenLocalWebUiPortal", surface);
+        Assert.Contains("if (_failed == key) return;", surface);
+        Assert.Contains("root.AddView(Page, 0, new FrameLayout.LayoutParams(-1, -1))", surface);
+        Assert.Contains("EnsureChatVisible();", surface);
+        Assert.Contains("!Current() || !BrowserSelected", surface);
+        Assert.Contains("CloseDiagnosticPortal(_proxy)", surface);
+    }
+
+    [Fact]
     public void IsolatedPanel_IsTheOnlyDiagnosticFactory()
     {
         var root = RepoLocator.FindRepoRoot();

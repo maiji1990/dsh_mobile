@@ -606,9 +606,13 @@
     <!-- 切片 1 / 任务 1.3：完整 WebUI 与页面插件兼容模式入口收敛到「更多」 -->
     <string name="more_webui_compat">完整 WebUI 与页面插件兼容模式</string>
     <string name="web_primary">浏览器主模式（试用）</string>
-    <string name="web_inline_title">官方 DSH 对话</string>
-    <string name="web_inline_open">打开对话</string>
-    <string name="web_inline_description">对话和审批会在当前标签页打开。切换到工作区后可以回来继续。需要外部浏览器时，请前往“更多”。</string>
+    <string name="web_inline_control">运行控制 · %1$s</string>
+    <string name="web_inline_reload">重新加载对话</string>
+    <string name="web_inline_reload_sub">页面异常时重新连接本机 DSH</string>
+    <string name="web_inline_reload_warning">这会关闭当前对话页面，未提交的草稿将丢失。DSH 服务将保持运行。</string>
+    <string name="web_inline_browser_warning">先保存对话草稿。切换到外部浏览器会关闭应用内页面。请仅使用可信浏览器，关闭标签页后再返回应用内对话。</string>
+    <string name="web_inline_mode">官方 WebUI 对话（试用）</string>
+    <string name="web_inline_mode_sub">在对话标签页自动载入本机官方页面，设备操作仍需单独授权。</string>
     <string name="web_primary_sub">在官方页面聊天和审批。设备操作仍需单独授权。</string>
     <string name="sandbox_probe">检查命令沙箱</string>
     <string name="web_touch">放大插件开关触摸区</string>

@@ -258,7 +258,7 @@ pwsh tooling/build-clean-release-apk.ps1 -Configuration Release
 <a id="w08"></a>
 ### W08　首栏接入、页面复用与原生恢复
 
-[隔离包入口实测](../migration/parity/2026-12-21-webui-guest-touch.md)对话主按钮和运行控制均在当前标签页打开，设置中保留外部浏览器选项。常规包准入未改变。
+[直开版真机复验](../migration/parity/2026-12-21-webui-direct-chat.md)取代[旧版双入口](../migration/parity/2026-12-21-webui-guest-touch.md)。已选 Web 主模式的隔离包在对话标签页直接显示官方页面，设置中管理运行控制、重载和外部浏览器。常规包准入未改变。
 
 **依赖**　[W07](#w07)　·　**关联验收**　T01、T02、T03、T05、T11
 

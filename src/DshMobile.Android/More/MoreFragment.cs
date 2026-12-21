@@ -164,9 +164,18 @@ public sealed class MoreFragment : Fragment, ITabRoot, HostQuickControlBottomShe
             ResourceConstant.Drawable.ic_storage, GetString(ResourceConstant.String.sandbox_probe),
             GetString(ResourceConstant.String.sandbox_probe_sub), CheckSandbox);
         _browserRow = view.FindViewById(ResourceConstant.Id.more_row_webui_primary)!;
+#if DSH_PORTAL_LAB
+        Rows.BindNavRow(view.FindViewById(ResourceConstant.Id.more_row_chat_reload)!,
+            ResourceConstant.Drawable.ic_refresh, GetString(ResourceConstant.String.web_inline_reload),
+            GetString(ResourceConstant.String.web_inline_reload_sub), ConfirmReload);
+        _browserSwitch = Rows.BindSwitchRow(_browserRow, ResourceConstant.Drawable.ic_open_in_new,
+            GetString(ResourceConstant.String.web_inline_mode), GetString(ResourceConstant.String.web_inline_mode_sub),
+            _bridge.BrowserSelected, ConfirmBrowser);
+#else
         _browserSwitch = Rows.BindSwitchRow(_browserRow, ResourceConstant.Drawable.ic_open_in_new,
             GetString(ResourceConstant.String.web_primary), GetString(ResourceConstant.String.web_primary_sub),
             _bridge.BrowserSelected, ConfirmBrowser);
+#endif
         _rowOpenWebUi = view.FindViewById(ResourceConstant.Id.more_row_open_webui)!;
         Rows.BindNavRow
             (
@@ -335,7 +344,11 @@ public sealed class MoreFragment : Fragment, ITabRoot, HostQuickControlBottomShe
                            HomePhase.Failed => ResourceConstant.String.home_label_failed,
                            _ => ResourceConstant.String.home_label_stopped
                        };
+#if DSH_PORTAL_LAB
+        _statusTitle.Text = Rows.Fmt(ctx, ResourceConstant.String.web_inline_control, GetString(phaseRes));
+#else
         _statusTitle.Text = Rows.Fmt(ctx, ResourceConstant.String.more_summary_local_fmt, GetString(phaseRes));
+#endif
 
         var version = status.DshVersion;
         var remoteSession = CsRemoteConnection.Session;
@@ -501,6 +514,13 @@ public sealed class MoreFragment : Fragment, ITabRoot, HostQuickControlBottomShe
         Rows.SetRowEnabled(_rowWebUiCompat, !busy && !browser);
 
         var canOpen = _bridge.CanOpenLocalWebUiPortal;
+#if DSH_PORTAL_LAB
+        if (View?.FindViewById(ResourceConstant.Id.more_row_chat_reload) is { } reload)
+        {
+            reload.Visibility = browser ? ViewStates.Visible : ViewStates.Gone;
+            Rows.SetRowEnabled(reload, browser && canOpen && !busy);
+        }
+#endif
         var visibility = canOpen ? ViewStates.Visible : ViewStates.Gone;
         _rowOpenWebUi.Visibility = visibility;
         _openWebUiDivider.Visibility = visibility;
@@ -625,6 +645,24 @@ public sealed class MoreFragment : Fragment, ITabRoot, HostQuickControlBottomShe
         };
         Toast(GetString(text));
     }
+
+#if DSH_PORTAL_LAB
+    private void ConfirmReload()
+    {
+        if (Activity is not MainActivity shell || !_bridge.BrowserSelected || _bridge.IsBusy) return;
+        var key = _bridge.Runtime.Host?.Web.Key;
+        new MaterialAlertDialogBuilder(RequireContext())
+            .SetTitle(ResourceConstant.String.web_inline_reload)!
+            .SetMessage(ResourceConstant.String.web_inline_reload_warning)!
+            .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })
+            .SetPositiveButton(ResourceConstant.String.web_inline_reload, (_, _) =>
+            {
+                if (IsAdded && Activity == shell && !_bridge.IsBusy && _bridge.BrowserSelected &&
+                    _bridge.CanOpenLocalWebUiPortal && key == _bridge.Runtime.Host?.Web.Key)
+                    shell.OpenOfficialChat(reload: true);
+            }).Show();
+    }
+#endif
 
     private void OpenLocalWebUi()
     {

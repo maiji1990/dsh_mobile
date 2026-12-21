@@ -139,13 +139,6 @@ public sealed partial class ChatsFragment : Fragment,
 
     public void OnReselected()
     {
-#if DSH_PORTAL_LAB
-        if (_bridge.BrowserSelected && _bridge.CanOpenLocalWebUiPortal)
-        {
-            ConfirmDiagnostic();
-            return;
-        }
-#endif
         if (_bridge.BrowserSelected) return;
         _list.SmoothScrollToPosition(0);
         _ = RefreshIfReadyAsync();
@@ -153,9 +146,18 @@ public sealed partial class ChatsFragment : Fragment,
 
     public override View OnCreateView(LayoutInflater inflater, ViewGroup? container, Bundle? savedInstanceState)
     {
-        var view = inflater.Inflate(ResourceConstant.Layout.fragment_chats, container, false)!;
         _bridge = DshMobileApplication.Current.Bridge;
         _vm = _bridge.Agent.Sessions;
+#if DSH_PORTAL_LAB
+        return CreateChatRoot(inflater, container, savedInstanceState);
+#else
+        return CreateNativeChats(inflater, container);
+#endif
+    }
+
+    private View CreateNativeChats(LayoutInflater inflater, ViewGroup? container)
+    {
+        var view = inflater.Inflate(ResourceConstant.Layout.fragment_chats, container, false)!;
 
         var toolbar = view.FindViewById<MaterialToolbar>(ResourceConstant.Id.chats_toolbar)!;
         _newMenuItem = toolbar.Menu?.FindItem(ResourceConstant.Id.chats_menu_new);
@@ -303,9 +305,6 @@ public sealed partial class ChatsFragment : Fragment,
 
         Edges.ClampMaxWidth(_list, _filterBar, _cachedSubheader);
         Edges.ClampMaxWidthByMargin(_hostBanner, _failureCard, _updateBanner, _webInvCard, _searchLayout);
-#if DSH_PORTAL_LAB
-        ConfigureDiagnosticEntry(toolbar, savedInstanceState);
-#endif
 
         return view;
     }
@@ -393,12 +392,12 @@ public sealed partial class ChatsFragment : Fragment,
         var ctx = RequireContext();
         var web = _bridge.BrowserSelected;
         ListenToNative(_started && !web);
+#if DSH_PORTAL_LAB
+        if (RenderChatRoot(web)) return;
+#endif
         var toolbar = View?.FindViewById<MaterialToolbar>(ResourceConstant.Id.chats_toolbar);
         toolbar?.Menu?.FindItem(ResourceConstant.Id.chats_menu_search)?.SetVisible(!web);
         toolbar?.Menu?.FindItem(ResourceConstant.Id.chats_menu_refresh)?.SetVisible(!web);
-#if DSH_PORTAL_LAB
-        CheckDiagnosticPortal(web);
-#endif
         var hostReady = _bridge.Runtime.Host?.State == DshHostState.Ready;
         var status = _bridge.Status;
         _shownStatus = status;
@@ -438,15 +437,7 @@ public sealed partial class ChatsFragment : Fragment,
                     ? ResourceConstant.String.plugins_webui_token_timeout : ResourceConstant.String.web_primary_chat);
                 _hostProgress.Visibility = _hostSecondary.Visibility = ViewStates.Gone;
                 BindActionButton(_hostAction, HomeAction.OpenChat, HomePhase.Ready);
-#if DSH_PORTAL_LAB
-                _hostTitle.SetText(ResourceConstant.String.web_inline_title);
-                _hostAction.SetText(ResourceConstant.String.web_inline_open);
-                _hostAction.Enabled = _bridge.CanOpenLocalWebUiPortal;
-                if (_bridge.CanOpenLocalWebUiPortal)
-                    _hostText.SetText(ResourceConstant.String.web_inline_description);
-#else
                 _hostAction.SetText(ResourceConstant.String.more_open_webui);
-#endif
             }
             return;
         }

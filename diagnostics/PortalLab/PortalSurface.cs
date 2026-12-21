@@ -8,10 +8,8 @@ using Android.Views;
 using Android.Webkit;
 using DshMobile.App.Bridge;
 using DshMobile.App.Remote;
+using DshMobile.Application.Ui;
 using DshMobile.Runtime.Hosting;
-using Google.Android.Material.AppBar;
-using Google.Android.Material.Button;
-using Google.Android.Material.Dialog;
 using AView = Android.Webkit.WebView;
 
 namespace DshMobile.App.Bridge
@@ -69,26 +67,28 @@ namespace DshMobile.App.Chats
     public sealed partial class ChatsFragment
     {
         private Surface? _surface;
+        private FrameLayout? _chatRoot;
+        private View? _nativeChats;
+        private View _status = null!;
+        private TextView _message = null!;
+        private View _wait = null!;
+        private WebGeneration? _failed;
+        private AView? _prepared;
+        private bool _prepareAttempted;
+        private bool _queued;
+        private bool _paused;
 
-        private void ConfigureDiagnosticEntry(MaterialToolbar toolbar, Bundle? saved)
+        private View CreateChatRoot(LayoutInflater inflater, ViewGroup? container, Bundle? saved)
         {
-            if (saved?.GetBoolean("portalWasOpen") == true) Hint("网页已回收，请重新打开。未提交的草稿未恢复。");
-        }
-
-        internal void ConfirmDiagnostic()
-        {
-            if (_surface != null || IsHidden || !IsResumed) return;
-            if (!_bridge.BrowserSelected || !_bridge.CanOpenLocalWebUiPortal)
-            {
-                Hint("本机服务尚未就绪，请稍后再试。");
-                return;
-            }
-            new MaterialAlertDialogBuilder(RequireContext())
-                .SetTitle("在当前标签页打开官方 DSH？")!
-                    .SetMessage("先保存浏览器草稿、结束任务并关闭浏览器标签页。打开后将撤销旧网页访问。请只使用可信的本机插件，官方组件需要执行动态表达式。关闭或回收页面后未提交的草稿不会恢复。")!
-                .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })
-                .SetNeutralButton("静态资源加速", (_, _) => OpenDiagnostic(true))!
-                .SetPositiveButton("打开", (_, _) => OpenDiagnostic(false)).Show();
+            var root = (FrameLayout)inflater.Inflate(ResourceConstant.Layout.portal_panel, container, false)!;
+            _chatRoot = root;
+            _status = root.FindViewById(ResourceConstant.Id.portal_status)!;
+            _message = root.FindViewById<TextView>(ResourceConstant.Id.portal_message)!;
+            _wait = root.FindViewById(ResourceConstant.Id.portal_wait)!;
+            if (saved?.GetBoolean("portalWasOpen") == true)
+                Hint("对话页面已回收，未提交的草稿未恢复。");
+            if (!_bridge.BrowserSelected) RenderChatRoot(false);
+            return root;
         }
 
         private void Hint(string text)
@@ -96,30 +96,136 @@ namespace DshMobile.App.Chats
             if (Context is { } context) Toast.MakeText(context, text, ToastLength.Long)?.Show();
         }
 
-        private void OpenDiagnostic(bool accelerate)
+        private void Status(string text, bool waiting = false)
         {
-            if (_surface != null || !IsResumed || IsHidden || View is not ViewGroup root ||
-                _bridge.Runtime.Host is not { WebPrimary: true } host) return;
+            _status.Visibility = ViewStates.Visible;
+            _wait.Visibility = waiting ? ViewStates.Visible : ViewStates.Gone;
+            if (_message.Text != text) _message.Text = text;
+        }
+
+        // Native lists and their adapters are not needed until the user actually selects native mode.
+        private bool RenderChatRoot(bool web)
+        {
+            if (_chatRoot is not { } root) return true;
+            if (!web)
+            {
+                ReleaseChat();
+                _status.Visibility = ViewStates.Gone;
+                if (_nativeChats == null)
+                {
+                    _nativeChats = CreateNativeChats(LayoutInflater.From(RequireContext())!, root);
+                    root.AddView(_nativeChats);
+                }
+                _nativeChats.Visibility = ViewStates.Visible;
+                return false;
+            }
+            if (_nativeChats != null) _nativeChats.Visibility = ViewStates.Gone;
+            if (_surface is { Current: true }) return true;
+            DestroySurface();
+            EnsureChatVisible();
+            return true;
+        }
+
+        internal void EnsureChatVisible()
+        {
+            if (_queued || _surface != null || !_started || !IsResumed || IsHidden ||
+                _chatRoot is not { } root || !_bridge.BrowserSelected) return;
+            // Coalesce status changes and leave the current layout transaction before allocating the engine.
+            _queued = true;
+            root.Post(() =>
+            {
+                if (!ReferenceEquals(root, _chatRoot)) return;
+                _queued = false;
+                if (_surface != null || !_started || !IsResumed || IsHidden || !_bridge.BrowserSelected) return;
+                Connect(root);
+            });
+        }
+
+        private void Connect(FrameLayout root)
+        {
+            var host = _bridge.Runtime.Host;
+            if (CsRemoteConnection.Current)
+            {
+                DropPrepared();
+                Status("远程连接使用原生界面。请先在设置中断开远程连接。");
+                return;
+            }
+            if (host is not { WebPrimary: true } || !_bridge.CanOpenLocalWebUiPortal)
+            {
+                var phase = _bridge.Status.Phase;
+                if (host?.Web.Error == "WEB_TOKEN_TIMEOUT")
+                    Status(GetString(ResourceConstant.String.plugins_webui_token_timeout));
+                else if (_bridge.IsWarmingUp || phase is HomePhase.Starting or HomePhase.WaitingForDsh)
+                {
+                    Status("正在连接本机 DSH…", true);
+                    // Prepare one blank engine during a real startup. No ticket, URL or network request yet.
+                    if (!_prepareAttempted && _bridge.Runtime.HostOwnsProcesses)
+                    {
+                        _prepareAttempted = true;
+                        try { _prepared = Surface.Create(RequireContext()); }
+                        catch (Exception) { DropPrepared(); }
+                    }
+                    return;
+                }
+                else if (phase == HomePhase.Ready && host?.WebPrimary == true)
+                    Status("正在等待本机认证…", true);
+                else if (_bridge.IsBusy)
+                    Status("正在更新运行状态…", true);
+                else if (phase == HomePhase.NotInstalled)
+                    Status("请在设置的运行控制中安装运行环境。");
+                else if (phase == HomePhase.Failed)
+                    Status("DSH 启动失败，请在设置的运行控制中查看详情。");
+                else
+                    Status("DSH 未启动，请在设置的运行控制中启动。");
+                DropPrepared();
+                return;
+            }
             var key = host.Web.Key;
+            if (_failed == key) return; // No retry loop on renderer or authentication failure.
+            if (_bridge.IsBusy) { Status("正在连接本机 DSH…", true); return; }
             LoopbackPortalProxy? proxy = null;
             try
             {
-                if (AView.CurrentWebViewPackage == null) { Hint("系统网页引擎不可用，请使用浏览器。"); return; }
-                proxy = _bridge.BeginDiagnosticPortal(key, accelerate);
+                proxy = _bridge.BeginDiagnosticPortal(key, accelerate: false);
                 if (proxy == null)
                 {
-                    Hint("请先关闭浏览器标签页，断开远程连接并结束传输，确认本机服务就绪。");
+                    DropPrepared();
+                    Status("请先关闭外部浏览器中的 DSH 标签页并结束传输，再切回对话。");
                     return;
                 }
+                Status("正在加载对话…", true);
                 _surface = new Surface(this, proxy, key);
+                _paused = false;
                 _surface.Open(root);
             }
             catch (Exception)
             {
                 if (proxy != null) _bridge.CloseDiagnosticPortal(proxy);
-                DestroySurface();
-                Hint("网页初始化失败。请用浏览器重试，或进入运行管理。");
+                Failed(key, "无法加载官方对话，请在设置中重新加载或使用浏览器。");
             }
+        }
+
+        private void Failed(WebGeneration key, string message)
+        {
+            _failed = key;
+            DestroySurface();
+            DropPrepared();
+            Status(message);
+        }
+
+        private void DropPrepared()
+        {
+            var page = _prepared;
+            _prepared = null;
+            page?.Destroy();
+        }
+
+        internal void ReleaseChat()
+        {
+            _failed = null;
+            _prepareAttempted = false;
+            DestroySurface();
+            DropPrepared();
         }
 
         private void DestroySurface()
@@ -129,17 +235,30 @@ namespace DshMobile.App.Chats
             old?.Close();
         }
 
-        private void CheckDiagnosticPortal(bool web)
-        {
-            if (_surface is { } page && (!web || !page.Current)) DestroySurface();
-        }
-
         private void UpdateDiagnosticVisibility(bool hidden)
         {
+            if (hidden) DropPrepared();
             if (_surface is not { } page) return;
             if (!page.Current) DestroySurface();
-            else if (hidden) page.Page.OnPause();
-            else page.Page.OnResume();
+            else if (hidden != _paused)
+            {
+                _paused = hidden;
+                if (hidden) page.Page.OnPause();
+                else page.Page.OnResume();
+            }
+        }
+
+        public override void OnResume()
+        {
+            base.OnResume();
+            UpdateDiagnosticVisibility(IsHidden);
+            EnsureChatVisible();
+        }
+
+        public override void OnPause()
+        {
+            UpdateDiagnosticVisibility(true);
+            base.OnPause();
         }
 
         public override void OnSaveInstanceState(Bundle outState)
@@ -150,12 +269,18 @@ namespace DshMobile.App.Chats
 
         public override void OnDestroyView()
         {
-            DestroySurface();
+            ReleaseChat();
+            _queued = false;
+            _chatRoot = null;
+            _nativeChats = null;
+            _status = _message = null!;
+            _wait = null!;
             base.OnDestroyView();
         }
 
         public override void OnLowMemory()
         {
+            DropPrepared();
             if (_surface != null && IsHidden) DestroySurface();
             base.OnLowMemory();
         }
@@ -167,7 +292,7 @@ namespace DshMobile.App.Chats
                 history.CurrentIndex > 0 &&
                 page.Allows(history.GetItemAtIndex(history.CurrentIndex - 1)?.Url, PortalRequestKind.Navigate))
                 page.Page.GoBack();
-            else page.ConfirmClose();
+            else return false;
             return true;
         }
 
@@ -177,7 +302,6 @@ namespace DshMobile.App.Chats
             private readonly LoopbackPortalProxy _proxy = proxy;
             private readonly WebGeneration _key = key;
             private readonly CancellationTokenSource _lifetime = new();
-            private LinearLayout? _panel;
             private int _port;
             private string? _ticket;
             private bool _landed;
@@ -199,7 +323,7 @@ namespace DshMobile.App.Chats
                 Current && raw != null && PortalNavigation.Decide(raw, kind, _port, _key,
                     _owner._bridge.Runtime.Host?.Web.Key ?? default, _ticket, false) == PortalDecision.Allow;
 
-            private static AView Create(Context context)
+            public static AView Create(Context context)
             {
                 AView.SetWebContentsDebuggingEnabled(false);
                 var page = new AView(context)
@@ -219,6 +343,8 @@ namespace DshMobile.App.Chats
                     settings.SafeBrowsingEnabled = true;
                     settings.MediaPlaybackRequiresUserGesture = true;
                     settings.DomStorageEnabled = true;
+                    settings.UseWideViewPort = true;
+                    settings.LoadWithOverviewMode = false;
                     settings.JavaScriptEnabled = true;
                     CookieManager.Instance!.SetAcceptThirdPartyCookies(page, false);
                     return page;
@@ -226,27 +352,22 @@ namespace DshMobile.App.Chats
                 catch { page.Destroy(); throw; }
             }
 
-            public void Open(ViewGroup root)
+            public void Open(FrameLayout root)
             {
                 var ticket = _proxy.TryIssueLaunchUri() ?? throw new InvalidOperationException();
                 _port = ticket.Port;
                 _ticket = ticket.AbsoluteUri;
                 if (!Allows(_ticket, PortalRequestKind.Launch)) throw new InvalidOperationException();
-                var context = _owner.RequireContext();
-                Page = Create(context);
+                Page = _owner._prepared ?? Create(_owner.RequireContext());
+                _owner._prepared = null;
                 Page.SetWebViewClient(new Client(this));
                 Page.SetWebChromeClient(new Chrome(this));
                 Page.SetDownloadListener(new Downloads(this));
-                _panel = (LinearLayout)LayoutInflater.From(context)!.Inflate(ResourceConstant.Layout.portal_panel, root, false)!;
-                var close = _panel.FindViewById<MaterialButton>(ResourceConstant.Id.portal_panel_close)!;
-                close.Click += (_, _) => ConfirmClose();
-                _panel.AddView(Page, new LinearLayout.LayoutParams(-1, 0, 1f));
+                root.AddView(Page, 0, new FrameLayout.LayoutParams(-1, -1));
                 Page.LayoutChange += (_, e) =>
                 {
                     if (e.Right != e.OldRight || e.Bottom != e.OldBottom) Mark("layout");
                 };
-                for (var i = 0; i < root.ChildCount; i++) root.GetChildAt(i)!.Visibility = ViewStates.Gone;
-                root.AddView(_panel);
                 Mark("navigate");
                 Page.LoadUrl(_ticket);
                 Page.PostDelayed(() =>
@@ -255,31 +376,15 @@ namespace DshMobile.App.Chats
                 }, 25000);
             }
 
-            public void ConfirmClose()
-            {
-                if (!Current) { if (ReferenceEquals(_owner._surface, this)) _owner.DestroySurface(); return; }
-                new MaterialAlertDialogBuilder(_owner.RequireContext()).SetTitle("关闭官方页面？")!
-                    .SetMessage("未提交的草稿将丢失。DSH 继续运行，可从原生入口重新打开或停止。")!
-                    .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })
-                    .SetPositiveButton("关闭", (_, _) =>
-                    {
-                        if (ReferenceEquals(_owner._surface, this)) _owner.DestroySurface();
-                    }).Show();
-            }
 
             public void Close()
             {
                 _lifetime.Cancel();
                 CancelFiles();
                 _owner._bridge.CloseDiagnosticPortal(_proxy);
-                if (_panel?.Parent is ViewGroup root)
-                {
-                    root.RemoveView(_panel);
-                    for (var i = 0; i < root.ChildCount; i++) root.GetChildAt(i)!.Visibility = ViewStates.Visible;
-                }
                 if (Page != null)
                 {
-                    _panel?.RemoveView(Page);
+                    (Page.Parent as ViewGroup)?.RemoveView(Page);
                     if (!_rendererGone) Page.StopLoading();
                     Page.Destroy();
                     WebStorage.Instance?.DeleteOrigin($"http://127.0.0.1:{_port}");
@@ -292,8 +397,7 @@ namespace DshMobile.App.Chats
             private void Fail(string message)
             {
                 if (!ReferenceEquals(_owner._surface, this)) return;
-                _owner.DestroySurface();
-                _owner.Hint(message);
+                _owner.Failed(_key, message);
             }
 
             private sealed class Client(Surface scope) : WebViewClient
@@ -328,7 +432,9 @@ namespace DshMobile.App.Chats
 
                 public override void OnPageCommitVisible(AView? view, string? url)
                 {
-                    if (scope.Current && scope.Allows(url, PortalRequestKind.Navigate)) scope.Mark("commit");
+                    if (!scope.Allows(url, PortalRequestKind.Navigate)) return;
+                    scope._owner._status.Visibility = ViewStates.Gone;
+                    scope.Mark("commit");
                 }
 
                 public override void OnPageFinished(AView? view, string? url)
@@ -337,6 +443,7 @@ namespace DshMobile.App.Chats
                         scope._owner._bridge.Runtime.Host?.Web.Authenticated != true) return;
                     scope._ticket = null;
                     scope._landed = true;
+                    scope._owner._status.Visibility = ViewStates.Gone;
                     scope.Mark("document");
                     view?.ClearHistory();
                 }

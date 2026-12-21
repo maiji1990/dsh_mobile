@@ -169,6 +169,11 @@
                         app:dividerInsetStart="56dp" />
 
                     <include
+                        android:id="@+id/more_row_chat_reload"
+                        layout="@layout/view_setting_nav_row"
+                        android:visibility="gone" />
+
+                    <include
                         android:id="@+id/more_row_web_touch"
                         layout="@layout/view_setting_switch_row" />
 
