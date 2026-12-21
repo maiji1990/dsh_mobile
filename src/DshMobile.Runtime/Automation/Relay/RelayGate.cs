@@ -850,7 +850,11 @@ public sealed record GateCall
     long BudgetMs,
     bool ConsentScreen = false,
     bool HostBringToFront = false
-);
+)
+{
+    // The web client can change conversations without a trustworthy native boundary event.
+    public bool SingleApproval { get; init; }
+}
 
 /// <summary>
 ///     Upstream <c>InterlockGate.authorize</c> with the broker's window rules. Order: host bring-to-front → verdict
@@ -902,6 +906,7 @@ public sealed class RelayGate
             return new GateResult(false, false, RelayError.GateHostDenied, system, AccessTier.Denied, "tier_denied");
         var ceiling = RelayGatePolicy.CeilingOf(call.Capability);
         if (RelayGatePolicy.Verdict(system, tier, ceiling) is { } verdict) return verdict;
+        if (call.SingleApproval) return null;
         if (mode == RelayPolicyMode.ReadOnly)
         {
             // 界面观察组在非同意界面下免弹窗放行。
@@ -944,7 +949,8 @@ public sealed class RelayGate
         var prompt = new GatePrompt
             (
              call.Capability, call.ArgsIdentity,
-             RelayGatePolicy.CeilingOf(call.Capability) != TierCeiling.AskOnly && !call.ConsentScreen, index
+             RelayGatePolicy.CeilingOf(call.Capability) != TierCeiling.AskOnly && !call.ConsentScreen &&
+             !call.SingleApproval, index
             );
         var outcome = await RequestAsync(prompt, call.BudgetMs, present, ct).ConfigureAwait(false);
         return ApplyOutcome(call, tier, system, outcome, prompt.AllowsSessionGrant);
@@ -1003,6 +1009,8 @@ public sealed class RelayGate
             case ApprovalOutcome.AllowedOnce:
                 return new GateResult(true, true, null, system, tier, "approved_once");
             case ApprovalOutcome.AllowedForSession:
+                if (call.SingleApproval)
+                    return new GateResult(true, true, null, system, tier, "approved_once");
                 // 安全红线：AskOnly / 同意界面即便收到 ALLOW_SESSION，也只按“本次允许”处理，不落任何授权。
                 if (allowsSessionGrant)
                     _tiers.GrantSessionOrGroup(call.Capability, _now() + RelayGatePolicy.SessionGrantMs);

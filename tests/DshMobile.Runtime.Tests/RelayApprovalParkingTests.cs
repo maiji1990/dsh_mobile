@@ -24,6 +24,33 @@ public sealed class RelayApprovalParkingTests : IDisposable
     private const string Self = "org.example.dshmobile";
     private readonly Harness _h = new();
 
+    [Fact]
+    public async Task WebPrimary_RechecksEveryOperationAndProtectsParkedApproval()
+    {
+        var rows = Repo.Vectors("webui-relay.json").GetProperty("rows");
+        Assert.Equal(6, rows.GetArrayLength());
+        foreach (var row in rows.EnumerateArray())
+        {
+            using var h = new Harness { SingleApproval = true };
+            h.Store.SetPolicyMode(Enum.Parse<RelayPolicyMode>(row[0].GetString()!));
+            if (row[1].GetBoolean()) h.Store.GrantForSession("ui.click", h.Now + 60000);
+            var request = new RelayRequest("web", 0, "ui.click", JsonElement.Parse("""{"nodeId":7}"""), 30000);
+            var parked = Assert.IsType<HandlerResult.Parked>(
+                await h.Coordinator.Handler(request, 30000, TestContext.Current.CancellationToken));
+            await h.Presenter.ParkedStarted.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+            Assert.False(h.Presenter.FirstPrompt!.AllowsSessionGrant);
+            Assert.False(h.Presenter.ParkedPrompt!.AllowsSessionGrant);
+            Assert.Equal(1, Volatile.Read(ref h.Leases));
+            h.Presenter.Answer(Enum.Parse<InterlockChoice>(row[2].GetString()!));
+            await h.Bridge.Resumed.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+            await h.Drained.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+            Assert.Equal(0, Volatile.Read(ref h.Leases));
+            var response = await parked.Park.Resume(CancellationToken.None);
+            Assert.Equal(row[3].GetBoolean(), response.Ok);
+            if (!row[1].GetBoolean()) Assert.False(h.Store.SessionGranted("ui.click", h.Now));
+        }
+    }
+
     public void Dispose()
     {
         _h.Dispose();
@@ -223,6 +250,19 @@ public sealed class RelayApprovalParkingTests : IDisposable
         private readonly RelayPaths _paths;
         private readonly RunLog _log;
 
+        public bool SingleApproval { get; init; }
+        public RelayTierStore Store { get; }
+        public int Leases;
+        public TaskCompletionSource Drained { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        private sealed class Lease(Harness owner) : IDisposable
+        {
+            public void Dispose()
+            {
+                if (Interlocked.Decrement(ref owner.Leases) == 0) owner.Drained.TrySetResult();
+            }
+        }
+
         public Harness()
         {
             Directory.CreateDirectory(_root);
@@ -233,7 +273,7 @@ public sealed class RelayApprovalParkingTests : IDisposable
             var ledger = new QuotaLedger(_paths.QuotaFile);
             _ = new StorageReaper(_paths, ledger, _log, mono, () => 0, _ => long.MaxValue);
             var audit = new AuditLog(_paths.AuditDir, "salt", now: () => 1_700_000_000_000, mono: mono);
-            var tiers = new RelayTierStore(_ => null, mono);
+            var tiers = Store = new RelayTierStore(_ => null, mono);
             var gate = new RelayGate(tiers, mono);
             var admission = new RelayAdmission
                 (RelayProtocol.Capabilities, Self, new RelayRateLimiter(mono, RelayRateLimiter.EntryLimit));
@@ -259,6 +299,12 @@ public sealed class RelayApprovalParkingTests : IDisposable
                      )
                      {
                          ParkBridge = Bridge,
+                         RequireSingleApproval = () => SingleApproval,
+                         AcquireApprovalLease = () =>
+                         {
+                             Interlocked.Increment(ref Leases);
+                             return new Lease(this);
+                         },
                          ParkScope = () => CancellationToken.None,
                          Time = Time
                      }

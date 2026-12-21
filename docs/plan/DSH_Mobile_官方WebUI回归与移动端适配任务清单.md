@@ -168,6 +168,8 @@ pwsh tooling/build-clean-release-apk.ps1 -Configuration Release
 <a id="w05"></a>
 ### W05　浏览器主模式与单写者审批
 
+2026-12-21　[隔离包实测](../migration/parity/2026-12-21-M2007J1SC-A17-webui-W05/README.md)之后，[设备审批补验](../migration/parity/2026-12-21-webui-W05-W06-relay.md)增加了逐次审批和中继切换保护。W05-04 的真机双通道场景仍未完成。
+
 **依赖**　[W04](#w04)　·　**关联验收**　T03、T08、T09、T11
 
 **定位**　[MoreFragment](../../src/DshMobile.Android/More/MoreFragment.cs)、[PluginBrowserDialogs](../../src/DshMobile.Android/Plugins/PluginBrowserDialogs.cs)、[通知](../../src/DshMobile.Android/Notifications/AgentRequestNotifications.cs)、[Relay](../../src/DshMobile.Android/Automation/Relay)
@@ -191,6 +193,8 @@ pwsh tooling/build-clean-release-apk.ps1 -Configuration Release
 
 <a id="w06"></a>
 ### W06　停用重复原生工作并保留租约保护
+
+2026-12-21　[同机对照与回退](../migration/parity/2026-12-21-M2007J1SC-A17-webui-W06/README.md)已记录。此后另有[设备审批租约交接](../migration/parity/2026-12-21-webui-W05-W06-relay.md)主机测试。HTTP 就绪回退、网页任务状态和并发租约时间线仍待核验。
 
 **依赖**　[W05](#w05)　·　**关联验收**　T02、T06、T08、T11、T13
 

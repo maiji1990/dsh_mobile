@@ -18,6 +18,8 @@ public sealed class WebUiSwitchGuardTests
             Assert.Equal("WEBUI_BUSY", busy.Check(true, WebUiProfile.Trimmed, true));
         var relay = ready with { RelayActive = true };
         Assert.Equal("WEBUI_RELAY_ACTIVE", relay.Check(true, WebUiProfile.Trimmed, true));
-        Assert.Equal("OK", relay.Check(true, WebUiProfile.Full, true));
+        Assert.Equal("WEBUI_RELAY_ACTIVE", relay.Check(true, WebUiProfile.Full, true));
+        Assert.Equal("WEBUI_RELAY_ACTIVE", relay.Check(true, null, true));
+        Assert.Equal("WEBUI_RELAY_ACTIVE", (relay with { ProcessOwned = false }).Check(false, null, false));
     }
 }

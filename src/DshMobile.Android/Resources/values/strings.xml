@@ -608,14 +608,14 @@
     <string name="web_primary">浏览器主模式（试用）</string>
     <string name="web_primary_sub">在官方页面聊天和审批。设备操作仍需单独授权。</string>
     <string name="web_primary_on">使用官方 WebUI？</string>
-    <string name="web_primary_confirm">保存草稿并结束任务后再切换。原生精简模式需要重启 DSH。聊天和 DSH 审批交给官方页面，设备授权仍由应用处理。当前无法观察网页任务，自动停机将暂停。优先使用应用内浏览器标签页，不可用时允许用系统浏览器打开。</string>
+    <string name="web_primary_confirm">保存草稿并结束任务后再切换。原生精简模式需要重启 DSH。聊天和 DSH 审批交给官方页面。设备操作由应用逐次审批，会话授权和限时托管暂停生效。当前无法观察网页任务，自动停机将暂停。优先使用应用内浏览器标签页，不可用时允许用系统浏览器打开。</string>
     <string name="web_primary_off">退出浏览器主模式？</string>
     <string name="web_primary_exit">将撤销网页访问并恢复原来的本机选择。服务会保持停止，下次由你手动启动。</string>
     <string name="web_primary_start">切换并打开</string>
     <string name="web_primary_restore">恢复原选择</string>
     <string name="web_primary_stop_first">无法确认网页任务是否已完成。请先保存内容，从运行管理手动停止 DSH 后再退出。</string>
     <string name="web_primary_blocked">有草稿、任务、终端或网页仍在使用。请先保存并结束相关操作。</string>
-    <string name="web_primary_relay">重启会关闭设备中继。请先在设备自动化中关闭中继，或先切到完整兼容模式。</string>
+    <string name="web_primary_relay">请先在设备自动化中关闭中继，避免将待处理的授权带入另一模式。切换完成后可重新开启。</string>
     <string name="web_primary_failed">切换未完成。请在运行管理核对服务状态并重试。</string>
     <string name="web_primary_saved">已恢复原来的本机选择</string>
     <string name="web_primary_chat">请在官方 WebUI 中查看会话、处理审批。应用当前无法读取网页任务状态，已暂停空闲自动停机。</string>

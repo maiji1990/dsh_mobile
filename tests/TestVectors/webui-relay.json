@@ -1,0 +1,10 @@
+{
+  "rows": [
+    ["SafeAsk", false, "Deny", false],
+    ["SafeAsk", true, "AllowOnce", true],
+    ["SafeAsk", true, "Deny", false],
+    ["TimedSession", false, "Deny", false],
+    ["TimedSession", false, "AllowSession", true],
+    ["TimedSession", false, "Expired", false]
+  ]
+}

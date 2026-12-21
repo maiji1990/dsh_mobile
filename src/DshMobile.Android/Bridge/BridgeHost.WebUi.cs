@@ -14,6 +14,8 @@ public sealed partial class BridgeHost
     private TaskCompletionSource<WebGeneration>? _landing;
 
     public bool BrowserSelected => UiPrefs.ReadWebUiPreferences(_context).Requested == WebUiMode.Browser;
+    internal bool RequiresSingleRelayApproval => Runtime.Host?.WebPrimary == true ||
+        RequestedMode == WebUiMode.Browser;
     private WebUiMode RequestedMode => Volatile.Read(ref _openingBrowser) != 0
         ? WebUiMode.Browser : UiPrefs.ReadWebUiPreferences(_context).Requested;
 

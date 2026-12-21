@@ -11,7 +11,8 @@ public readonly record struct WebUiSwitchGuard(bool HasDraft, bool ActiveWork, b
         if (ProcessOwned && !HostReady) return "WEBUI_STOP_REQUIRED";
         // No read-only task signal is available yet. Do not infer that a browser's work is finished.
         if (!entering && ProcessOwned) return "WEBUI_STOP_REQUIRED";
-        if (entering && running == WebUiProfile.Trimmed && RelayActive) return "WEBUI_RELAY_ACTIVE";
+        // Even a full-profile transfer loses the native conversation boundary.
+        if (RelayActive) return "WEBUI_RELAY_ACTIVE";
         return "OK";
     }
 }

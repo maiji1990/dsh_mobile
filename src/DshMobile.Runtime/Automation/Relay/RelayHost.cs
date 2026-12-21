@@ -28,6 +28,9 @@ public interface IRelayPrefs
 /// <summary>Everything the host needs from Android (one object, built in DshMobile.Android).</summary>
 public sealed class RelayHostPlatform
 {
+    public Func<bool> RequireSingleApproval { get; init; } = static () => false;
+    public Func<IDisposable>? AcquireApprovalLease { get; init; }
+
     public required string FilesDir { get; init; }
 
     public RelayPathPolicy PathPolicy { get; init; } = RelayPathPolicy.DshMobile;
@@ -217,6 +220,8 @@ public sealed class RelayHost : IDisposable
                  )
                  {
                      NodeOwner = _a11yBackend.TargetOwnerOf,
+                     RequireSingleApproval = platform.RequireSingleApproval,
+                     AcquireApprovalLease = platform.AcquireApprovalLease,
                      DispatchGuard = id
                          => _requestStateStore.Get(id) is null || _requestStateStore.MarkExecDispatchGuard(id),
                      ParkBridge = _parkBridge,
