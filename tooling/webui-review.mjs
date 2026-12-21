@@ -1,6 +1,9 @@
 // Offline review of sanitized numeric samples. Never auto-enable a surface or publish an artifact.
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
+import { createHash } from 'node:crypto';
+import { lstatSync, realpathSync } from 'node:fs';
+import { resolve } from 'node:path';
 
 function positive(value) {
   if (!Number.isFinite(value) || value <= 0) throw Error('WEB_INVALID_MEASUREMENT');
@@ -47,17 +50,33 @@ export function summarize(rows) {
 
 export const compare = (baseline, candidate) => (positive(candidate) - positive(baseline)) / baseline;
 
-export function decision(evidence) {
+const digest = v => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v);
+
+// One immutable report may document several cases, each with its own attestation.
+function verified(root, id, ref, candidate) {
+  if (!digest(candidate?.apk) || !digest(candidate?.layer) || !digest(ref?.sha256) ||
+      typeof ref.path !== 'string' || !/^docs\/migration\/parity\/(?:[\w-]+\/)*[\w-]+\.md$/.test(ref.path)) return false;
+  try {
+    const name = resolve(realpathSync(root), ref.path);
+    const info = lstatSync(name);
+    if (!info.isFile() || info.size > 4 * 1024 * 1024 || realpathSync(name) !== name) return false;
+    const bytes = readFileSync(name);
+    if (createHash('sha256').update(bytes).digest('hex') !== ref.sha256) return false;
+    const claims = bytes.toString('utf8').split(/\r?\n/).filter(line => line.startsWith('WEBUI ' + id + ' '));
+    return claims.length === 1 && claims[0] === `WEBUI ${id} PASS apk=${candidate.apk} layer=${candidate.layer}`;
+  } catch { return false; }
+}
+
+export function decision(evidence, candidate, root = process.cwd()) {
   const ids = [...Array.from({length:13}, (_,i) => 'T' + String(i+1).padStart(2,'0')),
     ...Array.from({length:7}, (_,i) => 'P' + (i+1))];
-  const missing = ids.filter(id => !/^docs\/migration\/parity\/[\w./-]+\.md(?:#[\w-]+)?$/.test(evidence[id]) ||
-    String(evidence[id]).includes('..'));
+  const missing = ids.filter(id => !verified(root, id, evidence?.[id], candidate));
   return {status:missing.length ? 'keep-native' : 'manual-review-required', missing};
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const input = JSON.parse(readFileSync(process.argv[2], 'utf8'));
-  const result = { decision:decision(input.evidence ?? {}), layout:(input.boxes ?? []).map(layout) };
+  const result = { decision:decision(input.evidence, input.candidate), layout:(input.boxes ?? []).map(layout) };
   if (input.samples) result.measurements = summarize(input.samples);
   if (input.layers) {
     const {previous, candidate} = input.layers;
