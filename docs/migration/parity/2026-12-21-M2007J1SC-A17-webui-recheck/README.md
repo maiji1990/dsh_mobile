@@ -90,3 +90,31 @@ Firefox 安装前，初始真实 Jelly 获取了 303 后的根页。安装 Firef
 ## 最终构建与自动化
 
 复用第一轮命令，原生离线、Debug、四组 .NET 测试、两组 Node 测试、干净 Release 均退出 0。Debug 增量 6 个警告，Release 10 个警告，均 0 错误。Core 309、Runtime 1218、Application 219、Agent 604、guest 77、tooling 121，共 2548 通过、0 失败。Windows 跳过 2 项 XdgUserDirShimTests。门禁另验 4/4，不重复计数。Release 为 48,737,044 字节，SHA-256 `F3FC280BC3860B1B78B107E101A8CCABE95E8578E2129B86D73333E8A5644255`，独立复核一致。手机实测使用 Debug 独立包。未发布或安装 Release。
+
+## W06-01 与 W06-03 补验（独立测试切片）
+
+### 网页任务状态的证据边界
+
+| 检查点 | 本仓库现有信号 | 使用限制 |
+|---|---|---|
+| 运行任务 | [WireSessionSummary](../../../../src/DshMobile.Agent/Protocol/RouteBWireDtos.cs) 暴露 running，列举会话使用游标 | 单页摘要不能证明所有会话都空闲，也没有同一时刻全部待答请求的清单 |
+| 待答与重连 | [RemoteProtocolCodec](../../../../src/DshMobile.Agent/Protocol/RemoteProtocolCodec.cs) 处理审批事件。[DshHost](../../../../src/DshMobile.Runtime/Hosting/DshHost.cs) 允许可选观察，W03 验证失败退避 | 未证明当前版本有不会竞争应答的全量观察、断线补齐及代次校验。Android 组合根没有装配该可选观察者 |
+| 订阅与回收 | [AgentConnectionScope](../../../../src/DshMobile.Android/Bridge/AgentConnectionScope.cs) 在网页拥有聊天时不给原生聊天连接提供令牌；[BridgeHost](../../../../src/DshMobile.Android/Bridge/BridgeHost.cs) 将工作空闲证据传为 null | [策略测试](../../../../tests/DshMobile.Application.Tests/GovernancePolicyTests.cs) 确认未知状态否决停机。即使页面关闭、没有终端和租约，仍不推断空闲。既有原生模式保留定时检查和停机前复核 |
+
+上述结论限于已有客户端和该设备版本。验证后续只读接入时，需同时观察多会话运行、待答、新旧代次及重连丢事件场景。任一环节信号不全时继续保守保护。原生手动停止与切回路径不变。
+
+### 上传生命周期
+
+[五组共享向量](../../../../tests/TestVectors/webui-portal.json) 由 [UploadLease_ProtectsPartialBodiesAndReleasesExactlyOnce](../../../../tests/DshMobile.Runtime.Tests/LoopbackPortalProxyTests.cs) 在真实 TCP 回环和测试上游之间执行。使用计数回调观察代理申请与归还，未装配 Android 的 WorkLeaseManager。正常登录后只发请求体的首字节，推进测试时钟 6 秒，越过 5 秒的最近活动窗口。获准时仍有活跃保护，释放数为 0。结束后再推进 6 秒，确认活跃保护消失。
+
+| 结束方式 | 申请 / 归还 | 完整到达测试上游的上传 |
+|---|---:|---:|
+| 定长完成、分块完成 | 各 1 / 1 | 各 1，正文均为 ab，HTTP 200 |
+| 定长中途断开、分块中途撤销 | 各 1 / 1 | 各 0 |
+| 缺少门户 Cookie | 0 / 0 | 0，HTTP 401 |
+
+这些是主机传输层证据。仍需真机在实际上传期间切后台，与终端和审批交错，核对租约与进程存活。本切片只涉及测试、向量和记录，未修改生产路径。
+
+### 上传补验后的 G3
+
+上述定向测试独立运行 5 次均为 1/1，每次执行全部五组向量。复用第一轮命令，原生离线、Debug、.NET、Node 与干净 Release 退出均为 0。Debug 834 个警告，Release 16 个警告，均无错误。Core 309、Runtime 1219、Application 219、Agent 604、guest 77、tooling 121，合计 2549 通过、0 失败，Windows 跳过相同的 2 项 POSIX 用例。零业务 WebView 门禁 4/4 单列。重新生成的签名 Release 为 48,737,044 字节，脚本与独立复核的 SHA-256 均为 `BBE2B676AA985BFA8E40D518F354580F7BD6FD8B49A3BA70F960B752C0322665`。未安装或发布。

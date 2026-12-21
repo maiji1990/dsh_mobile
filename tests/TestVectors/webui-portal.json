@@ -1,4 +1,11 @@
 {
+  "uploadLease": [
+    { "end": "complete", "chunked": false, "leases": 1 },
+    { "end": "complete", "chunked": true, "leases": 1 },
+    { "end": "disconnect", "chunked": false, "leases": 1 },
+    { "end": "revoke", "chunked": true, "leases": 1 },
+    { "end": "unauthorized", "chunked": false, "leases": 0 }
+  ],
   "requests": [
     { "method": "GET", "path": "/", "origin": false, "ws": false, "allow": true },
     { "method": "HEAD", "path": "/static/file.js", "origin": false, "ws": false, "allow": true },

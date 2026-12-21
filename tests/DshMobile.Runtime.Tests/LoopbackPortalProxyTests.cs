@@ -363,6 +363,79 @@ public sealed class LoopbackPortalProxyTests
     }
 
     [Fact]
+    public async Task UploadLease_ProtectsPartialBodiesAndReleasesExactlyOnce()
+    {
+        var cases = Repo.Vectors("webui-portal.json").GetProperty("uploadLease");
+        Assert.Equal(5, cases.GetArrayLength());
+        var window = TimeSpan.FromSeconds(5);
+        foreach (var row in cases.EnumerateArray())
+        {
+            var acquired = 0;
+            var released = 0;
+            IDisposable Acquire()
+            {
+                Interlocked.Increment(ref acquired);
+                return new TestUploadLease(() => Interlocked.Increment(ref released));
+            }
+
+            await using var harness = new Harness(acquireUpload: Acquire);
+            using var client = CreateHttpClient();
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+            timeout.CancelAfter(TimeSpan.FromSeconds(15));
+            var ct = timeout.Token;
+            var launch = harness.Proxy.TryIssueLaunchUri()!;
+            using var redemption = await client.GetAsync(launch, ct);
+            var end = row.GetProperty("end").GetString();
+            var chunked = row.GetProperty("chunked").GetBoolean();
+            var expected = row.GetProperty("leases").GetInt32();
+            var cookie = end == "unauthorized" ? "" : $"Cookie: {PortalCookie(ExtractPortalSecret(redemption))}\r\n";
+            var framing = chunked ? "Transfer-Encoding: chunked\r\n\r\n2\r\na" : "Content-Length: 2\r\n\r\na";
+            using var tcp = new TcpClient();
+            await tcp.ConnectAsync(IPAddress.Loopback, launch.Port, ct);
+            var stream = tcp.GetStream();
+            var head = $"POST /upload HTTP/1.1\r\nHost: {launch.Authority}\r\nOrigin: http://{launch.Authority}\r\n";
+            await stream.WriteAsync(Encoding.ASCII.GetBytes(head + cookie + framing), ct);
+            if (end == "unauthorized")
+            {
+                Assert.StartsWith("HTTP/1.1 401", await ReadHeadAsync(stream, ct), StringComparison.Ordinal);
+            }
+            else
+            {
+                Assert.True(await WaitUntilAsync(() => Volatile.Read(ref acquired) == 1, window));
+                // The redemption and request timestamps must both expire while the body is incomplete.
+                harness.Time.Advance(window + TimeSpan.FromSeconds(1));
+                Assert.True(harness.Proxy.HasActiveOrRecentClients(window));
+                Assert.Equal(0, Volatile.Read(ref released));
+                switch (end)
+                {
+                    case "complete":
+                        await stream.WriteAsync(Encoding.ASCII.GetBytes(chunked ? "b\r\n0\r\n\r\n" : "b"), ct);
+                        Assert.StartsWith("HTTP/1.1 200", await ReadHeadAsync(stream, ct), StringComparison.Ordinal);
+                        Assert.True(harness.Proxy.HasActiveOrRecentClients(window));
+                        break;
+                    case "disconnect":
+                        tcp.Close();
+                        break;
+                    case "revoke":
+                        harness.Proxy.RevokeAll();
+                        break;
+                    default:
+                        throw new InvalidOperationException(end);
+                }
+            }
+
+            harness.Time.Advance(window + TimeSpan.FromSeconds(1));
+            Assert.True(await WaitUntilAsync(() => Volatile.Read(ref released) == expected &&
+                !harness.Proxy.HasActiveOrRecentClients(window), window));
+            Assert.Equal(expected, Volatile.Read(ref acquired));
+            Assert.Equal(expected, Volatile.Read(ref released));
+            var uploads = harness.Upstream.Requests.Where(request => request.Path == "/upload");
+            if (end == "complete") Assert.Equal("ab", Assert.Single(uploads).Body);
+            else Assert.Empty(uploads);
+        }
+    }
+
+    [Fact]
     public async Task HasActiveOrRecentClients_TracksRecentRequestsAndExpiresThem()
     {
         await using var harness = new Harness();
@@ -1275,11 +1348,17 @@ public sealed class LoopbackPortalProxyTests
     // 测试基础设施
     // ------------------------------------------------------------------------------------------------
 
+    private sealed class TestUploadLease(Action release) : IDisposable
+    {
+        public void Dispose() => release();
+    }
+
     private sealed class Harness : IAsyncDisposable
     {
         private readonly List<string> _logs = [];
 
-        public Harness(string? token = LaunchToken, string? authCookie = UpstreamCookieValue)
+        public Harness(string? token = LaunchToken, string? authCookie = UpstreamCookieValue,
+            Func<IDisposable>? acquireUpload = null)
         {
             Upstream = new FakeUpstream { AuthCookie = authCookie ?? string.Empty };
             Tokens = new TestTokenSource(token);
@@ -1298,7 +1377,7 @@ public sealed class LoopbackPortalProxyTests
                      }
                  },
                  generation: () => Generation
-                );
+                ) { AcquireUpload = acquireUpload };
         }
 
         public FakeUpstream Upstream { get; }
