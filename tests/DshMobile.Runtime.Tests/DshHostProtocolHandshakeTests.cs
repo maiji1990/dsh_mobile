@@ -73,6 +73,21 @@ public sealed class DshHostProtocolHandshakeTests
     }
 
     [Fact]
+    public async Task RotatedTokenRejectsLateHandshakeCompletion()
+    {
+        var source = new FakeTokenSource();
+        source.SetToken("first");
+        var result = await DshHost.AwaitProtocolHandshakeAsync(source, null, TimeSpan.FromSeconds(3),
+            TimeProvider.System, (_, _) =>
+            {
+                source.SetToken("second");
+                return Task.FromResult(new DshHostResult(true, "OK", null));
+            }, TestContext.Current.CancellationToken);
+        Assert.False(result.Ok);
+        Assert.Equal(DshHost.NotReady, result.Code);
+    }
+
+    [Fact]
     public async Task AwaitProtocolHandshake_WhenHttpReadyBeforeToken_WaitsThenCallsHandshakeWithNonNullToken()
     {
         using var dsh = StartLongRunningProcess();

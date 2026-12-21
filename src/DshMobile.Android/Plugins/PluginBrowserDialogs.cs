@@ -56,7 +56,9 @@ internal static class PluginBrowserDialogs
     {
         if (!bridge.CanOpenLocalWebUiPortal)
         {
-            ShowSnackbar(snackbarAnchor, ResourceConstant.String.plugins_webui_browser_unavailable);
+            ShowSnackbar(snackbarAnchor, bridge.Runtime.Host?.Web.Error == "WEB_TOKEN_TIMEOUT"
+                ? ResourceConstant.String.plugins_webui_token_timeout
+                : ResourceConstant.String.plugins_webui_browser_unavailable);
             return;
         }
 

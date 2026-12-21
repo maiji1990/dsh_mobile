@@ -68,6 +68,7 @@
     <string name="plugins_webui_browser_confirm_msg">仅访问本机回环地址（127.0.0.1），不会经过外部网络。\n\n确认后应用内浏览器只会拿到一张短时、单次有效的回环一次性票据（nonce）；启动令牌与登录 Cookie 由应用进程内的一次性票据安全回环代理兑换并持有，绝不经 URL 暴露启动令牌，也不写入日志、剪贴板或持久化存储。停止 DSH 或切回精简原生模式后票据立即失效。</string>
     <string name="plugins_webui_browser_confirm_open">安全打开</string>
     <string name="plugins_webui_browser_unavailable">完整 WebUI 尚未就绪，请先确认兼容模式已生效且 DSH 正在运行</string>
+    <string name="plugins_webui_token_timeout">DSH 已响应，登录凭据仍未就绪。请稍后重试，或返回运行管理检查服务（WEB_TOKEN_TIMEOUT）</string>
     <string name="plugins_browser_not_found">未找到可打开网页的浏览器应用</string>
 
     <!-- 原生插件详情页与官方实时配置表单（ADR-0034） -->

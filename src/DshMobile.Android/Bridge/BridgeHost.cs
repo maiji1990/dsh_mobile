@@ -120,7 +120,7 @@ public sealed class BridgeHost : IDisposable, IDiagnosticsLog
             (
              () => Runtime.Host?.Port,
              Runtime.HostTokenSource,
-             () => IsFullWebUiCompatActive,
+             () => CanOpenLocalWebUiPortal,
              log: Append
             );
         Updates = _services.GetRequiredService<UpdateChecker>();
@@ -135,7 +135,9 @@ public sealed class BridgeHost : IDisposable, IDiagnosticsLog
             Agent.PerformStartupHandshakeAsync,
             ShouldUseTrimmedWeb)
             {
-                GuestNetworkProvider = () => Network.Environment
+                GuestNetworkProvider = () => Network.Environment,
+                UseWebPrimary = () => UiPrefs.ReadWebUiPreferences(_context).Requested
+                    is WebUiMode.Browser or WebUiMode.Embedded
             };
         // An update the previous process did not finish is reported once (its layer was already restored by recovery).
         if (UpdateInstaller.SettleInterrupted() is { } interrupted)
@@ -230,7 +232,7 @@ public sealed class BridgeHost : IDisposable, IDiagnosticsLog
         {
             var host = Runtime.Host;
             return IsFullWebUiCompatActive &&
-                   host is { State: DshHostState.Ready, Port: > 0 and <= 65535 } &&
+                   host is { State: DshHostState.Ready, Port: > 0 and <= 65535, Web.CanIssue: true } &&
                    !string.IsNullOrWhiteSpace(host.Token);
         }
     }

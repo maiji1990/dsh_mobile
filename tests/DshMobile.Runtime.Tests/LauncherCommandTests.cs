@@ -73,8 +73,7 @@ public sealed class LauncherCommandTests : IDisposable
         return argv.Select(a => a.Replace('\\', '/')).ToList();
     }
 
-    [Fact]
-    public async Task ProbeCancellation_ReapsBothChildrenAndAllowsRetry()
+    private RuntimeLayout HostLayout()
     {
         var (layout, _, _) = DeviceLikeLayout();
         foreach (var path in new[] { Path.Combine(layout.LayerDir("node"), "bin", "node"),
@@ -84,6 +83,67 @@ public sealed class LauncherCommandTests : IDisposable
             File.WriteAllText(path, "");
         }
 
+        return layout;
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task WebStartup_NativeFailureAndStopAreIndependent(bool primary, bool stopDuringHandshake)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(15));
+        var ct = timeout.Token;
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        async Task<DshHostResult> Refuse(IDshTokenSource source, CancellationToken token)
+        {
+            entered.TrySetResult();
+            if (stopDuringHandshake) await Task.Delay(Timeout.Infinite, token);
+            return new DshHostResult(false, "PROTOCOL_FAILED", null);
+        }
+        var options = new DshHostOptions(ProtocolHandshakeAsync: (s, _, _, t) => Refuse(s, t))
+            { UseWebPrimary = () => primary, ReadOnlyObserver = Refuse };
+        await using var host = new DshHost(HostLayout(), _ => { }, null, null, TimeSpan.Zero, options)
+        {
+            CheckHealth = _ => Task.FromResult(new DshHealthSnapshot(true, true, 401, null)),
+            StartProcess = psi =>
+            {
+                var dsh = psi.ArgumentList.Contains("--profile");
+                psi.FileName = "node";
+                psi.ArgumentList.Clear();
+                psi.ArgumentList.Add("-e");
+                psi.ArgumentList.Add(dsh
+                    ? "console.log('dsh web: http://127.0.0.1:3080/?token=fixture');setTimeout(()=>{},20000)"
+                    : "console.log('dshapp-sandbox-keepalive');setTimeout(()=>{},20000)");
+                return Process.Start(psi);
+            }
+        };
+        var started = host.StartAsync(ct);
+        await entered.Task.WaitAsync(ct);
+        if (stopDuringHandshake)
+        {
+            await host.StopAsync(ct);
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => started);
+        }
+        else
+        {
+            var outcome = await started;
+            Assert.Equal(primary, outcome.Ok);
+            if (!primary) Assert.Equal("PROTOCOL_FAILED", outcome.Code);
+            Assert.Equal(primary, host.OwnsProcesses);
+            Assert.Equal(primary, host.TryBuildBrowserLaunchUri() is not null);
+            Assert.False(host.Web.Interactive);
+            await host.StopAsync(ct);
+        }
+        Assert.False(host.OwnsProcesses);
+        Assert.Null(host.TryBuildBrowserLaunchUri());
+    }
+
+    [Fact]
+    public async Task ProbeCancellation_ReapsBothChildrenAndAllowsRetry()
+    {
+        var layout = HostLayout();
         var launched = new List<int>();
         using var first = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         using var retry = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
