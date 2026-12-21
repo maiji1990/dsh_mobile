@@ -16,6 +16,89 @@ namespace DshMobile.Runtime.Tests;
 /// </summary>
 public sealed class RelayApprovalRerouteTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DirectOverlay_CannotOverrideSettlementOrDeadline(bool parked)
+    {
+        var cases = Repo.Vectors("relay-approval.json").GetProperty("directOverlayRace");
+        Assert.Equal(7, cases.GetArrayLength());
+        foreach (var row in cases.EnumerateArray())
+        {
+            var env = new Env { CanNotify = true };
+            var late = new TaskCompletionSource<InterlockChoice>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var overlay = new RecordingOverlay { CanShowFlag = true, Script = _ => late.Task };
+            var routes = new ConcurrentQueue<InterlockChannel>();
+            var queue = NewQueue(env, overlay, routes);
+            var prompt = Prompt("ui.key", 100_000) with { AllowsSessionGrant = false };
+            var ct = TestContext.Current.CancellationToken;
+            var call = parked ? queue.PresentParkedAsync(prompt, 1000, ct) : queue.PresentForParkAsync(prompt, ct);
+            var id = queue.Snapshot().Displayed!.Id;
+            Assert.Single(overlay.Presented);
+            var first = row.GetProperty("first").GetString();
+            switch (first)
+            {
+                case "notification":
+                case "page":
+                    env.Foreground = first == "page";
+                    if (env.Foreground) queue.Reroute();
+                    else overlay.OnHidden!.Invoke();
+                    Assert.Equal(env.Foreground ? InterlockChannel.Page : InterlockChannel.Notification, routes.Last());
+                    Assert.True(queue.ResolveCurrent(InterlockChoice.Deny, id));
+                    break;
+                case "timeout":
+                    env.Clock = prompt.DeadlineAtMs;
+                    break;
+                case "cancel":
+                    queue.CancelAll();
+                    break;
+                case "overlay":
+                    break;
+                default:
+                    throw new InvalidOperationException(first);
+            }
+
+            late.SetResult(Enum.Parse<InterlockChoice>(row.GetProperty("late").GetString()!));
+            Assert.Equal(row.GetProperty("expected").GetString(), (await call.WaitAsync(TimeSpan.FromSeconds(3), ct)).ToString());
+            Assert.False(queue.ResolveCurrent(InterlockChoice.AllowOnce, id));
+            Assert.Null(queue.Snapshot().Displayed);
+        }
+    }
+
+    [Fact]
+    public async Task ParkedOverlay_OldCallbackCannotAnswerANewRequestWithIdenticalArgs()
+    {
+        var env = new Env { CanNotify = true };
+        var overlay = new RecordingOverlay { CanShowFlag = true };
+        var queue = NewQueue(env, overlay, new ConcurrentQueue<InterlockChannel>());
+        var first = Prompt("ui.key", 100_000);
+        var ct = TestContext.Current.CancellationToken;
+        Assert.Equal(InterlockChoice.Awaiting, await queue.PresentForParkAsync(first, ct));
+        queue.CancelAll();
+        env.Foreground = true;
+        var next = first with { DeadlineAtMs = 101_000 };
+        var call = queue.PresentParkedAsync(next, 5000, ct);
+        var id = queue.Snapshot().Displayed!.Id;
+        overlay.OnParkedChoice!.Invoke(first, InterlockChoice.AllowOnce);
+        Assert.Equal(id, queue.Snapshot().Displayed!.Id);
+        Assert.True(queue.ResolveCurrent(InterlockChoice.Deny, id));
+        Assert.Equal(InterlockChoice.Deny, await call);
+    }
+
+    [Fact]
+    public async Task ApprovalAtDeadline_IsNotAcceptedEvenBeforeTheTimerCallback()
+    {
+        var env = new Env { Foreground = true };
+        var queue = NewQueue(env, new RecordingOverlay(), new ConcurrentQueue<InterlockChannel>());
+        var prompt = Prompt("ui.key", 100_000);
+        var call = queue.PresentParkedAsync(prompt, 5000, TestContext.Current.CancellationToken);
+        var id = queue.Snapshot().Displayed!.Id;
+        env.Clock = prompt.DeadlineAtMs;
+        Assert.False(queue.ResolveCurrent(InterlockChoice.AllowOnce, id));
+        Assert.Equal(InterlockChoice.Expired, await call);
+        Assert.Null(queue.Snapshot().Displayed);
+    }
+
     [Fact]
     public async Task Reroute_FromPageToOverlay_PresentsThePendingRequestOnlyOnce()
     {

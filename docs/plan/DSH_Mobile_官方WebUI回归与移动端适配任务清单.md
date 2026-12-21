@@ -168,7 +168,7 @@ pwsh tooling/build-clean-release-apk.ps1 -Configuration Release
 <a id="w05"></a>
 ### W05　浏览器主模式与单写者审批
 
-2026-12-21　[浏览器复测](../migration/parity/2026-12-21-M2007J1SC-A17-webui-recheck/README.md)覆盖 Jelly 刷新与 Firefox Custom Tabs 首次导航。传输层已恢复，Firefox 首次使用、模型发送和多入口审批待真机交互，保留验收项未勾选。
+2026-12-21　[账号与真机审批](../migration/parity/2026-12-21-M2007J1SC-A17-webui-live/README.md)接续[浏览器复测](../migration/parity/2026-12-21-M2007J1SC-A17-webui-recheck/README.md)。Firefox 真实发送、回环中断后恢复、取消切换、前台与悬浮拒绝、通知转前台、过期和无障碍关闭均有记录。通知试验仅模拟没有悬浮提供方。已修复晚到答复覆盖拒绝及到期边界。真实 DSH 审批与设备写审批的独立性仍待联验。
 
 2026-12-21　[隔离包实测](../migration/parity/2026-12-21-M2007J1SC-A17-webui-W05/README.md)之后，[设备审批补验](../migration/parity/2026-12-21-webui-W05-W06-relay.md)增加了逐次审批和中继切换保护。W05-04 的真机双通道场景仍未完成。
 
@@ -187,7 +187,7 @@ pwsh tooling/build-clean-release-apk.ps1 -Configuration Release
 
 - [ ] **W05-A1**　模拟握手失败仍能浏览、创建并恢复会话。真实模型下试发一次并核对仅一条消息，网络中断后不自动补发。未验证真实发送须单列。
 - [ ] **W05-A2**　通知、页面同时操作只能结算一次。DSH 批准不能跳过设备授权。拒绝、过期、无障碍关闭均不发生写入，错误可见。
-- [ ] **W05-A3**　两种浏览器路径分别验收，明确停机后不会自动重启，用户取消切换仍能使用原入口。
+- [x] **W05-A3**　两种浏览器路径分别验收，明确停机后不会自动重启，用户取消切换仍能使用原入口。
 
 **交付证据**　浏览器与回退提供方、操作录像、请求结算次数、去敏审批记录和停止后的进程清单。
 
@@ -196,7 +196,7 @@ pwsh tooling/build-clean-release-apk.ps1 -Configuration Release
 <a id="w06"></a>
 ### W06　停用重复原生工作并保留租约保护
 
-2026-12-21　[交错对照与终端租约](../migration/parity/2026-12-21-M2007J1SC-A17-webui-recheck/README.md)记录 20 轮启动及终端关闭前后计数。单因素差距缩至 0.81%，较早的整包差距仍无定论。网页任务未知时保守保护，尚缺可确认的后台空闲与并发场景。
+2026-12-21　[带账号回退与停机](../migration/parity/2026-12-21-M2007J1SC-A17-webui-live/README.md)确认原生列表恢复、四项哈希相符、返回网页仍可使用模型。原生后台约 180 秒优雅停机一次，观察至 264 秒。[交错对照与终端租约](../migration/parity/2026-12-21-M2007J1SC-A17-webui-recheck/README.md)记录 20 轮启动及终端关闭前后计数。单因素中位数差 0.81%，旧整包差异无定论。网页任务未知时仍保守保护，缺并发时间线、订阅计数与真机低电及热限制证据。
 
 2026-12-21　[同机对照与回退](../migration/parity/2026-12-21-M2007J1SC-A17-webui-W06/README.md)已记录。此后另有[设备审批租约交接](../migration/parity/2026-12-21-webui-W05-W06-relay.md)主机测试。HTTP 就绪回退、网页任务状态和并发租约时间线仍待核验。
 
