@@ -170,6 +170,8 @@ pwsh tooling/build-clean-release-apk.ps1 -Configuration Release
 <a id="w05"></a>
 ### W05　浏览器主模式与单写者审批
 
+[命令沙箱复验](../migration/parity/2026-12-21-webui-guest-touch.md)已确认该设备缺少可用后端。未新增模型调用，DSH 真人审批仍不能以设备审批或后端拒绝替代。
+
 2026-12-21　[账号与真机审批](../migration/parity/2026-12-21-M2007J1SC-A17-webui-live/README.md)接续[浏览器复测](../migration/parity/2026-12-21-M2007J1SC-A17-webui-recheck/README.md)。Firefox 真实发送、回环中断后恢复、取消切换、前台与悬浮拒绝、通知转前台、过期和无障碍关闭均有记录。通知试验仅模拟没有悬浮提供方。已修复晚到答复覆盖拒绝及到期边界。真实 DSH 审批与设备写审批的独立性仍待联验。
 
 2026-12-21　[隔离包实测](../migration/parity/2026-12-21-M2007J1SC-A17-webui-W05/README.md)之后，[设备审批补验](../migration/parity/2026-12-21-webui-W05-W06-relay.md)增加了逐次审批和中继切换保护。W05-04 的真机双通道场景仍未完成。
@@ -255,6 +257,8 @@ pwsh tooling/build-clean-release-apk.ps1 -Configuration Release
 
 <a id="w08"></a>
 ### W08　首栏接入、页面复用与原生恢复
+
+[隔离包入口实测](../migration/parity/2026-12-21-webui-guest-touch.md)对话主按钮和运行控制均在当前标签页打开，设置中保留外部浏览器选项。常规包准入未改变。
 
 **依赖**　[W07](#w07)　·　**关联验收**　T01、T02、T03、T05、T11
 
@@ -354,6 +358,8 @@ pwsh tooling/build-clean-release-apk.ps1 -Configuration Release
 <a id="w12"></a>
 ### W12　最小移动端扩展与停用机制
 
+[首个规则和回退对照](../migration/parity/2026-12-21-webui-guest-touch.md)使用独立客户端包 dshmobile-web-responsive。仅识别经过哈希核验的组件，默认关闭。未完成多次装卸资源计数与全部异常场景。
+
 **依赖**　[W11](#w11)　·　**关联验收**　T04、T06、T09、T12　·　[M1–M5](#phone)
 
 **定位**　[主方案第 7 节](DSH_Mobile_官方WebUI回归与移动端适配实施方案.md#plugins)、[受管插件安装逻辑](../../src/DshMobile.Runtime/Plugins)、[来源登记](../UPSTREAMS.md)
@@ -378,7 +384,7 @@ pwsh tooling/build-clean-release-apk.ps1 -Configuration Release
 <a id="w13"></a>
 ### W13　长内容、表单与触摸修复
 
-[实机触摸范围](../migration/parity/2026-12-21-webui-consolidated.md)记录了官方内置插件开关的可访问边界约为 36 × 21 dp。未验证可扩大触摸区的公开槽或参数，W13-A2 保持未通过。
+[基线](../migration/parity/2026-12-21-webui-consolidated.md)记录官方内置插件开关约 36 × 21 dp。[新一轮复验](../migration/parity/2026-12-21-webui-guest-touch.md)以独立 dsh.client 包扩展，六项开关启用、停用、重启后再启用均已量测。键盘、TalkBack 等验收仍有缺口，W13-A2 保持未通过。
 
 **依赖**　[W12](#w12)　·　**关联验收**　T03、T04、T05、T06　·　[M1–M5](#phone)
 
@@ -432,6 +438,8 @@ pwsh tooling/build-clean-release-apk.ps1 -Configuration Release
 
 [诊断组 C 首批探索](../migration/parity/2026-12-21-webui-consolidated.md)记录 10 轮重开、5 次工作区切换与 20 次前后台切换。ADB 确认输入焦点包含取样延迟，不能替代用户实际耗时。P3 目标待验。
 
+[同版 C、D 和静态加速对照](../migration/parity/2026-12-21-webui-guest-touch.md)共 30 轮。静态文件传输改善，文档完成中位数没有改善。保持普通加载，P3、P6 均缺精确终点证据。
+
 **依赖**　[W08](#w08)、[W14](#w14)　·　**关联验收**　T03、T04、T05、T11、T13　·　[P1–P7](#perf)
 
 **定位**　[StartupTrace](../../src/DshMobile.Core/Diagnostics/StartupTrace.cs)、[采集脚本](../../tooling/startup-perf.mjs)、[主方案第 8 节](DSH_Mobile_官方WebUI回归与移动端适配实施方案.md#performance)
@@ -479,6 +487,8 @@ pwsh tooling/build-clean-release-apk.ps1 -Configuration Release
 
 <a id="w17"></a>
 ### W17　上游升级检查与恢复演练
+
+[本机旧层比较和 W19 保留清单](../migration/parity/2026-12-21-webui-guest-touch.md)列出两个版本的入口、Node 和运行层摘要。下载缓存不满足已验签历史发布组合要求。
 
 **依赖**　[W14](#w14)、[W15](#w15)、[W16](#w16)　·　**关联验收**　T01、T02、T06、T09、T10、T11、T12
 
