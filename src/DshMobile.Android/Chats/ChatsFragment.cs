@@ -36,7 +36,7 @@ namespace DshMobile.App.Chats;
 ///     承载贴顶工作台顶栏（常驻新建对话、搜索与收件箱）、宿主状态标签与四态筛选芯片（全部 / 运行中 / 待处理 / 已归档）、
 ///     1dp 结构卡片与操作抽屉（含归档、取消归档与删除）、离线缓存会话管理与就地宿主快速控制。
 /// </summary>
-public sealed class ChatsFragment : Fragment,
+public sealed partial class ChatsFragment : Fragment,
                                     ITabRoot,
                                     SessionActionsBottomSheet.IHost,
                                     HostQuickControlBottomSheet.IHost
@@ -139,6 +139,7 @@ public sealed class ChatsFragment : Fragment,
 
     public void OnReselected()
     {
+        if (_bridge.BrowserSelected) return;
         _list.SmoothScrollToPosition(0);
         _ = RefreshIfReadyAsync();
     }
@@ -191,6 +192,13 @@ public sealed class ChatsFragment : Fragment,
                 ? HomeAction.OpenChat : _shownStatus?.Primary ?? HomeAction.None);
         _hostSecondary.Click += (_, _) =>
         {
+#if DSH_PORTAL_LAB
+            if (_bridge.BrowserSelected && _bridge.CanOpenLocalWebUiPortal)
+            {
+                ConfirmDiagnostic();
+                return;
+            }
+#endif
             if (_secondaryCancelsDownload)
             {
                 _bridge.CancelUpdate();
@@ -295,15 +303,35 @@ public sealed class ChatsFragment : Fragment,
 
         Edges.ClampMaxWidth(_list, _filterBar, _cachedSubheader);
         Edges.ClampMaxWidthByMargin(_hostBanner, _failureCard, _updateBanner, _webInvCard, _searchLayout);
+#if DSH_PORTAL_LAB
+        ConfigureDiagnosticEntry(toolbar, savedInstanceState);
+#endif
 
         return view;
+    }
+
+    private bool _nativeListening;
+    private bool _started;
+    private void ListenToNative(bool enable)
+    {
+        if (_nativeListening == enable) return;
+        _nativeListening = enable;
+        if (enable)
+        {
+            _vm.StateChanged += OnStateChanged;
+            _bridge.Agent.Inbox.StateChanged += OnInboxStateChanged;
+        }
+        else
+        {
+            _vm.StateChanged -= OnStateChanged;
+            _bridge.Agent.Inbox.StateChanged -= OnInboxStateChanged;
+        }
     }
 
     public override void OnStart()
     {
         base.OnStart();
-        _vm.StateChanged += OnStateChanged;
-        _bridge.Agent.Inbox.StateChanged += OnInboxStateChanged;
+        _started = true;
         _bridge.Changed += OnBridgeChanged;
         Render(_vm.State);
         _ = RefreshIfReadyAsync();
@@ -311,8 +339,8 @@ public sealed class ChatsFragment : Fragment,
 
     public override void OnStop()
     {
-        _vm.StateChanged -= OnStateChanged;
-        _bridge.Agent.Inbox.StateChanged -= OnInboxStateChanged;
+        _started = false;
+        ListenToNative(false);
         _bridge.Changed -= OnBridgeChanged;
         base.OnStop();
     }
@@ -320,6 +348,9 @@ public sealed class ChatsFragment : Fragment,
     public override void OnHiddenChanged(bool hidden)
     {
         base.OnHiddenChanged(hidden);
+#if DSH_PORTAL_LAB
+        UpdateDiagnosticVisibility(hidden);
+#endif
         if (!hidden)
         {
             Render(_vm.State);
@@ -339,7 +370,8 @@ public sealed class ChatsFragment : Fragment,
 
     private void OnBridgeChanged(object? sender, EventArgs e)
     {
-        if (_bridge.Runtime.Host?.State == DshHostState.Ready && !_vm.State.IsConnected && !_vm.State.IsLoading)
+        if (!_bridge.BrowserSelected && _bridge.Runtime.Host?.State == DshHostState.Ready &&
+            !_vm.State.IsConnected && !_vm.State.IsLoading)
             _ = RefreshIfReadyAsync();
         ScheduleRender();
     }
@@ -359,6 +391,14 @@ public sealed class ChatsFragment : Fragment,
     private void Render(SessionsUiState state)
     {
         var ctx = RequireContext();
+        var web = _bridge.BrowserSelected;
+        ListenToNative(_started && !web);
+        var toolbar = View?.FindViewById<MaterialToolbar>(ResourceConstant.Id.chats_toolbar);
+        toolbar?.Menu?.FindItem(ResourceConstant.Id.chats_menu_search)?.SetVisible(!web);
+        toolbar?.Menu?.FindItem(ResourceConstant.Id.chats_menu_refresh)?.SetVisible(!web);
+#if DSH_PORTAL_LAB
+        CheckDiagnosticPortal(web);
+#endif
         var hostReady = _bridge.Runtime.Host?.State == DshHostState.Ready;
         var status = _bridge.Status;
         _shownStatus = status;
@@ -379,14 +419,14 @@ public sealed class ChatsFragment : Fragment,
         _stopMenuItem?.SetVisible(hostReady && !_bridge.IsBusy);
         var inboxItems = _bridge.Agent.Inbox.State.Items;
         var inboxTotal = _bridge.Agent.Inbox.State.TotalCount;
-        _inboxMenuItem?.SetVisible(inboxTotal > 0);
+        _inboxMenuItem?.SetVisible(!web && inboxTotal > 0);
 
         RenderStatusSlot(ctx, status, hostReady);
-        var web = _bridge.BrowserSelected;
         _list.Visibility = web ? ViewStates.Gone : ViewStates.Visible;
         _filterChips.Visibility = web ? ViewStates.Gone : ViewStates.Visible;
         if (web)
         {
+            _searchExpanded = false;
             _newMenuItem?.SetVisible(false);
             _progress.Visibility = _searchLayout.Visibility = _cachedSubheader.Visibility =
                 _empty.Visibility = ViewStates.Gone;
@@ -397,6 +437,14 @@ public sealed class ChatsFragment : Fragment,
                 _hostText.SetText(_bridge.Runtime.Host?.Web.Error == "WEB_TOKEN_TIMEOUT"
                     ? ResourceConstant.String.plugins_webui_token_timeout : ResourceConstant.String.web_primary_chat);
                 _hostProgress.Visibility = _hostSecondary.Visibility = ViewStates.Gone;
+#if DSH_PORTAL_LAB
+                if (_bridge.CanOpenLocalWebUiPortal)
+                {
+                    _hostSecondary.Visibility = ViewStates.Visible;
+                    _hostSecondary.Enabled = true;
+                    _hostSecondary.Text = "内嵌官方页（诊断）";
+                }
+#endif
                 BindActionButton(_hostAction, HomeAction.OpenChat, HomePhase.Ready);
                 _hostAction.SetText(ResourceConstant.String.more_open_webui);
             }
@@ -661,6 +709,9 @@ public sealed class ChatsFragment : Fragment,
 #pragma warning disable CS0618
         base.OnActivityResult(requestCode, resultCode, data);
 #pragma warning restore CS0618
+#if DSH_PORTAL_LAB
+        if (HandleDocument(requestCode, (Result)resultCode, data)) return;
+#endif
         HostQuickControlSupport.HandleActivityResult(_bridge, requestCode, (Result)resultCode, data);
     }
 

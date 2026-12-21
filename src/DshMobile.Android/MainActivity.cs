@@ -95,7 +95,9 @@ public sealed class MainActivity : AppCompatActivity
     public bool IsWideLayout { get; private set; }
 
     /// <summary>UI-S6：当前是否处于「宽屏 + 会话页签」的列表-详情双栏模式。</summary>
-    public bool IsWideChatsDualPane => IsWideLayout && _tab == ResourceConstant.Id.nav_chats;
+    public bool IsWideChatsDualPane => IsWideLayout && !_webOwner && _tab == ResourceConstant.Id.nav_chats;
+    private bool _webOwner;
+    private bool _listening;
 
     /// <summary>构造从原生聊天等页面直达工作区文件预览或 Git Diff 的 Intent（N-06-02）。</summary>
     public static Intent CreateWorkspaceIntent(Context context, string relativePath, bool openGitDiff)
@@ -227,6 +229,7 @@ public sealed class MainActivity : AppCompatActivity
             nav.ItemReselected += (_, e) => (Current() as ITabRoot)?.OnReselected();
         }
 
+        _webOwner = DshMobileApplication.Current.Bridge.BrowserSelected;
         ApplyWidth(Resources!.Configuration!);
         Show(_tab);
         SelectNav(_tab);
@@ -260,11 +263,8 @@ public sealed class MainActivity : AppCompatActivity
         var coldStart = _networkColdStart;
         _networkColdStart = false;
         _ = bridge.RefreshNetworkAsync(coldStart, coldStart ? "cold-start" : "foreground");
-        var agent = DshMobileApplication.Current.Bridge.Agent;
-        var inbox = agent.Inbox;
-        inbox.StateChanged += OnInboxStateChanged;
-        agent.Sessions.SessionArchivedOrRemoved += OnSessionArchivedOrRemoved;
-        RenderInbox(inbox.State);
+        bridge.Changed += OnOwnerChanged;
+        UpdateOwner();
         // ADR-0029: 回到前台时按节流间隔静默检查签名通道清单（仅只读拉取清单，不下载不安装）。
         if (UiPrefs.ShouldAutoCheckUpdates(this, DateTimeOffset.UtcNow))
         {
@@ -280,11 +280,49 @@ public sealed class MainActivity : AppCompatActivity
         _ = TryEagerWarmupAsync();
     }
 
+    private void OnOwnerChanged(object? sender, EventArgs args)
+    {
+        if (_webOwner != DshMobileApplication.Current.Bridge.BrowserSelected)
+            RunOnUiThread(() =>
+            {
+                if (!IsDestroyed && !IsFinishing && _ownerActive) UpdateOwner();
+            });
+    }
+
+    private bool _ownerActive;
+    private void UpdateOwner()
+    {
+        _ownerActive = true;
+        var bridge = DshMobileApplication.Current.Bridge;
+        var changed = _webOwner != bridge.BrowserSelected;
+        _webOwner = bridge.BrowserSelected;
+        ListenToNative(!_webOwner);
+        if (changed) ApplyChatPanes();
+        RenderInbox(bridge.Agent.Inbox.State);
+    }
+
+    private void ListenToNative(bool enabled)
+    {
+        if (_listening == enabled) return;
+        _listening = enabled;
+        var agent = DshMobileApplication.Current.Bridge.Agent;
+        if (enabled)
+        {
+            agent.Inbox.StateChanged += OnInboxStateChanged;
+            agent.Sessions.SessionArchivedOrRemoved += OnSessionArchivedOrRemoved;
+        }
+        else
+        {
+            agent.Inbox.StateChanged -= OnInboxStateChanged;
+            agent.Sessions.SessionArchivedOrRemoved -= OnSessionArchivedOrRemoved;
+        }
+    }
+
     protected override void OnStop()
     {
-        var agent = DshMobileApplication.Current.Bridge.Agent;
-        agent.Inbox.StateChanged -= OnInboxStateChanged;
-        agent.Sessions.SessionArchivedOrRemoved -= OnSessionArchivedOrRemoved;
+        _ownerActive = false;
+        DshMobileApplication.Current.Bridge.Changed -= OnOwnerChanged;
+        ListenToNative(false);
         base.OnStop();
     }
 
@@ -307,7 +345,7 @@ public sealed class MainActivity : AppCompatActivity
 
     private void RenderInbox(InboxUiState state)
     {
-        if (state.TotalCount > 0)
+        if (!_webOwner && state.TotalCount > 0)
         {
             _inboxBanner.Visibility = ViewStates.Visible;
             _inboxBannerText.Text = Rows.Fmt
@@ -322,7 +360,7 @@ public sealed class MainActivity : AppCompatActivity
         }
 
         foreach (var nav in new NavigationBarView[] { _bar, _rail })
-            if (state.TotalCount > 0)
+            if (!_webOwner && state.TotalCount > 0)
             {
                 var badge = nav.GetOrCreateBadge(ResourceConstant.Id.nav_chats);
                 badge.SetVisible(true);

@@ -1,19 +1,41 @@
 namespace DshMobile.Runtime.Hosting;
 
-internal enum PortalRequestKind
+public enum PortalRequestKind
 {
     Launch, Navigate, Redirect, Resource, Form, Socket, Worker, NewWindow, ExternalLink, Download
 }
 
-internal enum PortalDecision { Deny, Allow, ConfirmExternally }
+public enum PortalDecision { Deny, Allow, ConfirmExternally }
 
 /// <summary>
-/// W07-01 preflight only. This pure policy cannot issue tickets, launch intents, perform I/O
+/// This pure policy cannot issue tickets, launch intents, perform I/O
 /// or approve downloads. The caller must supply the current local proxy and its actual generation.
 /// </summary>
-internal static class PortalNavigation
+public static class PortalNavigation
 {
-    internal static PortalDecision Decide(string raw, PortalRequestKind kind, int port, WebGeneration bound,
+    // Only the reviewed rc.3 boot module uses Cordis dynamic expressions. Inline scripts
+    // vary per profile. Bind their CSP digests to this authenticated response, never log them.
+    internal static string BootScripts(byte[] html)
+    {
+        var text = System.Text.Encoding.UTF8.GetString(html).ReplaceLineEndings("\n");
+        if (!text.Contains("src=\"./assets/index-DhwETCdw.js\"", StringComparison.Ordinal) ||
+            !text.Contains("globalThis[\"__DSH_BOOT__\"]", StringComparison.Ordinal)) return "";
+        var policy = new System.Text.StringBuilder(" 'unsafe-eval'");
+        var offset = 0;
+        while ((offset = text.IndexOf("<script>", offset, StringComparison.Ordinal)) >= 0)
+        {
+            offset += 8;
+            var end = text.IndexOf("</script>", offset, StringComparison.Ordinal);
+            if (end < 0 || policy.Length > 8192) return "";
+            var bytes = System.Text.Encoding.UTF8.GetBytes(text[offset..end]);
+            policy.Append(" 'sha256-").Append(Convert.ToBase64String(System.Security.Cryptography.SHA256.HashData(bytes)))
+                .Append("'");
+            offset = end + 9;
+        }
+        return policy.ToString();
+    }
+
+    public static PortalDecision Decide(string raw, PortalRequestKind kind, int port, WebGeneration bound,
         WebGeneration current, string? pendingLaunch, bool userGesture)
     {
         if (bound != current || bound.Process <= 0 || bound.Credential <= 0 || port is < 1 or > 65535 ||
@@ -24,8 +46,12 @@ internal static class PortalNavigation
         {
             // This result only permits showing a confirmation. Never feed this URL to the local renderer.
             return userGesture && raw.StartsWith("https://", StringComparison.Ordinal) &&
+                   !raw.Contains('%') && !raw.Contains('@') && !raw.Contains('?') && !raw.Contains('#') &&
                    Uri.TryCreate(raw, UriKind.Absolute, out var link) && link.HostNameType == UriHostNameType.Dns &&
                    !link.IsLoopback && link.IsDefaultPort && link.UserInfo == "" && link.Query == "" &&
+                   !link.Host.EndsWith('.') && !link.Host.EndsWith(".local", StringComparison.OrdinalIgnoreCase) &&
+                   link.AbsolutePath.Split('/').All(segment => segment.Length <= 32 &&
+                       segment.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.')) &&
                    link.Fragment == "" && link.Host.Contains('.') && !link.Host.EndsWith(".localhost", StringComparison.OrdinalIgnoreCase)
                 ? PortalDecision.ConfirmExternally : PortalDecision.Deny;
         }
@@ -60,7 +86,8 @@ internal static class PortalNavigation
             PortalRequestKind.Navigate or PortalRequestKind.Redirect => path == "/",
             PortalRequestKind.Socket => target == "/api/remote.mux",
             PortalRequestKind.Form => path.StartsWith("/api/", StringComparison.Ordinal),
-            PortalRequestKind.Resource => path.StartsWith("/plugins/", StringComparison.Ordinal) ||
+            PortalRequestKind.Resource => path is "/manifest.webmanifest" or "/favicon.svg" or "/favicon-dark.svg" or
+                "/apple-touch-icon.png" || path.StartsWith("/plugins/", StringComparison.Ordinal) ||
                 path.StartsWith("/assets/", StringComparison.Ordinal) ||
                 path.StartsWith("/api/", StringComparison.Ordinal),
             _ => false

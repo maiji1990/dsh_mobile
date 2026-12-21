@@ -20,6 +20,9 @@ param(
 
     [switch]$VerifyOnly,
 
+    [ValidateRange(5, 1000)]
+    [int]$MinimumGateCases = 5,
+
     [string]$ApkPath = "",
 
     # 发布版本覆盖（对应 -p:ApplicationDisplayVersion / -p:DshVersionBuild）。
@@ -144,12 +147,18 @@ $apkSha256 = (Get-FileHash -LiteralPath $ApkPath -Algorithm SHA256).Hash
 Write-Host "[apk]   $ApkPath ($($apkItem.Length) B, SHA-256: $apkSha256)"
 
 $previousVerifyPath = $env:DSHM_VERIFY_APK_PATH
+$previousHash = $env:DSHM_VERIFY_APK_SHA256
+$report = Join-Path ([System.IO.Path]::GetTempPath()) ("dsh-apk-" + [guid]::NewGuid() + ".trx")
 try {
     $env:DSHM_VERIFY_APK_PATH = $ApkPath
+    $env:DSHM_VERIFY_APK_SHA256 = $apkSha256
     $testArgs = @(
         "test", $agentTestsProject,
         "-c", $Configuration,
-        "--filter", "FullyQualifiedName~NoBusinessWebViewGateTests"
+        "--filter", "FullyQualifiedName~NoBusinessWebViewGateTests",
+        "--minimum-expected-tests", "$MinimumGateCases",
+        "--results-directory", (Split-Path -Parent $report),
+        "--report-xunit-trx", "--report-xunit-trx-filename", (Split-Path -Leaf $report)
     )
     if ($NoBuildTests) {
         $testArgs += @("--no-build", "--no-restore")
@@ -163,8 +172,18 @@ try {
     if ($LASTEXITCODE -ne 0) {
         throw "NoBusinessWebViewGateTests APK verification failed with exit code $LASTEXITCODE"
     }
+    [xml]$results = Get-Content -LiteralPath $report -Raw
+    $passed = @($results.TestRun.Results.UnitTestResult | Where-Object { $_.outcome -eq 'Passed' })
+    if ($passed.Count -lt $MinimumGateCases -or
+        -not ($passed.testName -match 'BuiltReleaseApk_WhenVerifyPathSpecified_HasZeroBusinessWebView') -or
+        -not ($passed.testName -match 'IsolatedPanel_IsTheOnlyDiagnosticFactory')) {
+        throw "APK gate did not execute all required checks"
+    }
+    if ((Get-FileHash -LiteralPath $ApkPath -Algorithm SHA256).Hash -ne $apkSha256) { throw "APK changed during verification" }
 }
 finally {
+    if (Test-Path -LiteralPath $report) { Remove-Item -LiteralPath $report }
+    $env:DSHM_VERIFY_APK_SHA256 = $previousHash
     if ($null -eq $previousVerifyPath) {
         Remove-Item Env:DSHM_VERIFY_APK_PATH -ErrorAction SilentlyContinue
     }
@@ -183,6 +202,9 @@ if (-not [string]::IsNullOrWhiteSpace($OutputApkPath)) {
             New-Item -ItemType Directory -Path $outputDirectory -Force | Out-Null
         }
         Copy-Item -LiteralPath $ApkPath -Destination $resolvedOutputPath -Force
+        if ((Get-FileHash -LiteralPath $resolvedOutputPath -Algorithm SHA256).Hash -ne $apkSha256) {
+            throw "Copied APK differs from verified artifact"
+        }
         Write-Host "[copy]  $resolvedOutputPath"
     }
     $ApkPath = $resolvedOutputPath

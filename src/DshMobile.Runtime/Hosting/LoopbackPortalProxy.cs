@@ -68,6 +68,7 @@ public sealed class LoopbackPortalProxy : IDisposable
     private readonly Action<WebGeneration>? _authenticated;
     public Action<WebGeneration>? RootServed { private get; init; }
     public Func<IDisposable>? AcquireUpload { private get; init; }
+    public bool Restricted { private get; init; }
 
     /// <summary>
     ///     创建回环代理。代理按需在 <c>127.0.0.1:0</c> 上启动监听，只向上游回环端口转发。
@@ -389,7 +390,8 @@ public sealed class LoopbackPortalProxy : IDisposable
         }
 
         var launch = string.Equals(PathOf(request.Target), LaunchPath, StringComparison.Ordinal);
-        if (!AllowsTarget(request.Method, request.Target, request.TryGet("Origin", out _), IsWebSocketUpgrade(request)) ||
+        if (Restricted && !launch && !AllowedInContainer(request) ||
+            !AllowsTarget(request.Method, request.Target, request.TryGet("Origin", out _), IsWebSocketUpgrade(request)) ||
             !ValidFraming(request) || request.TryGet("Upgrade", out _) && !IsWebSocketUpgrade(request) ||
             !launch && request.TryGet("Sec-Fetch-Site", out var site) && site == "cross-site")
         {
@@ -754,6 +756,7 @@ public sealed class LoopbackPortalProxy : IDisposable
             }
 
             if (!ValidFraming(parsed) ||
+                Restricted && parsed.TryGet("Location", out var redirect) && redirect != "/" ||
                 parsed.TryGet("Location", out var location) && !AllowsLocation(location) ||
                 parsed.StatusCode == 101 && (!webSocket || !IsWebSocketUpgrade(parsed)))
             {
@@ -802,15 +805,33 @@ public sealed class LoopbackPortalProxy : IDisposable
             return;
         }
 
-        await WriteResponseHeadAsync(client, response, true, ct).ConfigureAwait(false);
-        await ForwardResponseBodyAsync
-            (
-             response,
-             responseReader,
-             client,
-             string.Equals(request.Method, "HEAD", StringComparison.OrdinalIgnoreCase),
-             ct
-            ).ConfigureAwait(false);
+        if (Restricted && request.Method == "GET" && request.Target == "/" && response.StatusCode == 200 &&
+            response.TryGet("Content-Type", out var contentType) && contentType.StartsWith("text/html", StringComparison.OrdinalIgnoreCase))
+        {
+            // Only buffer the bounded root document. Resources, uploads and downloads remain streamed.
+            const int limit = 2 * 1024 * 1024;
+            using var body = new MemoryStream();
+            if (!response.TryGet("Content-Encoding", out _) && response.TryGet("Content-Length", out var len) &&
+                int.TryParse(len, NumberStyles.None, CultureInfo.InvariantCulture, out var length) && length is > 0 and <= limit)
+                await responseReader.CopyExactToAsync(body, length, ct).ConfigureAwait(false);
+            else if (!response.TryGet("Content-Encoding", out _) && response.TryGet("Transfer-Encoding", out var encoding) &&
+                encoding.Equals("chunked", StringComparison.OrdinalIgnoreCase))
+                await responseReader.CopyChunkedToAsync(body, ct, limit).ConfigureAwait(false);
+            else
+            {
+                await WriteErrorAsync(client, 502, "Bad Gateway", "不支持当前页面编码或大小。", false, ct).ConfigureAwait(false);
+                return;
+            }
+            var html = body.ToArray();
+            await WriteResponseHeadAsync(client, response, true, ct, html).ConfigureAwait(false);
+            await client.WriteAsync(html, ct).ConfigureAwait(false);
+        }
+        else
+        {
+            await WriteResponseHeadAsync(client, response, true, ct).ConfigureAwait(false);
+            await ForwardResponseBodyAsync(response, responseReader, client, request.Method == "HEAD", ct)
+                .ConfigureAwait(false);
+        }
         if (request.Method == "GET" && PathOf(request.Target) == "/" && response.StatusCode == 200 &&
             response.TryGet("Content-Type", out var mime) && mime.StartsWith("text/html", StringComparison.OrdinalIgnoreCase) &&
             !ct.IsCancellationRequested && _generation() == session.Generation)
@@ -829,7 +850,9 @@ public sealed class LoopbackPortalProxy : IDisposable
         var refererWritten = false;
         var cookieWritten = false;
         foreach (var (name, value) in request.Headers)
-            if (string.Equals(name, "Host", StringComparison.OrdinalIgnoreCase))
+            if (Restricted && request.Target == "/" &&
+                name.ToLowerInvariant() is "accept-encoding" or "if-none-match" or "if-modified-since" or "range") continue;
+            else if (string.Equals(name, "Host", StringComparison.OrdinalIgnoreCase))
             {
                 if (hostWritten) continue;
                 builder.Append("Host: ").Append(upstreamHost).Append("\r\n");
@@ -977,12 +1000,55 @@ public sealed class LoopbackPortalProxy : IDisposable
         await stream.WriteAsync(Encoding.ASCII.GetBytes(text), ct).ConfigureAwait(false);
     }
 
-    private static async Task WriteResponseHeadAsync
+    public async Task ExportAsync(string raw, WebGeneration bound, Stream destination, CancellationToken ct)
+    {
+        var mime = PortalTransfer.Export(raw, _proxyPort);
+        string secret;
+        lock (_gate)
+        {
+            if (!Restricted || mime == null || _sessions.Count != 1 || _sessions[0].Generation != bound ||
+                _generation() != bound || !_isUpstreamEligible()) throw new InvalidOperationException("PORTAL_STALE");
+            secret = Convert.ToHexStringLower(_sessions[0].Secret);
+        }
+        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(ct, _shutdown.Token);
+        lifetime.CancelAfter(TimeSpan.FromMinutes(2));
+        using var client = new HttpClient(new SocketsHttpHandler
+        {
+            AllowAutoRedirect = false, UseCookies = false, UseProxy = false
+        });
+        using var request = new HttpRequestMessage(HttpMethod.Get, raw);
+        request.Headers.Add("Cookie", $"{PortalCookieName}={secret}");
+        using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, lifetime.Token)
+            .ConfigureAwait(false);
+        var headers = response.Content.Headers;
+        if (response.StatusCode != HttpStatusCode.OK || headers.ContentLength > PortalTransfer.ExportLimit ||
+            headers.ContentType?.MediaType != mime && !(mime == "text/markdown" && headers.ContentType?.MediaType == "text/plain"))
+            throw new InvalidDataException("PORTAL_EXPORT_DENIED");
+        await using var input = await response.Content.ReadAsStreamAsync(lifetime.Token).ConfigureAwait(false);
+        await PortalTransfer.CopyAsync(input, destination, mime, PortalTransfer.ExportLimit, lifetime.Token).ConfigureAwait(false);
+    }
+
+    private bool AllowedInContainer(HttpHead request)
+    {
+        if (request.TryGet("Sec-Fetch-Dest", out var dest) &&
+            dest is "iframe" or "frame" or "worker" or "serviceworker" or "sharedworker" or "object") return false;
+        var kind = IsWebSocketUpgrade(request) ? PortalRequestKind.Socket :
+            request.Method is not ("GET" or "HEAD") ? PortalRequestKind.Form :
+            dest == "document" || PathOf(request.Target) == "/" ? PortalRequestKind.Navigate : PortalRequestKind.Resource;
+        var scheme = kind == PortalRequestKind.Socket ? "ws" : "http";
+        var raw = FormattableString.Invariant($"{scheme}://127.0.0.1:{_proxyPort}{request.Target}");
+        var current = _generation();
+        return PortalNavigation.Decide(raw, kind, _proxyPort, current, current, null, false)
+            == PortalDecision.Allow;
+    }
+
+    private async Task WriteResponseHeadAsync
     (
         NetworkStream client,
         HttpHead response,
         bool forceClose,
-        CancellationToken ct
+        CancellationToken ct,
+        byte[]? root = null
     )
     {
         var builder = new StringBuilder();
@@ -990,6 +1056,9 @@ public sealed class LoopbackPortalProxy : IDisposable
         foreach (var (name, value) in response.Headers)
         {
             if (PrivateHeader(name)) continue;
+            if (root != null && name.ToLowerInvariant() is "transfer-encoding" or "content-length") continue;
+            if (Restricted && name.ToLowerInvariant() is "link" or "alt-svc" or "report-to" or "nel" or
+                "reporting-endpoints" or "clear-site-data" or "service-worker-allowed" or "cache-control") continue;
             if (forceClose &&
                 (string.Equals(name, "Connection", StringComparison.OrdinalIgnoreCase) ||
                  string.Equals(name, "Keep-Alive", StringComparison.OrdinalIgnoreCase) ||
@@ -999,6 +1068,18 @@ public sealed class LoopbackPortalProxy : IDisposable
         }
 
         builder.Append("Referrer-Policy: no-referrer\r\n");
+        if (Restricted)
+        {
+            if (root != null) builder.Append(FormattableString.Invariant($"Content-Length: {root.Length}\r\n"));
+            builder.Append("Content-Security-Policy: default-src 'none'; base-uri 'none'; frame-ancestors 'none'; ")
+                .Append("frame-src 'none'; worker-src 'none'; object-src 'none'; form-action 'self'; ")
+                .Append("script-src 'self'").Append(root == null ? "" : PortalNavigation.BootScripts(root))
+                .Append("; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; ")
+                .Append("font-src 'self' data:; media-src 'self' blob:; manifest-src 'self'; connect-src 'self' ")
+                .Append(FormattableString.Invariant($"ws://127.0.0.1:{_proxyPort}/api/remote.mux\r\n"))
+                .Append("Permissions-Policy: camera=(), microphone=(), geolocation=(), clipboard-read=(), clipboard-write=()\r\n")
+                .Append("X-Content-Type-Options: nosniff\r\nCache-Control: no-store\r\n");
+        }
         if (forceClose) builder.Append("Connection: close\r\n");
         builder.Append("\r\n");
         await WriteAsciiAsync(client, builder.ToString(), ct).ConfigureAwait(false);
@@ -1385,7 +1466,7 @@ public sealed class LoopbackPortalProxy : IDisposable
         }
 
         /// <summary>按 chunked 编码转发请求体或响应体（含 trailer）。</summary>
-        public async Task CopyChunkedToAsync(Stream destination, CancellationToken ct)
+        public async Task CopyChunkedToAsync(Stream destination, CancellationToken ct, int? decodeLimit = null)
         {
             while (true)
             {
@@ -1398,13 +1479,17 @@ public sealed class LoopbackPortalProxy : IDisposable
                     size < 0)
                     throw new InvalidDataException("invalid chunk size");
 
-                await WriteAsciiAsync(destination, size.ToString("X", CultureInfo.InvariantCulture) + "\r\n", ct).ConfigureAwait(false);
+                if (decodeLimit is { } limit)
+                {
+                    if (size > limit - destination.Length) throw new InvalidDataException("PORTAL_ROOT_TOO_LARGE");
+                }
+                else await WriteAsciiAsync(destination, size.ToString("X", CultureInfo.InvariantCulture) + "\r\n", ct).ConfigureAwait(false);
                 if (size == 0)
                     while (true)
                     {
                         var trailer = await ReadLineAsync(ct).ConfigureAwait(false) ?? throw new EndOfStreamException();
                         if (trailer.Length != 0) continue;
-                        await WriteAsciiAsync(destination, "\r\n", ct).ConfigureAwait(false);
+                        if (decodeLimit == null) await WriteAsciiAsync(destination, "\r\n", ct).ConfigureAwait(false);
                         return;
                     }
 
@@ -1412,7 +1497,7 @@ public sealed class LoopbackPortalProxy : IDisposable
                 var crlf = new byte[2];
                 await ReadExactIntoAsync(crlf, ct).ConfigureAwait(false);
                 if (crlf[0] != '\r' || crlf[1] != '\n') throw new InvalidDataException("invalid chunk terminator");
-                await destination.WriteAsync(crlf, ct).ConfigureAwait(false);
+                if (decodeLimit == null) await destination.WriteAsync(crlf, ct).ConfigureAwait(false);
             }
         }
 

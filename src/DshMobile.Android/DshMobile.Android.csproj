@@ -2,6 +2,19 @@
     <!-- ApplicationId / ApplicationDisplayVersion / derived versionCode (ADR-0023). -->
     <Import Project="PackageIdentity.props"/>
     <Import Project="ReleaseSigning.props"/>
+    <!-- ADR-0051. Only the explicitly isolated, non-shipping diagnostic application. -->
+    <PropertyGroup Condition="'$(DshPortalLab)' == 'true' And '$(Configuration)' == 'Debug' And '$(ApplicationId)' == 'io.github.maiji1990.dshmobile.webcheck'">
+        <DefineConstants>$(DefineConstants);DSH_PORTAL_LAB</DefineConstants>
+        <_PortalLabAllowed>true</_PortalLabAllowed>
+    </PropertyGroup>
+    <ItemGroup Condition="'$(_PortalLabAllowed)' == 'true'">
+        <Compile Include="../../diagnostics/PortalLab/PortalSurface.cs" Link="Diagnostics/PortalSurface.cs"/>
+        <Compile Include="../../diagnostics/PortalLab/PortalFiles.cs" Link="Diagnostics/PortalFiles.cs"/>
+        <AndroidResource Include="../../diagnostics/PortalLab/portal_panel.xml" Link="Resources/layout/portal_panel.xml"/>
+    </ItemGroup>
+    <Target Name="CheckPortalLab" BeforeTargets="PrepareForBuild" Condition="'$(DshPortalLab)' == 'true'">
+        <Error Condition="'$(_PortalLabAllowed)' != 'true'" Text="Portal diagnostics require the isolated Debug application."/>
+    </Target>
     <PropertyGroup>
         <TargetFramework>net11.0-android</TargetFramework>
         <!-- Matches DSHBox / Interlock Relay minSdk 29 (plan section 0). -->

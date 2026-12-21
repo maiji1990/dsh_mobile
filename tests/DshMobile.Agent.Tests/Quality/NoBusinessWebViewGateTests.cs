@@ -44,6 +44,7 @@ public sealed partial class NoBusinessWebViewGateTests
 
     private static readonly string[] ForbiddenApkPathTokens =
     [
+        "portal_panel",
         "activity_web",
         "fragment_home",
         "dshwebactivity",
@@ -53,6 +54,9 @@ public sealed partial class NoBusinessWebViewGateTests
 
     private static readonly string[] ForbiddenApkBinaryResourceTokens =
     [
+        "portal_panel",
+        "PortalSnapshotProvider",
+        "webcheck.snapshot",
         "DshWebActivity",
         "CSharpWebUiController",
         "activity_web",
@@ -70,6 +74,10 @@ public sealed partial class NoBusinessWebViewGateTests
 
     private static readonly string[] ForbiddenApkDexTokens =
     [
+        "PortalSnapshotProvider",
+        "ChatsFragment+Surface",
+        "addJavascriptInterface",
+        "setWebContentsDebuggingEnabled",
         "DshWebActivity",
         "CSharpWebUiController",
         "activity_web",
@@ -88,6 +96,45 @@ public sealed partial class NoBusinessWebViewGateTests
     private static partial Regex XmlCommentRegex();
 
     [Fact]
+    public void IsolatedPanel_IsTheOnlyDiagnosticFactory()
+    {
+        var root = RepoLocator.FindRepoRoot();
+        var directory = Path.Combine(root, "diagnostics", "PortalLab");
+        var project = File.ReadAllText(Path.Combine(root, "src", "DshMobile.Android", "DshMobile.Android.csproj"));
+        Assert.Contains("'$(DshPortalLab)' == 'true' And '$(Configuration)' == 'Debug' And '$(ApplicationId)' == 'io.github.maiji1990.dshmobile.webcheck'", project);
+        Assert.Contains("Condition=\"'$(_PortalLabAllowed)' == 'true'\"", project);
+        var sources = Directory.GetFiles(directory, "*.cs", SearchOption.AllDirectories);
+        Assert.Equal(2, sources.Length);
+        foreach (var file in sources)
+        {
+            Assert.Contains("../../diagnostics/PortalLab/" + Path.GetFileName(file), project);
+            Assert.StartsWith("#if !DEBUG || !DSH_PORTAL_LAB", File.ReadAllText(file));
+        }
+        var source = string.Join("\n", sources.Select(File.ReadAllText));
+        var layout = File.ReadAllText(Assert.Single(Directory.GetFiles(directory, "*.xml", SearchOption.AllDirectories)));
+        Assert.True(ValidLab(source, layout));
+        foreach (var defect in new[] { "new AView(context)", "new Android.Webkit.WebView(context)",
+            "AddJavascriptInterface(x)", "EvaluateJavascript(js)", "DshWebActivity", "SetWebContentsDebuggingEnabled(true)",
+            "AllowFileAccess = true", "SetAcceptThirdPartyCookies(page, true)" })
+            Assert.False(ValidLab(source + "\n" + defect, layout), defect);
+        Assert.False(ValidLab(source, layout + "<android.webkit.WebView/>"));
+    }
+
+    private static bool ValidLab(string source, string layout)
+    {
+        static string Compact(string s) => string.Concat(s.Where(c => !char.IsWhiteSpace(c)));
+        var code = Compact(source);
+        return !layout.Contains("WebView", StringComparison.OrdinalIgnoreCase) &&
+            Regex.Count(code, @"new(?:AView|(?:Android\.Webkit\.)?WebView)\(") == 1 &&
+            code.Contains("newAView(context)", StringComparison.Ordinal) &&
+            code.Contains("SetWebContentsDebuggingEnabled(false)", StringComparison.Ordinal) &&
+            code.Contains("SetAcceptThirdPartyCookies(page,false)", StringComparison.Ordinal) &&
+            code.Contains("AllowFileAccess=false", StringComparison.Ordinal) &&
+            code.Contains("AllowContentAccess=false", StringComparison.Ordinal) &&
+            !Regex.IsMatch(code, @"AddJavascriptInterface|EvaluateJavascript|DshWebActivity|CSharpWebUiController|Allow(?:File|Content)Access=true|SetWebContentsDebuggingEnabled\((?!false\))|SetAcceptThirdPartyCookies\((?!page,false\))");
+    }
+
+    [Fact]
     public void SourceProjects_HaveZeroBusinessWebViewReferences()
     {
         var repoRoot = RepoLocator.FindRepoRoot();
@@ -99,6 +146,8 @@ public sealed partial class NoBusinessWebViewGateTests
 
             var raw = File.ReadAllText(file);
             var codeOnly = StripCSharpComments(raw);
+            Assert.DoesNotContain("AddJavascriptInterface", codeOnly, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("SetWebContentsDebuggingEnabled", codeOnly, StringComparison.OrdinalIgnoreCase);
             foreach (var token in ForbiddenCodeTokens) Assert.DoesNotContain(token, codeOnly, StringComparison.Ordinal);
 
             // 仅剥离注释后检查裸 WebView 类名，允许注释中出现「绝不内嵌 WebView」等说明文字。
@@ -241,6 +290,11 @@ public sealed partial class NoBusinessWebViewGateTests
             return;
 
         Assert.True(File.Exists(apkPath), $"Specified APK does not exist: {apkPath}");
+        if (Environment.GetEnvironmentVariable("DSHM_VERIFY_APK_SHA256") is { Length: > 0 } hash)
+        {
+            using var input = File.OpenRead(apkPath);
+            Assert.Equal(hash, Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(input)));
+        }
         var violations = FindApkViolations(apkPath);
         Assert.True
             (

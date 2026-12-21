@@ -342,6 +342,7 @@ jobs:
           $keystore = Join-Path $env:RUNNER_TEMP 'dshmobile-release.keystore'
           $apk = Join-Path $env:RUNNER_TEMP $env:APK_FILE
           ./tooling/build-clean-release-apk.ps1 `
+            -MinimumGateCases 5 `
             -Configuration Release `
             -NoBuildTests `
             -DisplayVersion $env:VERSION `

@@ -32,6 +32,32 @@ public sealed class LoopbackPortalProxyTests
         );
 
     [Fact]
+    public async Task RestrictedPortalLimitsConnectionsAndKeepsOfficialSocket()
+    {
+        await using var harness = new Harness(restricted: true);
+        using var client = CreateHttpClient();
+        var ticket = harness.Proxy.TryIssueLaunchUri()!;
+        using var redeemed = await client.GetAsync(ticket);
+        var secret = ExtractPortalSecret(redeemed);
+        var root = ticket.GetLeftPart(UriPartial.Authority) + "/";
+        using var page = await SendGetAsync(client, root, PortalCookie(secret));
+        Assert.Equal(HttpStatusCode.OK, page.StatusCode);
+        var policy = Assert.Single(page.Headers.GetValues("Content-Security-Policy"));
+        Assert.Contains($"ws://127.0.0.1:{ticket.Port}/api/remote.mux", policy);
+        Assert.Contains("worker-src 'none'", policy);
+        Assert.Contains("frame-src 'none'", policy);
+        Assert.DoesNotContain("unsafe-eval", policy);
+        foreach (var path in new[] { "worker.js", "arbitrary", "api/x?nonce=test" })
+        {
+            using var denial = await SendGetAsync(client, root + path, PortalCookie(secret));
+            Assert.Equal(HttpStatusCode.Forbidden, denial.StatusCode);
+        }
+        var (tcp, socket) = await OpenWebSocketAsync(ticket.Port, secret);
+        using (tcp)
+        using (socket) Assert.Equal(WebSocketState.Open, socket.State);
+    }
+
+    [Fact]
     public void PortalVectors_CheckMissingOriginAndRedirectPolicy()
     {
         var vectors = Repo.Vectors("webui-portal.json");
@@ -1358,7 +1384,7 @@ public sealed class LoopbackPortalProxyTests
         private readonly List<string> _logs = [];
 
         public Harness(string? token = LaunchToken, string? authCookie = UpstreamCookieValue,
-            Func<IDisposable>? acquireUpload = null)
+            Func<IDisposable>? acquireUpload = null, bool restricted = false)
         {
             Upstream = new FakeUpstream { AuthCookie = authCookie ?? string.Empty };
             Tokens = new TestTokenSource(token);
@@ -1377,7 +1403,7 @@ public sealed class LoopbackPortalProxyTests
                      }
                  },
                  generation: () => Generation
-                ) { AcquireUpload = acquireUpload };
+                ) { AcquireUpload = acquireUpload, Restricted = restricted };
         }
 
         public FakeUpstream Upstream { get; }

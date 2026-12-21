@@ -82,7 +82,7 @@ jobs:
       # and run NoBusinessWebViewGateTests against the resulting *-Signed.apk via DSHM_VERIFY_APK_PATH.
       - name: Clean-build app and verify APK has zero business WebView
         shell: pwsh
-        run: ./tooling/build-clean-release-apk.ps1 -NoBuildTests
+        run: ./tooling/build-clean-release-apk.ps1 -NoBuildTests -MinimumGateCases 5
 
       # CI preview only: this is not an independently signed stable release.
       # Runtime/DSH are separately versioned and downloaded from their Releases.

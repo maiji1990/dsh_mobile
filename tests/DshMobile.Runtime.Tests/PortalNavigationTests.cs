@@ -7,6 +7,21 @@ public sealed class PortalNavigationTests
     private static readonly WebGeneration Active = new(4, 2);
 
     [Fact]
+    public void OnlyKnownBootDocumentsCanEvaluateCordisExpressions()
+    {
+        const string head = "<script type=\"module\" src=\"./assets/index-DhwETCdw.js\"></script>";
+        const string boot = "<script>globalThis[\"__DSH_BOOT__\"] = {};</script>";
+        Assert.Empty(PortalNavigation.BootScripts(System.Text.Encoding.UTF8.GetBytes(boot)));
+        Assert.Empty(PortalNavigation.BootScripts(System.Text.Encoding.UTF8.GetBytes(head)));
+        var policy = PortalNavigation.BootScripts(System.Text.Encoding.UTF8.GetBytes(head + boot));
+        Assert.Contains("'unsafe-eval'", policy);
+        Assert.Contains("'sha256-", policy);
+        Assert.DoesNotContain("unsafe-inline", policy);
+        Assert.DoesNotContain("DSH_BOOT", policy);
+        Assert.NotEqual(policy, PortalNavigation.BootScripts(System.Text.Encoding.UTF8.GetBytes(head + boot.Replace("{}", "[]"))));
+    }
+
+    [Fact]
     public void RawRequests_AreBoundToAnIssuedLocalTarget()
     {
         var vectors = Repo.Vectors("webui-navigation.json");
