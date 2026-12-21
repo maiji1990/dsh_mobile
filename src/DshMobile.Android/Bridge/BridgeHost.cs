@@ -121,7 +121,9 @@ public sealed class BridgeHost : IDisposable, IDiagnosticsLog
              () => Runtime.Host?.Port,
              Runtime.HostTokenSource,
              () => CanOpenLocalWebUiPortal,
-             log: Append
+             log: Append,
+             generation: () => Runtime.Host?.Web.Key ?? default,
+             authenticated: key => Runtime.Host?.ReportPortal(key, false)
             );
         Updates = _services.GetRequiredService<UpdateChecker>();
         UpdateInstaller = _services.GetRequiredService<UpdateCoordinator>();

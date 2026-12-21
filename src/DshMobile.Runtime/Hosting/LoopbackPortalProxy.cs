@@ -63,6 +63,8 @@ public sealed class LoopbackPortalProxy : IDisposable
     private TcpListener? _listener;
     private int _proxyPort;
     private long _revocationGeneration;
+    private readonly Func<WebGeneration> _generation;
+    private readonly Action<WebGeneration>? _authenticated;
 
     /// <summary>
     ///     创建回环代理。代理按需在 <c>127.0.0.1:0</c> 上启动监听，只向上游回环端口转发。
@@ -78,7 +80,9 @@ public sealed class LoopbackPortalProxy : IDisposable
         IDshTokenSource tokenSource,
         Func<bool> isUpstreamEligible,
         TimeProvider? timeProvider = null,
-        Action<string>? log = null
+        Action<string>? log = null,
+        Func<WebGeneration>? generation = null,
+        Action<WebGeneration>? authenticated = null
     )
     {
         _getUpstreamPort = getUpstreamPort ?? throw new ArgumentNullException(nameof(getUpstreamPort));
@@ -86,6 +90,8 @@ public sealed class LoopbackPortalProxy : IDisposable
         _isUpstreamEligible = isUpstreamEligible ?? throw new ArgumentNullException(nameof(isUpstreamEligible));
         _time = timeProvider ?? TimeProvider.System;
         _log = log;
+        _generation = generation ?? (() => default);
+        _authenticated = authenticated;
         _tokenSource.TokenChanged += OnTokenChanged;
     }
 
@@ -152,6 +158,9 @@ public sealed class LoopbackPortalProxy : IDisposable
     public Uri? TryIssueLaunchUri()
     {
         if (Volatile.Read(ref _disposed) != 0) return null;
+        long epoch;
+        lock (_gate) epoch = _revocationGeneration;
+        var generation = _generation();
         if (!_isUpstreamEligible()) return null;
         var upstreamPort = _getUpstreamPort();
         if (upstreamPort is not (>= 1 and <= 65535)) return null;
@@ -161,14 +170,17 @@ public sealed class LoopbackPortalProxy : IDisposable
         if (!EnsureListener()) return null;
 
         var nonce = RandomNumberGenerator.GetBytes(NonceByteCount);
-        var issuedAt = _time.GetUtcNow();
+        var issuedAt = _time.GetTimestamp();
         int proxyPort;
         lock (_gate)
         {
             if (Volatile.Read(ref _disposed) != 0) return null;
+            if (epoch != _revocationGeneration || generation != _generation() ||
+                !_isUpstreamEligible() || _getUpstreamPort() != upstreamPort ||
+                _tokenSource.TokenRevision != revision || _tokenSource.Token != token) return null;
             RemoveExpiredTicketsLocked(issuedAt);
             while (_tickets.Count >= MaxPendingTickets) _tickets.RemoveAt(0);
-            _tickets.Add(new PendingTicket(nonce, revision.Value, issuedAt));
+            _tickets.Add(new PendingTicket(nonce, revision.Value, issuedAt, upstreamPort.Value, generation));
             proxyPort = _proxyPort;
         }
 
@@ -192,7 +204,7 @@ public sealed class LoopbackPortalProxy : IDisposable
         if (Volatile.Read(ref _disposed) != 0) return false;
         lock (_gate)
         {
-            if (_activeWebSockets > 0) return true;
+            if (_activeWebSockets > 0 || _connections.Any(c => c.Uploading)) return true;
             return _lastLegalRequestTimestamp is { } last &&
                    _time.GetElapsedTime(last) <= recentWindow;
         }
@@ -344,7 +356,10 @@ public sealed class LoopbackPortalProxy : IDisposable
             return;
         }
 
-        var headBytes = await reader.ReadHeadAsync(ct).ConfigureAwait(false);
+        using var headerTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        headerTimeout.CancelAfter(TimeSpan.FromSeconds(15));
+        var headBytes = await reader.ReadHeadAsync(headerTimeout.Token).ConfigureAwait(false);
+        headerTimeout.CancelAfter(Timeout.InfiniteTimeSpan);
         if (headBytes is null) return;
         var request = HttpHead.ParseRequest(Encoding.ASCII.GetString(headBytes));
         if (request is null)
@@ -369,7 +384,16 @@ public sealed class LoopbackPortalProxy : IDisposable
             return;
         }
 
-        if (string.Equals(PathOf(request.Target), LaunchPath, StringComparison.Ordinal))
+        var launch = string.Equals(PathOf(request.Target), LaunchPath, StringComparison.Ordinal);
+        if (!AllowsTarget(request.Method, request.Target, request.TryGet("Origin", out _), IsWebSocketUpgrade(request)) ||
+            !ValidFraming(request) || request.TryGet("Upgrade", out _) && !IsWebSocketUpgrade(request) ||
+            !launch && request.TryGet("Sec-Fetch-Site", out var site) && site == "cross-site")
+        {
+            await WriteErrorAsync(client, 403, "Forbidden", "门户拒绝此请求。", false, ct).ConfigureAwait(false);
+            return;
+        }
+
+        if (launch)
         {
             if (!string.Equals(request.Method, "GET", StringComparison.Ordinal))
             {
@@ -394,7 +418,8 @@ public sealed class LoopbackPortalProxy : IDisposable
         var nonceText = QueryValue(request.Target, "nonce");
         var presentedNonce = new byte[NonceByteCount];
         var wellFormedNonce = false;
-        if (nonceText is { Length: NonceByteCount * 2 })
+        if (nonceText is { Length: NonceByteCount * 2 } &&
+            request.Target == LaunchPath + "?nonce=" + nonceText && !IsWebSocketUpgrade(request))
             try
             {
                 var decoded = Convert.FromHexString(nonceText);
@@ -433,12 +458,13 @@ public sealed class LoopbackPortalProxy : IDisposable
             return;
         }
 
-        var now = _time.GetUtcNow();
+        var now = _time.GetTimestamp();
         var upstreamPort = _getUpstreamPort();
         var token = _tokenSource.Token;
         var revision = _tokenSource.TokenRevision;
         var stillEligible = Volatile.Read(ref _disposed) == 0 && _isUpstreamEligible();
-        if (now - ticket.IssuedAt > TicketLifetime ||
+        if (_time.GetElapsedTime(ticket.IssuedAt, now) >= TicketLifetime ||
+            ticket.Port != upstreamPort || ticket.Generation != _generation() ||
             !stillEligible ||
             upstreamPort is not (>= 1 and <= 65535) ||
             string.IsNullOrWhiteSpace(token) ||
@@ -457,14 +483,15 @@ public sealed class LoopbackPortalProxy : IDisposable
 
         // 兑换期间令牌、资格或吊销代次可能已经变化，签发会话前在同一把锁内再核对一次。
         var secret = RandomNumberGenerator.GetBytes(SessionSecretByteCount);
-        var session = new PortalSession(secret, upstreamCookie, ticket.TokenRevision);
+        var session = new PortalSession(secret, upstreamCookie, ticket.TokenRevision, ticket.Port, ticket.Generation);
         var accepted = false;
         lock (_gate)
         {
             if (Volatile.Read(ref _disposed) == 0 &&
                 _revocationGeneration == revocationGeneration &&
                 _isUpstreamEligible() &&
-                _getUpstreamPort() is >= 1 and <= 65535 &&
+                _getUpstreamPort() == ticket.Port && _generation() == ticket.Generation &&
+                _time.GetElapsedTime(ticket.IssuedAt) < TicketLifetime &&
                 !string.IsNullOrWhiteSpace(_tokenSource.Token) &&
                 _tokenSource.TokenRevision == ticket.TokenRevision)
             {
@@ -480,6 +507,7 @@ public sealed class LoopbackPortalProxy : IDisposable
             return;
         }
 
+        _authenticated?.Invoke(ticket.Generation);
         var secretText = Convert.ToHexStringLower(secret);
         var response = new StringBuilder();
         response.Append("HTTP/1.1 303 See Other\r\n");
@@ -523,6 +551,10 @@ public sealed class LoopbackPortalProxy : IDisposable
             using var response = await http
                                       .GetAsync(requestUri, HttpCompletionOption.ResponseHeadersRead, ct)
                                       .ConfigureAwait(false);
+            // rc.3 returns "./" after redeeming the root URL. Never follow an upstream redirect.
+            if (response.StatusCode != HttpStatusCode.SeeOther ||
+                response.Headers.Location?.OriginalString is not ("/" or "./"))
+                return null;
             if (!response.Headers.TryGetValues("Set-Cookie", out var values))
             {
                 _log?.Invoke("portal: upstream cookie missing");
@@ -607,12 +639,16 @@ public sealed class LoopbackPortalProxy : IDisposable
                 var port = _getUpstreamPort();
                 if (Volatile.Read(ref _disposed) == 0 &&
                     _isUpstreamEligible() &&
-                    port is >= 1 and <= 65535 &&
+                    port == matched.Port && _generation() == matched.Generation &&
                     !string.IsNullOrWhiteSpace(_tokenSource.Token) &&
                     _tokenSource.TokenRevision == matched.TokenRevision)
                 {
                     session = matched;
                     upstreamPort = port;
+                    // A completed GET can still be waiting for socket disposal. Only an unfinished
+                    // upload needs extra protection beyond the recent-request window.
+                    connection.Uploading = request.Method is "POST" or "PUT" or "PATCH";
+                    _lastLegalRequestTimestamp = _time.GetTimestamp();
                 }
             }
         }
@@ -621,12 +657,6 @@ public sealed class LoopbackPortalProxy : IDisposable
         {
             await WriteUnauthorizedAsync(client, ct).ConfigureAwait(false);
             return;
-        }
-
-        var nowTimestamp = _time.GetTimestamp();
-        lock (_gate)
-        {
-            _lastLegalRequestTimestamp = nowTimestamp;
         }
 
         await ProxyToUpstreamAsync(client, reader, request, session, upstreamPort.Value, connection, ct)
@@ -671,10 +701,17 @@ public sealed class LoopbackPortalProxy : IDisposable
             // WebSocket 升级请求：把请求头之后已预读的帧字节按原顺序交给上游。
             await reader.WritePendingToAsync(upstreamStream, ct).ConfigureAwait(false);
         else
+        {
             await ForwardRequestBodyAsync(reader, upstreamStream, request, ct).ConfigureAwait(false);
+            lock (_gate)
+            {
+                if (connection.Uploading && _connections.Contains(connection))
+                    _lastLegalRequestTimestamp = _time.GetTimestamp();
+                connection.Uploading = false;
+            }
+        }
 
         var responseReader = new ConnectionReader(upstreamStream);
-        byte[] responseHeadBytes;
         HttpHead response;
         while (true)
         {
@@ -692,7 +729,13 @@ public sealed class LoopbackPortalProxy : IDisposable
                 return;
             }
 
-            responseHeadBytes = rawHead;
+            if (!ValidFraming(parsed) ||
+                parsed.TryGet("Location", out var location) && !AllowsLocation(location) ||
+                parsed.StatusCode == 101 && (!webSocket || !IsWebSocketUpgrade(parsed)))
+            {
+                await WriteErrorAsync(client, 502, "Bad Gateway", "拒绝上游响应。", false, ct).ConfigureAwait(false);
+                return;
+            }
             response = parsed;
             if (response.StatusCode == 101 || !response.IsInformational) break;
             await WriteResponseHeadAsync(client, response, false, ct).ConfigureAwait(false);
@@ -700,9 +743,7 @@ public sealed class LoopbackPortalProxy : IDisposable
 
         if (webSocket && response.StatusCode == 101)
         {
-            // 101 响应头与紧随其后的余留字节原样写回客户端。
-            await client.WriteAsync(responseHeadBytes, ct).ConfigureAwait(false);
-            await WriteAsciiAsync(client, "\r\n\r\n", ct).ConfigureAwait(false);
+            await WriteResponseHeadAsync(client, response, false, ct).ConfigureAwait(false);
             await responseReader.WritePendingToAsync(client, ct).ConfigureAwait(false);
             lock (_gate)
             {
@@ -774,10 +815,10 @@ public sealed class LoopbackPortalProxy : IDisposable
             else if (string.Equals(name, "Referer", StringComparison.OrdinalIgnoreCase))
             {
                 if (refererWritten) continue;
-                var rewritten = value.StartsWith(proxyOrigin, StringComparison.Ordinal) &&
-                                IsOriginBoundary(value, proxyOrigin.Length)
-                                    ? FormattableString.Invariant($"http://{upstreamHost}{value[proxyOrigin.Length..]}")
-                                    : value;
+                if (!value.StartsWith(proxyOrigin, StringComparison.Ordinal) ||
+                    !IsOriginBoundary(value, proxyOrigin.Length) || value.Contains(LaunchPath, StringComparison.Ordinal) ||
+                    QueryValue(value, "token") is not null) continue;
+                var rewritten = FormattableString.Invariant($"http://{upstreamHost}{value[proxyOrigin.Length..]}");
                 builder.Append("Referer: ").Append(rewritten).Append("\r\n");
                 refererWritten = true;
             }
@@ -787,7 +828,9 @@ public sealed class LoopbackPortalProxy : IDisposable
                 builder.Append("Cookie: ").Append(upstreamCookie).Append("\r\n");
                 cookieWritten = true;
             }
-            else if (string.Equals(name, "Connection", StringComparison.OrdinalIgnoreCase) ||
+            else if (PrivateHeader(name) || name.StartsWith("X-Forwarded-", StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(name, "Forwarded", StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(name, "Connection", StringComparison.OrdinalIgnoreCase) ||
                      string.Equals(name, "Proxy-Connection", StringComparison.OrdinalIgnoreCase) ||
                      string.Equals(name, "Expect", StringComparison.OrdinalIgnoreCase))
             {
@@ -809,10 +852,38 @@ public sealed class LoopbackPortalProxy : IDisposable
         return value.Length == offset || (value.Length > offset && value[offset] is '/' or '?' or '#');
     }
 
+    private static bool PrivateHeader(string name) => name.ToLowerInvariant() is
+        "authorization" or "proxy-authorization" or "proxy-authenticate" or "www-authenticate" or
+        "authentication-info" or "set-cookie" or "set-cookie2" or "cookie" or "refresh" or "trailer" or
+        "referrer-policy" or "access-control-allow-origin" or "access-control-allow-credentials";
+
+    internal static bool AllowsTarget(string method, string target, bool origin, bool upgrade)
+    {
+        if (!target.StartsWith('/') || target.StartsWith("//", StringComparison.Ordinal) ||
+            target.Contains('\\') || target.Contains('#') || target.Any(char.IsControl) ||
+            QueryValue(target, "token") is not null) return false;
+        if (upgrade) return method == "GET" && origin;
+        return method is "GET" or "HEAD" || origin && method is ("POST" or "PUT" or "PATCH" or "DELETE" or "OPTIONS");
+    }
+
+    internal static bool AllowsLocation(string value) =>
+        AllowsTarget("GET", value, false, false) && PathOf(value) != LaunchPath &&
+        QueryValue(value, "nonce") is null && !value.Contains(';');
+
+    private static bool ValidFraming(HttpHead head)
+    {
+        if (head.TryGet("Transfer-Encoding", out var coding))
+            return !head.TryGet("Content-Length", out _) && coding.Equals("chunked", StringComparison.OrdinalIgnoreCase);
+        return !head.TryGet("Content-Length", out var value) ||
+               long.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out _);
+    }
+
     private static bool IsWebSocketUpgrade(HttpHead request)
     {
         return request.TryGet("Upgrade", out var upgrade) &&
-               upgrade.Contains("websocket", StringComparison.OrdinalIgnoreCase);
+               upgrade.Equals("websocket", StringComparison.OrdinalIgnoreCase) &&
+               request.TryGet("Connection", out var connection) &&
+               connection.Split(',').Any(v => v.Trim().Equals("Upgrade", StringComparison.OrdinalIgnoreCase));
     }
 
     private static async Task ForwardRequestBodyAsync
@@ -838,8 +909,7 @@ public sealed class LoopbackPortalProxy : IDisposable
             return;
         }
 
-        // 无长度声明的请求也应把头部之后已预读的字节交给上游，避免丢失同段到达的 body。
-        await reader.WritePendingToAsync(upstream, ct).ConfigureAwait(false);
+        // A request without framing has no body. Do not forward pipelined bytes as an authenticated request.
     }
 
     private static async Task ForwardResponseBodyAsync
@@ -890,6 +960,7 @@ public sealed class LoopbackPortalProxy : IDisposable
         builder.Append(response.StartLine).Append("\r\n");
         foreach (var (name, value) in response.Headers)
         {
+            if (PrivateHeader(name)) continue;
             if (forceClose &&
                 (string.Equals(name, "Connection", StringComparison.OrdinalIgnoreCase) ||
                  string.Equals(name, "Keep-Alive", StringComparison.OrdinalIgnoreCase) ||
@@ -898,6 +969,7 @@ public sealed class LoopbackPortalProxy : IDisposable
             builder.Append(name).Append(": ").Append(value).Append("\r\n");
         }
 
+        builder.Append("Referrer-Policy: no-referrer\r\n");
         if (forceClose) builder.Append("Connection: close\r\n");
         builder.Append("\r\n");
         await WriteAsciiAsync(client, builder.ToString(), ct).ConfigureAwait(false);
@@ -1008,10 +1080,10 @@ public sealed class LoopbackPortalProxy : IDisposable
     // 解析与查询辅助
     // ------------------------------------------------------------------------------------------------
 
-    private void RemoveExpiredTicketsLocked(DateTimeOffset now)
+    private void RemoveExpiredTicketsLocked(long now)
     {
         for (var i = _tickets.Count - 1; i >= 0; i--)
-            if (now - _tickets[i].IssuedAt > TicketLifetime)
+            if (_time.GetElapsedTime(_tickets[i].IssuedAt, now) >= TicketLifetime)
                 _tickets.RemoveAt(i);
     }
 
@@ -1112,15 +1184,16 @@ public sealed class LoopbackPortalProxy : IDisposable
         return false;
     }
 
-    private sealed record PendingTicket(byte[] Nonce, long TokenRevision, DateTimeOffset IssuedAt);
+    private sealed record PendingTicket(byte[] Nonce, long TokenRevision, long IssuedAt, int Port, WebGeneration Generation);
 
-    private sealed record PortalSession(byte[] Secret, string UpstreamCookie, long TokenRevision);
+    private sealed record PortalSession(byte[] Secret, string UpstreamCookie, long TokenRevision, int Port, WebGeneration Generation);
 
     /// <summary>
     ///     单条代理连接：持有客户端与（可选）上游 socket 以及取消源，吊销时在锁外统一关闭。
     /// </summary>
     private sealed class ProxyConnection : IDisposable
     {
+        public bool Uploading { get; set; }
         private readonly Lock _sync = new();
         private int _disposed;
         private TcpClient? _upstream;
@@ -1263,18 +1336,20 @@ public sealed class LoopbackPortalProxy : IDisposable
                     size < 0)
                     throw new InvalidDataException("invalid chunk size");
 
-                await WriteAsciiAsync(destination, line + "\r\n", ct).ConfigureAwait(false);
+                await WriteAsciiAsync(destination, size.ToString("X", CultureInfo.InvariantCulture) + "\r\n", ct).ConfigureAwait(false);
                 if (size == 0)
                     while (true)
                     {
                         var trailer = await ReadLineAsync(ct).ConfigureAwait(false) ?? throw new EndOfStreamException();
-                        await WriteAsciiAsync(destination, trailer + "\r\n", ct).ConfigureAwait(false);
-                        if (trailer.Length == 0) return;
+                        if (trailer.Length != 0) continue;
+                        await WriteAsciiAsync(destination, "\r\n", ct).ConfigureAwait(false);
+                        return;
                     }
 
                 await CopyExactToAsync(destination, size, ct).ConfigureAwait(false);
                 var crlf = new byte[2];
                 await ReadExactIntoAsync(crlf, ct).ConfigureAwait(false);
+                if (crlf[0] != '\r' || crlf[1] != '\n') throw new InvalidDataException("invalid chunk terminator");
                 await destination.WriteAsync(crlf, ct).ConfigureAwait(false);
             }
         }
@@ -1396,21 +1471,37 @@ public sealed class LoopbackPortalProxy : IDisposable
         public static HttpHead? ParseRequest(string head)
         {
             var lines = head.Split("\r\n");
-            if (lines.Length == 0 || lines[0].Length == 0) return null;
+            if (!ValidLines(lines)) return null;
             var parts = lines[0].Split(' ', 3);
-            if (parts.Length < 3 || parts[0].Length == 0 || parts[1].Length == 0) return null;
+            if (parts.Length < 3 || parts[0].Length == 0 || parts[1].Length == 0 ||
+                parts[2] is not ("HTTP/1.1" or "HTTP/1.0")) return null;
             return new HttpHead(lines[0], parts[0], parts[1], 0, ParseHeaders(lines));
         }
 
         public static HttpHead? ParseResponse(string head)
         {
             var lines = head.Split("\r\n");
-            if (lines.Length == 0 || lines[0].Length == 0) return null;
+            if (!ValidLines(lines)) return null;
             var parts = lines[0].Split(' ', 3);
-            if (parts.Length < 2 ||
-                !int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out var statusCode))
+            if (parts.Length < 2 || parts[0] is not ("HTTP/1.1" or "HTTP/1.0") ||
+                !int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out var statusCode) ||
+                statusCode is < 100 or > 599)
                 return null;
             return new HttpHead(lines[0], string.Empty, string.Empty, statusCode, ParseHeaders(lines));
+        }
+
+        private static bool ValidLines(string[] lines)
+        {
+            if (lines.Length == 0 || lines[0].Length == 0 || lines[0].Any(char.IsControl)) return false;
+            foreach (var line in lines.AsSpan(1))
+            {
+                var separator = line.IndexOf(':');
+                if (separator <= 0 || line.Any(c => c != '\t' && char.IsControl(c))) return false;
+                foreach (var c in line.AsSpan(0, separator))
+                    if (!char.IsAsciiLetterOrDigit(c) && !"!#$%&'*+-.^_|~".Contains(c) && c != (char)96)
+                        return false;
+            }
+            return true;
         }
 
         private static List<(string Name, string Value)> ParseHeaders(string[] lines)

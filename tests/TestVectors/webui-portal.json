@@ -1,0 +1,24 @@
+{
+  "requests": [
+    { "method": "GET", "path": "/", "origin": false, "ws": false, "allow": true },
+    { "method": "HEAD", "path": "/static/file.js", "origin": false, "ws": false, "allow": true },
+    { "method": "GET", "path": "/plugins/??module/client.js&rev=1", "origin": false, "ws": false, "allow": true },
+    { "method": "GET", "path": "/api/remote.mux", "origin": true, "ws": true, "allow": true },
+    { "method": "GET", "path": "/api/remote.mux", "origin": false, "ws": true, "allow": false },
+    { "method": "POST", "path": "/upload", "origin": false, "ws": false, "allow": false },
+    { "method": "POST", "path": "/upload", "origin": true, "ws": false, "allow": true },
+    { "method": "CONNECT", "path": "/", "origin": true, "ws": false, "allow": false },
+    { "method": "GET", "path": "//outside.invalid/", "origin": true, "ws": false, "allow": false },
+    { "method": "GET", "path": "https://outside.invalid/", "origin": true, "ws": false, "allow": false },
+    { "method": "GET", "path": "/?token=synthetic", "origin": true, "ws": false, "allow": false }
+  ],
+  "locations": [
+    { "value": "/", "allow": true },
+    { "value": "/plugins?id=1", "allow": true },
+    { "value": "/?token=synthetic", "allow": false },
+    { "value": "/__dshmobile/launch?nonce=test", "allow": false },
+    { "value": "//outside.invalid", "allow": false },
+    { "value": "https://outside.invalid", "allow": false },
+    { "value": "/\\outside.invalid/", "allow": false }
+  ]
+}
