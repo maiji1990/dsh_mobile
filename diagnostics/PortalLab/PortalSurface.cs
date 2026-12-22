@@ -395,6 +395,10 @@ namespace DshMobile.App.Chats
                     var settings = page.Settings;
                     settings.AllowFileAccess = false;
                     settings.AllowContentAccess = false;
+                    #pragma warning disable CS0618, CA1422
+                    settings.AllowFileAccessFromFileURLs = false;
+                    settings.AllowUniversalAccessFromFileURLs = false;
+                    #pragma warning restore CS0618, CA1422
                     settings.MixedContentMode = MixedContentHandling.NeverAllow;
                     settings.JavaScriptCanOpenWindowsAutomatically = false;
                     settings.SetSupportMultipleWindows(true); // intercept target=_blank and reject
@@ -405,7 +409,7 @@ namespace DshMobile.App.Chats
                     settings.UseWideViewPort = true;
                     settings.LoadWithOverviewMode = false;
                     settings.JavaScriptEnabled = true;
-                    CookieManager.Instance!.SetAcceptThirdPartyCookies(page, false);
+                    CookieManager.Instance?.SetAcceptThirdPartyCookies(page, false);
                     return page;
                 }
                 catch { page.Destroy(); throw; }
@@ -451,16 +455,37 @@ namespace DshMobile.App.Chats
                 _lifetime.Cancel();
                 CancelFiles();
                 _owner._bridge.CloseDiagnosticPortal(_proxy);
-                if (Page != null)
+                try
                 {
-                    (Page.Parent as ViewGroup)?.RemoveView(Page);
-                    if (!_rendererGone) Page.StopLoading();
-                    Page.Destroy();
-                    WebStorage.Instance?.DeleteOrigin($"http://127.0.0.1:{_port}");
-                    CookieManager.Instance?.SetCookie($"http://127.0.0.1:{_port}/",
-                        "__dshmobile_portal=; Max-Age=0; Path=/; HttpOnly; SameSite=Strict");
+                    if (Page != null)
+                    {
+                        (Page.Parent as ViewGroup)?.RemoveView(Page);
+                        try
+                        {
+                            if (!_rendererGone) Page.StopLoading();
+                            Page.Destroy();
+                        }
+                        catch (Exception)
+                        {
+                            // 无 WebView 引擎或系统组件不可用时，销毁路径不应阻断后续清理与释放。
+                        }
+                        try
+                        {
+                            WebStorage.Instance?.DeleteOrigin($"http://127.0.0.1:{_port}");
+                            CookieManager.Instance?.SetCookie($"http://127.0.0.1:{_port}/",
+                                "__dshmobile_portal=; Max-Age=0; Path=/; HttpOnly; SameSite=Strict");
+                        }
+                        catch (Exception)
+                        {
+                            // WebStorage/CookieManager 在无 WebView 引擎（MissingWebViewPackageException /
+                            // AndroidRuntimeException）或系统组件不可用时可能抛出异常，清理失败不二次崩溃。
+                        }
+                    }
                 }
-                _lifetime.Dispose();
+                finally
+                {
+                    _lifetime.Dispose();
+                }
             }
 
             private void Fail(string message)

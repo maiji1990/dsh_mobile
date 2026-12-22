@@ -22,6 +22,7 @@ public sealed partial class NoBusinessWebViewGateTests
         "Android.Webkit.WebView",
         "WebViewClient",
         "WebChromeClient",
+        "EvaluateJavascript",
         "DshWebActivity",
         "CSharpWebUiController",
         "activity_web",
@@ -77,6 +78,7 @@ public sealed partial class NoBusinessWebViewGateTests
         "PortalSnapshotProvider",
         "ChatsFragment+Surface",
         "addJavascriptInterface",
+        "evaluateJavascript",
         "setWebContentsDebuggingEnabled",
         "DshWebActivity",
         "CSharpWebUiController",
@@ -131,6 +133,7 @@ public sealed partial class NoBusinessWebViewGateTests
         var project = File.ReadAllText(Path.Combine(root, "src", "DshMobile.Android", "DshMobile.Android.csproj"));
         Assert.Contains("'$(DshPortalLab)' == 'true' And '$(Configuration)' == 'Debug' And '$(ApplicationId)' == 'io.github.maiji1990.dshmobile.webcheck'", project);
         Assert.Contains("Condition=\"'$(_PortalLabAllowed)' == 'true'\"", project);
+        AssertPortalLabTarget(project);
         var sources = Directory.GetFiles(directory, "*.cs", SearchOption.AllDirectories);
         Assert.Equal(2, sources.Length);
         foreach (var file in sources)
@@ -143,23 +146,86 @@ public sealed partial class NoBusinessWebViewGateTests
         Assert.True(ValidLab(source, layout));
         foreach (var defect in new[] { "new AView(context)", "new Android.Webkit.WebView(context)",
             "AddJavascriptInterface(x)", "EvaluateJavascript(js)", "DshWebActivity", "SetWebContentsDebuggingEnabled(true)",
-            "AllowFileAccess = true", "SetAcceptThirdPartyCookies(page, true)" })
+            "AllowFileAccess = true", "AllowContentAccess = true", "AllowFileAccessFromFileURLs = true",
+            "AllowUniversalAccessFromFileURLs = true", "SetAcceptThirdPartyCookies(page, true)",
+            "CSharpWebUiController" })
             Assert.False(ValidLab(source + "\n" + defect, layout), defect);
         Assert.False(ValidLab(source, layout + "<android.webkit.WebView/>"));
+        Assert.False(ValidLab(source, layout + "<WebView/>"));
+    }
+
+    private static void AssertPortalLabTarget(string project)
+    {
+        const string target = "<Target Name=\"CheckPortalLab\" BeforeTargets=\"PrepareForBuild\" Condition=\"'$(DshPortalLab)' == 'true'\">";
+        Assert.Contains(target, project);
+        var targetIndex = project.IndexOf(target, StringComparison.Ordinal);
+        var targetEnd = project.IndexOf("</Target>", targetIndex, StringComparison.Ordinal);
+        Assert.True(targetEnd > targetIndex);
+        var body = project[targetIndex..targetEnd];
+        Assert.Contains("<Error Condition=\"'$(_PortalLabAllowed)' != 'true'\"", body);
+        Assert.Contains("'$(DshPortalLab)' == 'true' And '$(Configuration)' == 'Debug' And '$(ApplicationId)' == 'io.github.maiji1990.dshmobile.webcheck'", project);
     }
 
     private static bool ValidLab(string source, string layout)
     {
         static string Compact(string s) => string.Concat(s.Where(c => !char.IsWhiteSpace(c)));
         var code = Compact(source);
-        return !layout.Contains("WebView", StringComparison.OrdinalIgnoreCase) &&
+        var xml = XmlCommentRegex().Replace(layout, string.Empty);
+        var compactXml = Compact(xml);
+        var validXml = xml.IndexOf("WebView", StringComparison.OrdinalIgnoreCase) < 0 &&
+            ForbiddenXmlTokens.All(token => xml.IndexOf(token, StringComparison.OrdinalIgnoreCase) < 0);
+        return validXml &&
             Regex.Count(code, @"new(?:AView|(?:Android\.Webkit\.)?WebView)\(") == 1 &&
             code.Contains("newAView(context)", StringComparison.Ordinal) &&
             code.Contains("SetWebContentsDebuggingEnabled(false)", StringComparison.Ordinal) &&
             code.Contains("SetAcceptThirdPartyCookies(page,false)", StringComparison.Ordinal) &&
             code.Contains("AllowFileAccess=false", StringComparison.Ordinal) &&
             code.Contains("AllowContentAccess=false", StringComparison.Ordinal) &&
-            !Regex.IsMatch(code, @"AddJavascriptInterface|EvaluateJavascript|DshWebActivity|CSharpWebUiController|Allow(?:File|Content)Access=true|SetWebContentsDebuggingEnabled\((?!false\))|SetAcceptThirdPartyCookies\((?!page,false\))");
+            code.Contains("AllowFileAccessFromFileURLs=false", StringComparison.Ordinal) &&
+            code.Contains("AllowUniversalAccessFromFileURLs=false", StringComparison.Ordinal) &&
+            !Regex.IsMatch(code, @"AddJavascriptInterface|EvaluateJavascript|DshWebActivity|CSharpWebUiController|activity_web|WebUiPolicy|DshOriginPolicy|WaitingForWebUi|HomeAction\.OpenDsh|Xamarin\.AndroidX\.WebKit|Allow(?:File|Content)Access=true|Allow(?:FileAccessFromFileURLs|UniversalAccessFromFileURLs)=true|SetWebContentsDebuggingEnabled\((?!false\))|SetAcceptThirdPartyCookies\((?!page,false\))") &&
+            !Regex.IsMatch(compactXml, @"<WebView|<android\.webkit\.WebView|DshWebActivity|activity_web|home_open_native_chat|nav_home", RegexOptions.IgnoreCase);
+    }
+
+    internal static IReadOnlyList<string> FindSourceViolations(string rawSource)
+    {
+        var violations = new List<string>();
+        var codeOnly = StripCSharpComments(rawSource);
+        if (codeOnly.Contains("AddJavascriptInterface", StringComparison.OrdinalIgnoreCase))
+            violations.Add("source contains forbidden bridge API 'AddJavascriptInterface'");
+        if (codeOnly.Contains("SetWebContentsDebuggingEnabled", StringComparison.OrdinalIgnoreCase))
+            violations.Add("source contains forbidden toggle 'SetWebContentsDebuggingEnabled'");
+        foreach (var token in ForbiddenCodeTokens)
+            if (codeOnly.Contains(token, StringComparison.Ordinal))
+                violations.Add($"source contains forbidden token '{token}'");
+
+        // 仅剥离注释后检查裸 WebView 类名，允许注释中出现「绝不内嵌 WebView」等说明文字。
+        if (codeOnly.Contains("WebView", StringComparison.Ordinal))
+            violations.Add("source contains forbidden bare token 'WebView'");
+
+        // 若文件引入了 Android.Webkit，只允许用于 MimeTypeMap（SAF/Direct 媒体类型解析），绝不允许使用 WebView/CookieManager 等视图 API。
+        if (codeOnly.Contains("Android.Webkit", StringComparison.Ordinal))
+        {
+            if (!codeOnly.Contains("MimeTypeMap", StringComparison.Ordinal))
+                violations.Add("source uses 'Android.Webkit' without 'MimeTypeMap'");
+            foreach (var forbidden in new[] { "CookieManager", "WebStorage", "WebSettings" })
+                if (codeOnly.Contains(forbidden, StringComparison.Ordinal))
+                    violations.Add($"source contains forbidden 'Android.Webkit' API '{forbidden}'");
+        }
+
+        return violations;
+    }
+
+    internal static IReadOnlyList<string> FindXmlViolations(string rawXml)
+    {
+        var violations = new List<string>();
+        var xmlNoComments = XmlCommentRegex().Replace(rawXml, string.Empty);
+        foreach (var token in ForbiddenXmlTokens)
+            if (xmlNoComments.Contains(token, StringComparison.OrdinalIgnoreCase))
+                violations.Add($"XML contains forbidden token '{token}'");
+        if (xmlNoComments.Contains("WebView", StringComparison.Ordinal))
+            violations.Add("XML contains forbidden bare token 'WebView'");
+        return violations;
     }
 
     [Fact]
@@ -171,24 +237,8 @@ public sealed partial class NoBusinessWebViewGateTests
         foreach (var file in Directory.EnumerateFiles(srcRoot, "*.cs", SearchOption.AllDirectories))
         {
             if (IsBuildArtifact(file)) continue;
-
-            var raw = File.ReadAllText(file);
-            var codeOnly = StripCSharpComments(raw);
-            Assert.DoesNotContain("AddJavascriptInterface", codeOnly, StringComparison.OrdinalIgnoreCase);
-            Assert.DoesNotContain("SetWebContentsDebuggingEnabled", codeOnly, StringComparison.OrdinalIgnoreCase);
-            foreach (var token in ForbiddenCodeTokens) Assert.DoesNotContain(token, codeOnly, StringComparison.Ordinal);
-
-            // 仅剥离注释后检查裸 WebView 类名，允许注释中出现「绝不内嵌 WebView」等说明文字。
-            Assert.DoesNotContain("WebView", codeOnly, StringComparison.Ordinal);
-
-            // 若文件引入了 Android.Webkit，只允许用于 MimeTypeMap（SAF/Direct 媒体类型解析），绝不允许使用 WebView/CookieManager 等视图 API。
-            if (codeOnly.Contains("Android.Webkit", StringComparison.Ordinal))
-            {
-                Assert.Contains("MimeTypeMap", codeOnly, StringComparison.Ordinal);
-                Assert.DoesNotContain("CookieManager", codeOnly, StringComparison.Ordinal);
-                Assert.DoesNotContain("WebStorage", codeOnly, StringComparison.Ordinal);
-                Assert.DoesNotContain("WebSettings", codeOnly, StringComparison.Ordinal);
-            }
+            var violations = FindSourceViolations(File.ReadAllText(file));
+            Assert.True(violations.Count == 0, file + ": " + string.Join("; ", violations));
         }
     }
 
@@ -207,19 +257,15 @@ public sealed partial class NoBusinessWebViewGateTests
         }
 
         var manifestPath = Path.Combine(srcRoot, "DshMobile.Android", "AndroidManifest.xml");
-        var manifestNoComments = XmlCommentRegex().Replace(File.ReadAllText(manifestPath), string.Empty);
-        foreach (var token in ForbiddenXmlTokens)
-            Assert.DoesNotContain(token, manifestNoComments, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("WebView", manifestNoComments, StringComparison.OrdinalIgnoreCase);
+        var manifestViolations = FindXmlViolations(File.ReadAllText(manifestPath));
+        Assert.True(manifestViolations.Count == 0, "AndroidManifest.xml: " + string.Join("; ", manifestViolations));
 
         var resDir = Path.Combine(srcRoot, "DshMobile.Android", "Resources");
         foreach (var xml in Directory.EnumerateFiles(resDir, "*.xml", SearchOption.AllDirectories))
         {
             if (IsBuildArtifact(xml)) continue;
-            var xmlNoComments = XmlCommentRegex().Replace(File.ReadAllText(xml), string.Empty);
-            foreach (var token in ForbiddenXmlTokens)
-                Assert.DoesNotContain(token, xmlNoComments, StringComparison.OrdinalIgnoreCase);
-            Assert.DoesNotContain("WebView", xmlNoComments, StringComparison.Ordinal);
+            var violations = FindXmlViolations(File.ReadAllText(xml));
+            Assert.True(violations.Count == 0, xml + ": " + string.Join("; ", violations));
         }
 
         Assert.False(File.Exists(Path.Combine(srcRoot, "DshMobile.Android", "DshWebActivity.cs")));
@@ -302,6 +348,80 @@ public sealed partial class NoBusinessWebViewGateTests
             Assert.Contains(customViolations, v => v.Contains("EmbeddedWebViewHelper", StringComparison.Ordinal));
             Assert.Contains(customViolations, v => v.Contains("AndroidManifest.xml", StringComparison.Ordinal));
             Assert.Contains(customViolations, v => v.Contains("activity_web", StringComparison.Ordinal));
+        }
+        finally
+        {
+            tempDir.Delete(true);
+        }
+    }
+
+    [Fact]
+    public void GateNegativeSamples_RejectAllFiveViolationCategoriesAndForgedApk()
+    {
+        // ① 第二创建点：任何新增的 WebView 实例化都必须被拦截。
+        Assert.NotEmpty(FindSourceViolations("new Android.Webkit.WebView(ctx);"));
+
+        // ② 危险桥接：JS 桥与脚本求值 API。
+        Assert.NotEmpty(FindSourceViolations("page.AddJavascriptInterface(x, \"b\");"));
+        Assert.NotEmpty(FindSourceViolations("page.EvaluateJavascript(\"1\", null);"));
+
+        // ③ 旧宿主类：已删除的 WebUI 宿主类型。
+        Assert.NotEmpty(FindSourceViolations("class DshWebActivity {}"));
+        Assert.NotEmpty(FindSourceViolations("class CSharpWebUiController {}"));
+
+        // ④ Release 调试 / 非法开启：调试开关必须被拦截，PortalLab 只能在隔离 Debug 配置下启用。
+        Assert.NotEmpty(FindSourceViolations("WebView.SetWebContentsDebuggingEnabled(true);"));
+        var repo = RepoLocator.FindRepoRoot();
+        var project = File.ReadAllText(Path.Combine(repo, "src", "DshMobile.Android", "DshMobile.Android.csproj"));
+        var allowIndex = project.IndexOf("<_PortalLabAllowed>true</_PortalLabAllowed>", StringComparison.Ordinal);
+        Assert.True(allowIndex >= 0, "csproj must set _PortalLabAllowed when PortalLab is allowed");
+        var groupStart = project.LastIndexOf("<PropertyGroup", allowIndex, StringComparison.Ordinal);
+        Assert.True(groupStart >= 0);
+        var groupEnd = project.IndexOf('>', groupStart);
+        Assert.True(groupEnd > groupStart);
+        var groupCondition = project[groupStart..groupEnd];
+        Assert.Contains("'$(Configuration)' == 'Debug'", groupCondition);
+        Assert.Contains("'$(ApplicationId)' == 'io.github.maiji1990.dshmobile.webcheck'", groupCondition);
+        var targetIndex = project.IndexOf("<Target Name=\"CheckPortalLab\"", StringComparison.Ordinal);
+        Assert.True(targetIndex >= 0);
+        var targetEnd = project.IndexOf("</Target>", targetIndex, StringComparison.Ordinal);
+        Assert.True(targetEnd > targetIndex);
+        Assert.Contains("<Error Condition=\"'$(_PortalLabAllowed)' != 'true'\"", project[targetIndex..targetEnd]);
+
+        // ⑤ 无授权布局与合成违规 APK。
+        Assert.NotEmpty(FindXmlViolations("<FrameLayout><WebView/></FrameLayout>"));
+        Assert.NotEmpty(FindXmlViolations("<android.webkit.WebView/>"));
+
+        var tempDir = Directory.CreateTempSubdirectory("dshm_apk_gate_negative_");
+        try
+        {
+            var forgedApk = Path.Combine(tempDir.FullName, "forged.apk");
+            WriteSyntheticApk
+                (
+                 forgedApk,
+                 [
+                     ("classes.dex", BuildMinimalDex
+                           (
+                            "PortalSnapshotProvider",
+                            "ChatsFragment+Surface",
+                            "addJavascriptInterface",
+                            "evaluateJavascript",
+                            "setWebContentsDebuggingEnabled"
+                           ))
+                 ],
+                 Encoding.UTF8.GetBytes("MainActivity"),
+                 Encoding.UTF8.GetBytes("portal_panel"),
+                 [("res/layout/portal_panel.xml", "<FrameLayout/>"u8.ToArray())]
+                );
+
+            var violations = FindApkViolations(forgedApk);
+            Assert.Contains(violations, v => v.Contains("res/layout/portal_panel.xml", StringComparison.Ordinal));
+            Assert.Contains(violations, v => v.Contains("resources.arsc", StringComparison.Ordinal) && v.Contains("portal_panel", StringComparison.Ordinal));
+            Assert.Contains(violations, v => v.Contains("PortalSnapshotProvider", StringComparison.Ordinal));
+            Assert.Contains(violations, v => v.Contains("ChatsFragment+Surface", StringComparison.Ordinal));
+            Assert.Contains(violations, v => v.Contains("addJavascriptInterface", StringComparison.Ordinal));
+            Assert.Contains(violations, v => v.Contains("evaluateJavascript", StringComparison.Ordinal));
+            Assert.Contains(violations, v => v.Contains("setWebContentsDebuggingEnabled", StringComparison.Ordinal));
         }
         finally
         {

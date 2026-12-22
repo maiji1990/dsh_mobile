@@ -5,7 +5,7 @@
 
 ## 实施对账
 
-2026-12-21 先按 `839a7ea` 回填 11 项，从 38/140 更新为 49/140。[插件手机化首轮](../migration/parity/2026-12-21-webui-plugin-mobile.md)增加 6 项至 55/140。[OpenCode Free 复验及发布检查](../migration/parity/2026-12-21-webui-free.md)补充 W13-03、W17-A3、W19-02。[W02 ARM64 真机复测](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W02.md)补充 W02-A2、W02-A3。[W06 六类工作与租约复核](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W06.md)补充 W06-01、W06-03。当前 W00–W19 共 **62/140**，实施 **45/80**，验收 **17/60**，尚有 **78** 项未勾选。编号项相同权重，仅表示证据覆盖，未勾选的复合项可能部分实现。整卡验收与发布准入单独判断。
+2026-12-21 先按 `839a7ea` 回填 11 项，从 38/140 更新为 49/140。[插件手机化首轮](../migration/parity/2026-12-21-webui-plugin-mobile.md)增加 6 项至 55/140。[OpenCode Free 复验及发布检查](../migration/parity/2026-12-21-webui-free.md)补充 W13-03、W17-A3、W19-02。[W02 ARM64 真机复测](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W02.md)补充 W02-A2、W02-A3。[W06 六类工作与租约复核](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W06.md)补充 W06-01、W06-03。[W07 门禁负例与净包扫描](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W07.md)补充 W07-A2。当前 W00–W19 共 **63/140**，实施 **45/80**，验收 **18/60**，尚有 **77** 项未勾选。编号项相同权重，仅表示证据覆盖，未勾选的复合项可能部分实现。整卡验收与发布准入单独判断。
 
 | 范围 | 可核查的进展 | 未满足条件 |
 | --- | --- | --- |
@@ -249,6 +249,8 @@ pwsh tooling/build-clean-release-apk.ps1 -Configuration Release
 
 2026-12-21　[导航预检与准入复核](../migration/parity/2026-12-21-webui-W07-preflight.md)仅覆盖 W07-01。尚未创建内嵌实例。W05-A2 与 W06-A2 的真机验证及内嵌准入仍待完成。
 
+2026-12-22　[W07 受限容器安全加固、门禁五类负例补强与真机核查](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W07.md)。按 [ADR-0051](../ADR/0051-webui-diagnostic-scope.md) 与 [ADR-0053](../ADR/0053-inline-chat-lifecycle.md)，`W07-02/03/04` 的受限内嵌容器只有在 `DshPortalLab=true && Configuration=Debug && ApplicationId=io.github.maiji1990.dshmobile.webcheck` 三重条件同时满足时才编入诊断隔离包；常规 Debug 与全部 Release 继续执行零业务 WebView 门禁，未放行生产默认内嵌。此前 `W07-preflight` 的“尚未创建内嵌实例、W07-02 仍待准入复核”为历史口径，不代表当前隔离诊断包状态。本轮对 `diagnostics/PortalLab/PortalSurface.cs` 补齐 `AllowFileAccessFromFileURLs = false` / `AllowUniversalAccessFromFileURLs = false`、第三方 Cookie 拒绝，并在 `Surface.Close` 增加 `try/catch/finally` 防止无 WebView 引擎设备清理二次崩溃；`NoBusinessWebViewGateTests` 补强 5 类违规负例与合成 APK 检测。宿主 6 项验证全绿：`NoBusinessWebViewGateTests` 7/7、`PortalNavigationTests` 3/3、普通 Debug/Release 传 `DshPortalLab=true` 均被 `CheckPortalLab` 拒绝（退出码 1）、隔离包 `CoreCompile` 0 错误、净构建签名 Release APK（`48,847,636` 字节，SHA-256 `0920EC575366A82859D2C1E8FEAA7B92CD18AB2196E9ED4644E2C9185088E186`）通过 7/7 门禁；核定勾选 `W07-A2`，`W07-A1`/`W07-A3` 保留 `[ ]`。
+
 **依赖**　[W04](#w04)、[W06](#w06)　·　**关联验收**　T07、T09、T11
 
 **定位**　[安全基线](../SECURITY.md)、[零 WebView 门禁](../../tests/DshMobile.Agent.Tests/Quality/NoBusinessWebViewGateTests.cs)、[净构建脚本](../../tooling/build-clean-release-apk.ps1)、[Android CI](../../.github/workflows/android-dotnet.yml)、[发布流程](../../.github/workflows/app-release.yml)
@@ -263,10 +265,10 @@ pwsh tooling/build-clean-release-apk.ps1 -Configuration Release
 **验收标准**
 
 - [ ] **W07-A1**　可打开官方页、加载脚本分片、连接 WS。错误来源、无效端口、非法 scheme 和跨目标导航不会进入受信任页。上游认证材料不可由容器读取。
-- [ ] **W07-A2**　第二创建点、危险桥接、旧宿主类、Release 调试、无授权布局各有能触发拒绝的独立负例。正反用例均命中，不能靠全局排除目录通过。
+- [x] **W07-A2**　第二创建点、危险桥接、旧宿主类、Release 调试、无授权布局各有能触发拒绝的独立负例。正反用例均命中，不能靠全局排除目录通过。
 - [ ] **W07-A3**　净构建实际签名 APK 与被测哈希一致。无引擎或策略不满足时不创建实例，显示原生恢复选项。诊断开关关闭不改变原默认入口。
 
-**交付证据**　威胁检查表、向量、负例预期失败记录、签名 APK 扫描报告及受控真机页面。
+**交付证据**　威胁检查表、向量、负例预期失败记录、签名 APK 扫描报告及受控真机页面。[2026-12-22 W07 报告](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W07.md)：宿主实测 `NoBusinessWebViewGateTests` 7/7、`PortalNavigationTests` 3/3、两项 `CheckPortalLab` 负例构建均拒（退出码 1）、隔离包 `CoreCompile` 0 错误、净构建签名 Release APK（`48,847,636` B，SHA-256 `0920EC575366A82859D2C1E8FEAA7B92CD18AB2196E9ED4644E2C9185088E186`）通过 7/7 门禁。`W07-A1`/`W07-A3` 待含新加固的 `webcheck` 真机复测恶意导航与无引擎故障注入。
 
 **回退**　停止分发不合格包，关闭内嵌入口。撤销实现时一并恢复原始零 WebView 门禁。
 
