@@ -361,16 +361,32 @@ public static class UiPrefs
     public static WebUiPreferences ReadWebUiPreferences(Context context)
     {
         var prefs = context.GetSharedPreferences(File, FileCreationMode.Private)!;
+
+        // 两个键各自独立容错：一个键类型不符时只把该键按缺失处理，不连带丢弃另一个合法键。
+        string? browser = null;
         try
         {
             var value = prefs.GetString(BrowserOwner, null);
-            if (value is not null && value != "browser") return WebUiPreferences.Restore(false, null, null);
-            return WebUiPreferences.Restore(prefs.GetBoolean(FullWebUiCompatKey, false), value, value);
+            // 类型不符（如写入 int/bool）会抛 ClassCastException，按缺失兜底；非 "browser" 的未知字符串同样按缺失处理。
+            if (value == "browser") browser = value;
         }
         catch (Java.Lang.ClassCastException)
         {
-            return WebUiPreferences.Restore(false, null, null);
+            browser = null;
         }
+
+        bool legacyFull = false;
+        try
+        {
+            // 类型不符（如写入 string/int）会抛 ClassCastException，按关闭兜底。
+            legacyFull = prefs.GetBoolean(FullWebUiCompatKey, false);
+        }
+        catch (Java.Lang.ClassCastException)
+        {
+            legacyFull = false;
+        }
+
+        return WebUiPreferences.Restore(legacyFull, browser, browser);
     }
 
     public static void SetFullWebUiCompatEnabled(Context context, bool enabled)

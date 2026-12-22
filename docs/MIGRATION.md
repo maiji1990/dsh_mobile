@@ -32,6 +32,8 @@
 
 **2026-12-21 · W04 票据和来源约束（主机已验）**　[入口、重放与真实上游对照](migration/parity/2026-12-21-webui-W04.md)。门户子集 39 项通过，官方 rc.3 经代理三批脚本均 200，重放 403，撤销 401。真实 Android 历史、通知和远程仍待验。
 
+**2026-12-22 · W01 双键容错修复 + 真机四组实测**　[脱敏真机记录](migration/parity/2026-12-22-M2007J1SC-A17-webui-W01.md)。[UiPrefs.cs](../src/DshMobile.Android/Ui/UiPrefs.cs) 的 `ReadWebUiPreferences` 拆分为 `webui_confirmed_browser` 与 `full_webui_compat_enabled` 双键各自独立 `try/catch (Java.Lang.ClassCastException)` 容错。`DshMobile.Application.Tests` 221/221 通过（`WebUiModeTests` 9/9）。M2007J1SC / Android 17 真机四组复测：组 1 干净安装二次冷启无崩溃且 `shared_prefs` 初始为空、组 2 关闭态三开关全 `false`、组 3 开启态兼容开关 `true` 且浏览器开关 `false` 不自动进入浏览器、组 4a 双键损坏安全回退三开关 `false`、组 4b 单键损坏兼容开关保持 `true`；W01-A2 两个确认弹窗点「取消」均不改偏好，W01-A3 `shared_prefs` 仅 `dshmobile-ui.xml` 且无地址/令牌/Cookie/草稿/历史。测试后卸载临时包并复核 `webcheck` 完好。未覆盖正式 Release 覆盖升级与浏览器主模式真机运行/异常断电恢复。
+
 **2026-12-21 · W03 就绪与可选观察（接口已定义）**　[握手、取消、换代与净包记录](migration/parity/2026-12-21-webui-W03.md)。旧模式仍执行必需握手，Web 主模式的进程监管独立于可选只读观察。尚未开放新入口或完成真机升级。
 
 **2026-12-21 · W02 启动配置（候选真机待验）**　[参数、官方资源与取消清理记录](migration/parity/2026-12-21-webui-W02.md)。两个本机配置均禁止自动开页。候选 rc.3 桌面匿名 401、认证 303 → 200，三批脚本均 200。Android 候选层的动态工具列表及更新探测仍待验。

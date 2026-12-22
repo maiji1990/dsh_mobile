@@ -100,7 +100,7 @@ pwsh tooling/build-clean-release-apk.ps1 -Configuration Release
 - [x] **W01-A2**　在确认前取消不改偏好，停机失败不启动第二进程，新页面未成功不覆盖上次成功组合，迟到回调不改变当前状态。
 - [x] **W01-A3**　持久化清单没有启动地址、令牌、Cookie、草稿或网页历史。远程选择不重写本机启动配置。
 
-**交付证据**　状态表、向量、偏好迁移前后对照和 `RuntimeCoordinatorTests` 结果。
+**交付证据**　状态表、向量、偏好迁移前后对照和 `RuntimeCoordinatorTests` 结果。2026-12-22 补充：`ReadWebUiPreferences` 双键独立 `ClassCastException` 容错修复与 Application 221/221 单元测试；真机 `4bf97d61` / M2007J1SC / Android 17 四组复测（干净安装、旧开关关、旧开关开、双键/单键损坏）与 W01-A2 取消不改偏好、W01-A3 持久化清单核对、测试后卸载清理，见[真机记录](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W01.md)。
 
 **回退**　停止消费新选择，按旧偏好与进程实况显示原入口，保留原键和数据。
 
