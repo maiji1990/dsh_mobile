@@ -68,7 +68,8 @@ public sealed class AgentConnectionScope : IDisposable
         RuntimeLayout layout,
         Action<string> log,
         Func<CancellationToken, Task<RuntimeStartResult>>? restartHostAsync = null,
-        WorkLeaseManager? leases = null
+        WorkLeaseManager? leases = null,
+        Func<bool>? isBrowserMode = null
     )
     {
         ArgumentNullException.ThrowIfNull(context);
@@ -76,7 +77,9 @@ public sealed class AgentConnectionScope : IDisposable
         ArgumentNullException.ThrowIfNull(layout);
         ArgumentNullException.ThrowIfNull(log);
         _layout = layout;
-        _webOwnsChat = () => runtime.Host?.WebPrimary == true;
+        // 宿主已停止或切回浏览器主模式的过渡期内 Host.WebPrimary 可能为 false，
+        // 追加浏览器模式判定，避免误触发会话槽刷新或令牌源切换。
+        _webOwnsChat = () => runtime.Host?.WebPrimary == true || isBrowserMode?.Invoke() == true;
         _log = log;
         _leases = leases;
 

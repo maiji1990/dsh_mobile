@@ -56,4 +56,64 @@ public sealed class WarmupIdleCoordinationTests
     {
         Assert.Equal(TimeSpan.FromMinutes(3), IdleStopPolicy.DefaultIdleThreshold);
     }
+
+    [Fact]
+    public void WarmupPolicy_SuppressesOnUserStoppedLowBatteryPowerSaveAndThermal_AndRecovers()
+    {
+        // 逐项验证禁用、用户停止、忙碌、运行时未就绪、低电量、省电均抑制预热。
+        Assert.Equal
+            (
+             WarmupDecision.Disabled,
+             WarmupPolicy.Decide(false, false, false, true, false, false, HeatTier.Nominal)
+            );
+        Assert.Equal
+            (
+             WarmupDecision.UserStopped,
+             WarmupPolicy.Decide(true, true, false, true, false, false, HeatTier.Nominal)
+            );
+        Assert.Equal
+            (
+             WarmupDecision.Busy,
+             WarmupPolicy.Decide(true, false, true, true, false, false, HeatTier.Nominal)
+            );
+        Assert.Equal
+            (
+             WarmupDecision.RuntimeNotReady,
+             WarmupPolicy.Decide(true, false, false, false, false, false, HeatTier.Nominal)
+            );
+        Assert.Equal
+            (
+             WarmupDecision.LowBattery,
+             WarmupPolicy.Decide(true, false, false, true, true, false, HeatTier.Nominal)
+            );
+        Assert.Equal
+            (
+             WarmupDecision.PowerSave,
+             WarmupPolicy.Decide(true, false, false, true, false, true, HeatTier.Nominal)
+            );
+
+        // 温控 Moderate / Severe（重度）/ Critical 均抑制预热。
+        Assert.Equal
+            (
+             WarmupDecision.ThermalThrottled,
+             WarmupPolicy.Decide(true, false, false, true, false, false, HeatTier.Moderate)
+            );
+        Assert.Equal
+            (
+             WarmupDecision.ThermalThrottled,
+             WarmupPolicy.Decide(true, false, false, true, false, false, HeatTier.Severe)
+            );
+        Assert.Equal
+            (
+             WarmupDecision.ThermalThrottled,
+             WarmupPolicy.Decide(true, false, false, true, false, false, HeatTier.Critical)
+            );
+
+        // 上述抑制条件全部解除后恢复返回 Start。
+        Assert.Equal
+            (
+             WarmupDecision.Start,
+             WarmupPolicy.Decide(true, false, false, true, false, false, HeatTier.Nominal)
+            );
+    }
 }

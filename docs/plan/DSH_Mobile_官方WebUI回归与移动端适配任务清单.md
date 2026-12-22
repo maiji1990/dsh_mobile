@@ -5,7 +5,7 @@
 
 ## 实施对账
 
-2026-12-21 先按 `839a7ea` 回填 11 项，从 38/140 更新为 49/140。[插件手机化首轮](../migration/parity/2026-12-21-webui-plugin-mobile.md)增加 6 项至 55/140。[OpenCode Free 复验及发布检查](../migration/parity/2026-12-21-webui-free.md)补充 W13-03、W17-A3、W19-02。[W02 ARM64 真机复测](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W02.md)补充 W02-A2、W02-A3。当前 W00–W19 共 **60/140**，实施 **43/80**，验收 **17/60**，尚有 **80** 项未勾选。编号项相同权重，仅表示证据覆盖，未勾选的复合项可能部分实现。整卡验收与发布准入单独判断。
+2026-12-21 先按 `839a7ea` 回填 11 项，从 38/140 更新为 49/140。[插件手机化首轮](../migration/parity/2026-12-21-webui-plugin-mobile.md)增加 6 项至 55/140。[OpenCode Free 复验及发布检查](../migration/parity/2026-12-21-webui-free.md)补充 W13-03、W17-A3、W19-02。[W02 ARM64 真机复测](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W02.md)补充 W02-A2、W02-A3。[W06 六类工作与租约复核](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W06.md)补充 W06-01、W06-03。当前 W00–W19 共 **62/140**，实施 **45/80**，验收 **17/60**，尚有 **78** 项未勾选。编号项相同权重，仅表示证据覆盖，未勾选的复合项可能部分实现。整卡验收与发布准入单独判断。
 
 | 范围 | 可核查的进展 | 未满足条件 |
 | --- | --- | --- |
@@ -213,6 +213,8 @@ pwsh tooling/build-clean-release-apk.ps1 -Configuration Release
 <a id="w06"></a>
 ### W06　停用重复原生工作并保留租约保护
 
+2026-12-22　[六类原生工作审计修补、租约复核单测与真机只读核查](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W06.md)完成代码修补与 4 个新增单测：`BridgeHost` 在过渡期也向 `AgentConnectionScope` 传入浏览器主模式判断，`ChatFragment` 本地 Web 主模式跳过聊天槽订阅/刷新与 `StartupAttachSequenceAsync` 本地缓存/Markdown/会话跟随；`GovernancePolicyTests`、`WarmupIdleCoordinationTests`、`RuntimeCoordinatorPluginTests` 覆盖并发租约异常归零、停机前串行复核拦截过期决策、预热全约束抑制恢复与 3 轮 Native ↔ Web 往返切换用户字节不变且订阅不叠加。真机 `4bf97d61`（`webcheck` / `0.3.0-rc.3`）只读核实 `web-primary-managed.yml` 仅屏蔽两项受管插件，4 项哈希中三项与 `webui-W06` 一致、`package.json` 反映后续运行期变更，`dshmobile-ui.xml` 哈希保持 `8e531cb9...`，进程数保持 `4`。宿主已验全绿（全量 `DshMobile.Application.Tests` `225/225`、`SduiDescribePluginInstallerTests` `9/9`、`DshMobile.Android` Debug `0 错误`），核定勾选 `W06-01`、`W06-03`；验收项 `W06-A1`、`W06-A2`、`W06-A3` 保留 `[ ]`。
+
 2026-12-21　[带账号回退与停机](../migration/parity/2026-12-21-M2007J1SC-A17-webui-live/README.md)确认原生列表恢复、四项哈希相符、返回网页仍可使用模型。原生后台约 180 秒优雅停机一次，观察至 264 秒。[交错对照与终端租约](../migration/parity/2026-12-21-M2007J1SC-A17-webui-recheck/README.md)记录 20 轮启动及终端关闭前后计数。单因素中位数差 0.81%，旧整包差异无定论。网页任务未知时仍保守保护，缺并发时间线、订阅计数与真机低电及热限制证据。
 
 2026-12-21　[同机对照与回退](../migration/parity/2026-12-21-M2007J1SC-A17-webui-W06/README.md)已记录。此后另有[设备审批租约交接](../migration/parity/2026-12-21-webui-W05-W06-relay.md)主机测试。HTTP 就绪回退、网页任务状态和并发租约时间线仍待核验。
@@ -223,9 +225,9 @@ pwsh tooling/build-clean-release-apk.ps1 -Configuration Release
 
 **实施任务**
 
-- [ ] **W06-01**　列出 SDUI 安装、已生效补丁、聊天槽刷新、Markdown 派生、会话跟随和收件箱订阅。标注所属模式及替代信号，先验证只读观察者。
+- [x] **W06-01**　列出 SDUI 安装、已生效补丁、聊天槽刷新、Markdown 派生、会话跟随和收件箱订阅。标注所属模式及替代信号，先验证只读观察者。
 - [x] **W06-02**　完整主模式跳过无消费者的准备、轮询与刷新。对旧安装仅撤销可证明归属的受管激活项，保留同名用户文件、账号、缓存及原生偏好。
-- [ ] **W06-03**　核查 `WorkLeaseManager`、活跃门户连接和近期请求。任务、审批、终端、更新、上传分别获取和释放租约，故障时保守保护，停机前串行复核。
+- [x] **W06-03**　核查 `WorkLeaseManager`、活跃门户连接和近期请求。任务、审批、终端、更新、上传分别获取和释放租约，故障时保守保护，停机前串行复核。
 - [x] **W06-04**　补充 `RuntimeCoordinatorPluginTests`、`SduiDescribePluginInstallerTests`、`GovernancePolicyTests` 和 `WarmupIdleCoordinationTests`。用相同设备和样本重测 B 组。
 
 **验收标准**
@@ -234,7 +236,7 @@ pwsh tooling/build-clean-release-apk.ps1 -Configuration Release
 - [ ] **W06-A2**　有工作、审批或状态未知时不自动停机。确认后台空闲、无保护且达到既有阈值后只停一次。触发新任务可阻止过期停机决策。
 - [ ] **W06-A3**　手动停机、低电量、节能、发热时遵守预热约束。取消及异常后租约恢复初值，重复切换没有新增订阅。
 
-**交付证据**　安装与订阅计数、租约时间线、用户文件对照、优化前后 B 组耗时和内存。
+**交付证据**　安装与订阅计数、租约时间线、用户文件对照、优化前后 B 组耗时和内存。[2026-12-22 脱敏真机对账与代码补强报告](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W06.md)。宿主已验全绿：全量 `DshMobile.Application.Tests` `225/225`、`SduiDescribePluginInstallerTests` `9/9`、`DshMobile.Android` Debug `0 错误`。未闭环真机边界：新包尚未装机复测；真机低电量/省电/热降频触发预热抑制未实测；网页可靠任务源下后台自动停机未开启；并发上传+审批+终端混合真机时间线未实测；W06 耗时退化（`4527 → 5736.5 ms`）归因待后续性能切片（W15）。
 
 **回退**　重新启用原生准备路径及既有空闲保护。无法确认文件来源时不做清理。
 

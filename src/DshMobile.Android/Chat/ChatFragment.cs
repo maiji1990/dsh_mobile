@@ -61,6 +61,7 @@ public sealed class ChatFragment : Fragment, IFragmentResultListener
 
     private BridgeHost _bridge = null!;
     private bool _cacheLoadInitiated;
+    private bool _slotsSubscribed;
     private IMenuItem? _cancelMenuItem;
     private View _composerControls = null!;
     private View _composerTray = null!;
@@ -122,6 +123,8 @@ public sealed class ChatFragment : Fragment, IFragmentResultListener
 
     /// <summary>UI-S6：是否以远程主机会话运行（MainActivity 右栏据此判断能否复用现有实例）。</summary>
     public bool IsRemote { get; private set; }
+
+    private bool IsLocalWebPrimary => !IsRemote && (_bridge.BrowserSelected || _bridge.Runtime.Host?.WebPrimary == true);
 
     public override View OnCreateView(LayoutInflater inflater, ViewGroup? container, Bundle? savedInstanceState)
     {
@@ -406,10 +409,15 @@ public sealed class ChatFragment : Fragment, IFragmentResultListener
         _vm.StateChanged += OnVmStateChanged;
         _bridge.Changed += OnBridgeChanged;
         _bridge.Agent.Inbox.StateChanged += OnInboxStateChanged;
-        if (!IsRemote)
+        if (!IsRemote && !IsLocalWebPrimary)
         {
             _bridge.Agent.ChatPluginSlots.StateChanged += OnChatPluginSlotsStateChanged;
+            _slotsSubscribed = true;
             RenderChatPluginSlots(_bridge.Agent.ChatPluginSlots.Snapshot);
+        }
+        else
+        {
+            _slotsSubscribed = false;
         }
 
         _vm.SetUiVisible(true);
@@ -418,9 +426,11 @@ public sealed class ChatFragment : Fragment, IFragmentResultListener
         var sessionMismatch = !string.IsNullOrWhiteSpace(_requestedSessionId) &&
                               !string.Equals
                                   (_vm.State.ActiveSession.SessionId, _requestedSessionId, StringComparison.Ordinal);
-        var shouldLoadCache = !IsRemote && !_cacheLoadInitiated;
-        var shouldConnect = !_connectInitiated || sessionMismatch ||
-                            (!_vm.State.IsConnected && !_vm.State.IsReconciling && IsEndpointReady());
+        // 本地 Web 主模式由浏览器前端接管会话槽与连接，跳过缓存加载与自动连接。
+        var shouldLoadCache = !IsLocalWebPrimary && !IsRemote && !_cacheLoadInitiated;
+        var shouldConnect = !IsLocalWebPrimary &&
+                            (!_connectInitiated || sessionMismatch ||
+                             (!_vm.State.IsConnected && !_vm.State.IsReconciling && IsEndpointReady()));
         if (shouldLoadCache) _cacheLoadInitiated = true;
         if (shouldConnect) _connectInitiated = true;
         if (shouldLoadCache || shouldConnect) _ = StartupAttachSequenceAsync(shouldLoadCache, shouldConnect);
@@ -434,7 +444,7 @@ public sealed class ChatFragment : Fragment, IFragmentResultListener
     public override void OnResume()
     {
         base.OnResume();
-        if (!IsRemote)
+        if (!IsRemote && !IsLocalWebPrimary)
         {
             // 仅本地宿主：远程 SSH 会话有独立栈，不展示本地插件槽。刷新受服务内开关与冷却约束。
             _ = _bridge.Agent.RefreshChatPluginSlotsAsync(false);
@@ -447,7 +457,11 @@ public sealed class ChatFragment : Fragment, IFragmentResultListener
         _vm.StateChanged -= OnVmStateChanged;
         _bridge.Changed -= OnBridgeChanged;
         _bridge.Agent.Inbox.StateChanged -= OnInboxStateChanged;
-        if (!IsRemote) _bridge.Agent.ChatPluginSlots.StateChanged -= OnChatPluginSlotsStateChanged;
+        if (_slotsSubscribed)
+        {
+            _bridge.Agent.ChatPluginSlots.StateChanged -= OnChatPluginSlotsStateChanged;
+            _slotsSubscribed = false;
+        }
         _ = _vm.FlushPendingHoldsAsync();
         base.OnStop();
     }
@@ -1615,6 +1629,7 @@ public sealed class ChatFragment : Fragment, IFragmentResultListener
 
     private async Task StartupAttachSequenceAsync(bool loadCache, bool connect)
     {
+        if (IsLocalWebPrimary) return;
         if (loadCache) await LoadCacheFirstAsync().ConfigureAwait(false);
         if (connect) await EnsureConnectedAsync().ConfigureAwait(false);
     }

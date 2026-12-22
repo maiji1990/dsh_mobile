@@ -130,7 +130,10 @@ public sealed partial class BridgeHost : IDisposable, IDiagnosticsLog
         Governance = new SystemGovernanceMonitor(_context, Append);
         Runtime.Terminals.Changed += TrackTerminalWork;
         Agent = new AgentConnectionScope
-            (_context, Runtime, Layout, Append, RunRestartForPluginsAsync, Governance.Leases);
+            (
+             _context, Runtime, Layout, Append, RunRestartForPluginsAsync, Governance.Leases,
+             () => RequestedMode == WebUiMode.Browser
+            );
         // 生产宿主默认启用受控裁剪：只禁用浏览器前端插件行，保留全部后端控制器与 ui_* 工具（ADR-0033）；
         // 当用户显式开启「完整 WebUI 兼容模式」时（ADR-0034），按需动态切换为非精简模式并在下次启动/重启时生效。
         runtimeOptions.HostOptions = new DshMobile.Runtime.Hosting.DshHostOptions(
