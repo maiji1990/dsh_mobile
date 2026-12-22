@@ -22,9 +22,17 @@ internal static class CsRemoteConnection
     private static RemoteConnectAttempt? _last;
     private static LoopbackPortalProxy? _portalProxy;
 
+    /// <summary>远程目标切换与回调代次隔离协调器。</summary>
+    internal static RemoteTargetIsolationCoordinator IsolationCoordinator { get; } = new();
+
     // A forwarded TCP port is not a separate browser cookie jar. No provider has passed W16 yet.
     internal static bool HasIsolatedBrowser =>
-        new WebUiChoice(WebUiMode.Browser, WebUiTarget.Remote).IsAllowed(false, remoteIsolated: false);
+        new WebUiChoice(WebUiMode.Browser, WebUiTarget.Remote).IsAllowed
+        (
+         false,
+         remoteIsolated: RemoteTargetIsolationPolicy.EvaluateBrowserIsolation
+             (RemoteIsolationCapabilities.DefaultUnverified).IsAllowed
+        );
 
     /// <summary>True while a C# attempt is the page's current connection state (also after it failed, until cleared).</summary>
     public static bool Current
@@ -91,6 +99,12 @@ internal static class CsRemoteConnection
 
         oldProxy?.Dispose();
         if (!ReferenceEquals(old, attempt.Session)) old?.Dispose();
+        // 切换远程目标：推进代次，旧目标票据与延迟回调立即失效。
+        if (string.IsNullOrWhiteSpace(profile.Id) ||
+            string.Equals(profile.Id, RemoteTargetIsolationCoordinator.LocalTargetId, StringComparison.OrdinalIgnoreCase))
+            IsolationCoordinator.InterruptOrDisconnectRemote();
+        else
+            IsolationCoordinator.SwitchRemoteTarget(profile.Id);
     }
 
     /// <summary>Closes the C# session (if any) and forgets the attempt; its one-time portal proxy is released first.</summary>
@@ -109,6 +123,8 @@ internal static class CsRemoteConnection
 
         oldProxy?.Dispose();
         old?.Dispose();
+        // 清除会话：中断远程目标并推进代次。
+        IsolationCoordinator.InterruptOrDisconnectRemote();
     }
 
     /// <summary>签发远程会话的一次性回环票据地址；不可用时返回 <c>null</c>。严禁记录或持久化返回值。</summary>
@@ -133,6 +149,8 @@ internal static class CsRemoteConnection
         }
 
         proxy?.RevokeAll();
+        // 吊销票据：同步中断远程目标并推进代次，使延迟回调立即失效。
+        IsolationCoordinator.InterruptOrDisconnectRemote();
     }
 
     /// <summary>为当前会话创建票据代理；无会话时返回 <c>null</c>。</summary>
