@@ -54,6 +54,63 @@ public static class PortalTransfer
         return result.Length == 0 ? "image" : result;
     }
 
+    /// <summary>
+    /// 将导出文件名规范化为安全的基础文件名：取路径最后一段并剥离扩展名，仅保留字母、数字、
+    /// 连字符与下划线，截断至 56 个字符并剔除前导点号；基名为空时回退为 "DSH-session"。
+    /// 扩展名按 MIME 固定，未传 MIME 时仅保留原扩展名 .zip/.md，否则使用 .md。
+    /// </summary>
+    public static string SanitizeExportFilename(string? fileName, string? mime = null)
+    {
+        var segment = "";
+        var originalExtension = "";
+        if (!string.IsNullOrWhiteSpace(fileName))
+        {
+            var slash = fileName.LastIndexOfAny(['/', '\\']);
+            segment = slash >= 0 ? fileName[(slash + 1)..] : fileName;
+            originalExtension = Path.GetExtension(segment).ToLowerInvariant();
+        }
+
+        var stem = Path.GetFileNameWithoutExtension(segment);
+        var filtered = new System.Text.StringBuilder();
+        foreach (var c in stem)
+        {
+            if (filtered.Length >= 56) break;
+            if (char.IsLetterOrDigit(c) || c is '-' or '_') filtered.Append(c);
+        }
+
+        var result = filtered.ToString().TrimStart('.');
+        if (result.Length > 56) result = result[..56];
+        if (result.Length == 0) result = "DSH-session";
+
+        var extension = !string.IsNullOrEmpty(mime)
+            ? string.Equals(mime, "application/zip", StringComparison.OrdinalIgnoreCase) ? ".zip" : ".md"
+            : originalExtension is ".zip" or ".md" ? originalExtension : ".md";
+        return result + extension;
+    }
+
+    /// <summary>
+    /// 在 <see cref="SanitizeExportFilename"/> 结果基础上避免同名冲突：若与既有文件名（忽略大小写）重名，
+    /// 依次生成 "基名 (序号).扩展名" 直到不冲突，绝不静默覆盖同名文件。
+    /// </summary>
+    public static string ResolveUniqueExportFilename(
+        string? fileName, IReadOnlyCollection<string>? existingNames, string? mime = null)
+    {
+        var sanitized = SanitizeExportFilename(fileName, mime);
+        if (existingNames == null || existingNames.Count == 0) return sanitized;
+
+        var existing = new HashSet<string>(
+            existingNames.Where(n => !string.IsNullOrEmpty(n)), StringComparer.OrdinalIgnoreCase);
+        if (!existing.Contains(sanitized)) return sanitized;
+
+        var extension = Path.GetExtension(sanitized);
+        var stem = sanitized[..^extension.Length];
+        for (var index = 1; ; index++)
+        {
+            var candidate = FormattableString.Invariant($"{stem} ({index}){extension}");
+            if (!existing.Contains(candidate)) return candidate;
+        }
+    }
+
     public static async Task CopyAsync(Stream input, Stream output, string mime, int limit, CancellationToken ct)
     {
         var buffer = new byte[65536];

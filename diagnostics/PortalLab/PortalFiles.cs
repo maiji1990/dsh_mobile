@@ -288,20 +288,36 @@ public sealed partial class ChatsFragment
             finally { _copying = false; ResetDocument(); }
         }
 
-        private void ConfirmLink(string raw)
+        private void ConfirmLink(string raw, bool hasUserGesture = true)
         {
             if (!ActivePage) return;
-            if (PortalTransfer.Export(raw, _port) != null) { OfferExport(raw); return; }
-            if (PortalNavigation.Decide(raw, PortalRequestKind.ExternalLink, _port, _key, _key, null, true)
-                != PortalDecision.ConfirmExternally)
+            var currentKey = _owner._bridge.Runtime.Host?.Web.Key ?? default;
+            var decision = PortalExportPolicy.ClassifyNavigationOrDownload(
+                raw, _port, _key, currentKey, hasUserGesture, isNewWindow: false);
+            if (decision.Category == PortalNavigationOrDownloadCategory.TrustedExport)
             {
-                _owner.Hint("不支持该链接，请留在当前页面。");
+                OfferExport(raw, hasUserGesture);
                 return;
             }
-            new MaterialAlertDialogBuilder(_owner.RequireContext()).SetTitle("在系统浏览器中打开？")!
-                .SetMessage(raw)!.SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })
+            if (decision.Category != PortalNavigationOrDownloadCategory.ExternalHttpConfirm)
+            {
+                _owner.Hint(decision.RejectionHint ?? "不支持该链接，请留在当前页面。");
+                return;
+            }
+
+            var existing = _documentDialog;
+            _documentDialog = null;
+            try { existing?.Dismiss(); } catch (Exception) { }
+
+            AndroidX.AppCompat.App.AlertDialog? created = null;
+            created = new MaterialAlertDialogBuilder(_owner.RequireContext()).SetTitle("在系统浏览器中打开？")!
+                .SetMessage(raw)!.SetNegativeButton(Android.Resource.String.Cancel, (_, _) =>
+                {
+                    if (ReferenceEquals(_documentDialog, created)) _documentDialog = null;
+                })
                 .SetPositiveButton("打开", (_, _) =>
                 {
+                    if (ReferenceEquals(_documentDialog, created)) _documentDialog = null;
                     if (!ActivePage) return;
                     try
                     {
@@ -310,28 +326,38 @@ public sealed partial class ChatsFragment
                     }
                     catch (Exception) { _owner.Hint("没有可用的浏览器。"); }
                 }).Show();
+            _documentDialog = created;
+            if (created != null)
+                created.CancelEvent += (_, _) =>
+                {
+                    if (ReferenceEquals(_documentDialog, created)) _documentDialog = null;
+                };
         }
 
-        private void OfferExport(string raw)
+        private void OfferExport(string raw, bool hasUserGesture = true)
         {
-            var mime = PortalTransfer.Export(raw, _port);
-            if (!ActivePage || mime == null || _chooser != null || _copying || _export != null)
+            var decision = PortalExportPolicy.ClassifyNavigationOrDownload(
+                raw, _port, _key, _owner._bridge.Runtime.Host?.Web.Key ?? default, hasUserGesture, isNewWindow: false);
+            if (decision.Category != PortalNavigationOrDownloadCategory.TrustedExport ||
+                decision.ExportMime is not { } mime ||
+                !ActivePage || _chooser != null || _copying || _export != null)
             {
-                _owner.Hint("仅支持本机官方会话直接导出，暂不支持临时链接或并发下载。");
+                _owner.Hint(decision.RejectionHint ?? "仅支持本机官方会话直接导出，暂不支持临时链接或并发下载。");
                 return;
             }
             _export = raw;
             var zip = mime == "application/zip";
+            var suggestedName = PortalTransfer.SanitizeExportFilename(zip ? "DSH-session.zip" : "DSH-session.md", mime);
             ConfirmDocument(zip ? "导出会话及子会话 ZIP？可能含敏感信息，上限 64 MiB。" :
                 "导出会话 Markdown？可能含敏感信息，上限 64 MiB。",
-                DocumentPicker.CreateIntent(zip ? "DSH-session.zip" : "DSH-session.md").SetType(mime));
+                DocumentPicker.CreateIntent(suggestedName).SetType(mime));
         }
 
         private sealed class Downloads(Surface scope) : Java.Lang.Object, IDownloadListener
         {
             public void OnDownloadStart(string? url, string? agent, string? disposition, string? type, long length)
             {
-                if (scope.Current) scope.OfferExport(url ?? "");
+                if (scope.Current) scope.OfferExport(url ?? "", hasUserGesture: true);
             }
         }
     }

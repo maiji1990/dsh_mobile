@@ -5,7 +5,7 @@
 
 ## 实施对账
 
-2026-12-21 先按 `839a7ea` 回填 11 项，从 38/140 更新为 49/140。[插件手机化首轮](../migration/parity/2026-12-21-webui-plugin-mobile.md)增加 6 项至 55/140。[OpenCode Free 复验及发布检查](../migration/parity/2026-12-21-webui-free.md)补充 W13-03、W17-A3、W19-02。[W02 ARM64 真机复测](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W02.md)补充 W02-A2、W02-A3。[W06 六类工作与租约复核](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W06.md)补充 W06-01、W06-03。[W07 门禁负例与净包扫描](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W07.md)补充 W07-A2。[W08 恢复策略与安全返回](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W08.md)补充 W08-03、W08-04。[W09 附件策略与单次结算](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W09.md)补充 W09-01、W09-03。当前 W00–W19 共 **67/140**，实施 **49/80**，验收 **18/60**，尚有 **73** 项未勾选。编号项相同权重，仅表示证据覆盖，未勾选的复合项可能部分实现。整卡验收与发布准入单独判断。
+2026-12-21 先按 `839a7ea` 回填 11 项，从 38/140 更新为 49/140。[插件手机化首轮](../migration/parity/2026-12-21-webui-plugin-mobile.md)增加 6 项至 55/140。[OpenCode Free 复验及发布检查](../migration/parity/2026-12-21-webui-free.md)补充 W13-03、W17-A3、W19-02。[W02 ARM64 真机复测](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W02.md)补充 W02-A2、W02-A3。[W06 六类工作与租约复核](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W06.md)补充 W06-01、W06-03。[W07 门禁负例与净包扫描](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W07.md)补充 W07-A2。[W08 恢复策略与安全返回](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W08.md)补充 W08-03、W08-04。[W09 附件策略与单次结算](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W09.md)补充 W09-01、W09-03。[W10 导出分类与异常单测](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W10.md)补充 W10-01、W10-04。当前 W00–W19 共 **69/140**，实施 **51/80**，验收 **18/60**，尚有 **71** 项未勾选。编号项相同权重，仅表示证据覆盖，未勾选的复合项可能部分实现。整卡验收与发布准入单独判断。
 
 | 范围 | 可核查的进展 | 未满足条件 |
 | --- | --- | --- |
@@ -333,10 +333,10 @@ pwsh tooling/build-clean-release-apk.ps1 -Configuration Release
 
 **实施任务**
 
-- [ ] **W10-01**　分类处理受信任同源导出、外部 HTTP(S)、新窗口与不支持的 blob 等类型，默认拒绝无法认定来源或非用户发起的请求。
+- [x] **W10-01**　分类处理受信任同源导出、外部 HTTP(S)、新窗口与不支持的 blob 等类型，默认拒绝无法认定来源或非用户发起的请求。
 - [x] **W10-02**　用 SAF 选择目标并安全处理文件名、内容和大小。认证仅用于对应门户，重定向逐跳检查，不把令牌与 Cookie 交给外部下载器。
 - [x] **W10-03**　用户主动打开外链前显示目标并确认，仅交系统浏览器可安全分享的 URL。含认证材料且无法安全改写的链接取消。保持拒绝任意弹窗。
-- [ ] **W10-04**　测试同名文件、特殊字符、空间不足、下载中断、跨源跳转、取消选择器及页面销毁，核对错误提示与清理。
+- [x] **W10-04**　测试同名文件、特殊字符、空间不足、下载中断、跨源跳转、取消选择器及页面销毁，核对错误提示与清理。
 
 **验收标准**
 
@@ -344,7 +344,7 @@ pwsh tooling/build-clean-release-apk.ps1 -Configuration Release
 - [ ] **W10-A2**　受限导出给出原因，恶意文件名不影响其他文件。无用户确认或已取消时不启动外部程序，无敏感头外传。
 - [ ] **W10-A3**　外链、下载和新窗口失败后原有会话仍可操作，导航栈保持可信。
 
-**交付证据**　导出样本表、系统交互录像、去敏目标与拒绝原因、残留检查。
+**交付证据**　导出样本表、系统交互录像、去敏目标与拒绝原因、残留检查。[2026-12-22 W10 报告](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W10.md)：已落盘 `PortalExportPolicy`、`PortalTransfer` 文件名规范化、`PortalFiles`/`PortalSurface` 接入与 5 个全场景异常单测。宿主 4 项验证全绿：`PortalExportPolicyTests + PortalTransferTests` 14/14、`NoBusinessWebViewGateTests` 7/7、普通与隔离包 `CoreCompile` 0 错误，核定勾选 `W10-01`、`W10-04`。`W10-A1`–`W10-A3` 待新 `webcheck` 装机实测真机 SAF 导出与外链交互。
 
 **回退**　分别关闭有问题的下载或外部导航入口，保留原生文件功能和安全拒绝策略。
 

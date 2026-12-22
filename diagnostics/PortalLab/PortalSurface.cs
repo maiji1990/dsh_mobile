@@ -562,8 +562,8 @@ namespace DshMobile.App.Chats
                     var raw = request.Url?.ToString();
                     if (scope.Allows(raw, request.IsRedirect ? PortalRequestKind.Redirect : PortalRequestKind.Navigate))
                         return false;
-                    if (raw != null && !request.IsRedirect && request.HasGesture)
-                        scope.ConfirmLink(raw);
+                    if (raw != null && !request.IsRedirect)
+                        scope.ConfirmLink(raw, request.HasGesture);
                     return true;
                 }
 
@@ -652,7 +652,10 @@ namespace DshMobile.App.Chats
                 public override void OnPermissionRequest(PermissionRequest? request) => request?.Deny();
                 public override bool OnCreateWindow(AView? view, bool dialog, bool gesture, Message? result)
                 {
-                    scope._owner.Hint("诊断页面不支持新窗口。");
+                    var decision = PortalExportPolicy.ClassifyNavigationOrDownload(
+                        null, scope._port, scope._key,
+                        scope._owner._bridge.Runtime.Host?.Web.Key ?? default, gesture, isNewWindow: true);
+                    scope._owner.Hint(decision.RejectionHint ?? "诊断页面不支持新窗口。");
                     return false;
                 }
 
