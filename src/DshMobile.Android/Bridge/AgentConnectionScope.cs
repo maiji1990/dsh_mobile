@@ -362,6 +362,9 @@ public sealed class AgentConnectionScope : IDisposable
         ArgumentNullException.ThrowIfNull(setPhase);
         if (Volatile.Read(ref _disposed) != 0)
             return new DshHostResult(false, "PROTOCOL_DISPOSED", "agent connection scope is disposed");
+        // Web 主模式下聊天与审批归官方 Web 页面：兜底禁止原生可写客户端发起握手或连接写通道。
+        if (_webOwnsChat())
+            return new DshHostResult(false, "PROTOCOL_WEB_PRIMARY", "native protocol handshake is disabled in web primary mode");
 
         Volatile.Write(ref _activeTokenSource, tokenSource);
         // 客户端双保险：订阅启动令牌更新。若握手时令牌尚未就绪（HTTP 先于 stdout 就绪），
@@ -597,6 +600,8 @@ public sealed class AgentConnectionScope : IDisposable
     private void OnTokenSourceChanged(object? sender, EventArgs e)
     {
         if (Volatile.Read(ref _disposed) != 0) return;
+        // Web 主模式下不再由令牌变更触发原生连接/重连循环。
+        if (_webOwnsChat()) return;
         if (string.IsNullOrEmpty((sender as IDshTokenSource)?.Token))
             // 令牌被清空属于停机 / 排空路径，由 NotifyHostStoppingAsync 处理，不触发重连。
             return;

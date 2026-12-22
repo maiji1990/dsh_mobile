@@ -1769,6 +1769,8 @@ public sealed class ChatFragment : Fragment, IFragmentResultListener
 
     private async Task RecoverLastSendAsync(bool userConfirmedResend)
     {
+        // 浏览器主模式发送与审批归官方 Web 页面：原生侧兜底禁止确认补发未完成消息。
+        if (_bridge.BrowserSelected || _bridge.Runtime.Host?.WebPrimary == true) return;
         if (_vm.State.LastSend is not { } last || _lastSubmittedRequest is null) return;
         await _vm.RetryOrConfirmSendAsync(last.ClientOpId, _lastSubmittedRequest, userConfirmedResend).ConfigureAwait
             (false);

@@ -30,7 +30,7 @@ public static class HostQuickControlSupport
     public static (string Title, string Detail) Describe(Context ctx, BridgeHost bridge, HomeStatus status)
     {
         var version = status.DshVersion;
-        return status.Phase switch
+        var (title, detail) = status.Phase switch
                {
                    HomePhase.NotInstalled => (
                                                  ctx.GetString(ResourceConstant.String.home_title_not_installed),
@@ -71,6 +71,10 @@ public static class HostQuickControlSupport
                             ctx.GetString(ResourceConstant.String.home_title_failed),
                             OperationNames.Error(status.ErrorCode ?? "?", status.ErrorMessage))
                };
+        // 浏览器主模式或已保存浏览器选择时：只读观察不可用，明确告知已暂停空闲自动停机。
+        if (bridge.BrowserSelected || bridge.Runtime.Host?.WebPrimary == true)
+            detail = detail + "\n" + ctx.GetString(ResourceConstant.String.web_primary_observer_paused);
+        return (title, detail);
     }
 
     /// <summary>执行宿主快速控制动作（启动 / 停止 / 在线安装 / 导入 / 打开会话）。</summary>

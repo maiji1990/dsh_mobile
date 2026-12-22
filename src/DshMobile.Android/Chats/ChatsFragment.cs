@@ -433,8 +433,12 @@ public sealed partial class ChatsFragment : Fragment,
             {
                 ApplyStatusSlotVisibility(_hostBanner);
                 _hostTitle.SetText(ResourceConstant.String.web_primary);
-                _hostText.SetText(_bridge.Runtime.Host?.Web.Error == "WEB_TOKEN_TIMEOUT"
-                    ? ResourceConstant.String.plugins_webui_token_timeout : ResourceConstant.String.web_primary_chat);
+                var webError = _bridge.Runtime.Host?.Web.Error;
+                _hostText.SetText(webError == "WEB_TOKEN_TIMEOUT"
+                    ? ResourceConstant.String.plugins_webui_token_timeout
+                    : webError == "WEB_OBSERVER_OFFLINE"
+                        ? ResourceConstant.String.web_primary_observer_offline
+                        : ResourceConstant.String.web_primary_chat);
                 _hostProgress.Visibility = _hostSecondary.Visibility = ViewStates.Gone;
                 BindActionButton(_hostAction, HomeAction.OpenChat, HomePhase.Ready);
                 _hostAction.SetText(ResourceConstant.String.more_open_webui);

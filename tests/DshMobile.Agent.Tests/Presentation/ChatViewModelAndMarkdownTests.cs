@@ -170,11 +170,41 @@ public sealed class ChatViewModelAndMarkdownTests
         Assert.Equal(PermissionPresets.WorkspaceWrite, vm.State.PermissionPreset);
     }
 
+    [Fact]
+    public async Task ChatViewModel_AfterHostStoppingAndReconnect_DoesNotAutoResendUnknownOutcomeSend()
+    {
+        var gw = new StubChatGateway();
+        await using var transcripts = new TranscriptEngine(TimeProvider.System, TimeSpan.FromMilliseconds(5));
+        await using var requests = new RequestsEngine(gw, gw, transcripts);
+        var sends = new SendStateMachine(gw, gw);
+        var reconciler = new HistoryReconciler(gw, gw);
+        await using var vm = new ChatViewModel(gw, transcripts, requests, sends, reconciler);
+
+        await vm.ConnectAndAttachAsync("sess-1");
+
+        gw.OnSendPrompt = (_, _) => Task.FromResult(Outcome<Unit>.Fail(DshFailureCode.TransportLost, "dropped"));
+        await vm.SendTextAsync("停机不自动重发");
+        Assert.Single(gw.SentPrompts);
+        Assert.Equal(OutboundSendPhase.UnknownOutcome, vm.State.LastSend?.Phase);
+        Assert.Equal(nameof(DshFailureCode.TransportLost), vm.State.LastSend?.Error?.Code.ToString());
+
+        await vm.NotifyHostStoppingAsync();
+        Assert.False(vm.State.IsConnected);
+        Assert.Single(gw.SentPrompts);
+
+        gw.OnSendPrompt = (_, _) => Task.FromResult(Outcome<Unit>.Ok(Unit.Value));
+        await vm.ConnectAndAttachAsync("sess-1");
+        Assert.True(vm.State.IsConnected);
+        Assert.Single(gw.SentPrompts);
+        Assert.Equal(OutboundSendPhase.UnknownOutcome, vm.State.LastSend?.Phase);
+    }
+
     private sealed class StubChatGateway : DefaultDshGateway
     {
         public List<PromptSendRequest> SentPrompts { get; } = [];
         public List<string> ExecutedCommands { get; } = [];
         public List<SessionWireEventView> SessionEvents { get; } = [];
+        public Func<PromptSendRequest, CancellationToken, Task<Outcome<Unit>>>? OnSendPrompt { get; set; }
 
         public override DshCapabilities Capabilities { get; } = new
             (
@@ -287,7 +317,9 @@ public sealed class ChatViewModelAndMarkdownTests
         public override Task<Outcome<Unit>> SendPromptAsync(PromptSendRequest request, CancellationToken ct = default)
         {
             SentPrompts.Add(request);
-            return Task.FromResult(Outcome<Unit>.Ok(Unit.Value));
+            return OnSendPrompt is { } handler
+                       ? handler(request, ct)
+                       : Task.FromResult(Outcome<Unit>.Ok(Unit.Value));
         }
 
         public override Task<Outcome<SlashCommandExecutionView?>> ExecuteCommandAsync

@@ -661,14 +661,19 @@ public sealed class RuntimeActivity : DshActivity
             (this, ResourceConstant.String.governance_heat_fmt, tierLabel, warmupLabel, heat.MaxBackgroundConcurrency);
 
         var leases = _bridge.Governance.Leases.Snapshot();
-        var idleLabel = _bridge.Runtime.Host?.WebPrimary == true || _bridge.BrowserSelected
+        var webMode = _bridge.Runtime.Host?.WebPrimary == true || _bridge.BrowserSelected;
+        var idleLabel = webMode
                             ? ResourceConstant.String.governance_leases_web_unknown
                             : ResourceConstant.String.governance_leases_idle;
         _leasesValue.Text = leases.Count == 0
                                 ? GetString(idleLabel)
                                 : Rows.Fmt
                                     (
-                                     this, ResourceConstant.String.governance_leases_active_fmt, leases.Count,
+                                     this,
+                                     webMode
+                                         ? ResourceConstant.String.governance_leases_web_unknown_active_fmt
+                                         : ResourceConstant.String.governance_leases_active_fmt,
+                                     leases.Count,
                                      string.Join(", ", leases.Select(l => l.Kind.ToString()).Distinct())
                                     );
 

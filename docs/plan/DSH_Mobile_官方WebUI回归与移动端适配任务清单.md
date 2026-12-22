@@ -183,6 +183,8 @@ pwsh tooling/build-clean-release-apk.ps1 -Configuration Release
 
 [命令沙箱复验](../migration/parity/2026-12-21-webui-guest-touch.md)已确认该设备缺少可用后端。未新增模型调用，DSH 真人审批仍不能以设备审批或后端拒绝替代。
 
+2026-12-22　[W05 真机只读对账与代码补强](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W05.md)。补强 W05-03 防线（`AgentConnectionScope` 拒绝 `WebPrimary` 原生握手与令牌重连、`ChatFragment` 禁止浏览器主模式确认补发）与显式只读/停机标注（`ChatsFragment`/`HostQuickControlSupport`/`RuntimeActivity`/`strings.xml` 映射 `WEB_OBSERVER_OFFLINE` 并在网页任务未知时暂停空闲自动停机）；新增 5 个单测（`RelayApprovalParkingTests` 4 个、`ChatViewModelAndMarkdownTests` 1 个）。真机 `4bf97d61`（`webcheck` / `0.3.0-rc.3`）只读核实单 `node` 进程 `5446` 运行 `--profile web --no-open` 且 `DSH_PERMISSION_MODE=workspace-write`、Firefox 与 Jelly 共存、无重复客户端与意外重启、`dshmobile-ui.xml` 哈希不变。宿主已验全绿（Runtime Relay/Launcher 定向 `127/127`、`GovernancePolicyTests` `14/14`、全量 `DshMobile.Agent.Tests` `608/608`、`DshMobile.Android` Debug `0 错误`）；因新包尚未装入真机且 `workspace-write` 下真机双审批联验与网络中途丢包未实测，`W05-04`、`W05-A1`、`W05-A2` 继续保留未勾选。
+
 2026-12-21　[账号与真机审批](../migration/parity/2026-12-21-M2007J1SC-A17-webui-live/README.md)接续[浏览器复测](../migration/parity/2026-12-21-M2007J1SC-A17-webui-recheck/README.md)。Firefox 真实发送、回环中断后恢复、取消切换、前台与悬浮拒绝、通知转前台、过期和无障碍关闭均有记录。通知试验仅模拟没有悬浮提供方。已修复晚到答复覆盖拒绝及到期边界。真实 DSH 审批与设备写审批的独立性仍待联验。
 
 2026-12-21　[隔离包实测](../migration/parity/2026-12-21-M2007J1SC-A17-webui-W05/README.md)之后，[设备审批补验](../migration/parity/2026-12-21-webui-W05-W06-relay.md)增加了逐次审批和中继切换保护。W05-04 的真机双通道场景仍未完成。
@@ -204,7 +206,7 @@ pwsh tooling/build-clean-release-apk.ps1 -Configuration Release
 - [ ] **W05-A2**　通知、页面同时操作只能结算一次。DSH 批准不能跳过设备授权。拒绝、过期、无障碍关闭均不发生写入，错误可见。
 - [x] **W05-A3**　两种浏览器路径分别验收，明确停机后不会自动重启，用户取消切换仍能使用原入口。
 
-**交付证据**　浏览器与回退提供方、操作录像、请求结算次数、去敏审批记录和停止后的进程清单。
+**交付证据**　[2026-12-22 W05 真机只读对账与代码补强报告](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W05.md)。浏览器与回退提供方、操作录像、请求结算次数、去敏审批记录和停止后的进程清单。宿主已验全绿：Runtime Relay/Launcher 定向 `127/127`、`GovernancePolicyTests` `14/14`、全量 `DshMobile.Agent.Tests` `608/608`、`DshMobile.Android` Debug `0 错误`。尚未关闭的真机缺口：新改动 APK 尚未装入真机，真实 DSH 审批卡与 Relay 写授权在 `workspace-write` 下未联验，网络中途丢包恢复未在新包实测，三端并发与无障碍关闭不写入由主机新单测与既有真机记录分别覆盖。
 
 **回退**　关闭浏览器主模式、撤销门户，按上次成功组合回到原生或旧兼容入口。
 
