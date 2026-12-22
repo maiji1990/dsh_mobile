@@ -3,12 +3,12 @@
   "artifacts": [
     {
       "kind": "runtime",
-      "version": "0.2.3",
+      "version": "0.2.4",
       "abi": "arm64",
-      "file": "dshmobile-runtime-debian-arm64-0.2.3.zip",
-      "releaseTag": "runtime-0.2.3",
+      "file": "dshmobile-runtime-debian-arm64-0.2.4.zip",
+      "releaseTag": "runtime-0.2.4",
       "minAppVersion": "0.1.0",
-      "providesNode": "26.15.0"
+      "providesNode": "26.15.1"
     },
     {
       "kind": "dsh",
