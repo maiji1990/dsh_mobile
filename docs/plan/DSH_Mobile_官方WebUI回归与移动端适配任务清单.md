@@ -446,7 +446,7 @@ pwsh tooling/build-clean-release-apk.ps1 -Configuration Release
 - [ ] **W14-A2**　无 Web 入口或平台能力缺失时明确标注受限。单插件失败不影响新建会话和其他插件，关闭增强后仍能进入官方页面。
 - [x] **W14-A3**　未知版本不套用专项规则。没有凭据的探测、未触发的实际提交保留待验，不能把静态布局证据计为业务通过。
 
-**交付证据**　插件矩阵、版本与来源、脱敏前后截图、实际操作结果、每项缺陷对应的修复或限制说明。
+**交付证据**　插件矩阵、版本与来源、脱敏前后截图、实际操作结果、每项缺陷对应的修复或限制说明。[W14 插件回归与隔离记录](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W14.md)已写入完整 W14 插件回归矩阵（官方插件管理与设置、官方对话槽 `tool.view.cordis`、官方独立配置页与连接器、`dsh-opencode-free-models@0.1.0`、`dsh-opencode-go`、仓库自有隔离样本；按“装载 / 可见 / 操作成功 / 规则 ID 与生效条件 / 关闭复验与移除条件 / 证据与缺口”分列），新增 C# 回归 `tests/DshMobile.Runtime.Tests/PluginRegressionW14Tests.cs`（4 个 `[Fact]`）与 Node 隔离测试 `tests/tooling/w14-plugin-isolation.test.mjs`（4 个 `test`），并提供建议宿主执行的 4 条验证命令。**宿主验证与如实口径**：本轮未改生产代码、未改动 `diagnostics/PortalLab/`、未改动真机 `webcheck` 数据；宿主 3 项验证全绿（`PluginRegressionW14Tests + GuestPluginServiceTests + ResponsivePluginLifecycleTests` `76/76`、`NoBusinessWebViewGateTests` `7/7`、`tests/tooling` `142/142`）；因仍缺真机端到端打开/写入/重启复验与同层四端直测，`dsh-opencode-go` 真实账号读写/模型探测按要求延期，`W14-02`、`W14-03`、`W14-04`、`W14-A1`、`W14-A2` 如实保留 `[ ]`（`W14-01`、`W14-A3` 保持 `[x]`）。
 
 **回退**　禁用对应补丁，恢复测试前插件组合，保留用户账号和安装内容，必要时回浏览器。
 
