@@ -5,13 +5,13 @@
 
 ## 实施对账
 
-2026-12-21 先按 `839a7ea` 回填 11 项，从 38/140 更新为 49/140。[插件手机化首轮](../migration/parity/2026-12-21-webui-plugin-mobile.md)增加 6 项至 55/140。[OpenCode Free 复验及发布检查](../migration/parity/2026-12-21-webui-free.md)补充 W13-03、W17-A3、W19-02。[W02 ARM64 真机复测](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W02.md)补充 W02-A2、W02-A3。[W06 六类工作与租约复核](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W06.md)补充 W06-01、W06-03。[W07 门禁负例与净包扫描](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W07.md)补充 W07-A2。[W08 恢复策略与安全返回](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W08.md)补充 W08-03、W08-04。[W09 附件策略与单次结算](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W09.md)补充 W09-01、W09-03。[W10 导出分类与异常单测](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W10.md)补充 W10-01、W10-04。[W11 安全区与宿主防双扣](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W11.md)补充 W11-04。当前 W00–W19 共 **70/140**，实施 **52/80**，验收 **18/60**，尚有 **70** 项未勾选。编号项相同权重，仅表示证据覆盖，未勾选的复合项可能部分实现。整卡验收与发布准入单独判断。
+2026-12-21 先按 `839a7ea` 回填 11 项，从 38/140 更新为 49/140。[插件手机化首轮](../migration/parity/2026-12-21-webui-plugin-mobile.md)增加 6 项至 55/140。[OpenCode Free 复验及发布检查](../migration/parity/2026-12-21-webui-free.md)补充 W13-03、W17-A3、W19-02。[W02 ARM64 真机复测](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W02.md)补充 W02-A2、W02-A3。[W06 六类工作与租约复核](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W06.md)补充 W06-01、W06-03。[W07 门禁负例与净包扫描](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W07.md)补充 W07-A2。[W08 恢复策略与安全返回](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W08.md)补充 W08-03、W08-04。[W09 附件策略与单次结算](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W09.md)补充 W09-01、W09-03。[W10 导出分类与异常单测](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W10.md)补充 W10-01、W10-04。[W11 安全区与宿主防双扣](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W11.md)补充 W11-04。[W13 规则拆解与红线守卫](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W13.md)补充 W13-01。当前 W00–W19 共 **71/140**，实施 **53/80**，验收 **18/60**，尚有 **69** 项未勾选。编号项相同权重，仅表示证据覆盖，未勾选的复合项可能部分实现。整卡验收与发布准入单独判断。
 
 | 范围 | 可核查的进展 | 未满足条件 |
 | --- | --- | --- |
 | W00–W06 | [迁移记录](../MIGRATION.md)和[真机联验](../migration/parity/2026-12-21-webui-guest-touch.md)覆盖真实发送、模式回退与设备拒绝 | 长会话、独立工具核对、真人审批与并发保活仍有缺口 |
 | W07–W10 | [受限容器](../../diagnostics/PortalLab/PortalSurface.cs)、[文件处理](../../diagnostics/PortalLab/PortalFiles.cs)、[集中复验](../migration/parity/2026-12-21-webui-consolidated.md)。按 [ADR-0053](../ADR/0053-inline-chat-lifecycle.md) 在试用包中选择本机 Web 主模式后直接进入，空白页不再二次确认 | 只有隔离包可用。进程回收、恶意导航、真实附件与导出异常不能凭实现勾选 |
-| W11–W14 | 依次为 2/7、5/7、3/7、2/7。已测真机旋转、短屏输入、长按选区、临时安装和卸载 [OpenCode Free](../migration/parity/2026-12-21-webui-free.md) | 仍缺分屏及完整输入法、读屏、长历史、插件成功激活与实际业务写入。真实账号延期 |
+| W11–W14 | 依次为 2/7、5/7、4/7、2/7。已测真机旋转、短屏输入、长按选区、临时安装和卸载 [OpenCode Free](../migration/parity/2026-12-21-webui-free.md) | 仍缺分屏及完整输入法、读屏、长历史、插件成功激活与实际业务写入。真实账号延期 |
 | W15–W19 | 依次为 0/7、0/7、1/7、0/7、1/7。[脱敏时序](../migration/parity/2026-12-21-webui-free-timing.json)、[候选和调用清单](../migration/parity/2026-12-21-webui-free-audit.json) | 性能仍未达准入条件。无独立 SSH 双目标、历史签名恢复组合和完整观察期。远程 Web 关闭，保持原默认与旧客户端 |
 
 ## 如何执行
@@ -411,7 +411,7 @@ pwsh tooling/build-clean-release-apk.ps1 -Configuration Release
 
 **实施任务**
 
-- [ ] **W13-01**　按实际缺口独立开 PR。W13a 处理一类长内容，W13b 处理一种表单或弹窗，W13c 处理一项触摸或辅助功能问题。无缺陷的子项保留验证结果即可。
+- [x] **W13-01**　按实际缺口独立开 PR。W13a 处理一类长内容，W13b 处理一种表单或弹窗，W13c 处理一项触摸或辅助功能问题。无缺陷的子项保留验证结果即可。
 - [x] **W13-02**　准备长 URL、超宽代码、Diff、表格、图片迟到和流式扩展卡片。用正常及故意超宽样本校准根节点溢出检测，区分抽屉和块内滚动。
 - [x] **W13-03**　准备长标签、字段错误、账号表单和确认对话框。检查单列、错误回标、放大字体、按钮可达性、长按选择及无 hover 的替代入口。
 - [x] **W13-04**　禁止全局隐藏滚动、整页缩放、替换会话逻辑、定时扫描整页。将样式限制在组件区域，按帧合并测量，关闭单条规则后重复同一操作。
@@ -422,7 +422,7 @@ pwsh tooling/build-clean-release-apk.ps1 -Configuration Release
 - [ ] **W13-A2**　键盘打开后可看到并修正错误字段，确认和拒绝动作均可触达。TalkBack 可读名称且不落入隐藏控件，主要触摸区按 48dp 目标核对实际映射。
 - [ ] **W13-A3**　宽屏、深色和关闭增强的对照无新增缺陷。每条规则给出移除条件。已由上游修复的项目无需交付补丁。
 
-**交付证据**　每个子 PR 一份规则登记、边界宽度截图及触摸录像、回归用例和停用结果。
+**交付证据**　每个子 PR 一份规则登记、边界宽度截图及触摸录像、回归用例和停用结果。[W13 规则拆解与回归记录](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W13.md)已完成 `W13a`/`W13b`/`W13c` 逐条规则登记表与 `client.js`（495 行）红线审计（零全局隐藏横滚、零整页缩放、零 `setInterval`、零会话劫持，保持 SHA-256 不变），新增 `tests/tooling/w13-layout-rules.test.mjs`（4 个 `test`）；全仓确认 `tests/fixtures/webui/mobile-panel.html` 仅由 `2026-12-21-webui-consolidated.md:16` 文档引用、零脚本/测试引用（留待 W19 归档决策），并显式跟踪 `plugin-compat.html` 未覆盖的 5 类浏览器选择器；未改动 `diagnostics/PortalLab/` 与真机 `webcheck` 数据。宿主 3 项验证全绿：`tests/tooling` `138/138`（含 `w13-layout-rules.test.mjs` `4/4`）、`ResponsivePluginLifecycleTests + WebMobileRevisionTests` `22/22`、`NoBusinessWebViewGateTests` `7/7`，核定勾选 `W13-01`。因尚缺真机流式长历史、系统字体 `130%/200%`、TalkBack 与宽表格/抽屉实测，`W13-A1`–`W13-A3` 如实保留 `[ ]`。
 
 **回退**　仅关闭相应规则，无法隔离时停用整个增强包，保留原页面。
 
