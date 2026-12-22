@@ -1031,6 +1031,95 @@ public sealed class LoopbackPortalProxyTests
         Assert.DoesNotContain(LaunchToken, logs, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task PortalRequest_RejectsHostAndOriginBoundaryVariantsWithoutForwarding()
+    {
+        await using var harness = new Harness();
+        using var client = CreateHttpClient();
+        var launch = harness.Proxy.TryIssueLaunchUri()!;
+        using var redemption = await client.GetAsync(launch);
+        var cookie = PortalCookie(ExtractPortalSecret(redemption));
+        var root = $"http://127.0.0.1:{launch.Port}/";
+        var before = harness.Upstream.Requests.Count;
+        var otherPort = launch.Port == 1 ? 2 : 1;
+
+        var hostLocalhost = await SendRawAndReadAllAsync
+            (
+             launch.Port,
+             $"GET / HTTP/1.1\r\nHost: localhost:{launch.Port}\r\nCookie: {cookie}\r\nConnection: close\r\n\r\n"
+            );
+        Assert.StartsWith("HTTP/1.1 403", hostLocalhost, StringComparison.Ordinal);
+        Assert.DoesNotContain("ok:GET:/", hostLocalhost, StringComparison.Ordinal);
+
+        var hostWrongPort = await SendRawAndReadAllAsync
+            (
+             launch.Port,
+             $"GET / HTTP/1.1\r\nHost: 127.0.0.1:{otherPort}\r\nCookie: {cookie}\r\nConnection: close\r\n\r\n"
+            );
+        Assert.StartsWith("HTTP/1.1 403", hostWrongPort, StringComparison.Ordinal);
+        Assert.DoesNotContain("ok:GET:/", hostWrongPort, StringComparison.Ordinal);
+
+        using var originWrongPort = await SendGetAsync
+                                        (client, root, cookie, $"http://127.0.0.1:{otherPort}");
+        Assert.Equal(HttpStatusCode.Forbidden, originWrongPort.StatusCode);
+
+        using var originUppercase = await SendGetAsync
+                                        (client, root, cookie, $"HTTP://127.0.0.1:{launch.Port}");
+        Assert.Equal(HttpStatusCode.Forbidden, originUppercase.StatusCode);
+
+        Assert.Equal(before, harness.Upstream.Requests.Count);
+    }
+
+    [Fact]
+    public async Task PortalRequest_RejectsExternalRedirectFormsAndStripsExtendedPrivateHeaders()
+    {
+        await using var harness = new Harness();
+        using var client = CreateHttpClient();
+        var launch = harness.Proxy.TryIssueLaunchUri()!;
+        using var redemption = await client.GetAsync(launch);
+        var cookie = PortalCookie(ExtractPortalSecret(redemption));
+        var root = $"http://127.0.0.1:{launch.Port}";
+
+        foreach (var path in new[] { "/redirect301", "/redirect307", "/redirect308", "/redirect-token", "/redirect-launch" })
+        {
+            using var response = await SendGetAsync(client, root + path, cookie);
+            Assert.Equal(HttpStatusCode.BadGateway, response.StatusCode);
+            Assert.Null(response.Headers.Location);
+        }
+
+        var raw = await SendRawAndReadAllAsync
+            (
+             launch.Port,
+             $"GET /private-headers HTTP/1.1\r\nHost: 127.0.0.1:{launch.Port}\r\nCookie: {cookie}\r\nConnection: close\r\n\r\n"
+            );
+        Assert.StartsWith("HTTP/1.1 200", raw, StringComparison.Ordinal);
+        Assert.Contains("ok", raw, StringComparison.Ordinal);
+        foreach (var forbidden in new[] { "Set-Cookie2", "Proxy-Authenticate", "Refresh", "Authorization", "server-marker" })
+            Assert.DoesNotContain(forbidden, raw, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task ConsecutiveLaunchTickets_AreDistinct_AndReplayOfFirstIsRejectedWhileSecondRedeems()
+    {
+        await using var harness = new Harness();
+        using var client = CreateHttpClient();
+        var first = harness.Proxy.TryIssueLaunchUri()!;
+        var second = harness.Proxy.TryIssueLaunchUri()!;
+        var firstNonce = QueryValue(first, "nonce");
+        var secondNonce = QueryValue(second, "nonce");
+        Assert.NotNull(firstNonce);
+        Assert.NotNull(secondNonce);
+        Assert.NotEqual(firstNonce, secondNonce);
+
+        using var firstRedemption = await client.GetAsync(first);
+        Assert.Equal(HttpStatusCode.SeeOther, firstRedemption.StatusCode);
+        using var replay = await client.GetAsync(first);
+        Assert.Equal(HttpStatusCode.Forbidden, replay.StatusCode);
+        using var secondRedemption = await client.GetAsync(second);
+        Assert.Equal(HttpStatusCode.SeeOther, secondRedemption.StatusCode);
+        Assert.Equal(2, harness.Upstream.Requests.Count(r => r.Path == "/" && QueryValue(r.Query, "token") is not null));
+    }
+
     private static HttpClient CreateHttpClient()
     {
         var handler = new SocketsHttpHandler
@@ -1630,6 +1719,41 @@ public sealed class LoopbackPortalProxyTests
                     {
                         await WriteResponseAsync(stream, 302, "Found",
                             [("Location", "https://outside.invalid/")], "", _cts.Token);
+                        return;
+                    }
+                    if (request.Path is "/redirect301" or "/redirect307" or "/redirect308")
+                    {
+                        var (code, reason) = request.Path switch
+                        {
+                            "/redirect301" => (301, "Moved Permanently"),
+                            "/redirect307" => (307, "Temporary Redirect"),
+                            _ => (308, "Permanent Redirect")
+                        };
+                        await WriteResponseAsync(stream, code, reason,
+                            [("Location", "https://outside.invalid/")], "", _cts.Token);
+                        return;
+                    }
+                    if (request.Path == "/redirect-token")
+                    {
+                        await WriteResponseAsync(stream, 302, "Found",
+                            [("Location", "/?token=secret")], "", _cts.Token);
+                        return;
+                    }
+                    if (request.Path == "/redirect-launch")
+                    {
+                        await WriteResponseAsync(stream, 302, "Found",
+                            [("Location", "/__dshmobile/launch?nonce=0123456789abcdef0123456789abcdef")], "", _cts.Token);
+                        return;
+                    }
+                    if (request.Path == "/private-headers")
+                    {
+                        await WriteResponseAsync(stream, 200, "OK",
+                            [("Content-Type", "text/plain; charset=utf-8"),
+                             ("Set-Cookie2", "legacy=server-marker"),
+                             ("Proxy-Authenticate", "Basic server-marker"),
+                             ("Refresh", "0;url=https://outside.invalid/"),
+                             ("Authorization", "Bearer server-marker")],
+                            "ok", _cts.Token);
                         return;
                     }
                     if (request.Path == "/sensitive")

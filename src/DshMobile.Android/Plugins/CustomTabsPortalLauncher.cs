@@ -82,9 +82,19 @@ internal static class CustomTabsPortalLauncher
         if (!string.Equals(uri.Host, "127.0.0.1", StringComparison.Ordinal)) return false;
         if (uri.Port is < 1 or > 65535) return false;
         if (!string.Equals(uri.AbsolutePath, LaunchPath, StringComparison.Ordinal)) return false;
+        // 拒绝携带片段，防止浏览器或分享路径把票据片段带到其他上下文。
+        if (!string.IsNullOrEmpty(uri.Fragment)) return false;
         // 启动令牌只允许留在进程内，URL 中出现 token= 一律拒绝。
-        return !uri.AbsoluteUri.Contains("token=", StringComparison.OrdinalIgnoreCase) &&
-               !uri.Query.Contains("token=", StringComparison.OrdinalIgnoreCase);
+        if (uri.AbsoluteUri.Contains("token=", StringComparison.OrdinalIgnoreCase) ||
+            uri.Query.Contains("token=", StringComparison.OrdinalIgnoreCase)) return false;
+        // 查询串必须精确为 ?nonce=<32 位十六进制字符>，不允许夹带其他参数或空值。
+        var query = uri.Query;
+        const string noncePrefix = "?nonce=";
+        if (!query.StartsWith(noncePrefix, StringComparison.Ordinal) || query.Length != noncePrefix.Length + 32)
+            return false;
+        foreach (var c in query.AsSpan(noncePrefix.Length))
+            if (!Uri.IsHexDigit(c)) return false;
+        return true;
     }
 
     /// <summary>构造 Custom Tabs 打开意图，写入标准 Extras 与当前主题的工具栏颜色。</summary>

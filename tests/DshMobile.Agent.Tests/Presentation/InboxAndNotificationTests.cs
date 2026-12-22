@@ -220,6 +220,25 @@ public sealed class InboxAndNotificationTests
         Assert.DoesNotContain("InterlockQueue", codeOnly, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void PortalNotifications_DoNotCarryPortalTicketMaterial_AndForegroundIntentUpdatesCurrent()
+    {
+        var root = RepoLocator.FindRepoRoot();
+        var agentNotify = File.ReadAllText
+            (Path.Combine(root, "src/DshMobile.Android/Notifications/AgentRequestNotifications.cs"));
+        var foreground = File.ReadAllText
+            (Path.Combine(root, "src/DshMobile.Android/HarnessForegroundService.cs"));
+        foreach (var source in new[] { agentNotify, foreground })
+        {
+            Assert.DoesNotContain("TryIssueLocalWebUiPortalUri", source, StringComparison.Ordinal);
+            Assert.DoesNotContain("TryBuildBrowserLaunchUri", source, StringComparison.Ordinal);
+            Assert.DoesNotContain("__dshmobile/launch", source, StringComparison.Ordinal);
+            Assert.DoesNotContain("127.0.0.1", source, StringComparison.Ordinal);
+        }
+        Assert.Contains("PendingIntentFlags.UpdateCurrent", foreground, StringComparison.Ordinal);
+        Assert.Contains("PendingIntentFlags.Immutable", foreground, StringComparison.Ordinal);
+    }
+
     private sealed class FakeGateway : DefaultDshGateway
     {
         public int ApprovalReplyCount;

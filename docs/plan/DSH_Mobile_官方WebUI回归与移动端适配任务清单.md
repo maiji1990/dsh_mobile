@@ -174,7 +174,7 @@ pwsh tooling/build-clean-release-apk.ps1 -Configuration Release
 - [ ] **W04-A2**　正常 GET、POST、分块和 WS 数据完整，异常来源或外部重定向无法越过代理。重复点通知不复用历史票据。
 - [ ] **W04-A3**　合成敏感标记在 Intent、日志、历史与诊断中不出现为可复用秘密。门户只下发预期会话，上游 Cookie 不透传。
 
-**交付证据**　代理正反例、脱敏头部字段清单、重放拒绝计数和 WS 断开记录。
+**交付证据**　代理正反例、脱敏头部字段清单、重放拒绝计数和 WS 断开记录。[2026-12-21 主机记录](../migration/parity/2026-12-21-webui-W04.md)、[2026-12-22 真机回环边界与脱敏记录](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W04.md)。宿主已验全绿：`LoopbackPortalProxyTests` 46/46、`DshMobile.Agent.Tests` 607/607、`DshMobile.Android` Debug 0 错误。`W04-A2`/`W04-A3` 暂不勾选：真机尚未装入含 `Fragment`/精确 `nonce` 与通知 `PendingIntent` 加固的新包，也未在真机复验分块/WS/撤销后 `401` 与已消费真实票据重放；远程 SSH 真实断连归 W16。
 
 **回退**　吊销问题门户并关入口，恢复原生页。不得通过直接暴露启动令牌恢复访问。
 
