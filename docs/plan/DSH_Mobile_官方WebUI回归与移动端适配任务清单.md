@@ -5,14 +5,14 @@
 
 ## 实施对账
 
-2026-12-21 先按 `839a7ea` 回填 11 项，从 38/140 更新为 49/140。[插件手机化首轮](../migration/parity/2026-12-21-webui-plugin-mobile.md)增加 6 项至 55/140。[OpenCode Free 复验及发布检查](../migration/parity/2026-12-21-webui-free.md)补充 W13-03、W17-A3、W19-02。[W02 ARM64 真机复测](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W02.md)补充 W02-A2、W02-A3。[W06 六类工作与租约复核](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W06.md)补充 W06-01、W06-03。[W07 门禁负例与净包扫描](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W07.md)补充 W07-A2。[W08 恢复策略与安全返回](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W08.md)补充 W08-03、W08-04。[W09 附件策略与单次结算](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W09.md)补充 W09-01、W09-03。[W10 导出分类与异常单测](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W10.md)补充 W10-01、W10-04。[W11 安全区与宿主防双扣](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W11.md)补充 W11-04。[W13 规则拆解与红线守卫](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W13.md)补充 W13-01。当前 W00–W19 共 **71/140**，实施 **53/80**，验收 **18/60**，尚有 **69** 项未勾选。编号项相同权重，仅表示证据覆盖，未勾选的复合项可能部分实现。整卡验收与发布准入单独判断。
+2026-12-21 先按 `839a7ea` 回填 11 项，从 38/140 更新为 49/140。[插件手机化首轮](../migration/parity/2026-12-21-webui-plugin-mobile.md)增加 6 项至 55/140。[OpenCode Free 复验及发布检查](../migration/parity/2026-12-21-webui-free.md)补充 W13-03、W17-A3、W19-02。[W02 ARM64 真机复测](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W02.md)补充 W02-A2、W02-A3。[W06 六类工作与租约复核](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W06.md)补充 W06-01、W06-03。[W07 门禁负例与净包扫描](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W07.md)补充 W07-A2。[W08 恢复策略与安全返回](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W08.md)补充 W08-03、W08-04。[W09 附件策略与单次结算](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W09.md)补充 W09-01、W09-03。[W10 导出分类与异常单测](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W10.md)补充 W10-01、W10-04。[W11 安全区与宿主防双扣](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W11.md)补充 W11-04。[W13 规则拆解与红线守卫](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W13.md)补充 W13-01。[W15 性能对账与门禁复算](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W15.md)补充 W15-01。当前 W00–W19 共 **72/140**，实施 **54/80**，验收 **18/60**，尚有 **68** 项未勾选。编号项相同权重，仅表示证据覆盖，未勾选的复合项可能部分实现。整卡验收与发布准入单独判断。
 
 | 范围 | 可核查的进展 | 未满足条件 |
 | --- | --- | --- |
 | W00–W06 | [迁移记录](../MIGRATION.md)和[真机联验](../migration/parity/2026-12-21-webui-guest-touch.md)覆盖真实发送、模式回退与设备拒绝 | 长会话、独立工具核对、真人审批与并发保活仍有缺口 |
 | W07–W10 | [受限容器](../../diagnostics/PortalLab/PortalSurface.cs)、[文件处理](../../diagnostics/PortalLab/PortalFiles.cs)、[集中复验](../migration/parity/2026-12-21-webui-consolidated.md)。按 [ADR-0053](../ADR/0053-inline-chat-lifecycle.md) 在试用包中选择本机 Web 主模式后直接进入，空白页不再二次确认 | 只有隔离包可用。进程回收、恶意导航、真实附件与导出异常不能凭实现勾选 |
 | W11–W14 | 依次为 2/7、5/7、4/7、2/7。已测真机旋转、短屏输入、长按选区、临时安装和卸载 [OpenCode Free](../migration/parity/2026-12-21-webui-free.md) | 仍缺分屏及完整输入法、读屏、长历史、插件成功激活与实际业务写入。真实账号延期 |
-| W15–W19 | 依次为 0/7、0/7、1/7、0/7、1/7。[脱敏时序](../migration/parity/2026-12-21-webui-free-timing.json)、[候选和调用清单](../migration/parity/2026-12-21-webui-free-audit.json) | 性能仍未达准入条件。无独立 SSH 双目标、历史签名恢复组合和完整观察期。远程 Web 关闭，保持原默认与旧客户端 |
+| W15–W19 | 依次为 1/7、0/7、1/7、0/7、1/7。[脱敏时序](../migration/parity/2026-12-21-webui-free-timing.json)、[候选和调用清单](../migration/parity/2026-12-21-webui-free-audit.json)、[W15 复算对账](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W15.md) | 性能仍未达准入条件。无独立 SSH 双目标、历史签名恢复组合和完整观察期。远程 Web 关闭，保持原默认与旧客户端 |
 
 ## 如何执行
 
@@ -465,7 +465,7 @@ pwsh tooling/build-clean-release-apk.ps1 -Configuration Release
 
 **实施任务**
 
-- [ ] **W15-01**　W15a 补齐分段测点与采集校验，保留宿主已有事件语义。测试端确认真实可输入，按下方 P1–P7 采基线，不将首个 HTML、登录页或 pageFinished 当作可交互。
+- [x] **W15-01**　W15a 补齐分段测点与采集校验，保留宿主已有事件语义。测试端确认真实可输入，按下方 P1–P7 采基线，不将首个 HTML、登录页或 pageFinished 当作可交互。
 - [ ] **W15-02**　W15b 起按证据逐个评估预热、重复客户端、单实例复用、缓存重验证和局部渲染。每次只改变一个因素，测量同场景前后差异。连接复用另立子 PR，先证明瓶颈。
 - [ ] **W15-03**　验证首帧后再调度引擎准备，避免阻塞 UI。尊重手动停机、低电量和发热，关闭增强对照时不改变插件样本。缓存检查覆盖 ETag、304、升级失效和敏感响应。
 - [ ] **W15-04**　跑 30 分钟混合流式浏览及 20 次前后台切换。分别测后台有任务、确认空闲与未知状态，统计各进程 PSS、峰值、耗电和租约。
@@ -476,7 +476,7 @@ pwsh tooling/build-clean-release-apk.ps1 -Configuration Release
 - [ ] **W15-A2**　每个优化子 PR 有前后对照、停止条件和回退记录。禁止为改善分数删减官方功能、缓存凭据或跳过授权。性能不达预算保留原默认并记录阻断项。
 - [ ] **W15-A3**　压力场景无崩溃、ANR、误停、重复写入、持续增长的页面实例。关闭增强或撤回单项优化能回到有效基线。
 
-**交付证据**　分组 CSV、P1–P7 判定表、帧时间与内存分项、温度电量条件、异常样本及回归原因。
+**交付证据**　分组 CSV、P1–P7 判定表、帧时间与内存分项、温度电量条件、异常样本及回归原因。[W15 性能对账与门禁复算记录](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W15.md)、[门禁模块](../../tooling/w15-perf-gate.mjs)、[门禁测试](../../tests/tooling/w15-perf-gate.test.mjs)、[StartupTrace 边界测试](../../tests/DshMobile.Core.Tests/StartupTraceW15Tests.cs)。宿主 3 项验证全绿：`tests/tooling` `154/154`、`DshMobile.Core.Tests` `327/327`、`NoBusinessWebViewGateTests` `7/7`，核定勾选 `W15-01`；复算确认 P3 热重载 `editable` 中位数 `2245.5 ms > 1500 ms` 且 P1/P2/P4–P7 缺完整采样，当前维持 `HOLD_DEFAULT` 阻断状态，`W15-02`–`W15-04` 与 `W15-A1`–`W15-A3` 如实保留 `[ ]`。
 
 **回退**　只撤销回归的变量，必要时关闭预热或增强，恢复既有连接方式，保留原始测量。
 
