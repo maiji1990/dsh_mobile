@@ -83,13 +83,15 @@ public sealed partial class ChatsFragment
     private bool HandleDocument(int code, Result result, Intent? data)
     {
         if (_surface == null || code != _surface.DocumentCode || code == 0) return false;
-        _ = _surface.FinishDocument(result, data);
+        _ = _surface.FinishDocument(code, result, data);
         return true;
     }
 
     private sealed partial class Surface
     {
         public int DocumentCode { get; private set; }
+        private AndroidX.AppCompat.App.AlertDialog? _documentDialog;
+        private readonly PortalChooserCoordinator _chooserCoordinator = new();
         private IValueCallback? _chooser;
         private readonly List<AUri> _images = [];
         private string? _export;
@@ -102,6 +104,10 @@ public sealed partial class ChatsFragment
         {
             DocumentCode = 0;
             _export = null;
+            var dialog = _documentDialog;
+            _documentDialog = null;
+            try { dialog?.Dismiss(); } catch (Exception) { }
+            _chooserCoordinator.Cancel();
             Settle(null);
             foreach (var uri in _images) PortalSnapshotProvider.Release(uri);
             _images.Clear();
@@ -120,27 +126,42 @@ public sealed partial class ChatsFragment
             }
         }
 
+        private void SettleFromCoordinator(string? snapshotUri)
+            => Settle(string.IsNullOrEmpty(snapshotUri) ? null : AUri.Parse(snapshotUri));
+
+        private static void TryDeleteFile(string? path)
+        {
+            try
+            {
+                if (!string.IsNullOrEmpty(path)) File.Delete(path);
+            }
+            catch (IOException) { }
+        }
+
         private void Pick(IValueCallback callback, WebChromeClient.FileChooserParams? options)
         {
             var types = DocumentPicker.ToMimeTypes(options?.GetAcceptTypes());
-            if (!ActivePage || _copying || _chooser != null || _export != null || _images.Count >= 8 ||
-                options == null || options.IsCaptureEnabled || (int)options.Mode > 1 ||
-                types.Length > 0 && !types.Any(t => t is "image/*" or "image/jpeg" or "image/png" or "*/*"))
+            var decision = PortalAttachmentPolicy.EvaluateRequest(ActivePage, _copying,
+                _chooser != null || _chooserCoordinator.HasPending, _export != null, _images.Count,
+                options != null, options?.IsCaptureEnabled == true,
+                options != null ? (int)options.Mode : -1, types);
+            if (!decision.Allowed)
             {
                 callback.OnReceiveValue(null);
-                _owner.Hint("仅支持单张 PNG 或 JPEG 图片，每页最多选取 8 次。");
+                _owner.Hint(decision.RejectionHint ?? PortalAttachmentPolicy.PromptText);
                 return;
             }
             _chooser = callback;
-            var allowed = new[] { "image/png", "image/jpeg" }.Where(m => types.Length == 0 ||
-                types.Any(t => t == m || t is "image/*" or "*/*")).ToArray();
-            _acceptedTypes = allowed;
-            ConfirmDocument("选择一张图片交给当前本机 DSH 页面？仅支持 8 MiB 以内的 PNG 或 JPEG。",
-                DocumentPicker.OpenIntent(allowed, false));
+            _acceptedTypes = decision.AllowedMimes.ToArray();
+            ConfirmDocument(decision.PromptMessage, DocumentPicker.OpenIntent(_acceptedTypes, false));
         }
 
         private void ConfirmDocument(string message, Intent intent)
         {
+            var existing = _documentDialog;
+            _documentDialog = null;
+            try { existing?.Dismiss(); } catch (Exception) { }
+
             var dialog = new MaterialAlertDialogBuilder(_owner.RequireContext()).SetTitle("文件授权")!
                 .SetMessage(message)!.SetNegativeButton(Android.Resource.String.Cancel, (_, _) => ResetDocument())
                 .SetPositiveButton("选择文件", (_, _) =>
@@ -149,12 +170,19 @@ public sealed partial class ChatsFragment
                     try
                     {
                         DocumentCode = ++_nextDocument;
+                        if (_export == null &&
+                            !_chooserCoordinator.TryBegin(DocumentCode, _key, uri => SettleFromCoordinator(uri)))
+                        {
+                            ResetDocument();
+                            return;
+                        }
 #pragma warning disable CS0618
                         _owner.StartActivityForResult(intent, DocumentCode);
 #pragma warning restore CS0618
                     }
                     catch (Exception) { ResetDocument(); _owner.Hint("系统文件选择器不可用。"); }
                 }).Show();
+            _documentDialog = dialog;
             if (dialog != null) dialog.CancelEvent += (_, _) => ResetDocument();
             else ResetDocument();
         }
@@ -163,22 +191,34 @@ public sealed partial class ChatsFragment
         {
             DocumentCode = 0;
             _export = null;
+            var dialog = _documentDialog;
+            _documentDialog = null;
+            try { dialog?.Dismiss(); } catch (Exception) { }
+            _chooserCoordinator.Cancel();
             Settle(null);
         }
 
-        public async Task FinishDocument(Result result, Intent? data)
+        public async Task FinishDocument(int requestCode, Result result, Intent? data)
         {
+            if (requestCode == 0 || requestCode != DocumentCode) return;
             DocumentCode = 0;
             var export = _export;
             var grant = export == null ? ActivityFlags.GrantReadUriPermission : ActivityFlags.GrantWriteUriPermission;
-            if (!Current || result != Result.Ok || data == null || (data.Flags & grant) == 0 ||
-                DocumentPicker.ResultUris(data) is not [{ Scheme: "content" } uri] ||
-                string.IsNullOrEmpty(uri.Authority) || uri.Authority.StartsWith("io.github.maiji1990.dshmobile", StringComparison.Ordinal))
+            var uris = DocumentPicker.ResultUris(data);
+            var hostKey = _owner._bridge.Runtime.Host?.Web.Key ?? default;
+            var selection = PortalAttachmentPolicy.ValidateSourceSelection(
+                Current && hostKey == _key,
+                result == Result.Ok,
+                data != null,
+                data != null && (data.Flags & grant) != 0,
+                uris.Select(u => new PortalAttachmentPolicy.PortalSourceCandidate(u.Scheme, u.Authority)).ToArray());
+            if (!selection.Allowed)
             {
                 ResetDocument();
                 if (result == Result.Ok) _owner.Hint("文件来源或授权无效，请重新选择一个文件。");
                 return;
             }
+            var uri = uris[0];
 
             var context = _owner.RequireContext();
             var resolver = context.ContentResolver!;
@@ -207,25 +247,36 @@ public sealed partial class ChatsFragment
                     var path = Path.Combine(cache, $"portal-image-{Guid.NewGuid():N}.tmp");
                     try
                     {
-                        var name = new string(Path.GetFileNameWithoutExtension(DocumentPicker.DisplayName(resolver, uri))
-                            .Where(c => char.IsLetterOrDigit(c) || c is '-' or '_').Take(56).ToArray());
+                        var name = PortalTransfer.SanitizeAttachmentName(DocumentPicker.DisplayName(resolver, uri));
                         await using var input = resolver.OpenInputStream(uri) ?? throw new IOException();
                         await using (var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write))
                             await PortalTransfer.CopyAsync(input, file, mime, PortalTransfer.ImageLimit, ct);
                         using var bounds = new BitmapFactory.Options { InJustDecodeBounds = true };
                         BitmapFactory.DecodeFile(path, bounds);
-                        if (bounds.OutMimeType != mime || bounds.OutWidth <= 0 || bounds.OutHeight <= 0 ||
-                            (long)bounds.OutWidth * bounds.OutHeight > 24000000) throw new InvalidDataException();
+                        var decoded = PortalAttachmentPolicy.ValidateDecodedDimensions(
+                            bounds.OutMimeType, mime, bounds.OutWidth, bounds.OutHeight);
+                        if (!decoded.Allowed) throw new InvalidDataException(decoded.ReasonCode);
                         return new PortalSnapshotProvider.Entry(path, mime, name + (mime == "image/png" ? ".png" : ".jpg"));
                     }
-                    catch { File.Delete(path); throw; }
+                    catch { TryDeleteFile(path); throw; }
                 }, ct);
-                if (!Current || ct.IsCancellationRequested || _chooser == null) { File.Delete(entry.FilePath); return; }
+                if (!Current || ct.IsCancellationRequested || _chooser == null)
+                {
+                    TryDeleteFile(entry.FilePath);
+                    return;
+                }
                 var snapshot = PortalSnapshotProvider.Publish(entry);
                 _images.Add(snapshot);
-                Settle(snapshot);
+                var currentKey = _owner._bridge.Runtime.Host?.Web.Key ?? default;
+                if (!_chooserCoordinator.TryComplete(requestCode, currentKey, snapshot.ToString()))
+                {
+                    _images.Remove(snapshot);
+                    PortalSnapshotProvider.Release(snapshot);
+                    Settle(null);
+                    return;
+                }
             }
-            catch (Exception)
+            catch (Exception) // 含 Java.Lang.SecurityException / IOException / OperationCanceledException 等异常
             {
                 if (export != null)
                 {

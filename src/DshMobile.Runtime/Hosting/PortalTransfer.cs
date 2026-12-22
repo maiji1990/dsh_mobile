@@ -24,6 +24,36 @@ public static class PortalTransfer
             value.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
     }
 
+    /// <summary>
+    /// 将显示名称规范化为安全的附件基名：先取路径最后一段，再去除扩展名，仅保留字母数字、中文、
+    /// 连字符与下划线，截断至 56 个字符，结果为空时回退为 "image"。
+    /// </summary>
+    public static string SanitizeAttachmentName(string? displayName)
+    {
+        if (string.IsNullOrWhiteSpace(displayName)) return "image";
+
+        // 取路径最后一个路径分隔符之后的部分。
+        var slash = displayName.LastIndexOfAny(['/', '\\']);
+        var segment = slash >= 0 ? displayName[(slash + 1)..] : displayName;
+
+        // 去除扩展名；若本身是 ".png" 等隐藏文件名则结果为空，随后回退。
+        var stem = Path.GetFileNameWithoutExtension(segment);
+
+        var filtered = new System.Text.StringBuilder();
+        foreach (var c in stem)
+        {
+            if (filtered.Length >= 56) break;
+            if (char.IsLetterOrDigit(c) || c is '-' or '_') filtered.Append(c);
+        }
+
+        // 去除前导点号（过滤后理论上不会出现，仍按约束再清理一次）。
+        var result = filtered.ToString().TrimStart('.');
+        if (result.Length > 56) result = result[..56];
+
+        // 结果为空时安全回退。
+        return result.Length == 0 ? "image" : result;
+    }
+
     public static async Task CopyAsync(Stream input, Stream output, string mime, int limit, CancellationToken ct)
     {
         var buffer = new byte[65536];

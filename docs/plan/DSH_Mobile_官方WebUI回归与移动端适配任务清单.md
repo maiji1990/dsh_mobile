@@ -5,7 +5,7 @@
 
 ## 实施对账
 
-2026-12-21 先按 `839a7ea` 回填 11 项，从 38/140 更新为 49/140。[插件手机化首轮](../migration/parity/2026-12-21-webui-plugin-mobile.md)增加 6 项至 55/140。[OpenCode Free 复验及发布检查](../migration/parity/2026-12-21-webui-free.md)补充 W13-03、W17-A3、W19-02。[W02 ARM64 真机复测](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W02.md)补充 W02-A2、W02-A3。[W06 六类工作与租约复核](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W06.md)补充 W06-01、W06-03。[W07 门禁负例与净包扫描](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W07.md)补充 W07-A2。[W08 恢复策略与安全返回](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W08.md)补充 W08-03、W08-04。当前 W00–W19 共 **65/140**，实施 **47/80**，验收 **18/60**，尚有 **75** 项未勾选。编号项相同权重，仅表示证据覆盖，未勾选的复合项可能部分实现。整卡验收与发布准入单独判断。
+2026-12-21 先按 `839a7ea` 回填 11 项，从 38/140 更新为 49/140。[插件手机化首轮](../migration/parity/2026-12-21-webui-plugin-mobile.md)增加 6 项至 55/140。[OpenCode Free 复验及发布检查](../migration/parity/2026-12-21-webui-free.md)补充 W13-03、W17-A3、W19-02。[W02 ARM64 真机复测](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W02.md)补充 W02-A2、W02-A3。[W06 六类工作与租约复核](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W06.md)补充 W06-01、W06-03。[W07 门禁负例与净包扫描](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W07.md)补充 W07-A2。[W08 恢复策略与安全返回](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W08.md)补充 W08-03、W08-04。[W09 附件策略与单次结算](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W09.md)补充 W09-01、W09-03。当前 W00–W19 共 **67/140**，实施 **49/80**，验收 **18/60**，尚有 **73** 项未勾选。编号项相同权重，仅表示证据覆盖，未勾选的复合项可能部分实现。整卡验收与发布准入单独判断。
 
 | 范围 | 可核查的进展 | 未满足条件 |
 | --- | --- | --- |
@@ -309,9 +309,9 @@ pwsh tooling/build-clean-release-apk.ps1 -Configuration Release
 
 **实施任务**
 
-- [ ] **W09-01**　列出官方附件入口支持的类型、数量、大小限制及拒绝提示。仅为可信页面、用户主动选择的请求调用系统文件选择器。
+- [x] **W09-01**　列出官方附件入口支持的类型、数量、大小限制及拒绝提示。仅为可信页面、用户主动选择的请求调用系统文件选择器。
 - [x] **W09-02**　检查所选 URI、授权范围、实际内容和可用长度。未知长度按流限额读取。大文件用流或 FD，禁止将文件或私有路径拼进 JS 或 JSON。
-- [ ] **W09-03**　将回调绑定到当前目标与页面代次。取消、替换、销毁、旋转、权限撤回以及读取中断均完成一次结算，释放临时资源。
+- [x] **W09-03**　将回调绑定到当前目标与页面代次。取消、替换、销毁、旋转、权限撤回以及读取中断均完成一次结算，释放临时资源。
 - [ ] **W09-04**　准备小图、中文名、多选、云端 URI、类型不符、超限和权限撤销样本，记录选择、实际上传、最终发送三个独立结果。
 
 **验收标准**
@@ -320,7 +320,7 @@ pwsh tooling/build-clean-release-apk.ps1 -Configuration Release
 - [ ] **W09-A2**　取消和无效文件不上传，换页后的旧结果不进入新目标，无额外广泛存储权限或持久授权。
 - [ ] **W09-A3**　大文件处理期间界面可响应，无整文件控制面传输，完成或失败后无悬挂请求与临时文件泄漏。
 
-**交付证据**　文件样例矩阵、内容摘要、回调计数、授权和资源检查。
+**交付证据**　文件样例矩阵、内容摘要、回调计数、授权和资源检查。[2026-12-22 W09 报告](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W09.md)：已落盘 `PortalTransfer.SanitizeAttachmentName`、`PortalAttachmentPolicy` / `PortalChooserCoordinator`、`diagnostics/PortalLab/PortalFiles.cs` 对话框与临时文件清理、`tests/DshMobile.Runtime.Tests/PortalAttachmentPolicyTests.cs` 7 类样本单测（配合既有 `PortalTransferTests.cs`），真机 `4bf97d61`（`webcheck`）只读核查 `cache/` 下 `portal-image-*.tmp` 残留 `0`、`dshmobile-ui.xml` 哈希不变。宿主 4 项验证全绿：`PortalAttachmentPolicyTests + PortalTransferTests` 16/16、`NoBusinessWebViewGateTests` 7/7、普通 Debug 0 错误、隔离包 `CoreCompile` 0 警告 0 错误，核定勾选 `W09-01`、`W09-03`。`W09-04` 与验收项 `W09-A1`–`W09-A3` 待新 `webcheck` 装机完成真实 7 类样本选择/上传/发送三阶段与断流实测。
 
 **回退**　仅停用异常附件能力，保留聊天和原生工作区，说明可用替代流程。
 
