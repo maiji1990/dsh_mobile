@@ -5,7 +5,7 @@
 
 ## 实施对账
 
-2026-12-21 先按 `839a7ea` 回填 11 项，从 38/140 更新为 49/140。[插件手机化首轮](../migration/parity/2026-12-21-webui-plugin-mobile.md)增加 6 项至 55/140。[OpenCode Free 复验及发布检查](../migration/parity/2026-12-21-webui-free.md)补充 W13-03、W17-A3、W19-02。[W02 ARM64 真机复测](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W02.md)补充 W02-A2、W02-A3。[W06 六类工作与租约复核](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W06.md)补充 W06-01、W06-03。[W07 门禁负例与净包扫描](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W07.md)补充 W07-A2。当前 W00–W19 共 **63/140**，实施 **45/80**，验收 **18/60**，尚有 **77** 项未勾选。编号项相同权重，仅表示证据覆盖，未勾选的复合项可能部分实现。整卡验收与发布准入单独判断。
+2026-12-21 先按 `839a7ea` 回填 11 项，从 38/140 更新为 49/140。[插件手机化首轮](../migration/parity/2026-12-21-webui-plugin-mobile.md)增加 6 项至 55/140。[OpenCode Free 复验及发布检查](../migration/parity/2026-12-21-webui-free.md)补充 W13-03、W17-A3、W19-02。[W02 ARM64 真机复测](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W02.md)补充 W02-A2、W02-A3。[W06 六类工作与租约复核](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W06.md)补充 W06-01、W06-03。[W07 门禁负例与净包扫描](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W07.md)补充 W07-A2。[W08 恢复策略与安全返回](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W08.md)补充 W08-03、W08-04。当前 W00–W19 共 **65/140**，实施 **47/80**，验收 **18/60**，尚有 **75** 项未勾选。编号项相同权重，仅表示证据覆盖，未勾选的复合项可能部分实现。整卡验收与发布准入单独判断。
 
 | 范围 | 可核查的进展 | 未满足条件 |
 | --- | --- | --- |
@@ -275,6 +275,8 @@ pwsh tooling/build-clean-release-apk.ps1 -Configuration Release
 <a id="w08"></a>
 ### W08　首栏接入、页面复用与原生恢复
 
+2026-12-22 进展　[W08 安全历史返回、有限次重建锁定与恢复策略报告](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W08.md)：新增纯托管策略 `src/DshMobile.Runtime/Hosting/PortalRecoveryPolicy.cs`（`DecideBack` 过滤空历史、含 `nonce=` 的 `/__dshmobile/launch` 票据页与跨源地址，`PortalRecoveryTracker` 默认 2 次同代次自动恢复上限、第 3 次锁定、缺引擎/401/403 立即锁定、换代次或显式重载重置、回收草稿提示跨代次保留至首帧提交）并接入 `diagnostics/PortalLab/PortalSurface.cs`（12s 连续白屏超时、主框架 401/403 立即锁定、渲染器退出不杀健康 DSH、`OnLowMemory`/`CreateChatRoot` 回收提示、视图重建后检查 `_recovery.IsLocked`、锁定后引导到「设置」重载/改用浏览器/停止服务），新增 4 个纯逻辑单元测试 `tests/DshMobile.Runtime.Tests/PortalRecoveryPolicyTests.cs`。宿主 4 项验证全绿：`PortalRecoveryPolicyTests + PortalNavigationTests` 7/7、`NoBusinessWebViewGateTests` 7/7、普通 Debug 0 错误、隔离包 `CoreCompile` 0 错误；核定勾选 `W08-03`、`W08-04`，验收项 `W08-A1`–`W08-A3` 如实保留 `[ ]`。
+
 [直开版真机复验](../migration/parity/2026-12-21-webui-direct-chat.md)取代[旧版双入口](../migration/parity/2026-12-21-webui-guest-touch.md)。已选 Web 主模式的隔离包在对话标签页直接显示官方页面，设置中管理运行控制、重载和外部浏览器。常规包准入未改变。
 
 **依赖**　[W07](#w07)　·　**关联验收**　T01、T02、T03、T05、T11
@@ -285,8 +287,8 @@ pwsh tooling/build-clean-release-apk.ps1 -Configuration Release
 
 - [x] **W08-01**　仅在显式选中内嵌时用 DSH 页替换首栏。保留工作区与更多，终端沿用原入口。关闭原生会话双栏和冲突订阅，保留原生安装与故障处理。
 - [x] **W08-02**　适配旧 Fragment 保存状态、宽度变化与进程恢复。单目标只保留一个页面，切回核对目标与代次。禁止保存票据、表单和网页历史。
-- [ ] **W08-03**　实现返回顺序并定义没有安全历史的出口。无可靠弹层接口时提供可触达关闭操作。切页不重发消息，返回不等于停机。
-- [ ] **W08-04**　处理引擎缺失、连续白屏、渲染器退出和低内存。销毁坏实例，限制重建次数，重新认证失败时显示原生重试、浏览器回退、管理与停止。
+- [x] **W08-03**　实现返回顺序并定义没有安全历史的出口。无可靠弹层接口时提供可触达关闭操作。切页不重发消息，返回不等于停机。
+- [x] **W08-04**　处理引擎缺失、连续白屏、渲染器退出和低内存。销毁坏实例，限制重建次数，重新认证失败时显示原生重试、浏览器回退、管理与停止。
 
 **验收标准**
 
@@ -294,7 +296,7 @@ pwsh tooling/build-clean-release-apk.ps1 -Configuration Release
 - [ ] **W08-A2**　软键盘、弹层、同源历史依次退出，不返回含票据的启动页。旧页面回调无法修改新目标。进程死亡后明确说明未恢复的草稿。
 - [ ] **W08-A3**　渲染失败不杀健康 DSH，不无限重载，不出现双写。无 WebView 时仍可操作原生设置、停机及经确认的回退入口。
 
-**交付证据**　旧包与新装录像、实例与导航计数、渲染器退出前后进程记录、故障恢复截图。
+**交付证据**　旧包与新装录像、实例与导航计数、渲染器退出前后进程记录、故障恢复截图。[2026-12-22 W08 报告](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W08.md)：已落地 `PortalRecoveryPolicy`/`PortalRecoveryTracker` 与 `PortalSurface` 接入、4 个纯逻辑单测（`PortalRecoveryPolicyTests`），真机 `4bf97d61` 只读核查确认 `dshmobile-ui.xml` SHA-256 不变（`8e531cb9...`）并对账既有 `webui-direct-chat`/`webui-consolidated`/`webui-free` 证据。宿主 4 项验证全绿：`PortalRecoveryPolicyTests + PortalNavigationTests` 7/7、`NoBusinessWebViewGateTests` 7/7、普通 Debug 0 错误、隔离包 `CoreCompile` 0 错误。**尚未闭环的真机缺口**：含本次改动的 `webcheck` 新包尚未装机复测；真实渲染器强杀、无 WebView 引擎真机、系统进程死亡重建与分屏旋转全矩阵录像仍待后续实机补测。
 
 **回退**　撤销页面会话、清理实例，切换为浏览器主模式，保留原生管理入口。
 

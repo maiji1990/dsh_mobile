@@ -74,7 +74,10 @@ namespace DshMobile.App.Chats
 {
     public sealed partial class ChatsFragment
     {
+        private const string RecycledNotice = "对话页面已回收，未提交的草稿未恢复。";
+
         private Surface? _surface;
+        private readonly PortalRecoveryTracker _recovery = new();
         private FrameLayout? _chatRoot;
         private View? _nativeChats;
         private View _status = null!;
@@ -103,7 +106,10 @@ namespace DshMobile.App.Chats
             _message = root.FindViewById<TextView>(ResourceConstant.Id.portal_message)!;
             _wait = root.FindViewById(ResourceConstant.Id.portal_wait)!;
             if (saved?.GetBoolean("portalWasOpen") == true)
-                Hint("对话页面已回收，未提交的草稿未恢复。");
+            {
+                Hint(RecycledNotice);
+                _recovery.MarkRecycled();
+            }
             if (!_bridge.BrowserSelected) RenderChatRoot(false);
             return root;
         }
@@ -115,6 +121,8 @@ namespace DshMobile.App.Chats
 
         private void Status(string text, bool waiting = false)
         {
+            if (_recovery.RecycledDraftNoticePending && !text.Contains(RecycledNotice, StringComparison.Ordinal))
+                text += RecycledNotice;
             _status.Visibility = ViewStates.Visible;
             _wait.Visibility = waiting ? ViewStates.Visible : ViewStates.Gone;
             if (_message.Text != text) _message.Text = text;
@@ -205,6 +213,13 @@ namespace DshMobile.App.Chats
             }
             var key = host.Web.Key;
             if (_failed == (host, key)) return; // No retry loop on renderer or authentication failure.
+            _recovery.BeginNavigation(key);
+            if (_recovery.IsLocked)
+            {
+                _failed = (host, key);
+                Status("已达到本代次自动恢复上限，请到「设置」中重新加载对话、改用浏览器，或在运行控制中管理与停止服务。");
+                return;
+            }
             _failed = null;
             if (_bridge.IsBusy) { Status("正在连接本机 DSH…", true); return; }
             LoopbackPortalProxy? proxy = null;
@@ -222,19 +237,28 @@ namespace DshMobile.App.Chats
                 _paused = false;
                 _surface.Open(root);
             }
-            catch (Exception)
+            catch (Exception ex)
             {
                 if (proxy != null) _bridge.CloseDiagnosticPortal(proxy);
-                Failed(host, key, "无法加载官方对话，请在设置中重新加载或使用浏览器。");
+                if (ex.GetType().Name.Contains("MissingWebView", StringComparison.Ordinal) ||
+                    ex is Android.Util.AndroidRuntimeException or Android.Views.InflateException)
+                    Failed(host, key, PortalFailureKind.EngineMissing,
+                        "当前设备缺少可用网页渲染引擎，请在设置中改用浏览器或管理服务。");
+                else
+                    Failed(host, key, PortalFailureKind.LoadError,
+                        "无法加载官方对话，请在设置中重新加载或使用浏览器。");
             }
         }
 
-        private void Failed(DshHost host, WebGeneration key, string message)
+        private void Failed(DshHost host, WebGeneration key, PortalFailureKind kind, string message)
         {
-            _failed = (host, key);
+            var outcome = _recovery.RecordFailure(key, kind);
+            if (outcome.LockGeneration) _failed = (host, key);
             DestroySurface("failure");
             DropPrepared();
-            Status(message);
+            Status(outcome.LockGeneration
+                ? message + " 请到「设置」中重新加载对话、改用浏览器，或在运行控制中管理与停止服务。"
+                : message + " 请稍后重试，或到「设置」中重新加载对话、改用浏览器。");
         }
 
         private void DropPrepared()
@@ -248,6 +272,7 @@ namespace DshMobile.App.Chats
 
         internal void ReleaseChat(string reason = "explicit")
         {
+            if (reason == "reload") _recovery.Reset();
             _failed = null;
             _prepareAttempted = false;
             DestroySurface(reason);
@@ -314,18 +339,26 @@ namespace DshMobile.App.Chats
         public override void OnLowMemory()
         {
             DropPrepared();
-            if (_surface != null && IsHidden) DestroySurface("memory");
+            if (_surface != null && IsHidden)
+            {
+                _recovery.MarkRecycled();
+                DestroySurface("memory");
+            }
             base.OnLowMemory();
         }
 
         public bool OnBack()
         {
             if (_surface is not { } page) return false;
-            if (page.Current && page.Page.CanGoBack() && page.Page.CopyBackForwardList() is { } history &&
-                history.CurrentIndex > 0 &&
-                page.Allows(history.GetItemAtIndex(history.CurrentIndex - 1)?.Url, PortalRequestKind.Navigate))
-                page.Page.GoBack();
-            else return false;
+            var history = page.Page.CopyBackForwardList();
+            var previousUrl = history is { CurrentIndex: > 0 }
+                ? history.GetItemAtIndex(history.CurrentIndex - 1)?.Url
+                : null;
+            if (PortalRecoveryPolicy.DecideBack(page.Current, previousUrl, page.Port, page.BoundKey,
+                    _bridge.Runtime.Host?.Web.Key ?? default) != PortalBackDecision.GoBack)
+                return false;
+            if (!page.Page.CanGoBack()) return false;
+            page.Page.GoBack();
             return true;
         }
 
@@ -343,6 +376,7 @@ namespace DshMobile.App.Chats
             private int _port;
             private string? _ticket;
             private bool _landed;
+            private bool _committed;
             private bool _rendererGone;
             private readonly long _startedAt = Android.OS.SystemClock.ElapsedRealtime();
             private void Mark(string stage, bool diagnostic = false)
@@ -358,6 +392,8 @@ namespace DshMobile.App.Chats
                 _owner._bridge.OwnsDiagnosticPortal(_proxy) &&
                 ReferenceEquals(_owner._bridge.Runtime.Host, _host) && _host.WebPrimary &&
                 _host.Web.Key == _key && _owner._bridge.CanOpenLocalWebUiPortal && !CsRemoteConnection.Current;
+            internal int Port => _port;
+            internal WebGeneration BoundKey => _key;
 
             public string? ReleaseReason()
             {
@@ -444,7 +480,13 @@ namespace DshMobile.App.Chats
                 Page.LoadUrl(_ticket);
                 Page.PostDelayed(() =>
                 {
-                    if (Current && !_landed) Fail("网页加载超时。请检查服务，或改用浏览器。");
+                    if (Current && !_committed)
+                        Fail(PortalFailureKind.BlankTimeout, "网页连续白屏超时，请重试或到设置中重新加载、改用浏览器。");
+                }, 12000);
+                Page.PostDelayed(() =>
+                {
+                    if (Current && !_landed)
+                        Fail(PortalFailureKind.LoadError, "网页加载超时。请检查服务，或改用浏览器。");
                 }, 25000);
             }
 
@@ -488,17 +530,18 @@ namespace DshMobile.App.Chats
                 }
             }
 
-            private void Fail(string message)
+            private void Fail(PortalFailureKind kind, string message)
             {
                 if (!ReferenceEquals(_owner._surface, this)) return;
-                _owner.Failed(_host, _key, message);
+                _owner.Failed(_host, _key, kind, message);
             }
 
             private sealed class Client(Surface scope) : WebViewClient
             {
                 public override void OnPageStarted(AView? view, string? url, Android.Graphics.Bitmap? icon)
                 {
-                    if (scope._landed) scope.Fail("原页面已离开。请重新打开，以免把文件交给其他页面。");
+                    if (scope._landed)
+                        scope.Fail(PortalFailureKind.LoadError, "原页面已离开。请重新打开，以免把文件交给其他页面。");
                 }
 
                 public override WebResourceResponse? ShouldInterceptRequest(AView? view, IWebResourceRequest? request)
@@ -527,6 +570,8 @@ namespace DshMobile.App.Chats
                 public override void OnPageCommitVisible(AView? view, string? url)
                 {
                     if (!scope.Allows(url, PortalRequestKind.Navigate)) return;
+                    scope._committed = true;
+                    scope._owner._recovery.MarkCommitted();
                     scope._owner._status.Visibility = ViewStates.Gone;
                     scope.Mark("commit");
                 }
@@ -547,18 +592,25 @@ namespace DshMobile.App.Chats
 
                 public override void OnReceivedError(AView? view, IWebResourceRequest? request, WebResourceError? error)
                 {
-                    if (request?.IsForMainFrame == true) scope.Fail("网页连接失败。请返回运行管理检查服务。");
+                    if (request?.IsForMainFrame == true)
+                        scope.Fail(PortalFailureKind.LoadError, "网页连接失败。请返回运行管理检查服务。");
                 }
 
                 public override void OnReceivedHttpError(AView? view, IWebResourceRequest? request, WebResourceResponse? error)
                 {
-                    if (request?.IsForMainFrame == true) scope.Fail("网页认证或加载失败，请重新打开。");
+                    if (request?.IsForMainFrame != true) return;
+                    if (error?.StatusCode is 401 or 403)
+                        scope.Fail(PortalFailureKind.AuthFailed,
+                            "网页认证已失效，请在设置中重新加载对话、改用浏览器或停止服务。");
+                    else
+                        scope.Fail(PortalFailureKind.LoadError, "网页认证或加载失败，请重新打开。");
                 }
 
                 public override bool OnRenderProcessGone(AView? view, RenderProcessGoneDetail? detail)
                 {
                     scope._rendererGone = true;
-                    scope.Fail("网页进程已退出。未提交的草稿未恢复，请重新打开。");
+                    scope.Fail(PortalFailureKind.RendererGone,
+                        "网页进程已退出。未提交的草稿未恢复，请重试或在设置中改用浏览器。");
                     return true;
                 }
             }
