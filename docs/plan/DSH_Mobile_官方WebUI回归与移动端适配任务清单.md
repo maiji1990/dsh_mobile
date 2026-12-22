@@ -5,14 +5,14 @@
 
 ## 实施对账
 
-2026-12-21 先按 `839a7ea` 回填 11 项，从 38/140 更新为 49/140。[插件手机化首轮](../migration/parity/2026-12-21-webui-plugin-mobile.md)增加 6 项至 55/140。[OpenCode Free 复验及发布检查](../migration/parity/2026-12-21-webui-free.md)补充 W13-03、W17-A3、W19-02。[W02 ARM64 真机复测](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W02.md)补充 W02-A2、W02-A3。[W06 六类工作与租约复核](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W06.md)补充 W06-01、W06-03。[W07 门禁负例与净包扫描](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W07.md)补充 W07-A2。[W08 恢复策略与安全返回](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W08.md)补充 W08-03、W08-04。[W09 附件策略与单次结算](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W09.md)补充 W09-01、W09-03。[W10 导出分类与异常单测](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W10.md)补充 W10-01、W10-04。[W11 安全区与宿主防双扣](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W11.md)补充 W11-04。[W13 规则拆解与红线守卫](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W13.md)补充 W13-01。[W15 性能对账与门禁复算](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W15.md)补充 W15-01。[W16 远程目标隔离策略](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W16.md)补充 W16-03。当前 W00–W19 共 **73/140**，实施 **55/80**，验收 **18/60**，尚有 **67** 项未勾选。编号项相同权重，仅表示证据覆盖，未勾选的复合项可能部分实现。整卡验收与发布准入单独判断。
+2026-12-21 先按 `839a7ea` 回填 11 项，从 38/140 更新为 49/140。[插件手机化首轮](../migration/parity/2026-12-21-webui-plugin-mobile.md)增加 6 项至 55/140。[OpenCode Free 复验及发布检查](../migration/parity/2026-12-21-webui-free.md)补充 W13-03、W17-A3、W19-02。[W02 ARM64 真机复测](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W02.md)补充 W02-A2、W02-A3。[W06 六类工作与租约复核](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W06.md)补充 W06-01、W06-03。[W07 门禁负例与净包扫描](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W07.md)补充 W07-A2。[W08 恢复策略与安全返回](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W08.md)补充 W08-03、W08-04。[W09 附件策略与单次结算](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W09.md)补充 W09-01、W09-03。[W10 导出分类与异常单测](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W10.md)补充 W10-01、W10-04。[W11 安全区与宿主防双扣](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W11.md)补充 W11-04。[W13 规则拆解与红线守卫](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W13.md)补充 W13-01。[W15 性能对账与门禁复算](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W15.md)补充 W15-01。[W16 远程目标隔离策略](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W16.md)补充 W16-03。[W17 升级对照审计](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W17.md)补充 W17-01。当前 W00–W19 共 **74/140**，实施 **56/80**，验收 **18/60**，尚有 **66** 项未勾选。编号项相同权重，仅表示证据覆盖，未勾选的复合项可能部分实现。整卡验收与发布准入单独判断。
 
 | 范围 | 可核查的进展 | 未满足条件 |
 | --- | --- | --- |
 | W00–W06 | [迁移记录](../MIGRATION.md)和[真机联验](../migration/parity/2026-12-21-webui-guest-touch.md)覆盖真实发送、模式回退与设备拒绝 | 长会话、独立工具核对、真人审批与并发保活仍有缺口 |
 | W07–W10 | [受限容器](../../diagnostics/PortalLab/PortalSurface.cs)、[文件处理](../../diagnostics/PortalLab/PortalFiles.cs)、[集中复验](../migration/parity/2026-12-21-webui-consolidated.md)。按 [ADR-0053](../ADR/0053-inline-chat-lifecycle.md) 在试用包中选择本机 Web 主模式后直接进入，空白页不再二次确认 | 只有隔离包可用。进程回收、恶意导航、真实附件与导出异常不能凭实现勾选 |
 | W11–W14 | 依次为 2/7、5/7、4/7、2/7。已测真机旋转、短屏输入、长按选区、临时安装和卸载 [OpenCode Free](../migration/parity/2026-12-21-webui-free.md) | 仍缺分屏及完整输入法、读屏、长历史、插件成功激活与实际业务写入。真实账号延期 |
-| W15–W19 | 依次为 1/7、1/7、1/7、0/7、1/7。[脱敏时序](../migration/parity/2026-12-21-webui-free-timing.json)、[候选和调用清单](../migration/parity/2026-12-21-webui-free-audit.json)、[W15 复算对账](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W15.md)、[W16 目标隔离](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W16.md) | 性能仍未达准入条件。无独立 SSH 双目标、历史签名恢复组合和完整观察期。远程 Web 关闭，保持原默认与旧客户端 |
+| W15–W19 | 依次为 1/7、1/7、2/7、0/7、1/7。[脱敏时序](../migration/parity/2026-12-21-webui-free-timing.json)、[候选和调用清单](../migration/parity/2026-12-21-webui-free-audit.json)、[W15 复算对账](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W15.md)、[W16 目标隔离](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W16.md)、[W17 升级审计](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W17.md) | 性能仍未达准入条件。无独立 SSH 双目标、历史签名恢复组合和完整观察期。远程 Web 关闭，保持原默认与旧客户端 |
 
 ## 如何执行
 
@@ -515,7 +515,7 @@ pwsh tooling/build-clean-release-apk.ps1 -Configuration Release
 
 **实施任务**
 
-- [ ] **W17-01**　生成上一可用层与候选层对照。核验来源提交、签名、层哈希、Node 要求、实际安装版本、认证、模块路径、Slot、样式隔离、工具和兼容规则。上游版本更新单开 PR。
+- [x] **W17-01**　生成上一可用层与候选层对照。核验来源提交、签名、层哈希、Node 要求、实际安装版本、认证、模块路径、Slot、样式隔离、工具和兼容规则。上游版本更新单开 PR。
 - [ ] **W17-02**　分别验证无界面健康探测和官方入口、脚本分片、WS、会话恢复、插件操作。注入纯页面故障确认归因，避免把引擎问题错误提交为层损坏。
 - [ ] **W17-03**　在隔离测试设备覆盖下载中断、校验失败、换层后未提交、探测失败、journal 恢复和再次前进升级。旧数据格式无法降级时停止回滚并保留用户数据。
 - [ ] **W17-04**　执行上一 APK 升级到候选 APK、原生回退、无增强回退、浏览器回退和上次成功组合恢复。核对既有签名、通道和单调 versionCode。
@@ -526,7 +526,7 @@ pwsh tooling/build-clean-release-apk.ps1 -Configuration Release
 - [ ] **W17-A2**　层问题仅走既有事务，网页问题仅切换容器或增强。向前升级后同一工作区、会话和配置可访问，不支持的降级明确受限。
 - [x] **W17-A3**　`UpdateCoordinatorTests`、`DshLayerProbeHoldTests` 和来源钉值用例命中正常与失败分支。未匹配插件规则不加载，新设备工具冲突阻止候选发布。
 
-**交付证据**　候选差异清单、签名与哈希、故障注入记录、重启后状态、恢复前后数据核对结果。
+**交付证据**　候选差异清单、签名与哈希、故障注入记录、重启后状态、恢复前后数据核对结果。已落盘证据：[W17 上游升级检查与恢复演练记录](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W17.md)、[升级审计器](../../tooling/w17-upgrade-audit.mjs)、[升级审计测试](../../tests/tooling/w17-upgrade-audit.test.mjs)（9 个 `test`，覆盖 6 类场景）、[升级恢复测试](../../tests/DshMobile.Runtime.Tests/UpgradeRecoveryW17Tests.cs)（5 个 `[Fact]`，覆盖 W17-02/W17-03）。宿主 4 项验证全绿：`tests/tooling` `163/163`、`UpgradeRecoveryW17Tests + DshLayerProbeHoldTests + UpstreamPinnedValuesTests` `22/22`、`UpdateCoordinatorTests` `23/23`、`NoBusinessWebViewGateTests` `7/7`，核定勾选 `W17-01`。仓库三基线复算结论为 `HOLD_CANDIDATE`（本地缓存非已验签历史发布组合，阻断项 `SIGNATURE_OR_COMMIT_UNVERIFIED`、`HISTORICAL_RELEASE_PAIR_UNVERIFIED`）；仍缺真机已签名历史 APK → 候选 APK 覆盖升级与设备端故障注入，`W17-02`–`W17-04` 与 `W17-A1`–`W17-A2` 如实保留 `[ ]`。
 
 **回退**　暂停候选推广。仅对证实不兼容且有可回退层的情况执行事务恢复，保留上次成功入口。
 
