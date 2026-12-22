@@ -396,7 +396,7 @@ pwsh tooling/build-clean-release-apk.ps1 -Configuration Release
 - [ ] **W12-A2**　安装两次无重复条目，重启后只加载一个实例。冲突、错误哈希或不兼容版本不会覆盖用户包、阻止基础聊天或使全页失效。
 - [ ] **W12-A3**　连续装卸后资源计数回到基线，原生“更多”可在 Web 页打不开时关闭增强。无补丁分支提交实测差异为零的记录。
 
-**交付证据**　规则登记单、锁文件与哈希、安装/卸载用例、三次对照或无需补丁报告。
+**交付证据**　规则登记单、锁文件与哈希、安装/卸载用例、三次对照或无需补丁报告。[W12 生命周期与回归记录](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W12.md)：本轮只读审计 `ResponsivePlugin.cs`、`Responsive/client.js`、`DshHost.cs`、`ProotCommandBuilder.cs`、`MoreFragment.cs`，未发现资源泄漏，保持 `client.js` 哈希固定值与 `ResponsivePlugin.cs` 不变，仅记录 `client.js:481` 与原生开关不自动重启两项非泄漏边界；新增 `tests/DshMobile.Runtime.Tests/ResponsivePluginLifecycleTests.cs`（5 个 `[Fact]`）与 `tests/tooling/responsive-plugin-lifecycle.test.mjs`（3 个 `test`，6 类资源计数器 25 轮装卸/并发/异常隔离归零）；未改动 `diagnostics/PortalLab/`、零受禁词、未改动真机 `webcheck` 数据；宿主 3 项验证全绿（`ResponsivePluginLifecycleTests + WebMobileRevisionTests` `22/22`、`NoBusinessWebViewGateTests` `7/7`、`tests/tooling` `134/134`）；因真机 `W12-A2` / `W12-A3` 多轮重启与离线停用实机记录尚缺，`W12-A2`、`W12-A3` 如实保留 `[ ]`。
 
 **回退**　从原生入口停用自有扩展并重新打开，确需重启时先确认，保留官方与第三方模块。
 
