@@ -5,13 +5,13 @@
 
 ## 实施对账
 
-2026-12-21 先按 `839a7ea` 回填 11 项，从 38/140 更新为 49/140。[插件手机化首轮](../migration/parity/2026-12-21-webui-plugin-mobile.md)增加 6 项至 55/140。[OpenCode Free 复验及发布检查](../migration/parity/2026-12-21-webui-free.md)补充 W13-03、W17-A3、W19-02。[W02 ARM64 真机复测](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W02.md)补充 W02-A2、W02-A3。[W06 六类工作与租约复核](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W06.md)补充 W06-01、W06-03。[W07 门禁负例与净包扫描](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W07.md)补充 W07-A2。[W08 恢复策略与安全返回](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W08.md)补充 W08-03、W08-04。[W09 附件策略与单次结算](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W09.md)补充 W09-01、W09-03。[W10 导出分类与异常单测](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W10.md)补充 W10-01、W10-04。当前 W00–W19 共 **69/140**，实施 **51/80**，验收 **18/60**，尚有 **71** 项未勾选。编号项相同权重，仅表示证据覆盖，未勾选的复合项可能部分实现。整卡验收与发布准入单独判断。
+2026-12-21 先按 `839a7ea` 回填 11 项，从 38/140 更新为 49/140。[插件手机化首轮](../migration/parity/2026-12-21-webui-plugin-mobile.md)增加 6 项至 55/140。[OpenCode Free 复验及发布检查](../migration/parity/2026-12-21-webui-free.md)补充 W13-03、W17-A3、W19-02。[W02 ARM64 真机复测](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W02.md)补充 W02-A2、W02-A3。[W06 六类工作与租约复核](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W06.md)补充 W06-01、W06-03。[W07 门禁负例与净包扫描](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W07.md)补充 W07-A2。[W08 恢复策略与安全返回](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W08.md)补充 W08-03、W08-04。[W09 附件策略与单次结算](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W09.md)补充 W09-01、W09-03。[W10 导出分类与异常单测](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W10.md)补充 W10-01、W10-04。[W11 安全区与宿主防双扣](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W11.md)补充 W11-04。当前 W00–W19 共 **70/140**，实施 **52/80**，验收 **18/60**，尚有 **70** 项未勾选。编号项相同权重，仅表示证据覆盖，未勾选的复合项可能部分实现。整卡验收与发布准入单独判断。
 
 | 范围 | 可核查的进展 | 未满足条件 |
 | --- | --- | --- |
 | W00–W06 | [迁移记录](../MIGRATION.md)和[真机联验](../migration/parity/2026-12-21-webui-guest-touch.md)覆盖真实发送、模式回退与设备拒绝 | 长会话、独立工具核对、真人审批与并发保活仍有缺口 |
 | W07–W10 | [受限容器](../../diagnostics/PortalLab/PortalSurface.cs)、[文件处理](../../diagnostics/PortalLab/PortalFiles.cs)、[集中复验](../migration/parity/2026-12-21-webui-consolidated.md)。按 [ADR-0053](../ADR/0053-inline-chat-lifecycle.md) 在试用包中选择本机 Web 主模式后直接进入，空白页不再二次确认 | 只有隔离包可用。进程回收、恶意导航、真实附件与导出异常不能凭实现勾选 |
-| W11–W14 | 依次为 1/7、5/7、3/7、2/7。已测真机旋转、短屏输入、长按选区、临时安装和卸载 [OpenCode Free](../migration/parity/2026-12-21-webui-free.md) | 仍缺分屏及完整输入法、读屏、长历史、插件成功激活与实际业务写入。真实账号延期 |
+| W11–W14 | 依次为 2/7、5/7、3/7、2/7。已测真机旋转、短屏输入、长按选区、临时安装和卸载 [OpenCode Free](../migration/parity/2026-12-21-webui-free.md) | 仍缺分屏及完整输入法、读屏、长历史、插件成功激活与实际业务写入。真实账号延期 |
 | W15–W19 | 依次为 0/7、0/7、1/7、0/7、1/7。[脱敏时序](../migration/parity/2026-12-21-webui-free-timing.json)、[候选和调用清单](../migration/parity/2026-12-21-webui-free-audit.json) | 性能仍未达准入条件。无独立 SSH 双目标、历史签名恢复组合和完整观察期。远程 Web 关闭，保持原默认与旧客户端 |
 
 ## 如何执行
@@ -362,7 +362,7 @@ pwsh tooling/build-clean-release-apk.ps1 -Configuration Release
 - [ ] **W11-01**　关闭自有增强，对照同版本手机浏览器和 WebView。记录原生容器高度、Insets、视觉视口、输入区边界和帧时间，不记录用户文本。
 - [x] **W11-02**　明确系统栏、刘海、导航与 IME 各由哪一层处理。优先使用官方响应行为，只补实际遮挡差值。禁止原生与页面两端同时扣除完整键盘高度。
 - [ ] **W11-03**　执行下方 M1–M5。覆盖拼音候选回车、切换模型、选区编辑、多行粘贴、软硬键盘切换、打开弹层、旋转和手势返回。
-- [ ] **W11-04**　整理浏览器也复现的问题与仅内嵌复现的问题。此 PR 只修宿主占位和焦点，不引入全局网页样式。
+- [x] **W11-04**　整理浏览器也复现的问题与仅内嵌复现的问题。此 PR 只修宿主占位和焦点，不引入全局网页样式。
 
 **验收标准**
 
@@ -370,7 +370,7 @@ pwsh tooling/build-clean-release-apk.ps1 -Configuration Release
 - [ ] **W11-A2**　窄屏跨越 767/768px、横竖屏和分屏切换时当前会话保持，无重复侧栏或额外重载，焦点和未提交正文不因宿主重排丢失。
 - [ ] **W11-A3**　导航模式与键盘差异逐项有结论。不能证明修复时保留旧处理或限定适用范围，列明具体缺口。
 
-**交付证据**　M1–M5 前后对照、去敏视频、尺寸变化与截图、可交给 W12 的复现清单。
+**交付证据**　M1–M5 前后对照、去敏视频、尺寸变化与截图、可交给 W12 的复现清单。[2026-12-22 W11 报告](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W11.md)：本轮新增纯托管策略 `src/DshMobile.Core/Ui/SafeAreaImePolicy.cs`（`ComputeShellInsets` / `ClassifyWidth` / `EvaluateWidthTransition` / `ComputeRemainingViewportHeight` / `IsShortViewport`，单层防双扣且 `ContentBottom = Math.Max(barBottom, imeBottom)`、收键盘归零、跨 `599↔600` 与 `767↔768` 不重建、Web 主模式禁双栏），修补 `src/DshMobile.Android/MainActivity.cs` 的 `_root` insets 监听器接入 `SafeAreaImePolicy.ComputeShellInsets` 修复悬浮键盘（`imeVisible && imeBottom < bars.Bottom`）下隐藏底栏后 `_tabContent` 失去底部安全区留白的缺口（`PageLayerImeCompensation == 0`），新增 `tests/DshMobile.Core.Tests/SafeAreaImePolicyTests.cs` 8 个 `[Fact]`；并对账 `W11-01` 浏览器 vs 无增强内嵌对照表、`W11-04` 问题归属分类表与 `M1–M5` 逐项矩阵（列明已验部分与缺测项：同层 `0.3.0-rc.3` 手机浏览器 vs 无增强内嵌同机直测、真机分屏拖动、中文拼音候选回车、悬浮键盘真机、三键导航、Android 系统字体 `130%/200%`、TalkBack 等）。未修改 `diagnostics/PortalLab/`，本轮改动零受禁词；宿主 4 项验证全绿：`DshMobile.Core.Tests` 317/317（含 `SafeAreaImePolicyTests` 8/8）、`NoBusinessWebViewGateTests` 7/7、普通 Debug 与隔离包 `CoreCompile` 均 0 错误，核定勾选 `W11-04`。因新 APK 尚未装机复测且缺同版浏览器与 `M1–M5` 真机全矩阵，`W11-01`、`W11-03` 与 `W11-A1`–`W11-A3` 如实保留 `[ ]`。
 
 **回退**　撤销新增补偿，保留原生安全区处理，必要时回到同版本浏览器。
 

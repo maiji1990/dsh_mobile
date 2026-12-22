@@ -18,6 +18,7 @@ using DshMobile.App.Inbox;
 using DshMobile.App.LocalNetwork;
 using DshMobile.App.More;
 using DshMobile.App.Ui;
+using DshMobile.Core.Ui;
 using Google.Android.Material.BottomNavigation;
 using Google.Android.Material.Button;
 using Google.Android.Material.Navigation;
@@ -221,10 +222,13 @@ public sealed class MainActivity : AppCompatActivity
                           (WindowInsetsCompat.Type.SystemBars() | WindowInsetsCompat.Type.DisplayCutout())!;
                       var ime = Edges.ImeVisible(insets);
                       _imeVisible = ime;
-                      // 根布局统一避让系统状态栏与导航栏；键盘弹起时交由 tab_content 避让 IME 并临时收起底栏，避免双重留白。
-                      v.SetPadding(bars.Left, bars.Top, bars.Right, ime ? 0 : bars.Bottom);
+                      // 统一由 SafeAreaImePolicy 计算单层避让：键盘弹起时根布局不叠加底栏、tab_content 承担 max(底栏, IME)，
+                      // 避免停靠键盘双扣，也避免悬浮键盘（imeBottom < bars.Bottom 或为 0）时内容区跌入导航栏/手势条区域。
+                      var layout = SafeAreaImePolicy.ComputeShellInsets
+                          (bars.Left, bars.Top, bars.Right, bars.Bottom, insets.GetInsets(WindowInsetsCompat.Type.Ime())!.Bottom, ime, hostConsumesIme: true);
+                      v.SetPadding(layout.RootLeft, layout.RootTop, layout.RootRight, layout.RootBottom);
                       UpdateNavigationChromeVisibility();
-                      content.SetPadding(0, 0, 0, ime ? insets.GetInsets(WindowInsetsCompat.Type.Ime())!.Bottom : 0);
+                      content.SetPadding(0, 0, 0, layout.ContentBottom);
                       return insets;
                   }
                  )
