@@ -12,7 +12,7 @@
 | W00–W06 | [迁移记录](../MIGRATION.md)和[真机联验](../migration/parity/2026-12-21-webui-guest-touch.md)覆盖真实发送、模式回退与设备拒绝 | 长会话、独立工具核对、真人审批与并发保活仍有缺口 |
 | W07–W10 | [受限容器](../../diagnostics/PortalLab/PortalSurface.cs)、[文件处理](../../diagnostics/PortalLab/PortalFiles.cs)、[集中复验](../migration/parity/2026-12-21-webui-consolidated.md)。按 [ADR-0053](../ADR/0053-inline-chat-lifecycle.md) 在试用包中选择本机 Web 主模式后直接进入，空白页不再二次确认 | 只有隔离包可用。进程回收、恶意导航、真实附件与导出异常不能凭实现勾选 |
 | W11–W14 | 依次为 2/7、5/7、4/7、2/7。已测真机旋转、短屏输入、长按选区、临时安装和卸载 [OpenCode Free](../migration/parity/2026-12-21-webui-free.md) | 仍缺分屏及完整输入法、读屏、长历史、插件成功激活与实际业务写入。真实账号延期 |
-| W15–W19 | 依次为 1/7、1/7、2/7、1/7、1/7。[脱敏时序](../migration/parity/2026-12-21-webui-free-timing.json)、[候选和调用清单](../migration/parity/2026-12-21-webui-free-audit.json)、[W15 复算对账](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W15.md)、[W16 目标隔离](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W16.md)、[W17 升级审计](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W17.md)、[W18 准入评审](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W18.md) | 性能仍未达准入条件。无独立 SSH 双目标、历史签名恢复组合和完整观察期。远程 Web 关闭，保持原默认与旧客户端 |
+| W15–W19 | 依次为 1/7、1/7、2/7、1/7、1/7。[脱敏时序](../migration/parity/2026-12-21-webui-free-timing.json)、[候选和调用清单](../migration/parity/2026-12-21-webui-free-audit.json)、[W15 复算对账](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W15.md)、[W16 目标隔离](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W16.md)、[W17 升级审计](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W17.md)、[W18 准入评审](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W18.md)、[W19 清理门禁](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W19.md) | 性能仍未达准入条件。无独立 SSH 双目标、历史签名恢复组合和完整观察期。远程 Web 关闭，保持原默认与旧客户端 |
 
 ## 如何执行
 
@@ -574,7 +574,7 @@ pwsh tooling/build-clean-release-apk.ps1 -Configuration Release
 - [ ] **W19-A2**　无网页、引擎故障、无网络时仍能管理环境、工作区、终端、SSH 并停止服务。设备审批与通知保持原有授权约束。
 - [ ] **W19-A3**　旧偏好、会话、账号、插件和工作区经过升级回归。签名产物无已删除入口残留，门禁用例数非零，性能同机对照无未解释回归。
 
-**交付证据**　观察期报告、逐项调用清单、前后 APK 与性能差异、回退证据和最终保留清单。
+**交付证据**　观察期报告、逐项调用清单、前后 APK 与性能差异、回退证据和最终保留清单。[W19 保留清单与清理门禁记录](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W19.md)、[W19 清理门禁](../../tooling/w19-retirement-gate.mjs)、[W19 清理门禁测试](../../tests/tooling/w19-retirement-gate.test.mjs)。宿主 2 项验证全绿：`tests/tooling` `176/176`、`NoBusinessWebViewGateTests` `7/7`；`tests/fixtures/webui/mobile-panel.html` 保持原样不删断链，纳入 `RETENTION_BOUNDARIES.historicalFixture` 守卫；评审结论锁定 **冻结清理（`HOLD_RETIREMENT`、`allowAnyDeletion=false`）**，仅保留 `W19-02` `[x]`，其余 W19 项如实保留 `[ ]`，总计维持 `75/140`。
 
 **回退**　撤销对应单项变更并恢复入口与测试，使用前进修复版本分发，不依赖用户重新配置账号。
 
