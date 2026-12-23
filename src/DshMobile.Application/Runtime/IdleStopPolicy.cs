@@ -17,6 +17,9 @@ public enum IdleStopDecision
 /// </summary>
 public static class IdleStopPolicy
 {
+    public static bool WorkIdle(bool? taskIdle, bool portalBusy, int terminalCount) =>
+        taskIdle == true && !portalBusy && terminalCount == 0;
+
     public static readonly TimeSpan DefaultIdleThreshold = TimeSpan.FromMinutes(3);
 
     public static IdleStopDecision Decide

@@ -24,6 +24,33 @@ public sealed class RelayApprovalParkingTests : IDisposable
     private const string Self = "org.example.dshmobile";
     private readonly Harness _h = new();
 
+    [Fact]
+    public async Task WebPrimary_RechecksEveryOperationAndProtectsParkedApproval()
+    {
+        var rows = Repo.Vectors("webui-relay.json").GetProperty("rows");
+        Assert.Equal(6, rows.GetArrayLength());
+        foreach (var row in rows.EnumerateArray())
+        {
+            using var h = new Harness { SingleApproval = true };
+            h.Store.SetPolicyMode(Enum.Parse<RelayPolicyMode>(row[0].GetString()!));
+            if (row[1].GetBoolean()) h.Store.GrantForSession("ui.click", h.Now + 60000);
+            var request = new RelayRequest("web", 0, "ui.click", JsonElement.Parse("""{"nodeId":7}"""), 30000);
+            var parked = Assert.IsType<HandlerResult.Parked>(
+                await h.Coordinator.Handler(request, 30000, TestContext.Current.CancellationToken));
+            await h.Presenter.ParkedStarted.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+            Assert.False(h.Presenter.FirstPrompt!.AllowsSessionGrant);
+            Assert.False(h.Presenter.ParkedPrompt!.AllowsSessionGrant);
+            Assert.Equal(1, Volatile.Read(ref h.Leases));
+            h.Presenter.Answer(Enum.Parse<InterlockChoice>(row[2].GetString()!));
+            await h.Bridge.Resumed.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+            await h.Drained.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+            Assert.Equal(0, Volatile.Read(ref h.Leases));
+            var response = await parked.Park.Resume(CancellationToken.None);
+            Assert.Equal(row[3].GetBoolean(), response.Ok);
+            if (!row[1].GetBoolean()) Assert.False(h.Store.SessionGranted("ui.click", h.Now));
+        }
+    }
+
     public void Dispose()
     {
         _h.Dispose();
@@ -206,6 +233,188 @@ public sealed class RelayApprovalParkingTests : IDisposable
         Assert.Null(queue.Snapshot().Displayed);
     }
 
+    [Fact]
+    public async Task SingleApproval_DenialExpiryAndNoSurface_NeverExecuteDeviceWrite()
+    {
+        using (var h = new Harness { SingleApproval = true })
+        {
+            var request = new RelayRequest("deny", 0, "ui.click", JsonElement.Parse("""{"nodeId":7}"""), 30_000);
+            var parked = Assert.IsType<HandlerResult.Parked>
+                (await h.Coordinator.Handler(request, 30_000, CancellationToken.None));
+            await h.Presenter.ParkedStarted.Task.WaitAsync
+                (TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+            h.Presenter.Answer(InterlockChoice.Deny);
+            await h.Bridge.Resumed.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+            var response = await parked.Park.Resume(CancellationToken.None);
+            Assert.False(response.Ok);
+            Assert.Equal(RelayError.GateHostDenied, response.Error);
+            Assert.Equal("E_GATE_HOST_DENIED", response.Error!.Code);
+            Assert.Equal(0, h.Backend.ExecutedCalls);
+        }
+
+        using (var h = new Harness { SingleApproval = true })
+        {
+            var request = new RelayRequest("expired", 0, "ui.click", JsonElement.Parse("""{"nodeId":7}"""), 30_000);
+            var parked = Assert.IsType<HandlerResult.Parked>
+                (await h.Coordinator.Handler(request, 30_000, CancellationToken.None));
+            await h.Presenter.ParkedStarted.Task.WaitAsync
+                (TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+            h.Time.Advance(TimeSpan.FromMilliseconds(parked.Park.ApprovalDeadlineAtMs - h.Now + 100));
+            await h.Bridge.Resumed.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+            var response = await parked.Park.Resume(CancellationToken.None);
+            Assert.False(response.Ok);
+            Assert.Equal(RelayError.GateApprovalTimeout, response.Error);
+            Assert.Equal("E_GATE_APPROVAL_TIMEOUT", response.Error!.Code);
+            Assert.Equal(0, h.Backend.ExecutedCalls);
+        }
+
+        using (var h = new Harness { SingleApproval = true })
+        {
+            var request = new RelayRequest("no-surface", 0, "ui.click", JsonElement.Parse("""{"nodeId":7}"""), 30_000);
+            var parked = Assert.IsType<HandlerResult.Parked>
+                (await h.Coordinator.Handler(request, 30_000, CancellationToken.None));
+            await h.Presenter.ParkedStarted.Task.WaitAsync
+                (TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+            h.Presenter.Answer(InterlockChoice.UnableToShow);
+            await h.Bridge.Resumed.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+            var response = await parked.Park.Resume(CancellationToken.None);
+            Assert.False(response.Ok);
+            Assert.Equal(RelayError.GateNoForeground, response.Error);
+            Assert.Equal("E_GATE_NO_FOREGROUND", response.Error!.Code);
+            Assert.Equal(0, h.Backend.ExecutedCalls);
+        }
+    }
+
+    [Fact]
+    public async Task SingleApproval_InTimedSession_NeverAutoApprovesOrGrantsSession()
+    {
+        using var h = new Harness { SingleApproval = true };
+        h.Store.SetPolicyMode(RelayPolicyMode.TimedSession);
+        Assert.Equal(RelayPolicyMode.TimedSession, h.Store.PolicyMode);
+
+        var firstRequest = new RelayRequest("timed-1", 0, "ui.click", JsonElement.Parse("""{"nodeId":7}"""), 30_000);
+        var firstParked = Assert.IsType<HandlerResult.Parked>
+            (await h.Coordinator.Handler(firstRequest, 30_000, CancellationToken.None));
+        await h.Presenter.ParkedStarted.Task.WaitAsync
+            (TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        Assert.NotNull(h.Presenter.FirstPrompt);
+        Assert.False(h.Presenter.FirstPrompt!.AllowsSessionGrant);
+        h.Presenter.Answer(InterlockChoice.AllowSession);
+        await h.Bridge.Resumed.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        var firstResponse = await firstParked.Park.Resume(CancellationToken.None);
+        Assert.True(firstResponse.Ok);
+        Assert.Equal(1, h.Backend.ExecutedCalls);
+        Assert.False(h.Store.SessionGranted("ui.click", h.Now));
+        await h.Drained.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        h.Presenter.ResetRound();
+        h.Bridge.ResetRound();
+
+        var secondRequest = new RelayRequest("timed-2", 1, "ui.click", JsonElement.Parse("""{"nodeId":9}"""), 30_000);
+        var secondParked = Assert.IsType<HandlerResult.Parked>
+            (await h.Coordinator.Handler(secondRequest, 30_000, CancellationToken.None));
+        await WaitUntil(() => h.Presenter.ParkedCount >= 2);
+        h.Presenter.Answer(InterlockChoice.AllowSession);
+        await h.Bridge.Resumed.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        var secondResponse = await secondParked.Park.Resume(CancellationToken.None);
+        Assert.True(secondResponse.Ok);
+        Assert.Equal(2, h.Backend.ExecutedCalls);
+        Assert.Equal(2, h.Presenter.ParkedPrompts.Count);
+        Assert.All(h.Presenter.ParkedPrompts, prompt => Assert.False(prompt.AllowsSessionGrant));
+        Assert.False(h.Store.SessionGranted("ui.click", h.Now));
+        Assert.Equal(RelayPolicyMode.TimedSession, h.Store.PolicyMode);
+    }
+
+    [Fact]
+    public async Task SingleApproval_ConcurrentPageOverlayNotification_SettlesExactlyOnce()
+    {
+        using var h = new Harness(useInterlockQueue: true) { SingleApproval = true };
+        var queue = h.Queue!;
+        var request = new RelayRequest("race", 0, "ui.click", JsonElement.Parse("""{"nodeId":7}"""), 30_000);
+        var parked = Assert.IsType<HandlerResult.Parked>
+            (await h.Coordinator.Handler(request, 30_000, CancellationToken.None));
+
+        InterlockQueue.Request? displayed = null;
+        await WaitUntil(() => (displayed = queue.Snapshot().Displayed) is { Awaiting: true, ParkHandoffWaiting: false });
+        var id = displayed!.Id;
+        var prompt = displayed.Prompt;
+        var parkedChoice = h.Overlay!.OnParkedChoice!;
+        Assert.NotNull(parkedChoice);
+
+        using var start = new ManualResetEventSlim(false);
+        var pageTask = Task.Run
+            (() =>
+             {
+                 start.Wait();
+                 return queue.ResolveCurrent(InterlockChoice.AllowOnce, id);
+             });
+        var notificationTask = Task.Run
+            (() =>
+             {
+                 start.Wait();
+                 return queue.ResolveCurrent(InterlockChoice.AllowOnce, id);
+             });
+        var overlayTask = Task.Run
+            (() =>
+             {
+                 start.Wait();
+                 parkedChoice(prompt, InterlockChoice.Deny);
+             });
+        start.Set();
+
+        var pageSettled = await pageTask.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        var notificationSettled = await notificationTask.WaitAsync
+            (TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await overlayTask.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+
+        await h.Bridge.Resumed.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await h.Drained.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        var response = await parked.Park.Resume(CancellationToken.None);
+
+        Assert.True(response.Ok);
+        Assert.Null(response.Error);
+        Assert.Equal(1, h.Backend.ExecutedCalls);
+        Assert.True(pageSettled ^ notificationSettled);
+        Assert.Null(queue.Snapshot().Displayed);
+        Assert.Single
+            (h.LogText().Split('\n').Where(l => l.Contains("approval decided", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public async Task SingleApproval_SystemAccessibilityMissingAndBackendUnavailable_NeverWritesDevice()
+    {
+        using (var h = new Harness
+               {
+                   SingleApproval = true,
+                   SystemProbe = new ProbeResult(SystemGrantState.ManualOnly, ["accessibility"])
+               })
+        {
+            var request = new RelayRequest("sys-missing", 0, "ui.click", JsonElement.Parse("""{"nodeId":7}"""), 30_000);
+            var result = await h.Coordinator.Handler(request, 30_000, CancellationToken.None);
+            var done = Assert.IsType<HandlerResult.Done>(result);
+            Assert.False(done.Response.Ok);
+            Assert.Equal(RelayError.GateSystemMissing, done.Response.Error);
+            Assert.Equal("E_GATE_SYSTEM_MISSING", done.Response.Error!.Code);
+            Assert.Equal(0, h.Backend.ExecutedCalls);
+        }
+
+        using (var h = new Harness { SingleApproval = true })
+        {
+            h.Backend.IsAvailable = false;
+            var request = new RelayRequest("backend-down", 0, "ui.click", JsonElement.Parse("""{"nodeId":7}"""), 30_000);
+            var parked = Assert.IsType<HandlerResult.Parked>
+                (await h.Coordinator.Handler(request, 30_000, CancellationToken.None));
+            await h.Presenter.ParkedStarted.Task.WaitAsync
+                (TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+            h.Presenter.Answer(InterlockChoice.AllowOnce);
+            await h.Bridge.Resumed.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+            var response = await parked.Park.Resume(CancellationToken.None);
+            Assert.False(response.Ok);
+            Assert.Equal(RelayError.BackendUnavailable, response.Error);
+            Assert.Equal("E_BACKEND_UNAVAILABLE", response.Error!.Code);
+            Assert.Equal(0, h.Backend.ExecutedCalls);
+        }
+    }
+
     private static async Task WaitUntil(Func<bool> condition)
     {
         var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(5);
@@ -223,7 +432,21 @@ public sealed class RelayApprovalParkingTests : IDisposable
         private readonly RelayPaths _paths;
         private readonly RunLog _log;
 
-        public Harness()
+        public bool SingleApproval { get; init; }
+        public ProbeResult SystemProbe { get; init; } = ProbeResult.GrantedResult;
+        public RelayTierStore Store { get; }
+        public int Leases;
+        public TaskCompletionSource Drained { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        private sealed class Lease(Harness owner) : IDisposable
+        {
+            public void Dispose()
+            {
+                if (Interlocked.Decrement(ref owner.Leases) == 0) owner.Drained.TrySetResult();
+            }
+        }
+
+        public Harness(bool useInterlockQueue = false)
         {
             Directory.CreateDirectory(_root);
             _paths = new RelayPaths(_root, RelayPathPolicy.DshMobile);
@@ -233,32 +456,55 @@ public sealed class RelayApprovalParkingTests : IDisposable
             var ledger = new QuotaLedger(_paths.QuotaFile);
             _ = new StorageReaper(_paths, ledger, _log, mono, () => 0, _ => long.MaxValue);
             var audit = new AuditLog(_paths.AuditDir, "salt", now: () => 1_700_000_000_000, mono: mono);
-            var tiers = new RelayTierStore(_ => null, mono);
+            var tiers = Store = new RelayTierStore(_ => null, mono);
             var gate = new RelayGate(tiers, mono);
             var admission = new RelayAdmission
                 (RelayProtocol.Capabilities, Self, new RelayRateLimiter(mono, RelayRateLimiter.EntryLimit));
             var policy = new SurfacePolicy(() => SurfacePreference.Foreground, () => false, null, 37);
             var stage = new RelayExecutionStage
                 (policy, _ => true, new RelayRateLimiter(mono, RelayRateLimiter.ExecutionLimit), Self);
-            var backend = new AlwaysOkBackend();
+            Backend = new AlwaysOkBackend();
             var dispatcher = new BackendDispatcher
                 (
                  new Dictionary<RelayBackendId, IRelayBackend>
                  {
-                     [RelayBackendId.Direct] = backend, [RelayBackendId.A11y] = backend, [RelayBackendId.Shizuku] = backend
+                     [RelayBackendId.Direct] = Backend, [RelayBackendId.A11y] = Backend,
+                     [RelayBackendId.Shizuku] = Backend
                  }, _log, mono
                 );
             Presenter = new FakePresenter(Time);
+            IInterlockPresenter presenter = Presenter;
+            if (useInterlockQueue)
+            {
+                Overlay = new TestOverlay();
+                Queue = new InterlockQueue
+                    (
+                     () => true,
+                     overlay: Overlay,
+                     canNotify: () => true,
+                     now: mono,
+                     inlineWaitMs: 0,
+                     idSeed: 0
+                    );
+                presenter = Queue;
+            }
+
             Bridge = new FakeParkBridge();
             Coordinator = new RelayCoordinator
                 (
                  new RelayCoordinatorParts
                      (
-                      Self, admission, stage, gate, Presenter, dispatcher,
-                      (_, _) => ProbeResult.GrantedResult, _paths, _log, audit, _ => "N chars"
+                      Self, admission, stage, gate, presenter, dispatcher,
+                      (_, _) => SystemProbe, _paths, _log, audit, _ => "N chars"
                      )
                      {
                          ParkBridge = Bridge,
+                         RequireSingleApproval = () => SingleApproval,
+                         AcquireApprovalLease = () =>
+                         {
+                             Interlocked.Increment(ref Leases);
+                             return new Lease(this);
+                         },
                          ParkScope = () => CancellationToken.None,
                          Time = Time
                      }
@@ -268,6 +514,12 @@ public sealed class RelayApprovalParkingTests : IDisposable
         public FakeTimeProvider Time { get; }
 
         public FakePresenter Presenter { get; }
+
+        public AlwaysOkBackend Backend { get; }
+
+        public InterlockQueue? Queue { get; }
+
+        public TestOverlay? Overlay { get; }
 
         public FakeParkBridge Bridge { get; }
 
@@ -308,14 +560,28 @@ public sealed class RelayApprovalParkingTests : IDisposable
 
     private sealed class FakePresenter(FakeTimeProvider time) : IInterlockPresenter
     {
-        private readonly TaskCompletionSource<InterlockChoice> _answer =
+        private TaskCompletionSource<InterlockChoice> _answer =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        private TaskCompletionSource _parkedStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public ApprovalPrompt? FirstPrompt { get; private set; }
 
         public ApprovalPrompt? ParkedPrompt { get; private set; }
 
-        public TaskCompletionSource ParkedStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public List<ApprovalPrompt> ParkedPrompts { get; } = [];
+
+        public int ParkedCount => Volatile.Read(ref _parkedCount);
+
+        private int _parkedCount;
+
+        public TaskCompletionSource ParkedStarted => _parkedStarted;
+
+        public void ResetRound()
+        {
+            _answer = new TaskCompletionSource<InterlockChoice>(TaskCreationOptions.RunContinuationsAsynchronously);
+            _parkedStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        }
 
         public Task<InterlockChoice> PresentAsync(ApprovalPrompt prompt, CancellationToken cancellationToken)
         {
@@ -327,11 +593,18 @@ public sealed class RelayApprovalParkingTests : IDisposable
             (ApprovalPrompt prompt, long waitBudgetMs, CancellationToken cancellationToken)
         {
             ParkedPrompt ??= prompt;
+            lock (ParkedPrompts)
+            {
+                ParkedPrompts.Add(prompt);
+            }
+
+            Interlocked.Increment(ref _parkedCount);
             // 先登记定时器再通知测试推进时钟，避免测试在定时器创建前把时间推到截止后。
+            var answer = _answer;
             var timer = Task.Delay(TimeSpan.FromMilliseconds(waitBudgetMs), time, cancellationToken);
             ParkedStarted.TrySetResult();
-            var completed = await Task.WhenAny(_answer.Task, timer);
-            return completed == _answer.Task ? await _answer.Task : InterlockChoice.Expired;
+            var completed = await Task.WhenAny(answer.Task, timer);
+            return completed == answer.Task ? await answer.Task : InterlockChoice.Expired;
         }
 
         public void Answer(InterlockChoice choice)
@@ -342,7 +615,12 @@ public sealed class RelayApprovalParkingTests : IDisposable
 
     private sealed class FakeParkBridge : IParkedRequestBridge
     {
-        public TaskCompletionSource Resumed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Resumed { get; private set; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public void ResetRound()
+        {
+            Resumed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        }
 
         public bool HasCapacity { get; set; } = true;
 
@@ -364,8 +642,15 @@ public sealed class RelayApprovalParkingTests : IDisposable
 
     private sealed class AlwaysOkBackend : IRelayBackend
     {
+        private int _executedCalls;
+
+        public int ExecutedCalls => Volatile.Read(ref _executedCalls);
+
+        public bool IsAvailable { get; set; } = true;
+
         public Task<BackendResult> ExecuteAsync(BackendCall backendCall, CancellationToken cancellationToken)
         {
+            Interlocked.Increment(ref _executedCalls);
             return Task.FromResult<BackendResult>(new BackendResult.Ok(new JsonObject { ["dispatched"] = true }));
         }
 
@@ -376,7 +661,33 @@ public sealed class RelayApprovalParkingTests : IDisposable
 
         public bool Available()
         {
-            return true;
+            return IsAvailable;
+        }
+    }
+
+    private sealed class TestOverlay : IOverlayApprovalChannel
+    {
+        public Action<ApprovalPrompt, InterlockChoice>? OnParkedChoice { get; set; }
+
+        public Action? OnHidden { get; set; }
+
+        public bool CanShow()
+        {
+            return false;
+        }
+
+        public Task<InterlockChoice> PresentAsync(ApprovalPrompt prompt, CancellationToken cancellationToken)
+        {
+            return Task.FromResult(InterlockChoice.UnableToShow);
+        }
+
+        public bool IsPresented()
+        {
+            return false;
+        }
+
+        public void Withdraw()
+        {
         }
     }
 }

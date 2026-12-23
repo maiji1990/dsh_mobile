@@ -31,6 +31,39 @@ public sealed class SduiDescribePluginInstallerTests : IDisposable
     }
 
     [Fact]
+    public void WebPrimary_OnlyMasksExactManagedPackagesAndNeverChangesUserFiles()
+    {
+        var layout = Layout;
+        var file = GuestPluginService.WebProfilePatchFile(layout);
+        Assert.Null(WebPrimaryOverlay.Prepare(layout));
+        SduiDescribePluginInstaller.EnsureInstalled(layout);
+        SduiAdaptersPluginInstaller.EnsureInstalled(layout);
+        var original = File.ReadAllBytes(file);
+        var builder = new DshMobile.Runtime.Guest.ProotCommandBuilder(layout);
+        var full = builder.DshCommand(webPrimary: true);
+        Assert.Contains(WebPrimaryOverlay.GuestPath, full);
+        Assert.DoesNotContain(WebPrimaryOverlay.GuestPath, builder.DshCommand());
+        Assert.DoesNotContain(WebPrimaryOverlay.GuestPath, builder.DshCommand(trimmedWeb: true));
+        Assert.Equal(full, builder.DshCommand(inPlaceRestart: true, webPrimary: true));
+        var mask = WebPrimaryOverlay.HostPath(layout);
+        Assert.Contains("dshmobile-sdui-describe", File.ReadAllText(mask));
+        Assert.Contains("dshmobile-sdui-adapters", File.ReadAllText(mask));
+        var user = Path.Combine(SduiDescribePluginInstaller.PackageDirectory(layout), "index.js");
+        File.WriteAllText(user, "// user-owned");
+        Assert.NotNull(WebPrimaryOverlay.Prepare(layout));
+        Assert.DoesNotContain("dshmobile-sdui-describe", File.ReadAllText(mask));
+        Assert.Equal("// user-owned", File.ReadAllText(user));
+        Assert.Equal(original, File.ReadAllBytes(file));
+        var formatted = File.ReadAllText(file).Replace("[typert]", "[ typert ]", StringComparison.Ordinal);
+        File.WriteAllText(file, formatted);
+        Assert.NotNull(WebPrimaryOverlay.Prepare(layout));
+        Assert.Equal(formatted, File.ReadAllText(file));
+        File.AppendAllText(file, "      config: { enabled: true }\n");
+        Assert.Null(WebPrimaryOverlay.Prepare(layout));
+        Assert.DoesNotContain(WebPrimaryOverlay.GuestPath, builder.DshCommand(webPrimary: true));
+    }
+
+    [Fact]
     public void EnsureInstalled_WritesEmbeddedPackageAndPatchEntry()
     {
         var layout = Layout;

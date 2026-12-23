@@ -316,29 +316,8 @@ public sealed class InterlockQueue : IInterlockPresenter
 
                     InterlockChoice? choice =
                         overlayChannel is null ? null : await overlayChannel.PresentAsync(prompt, cancellationToken);
-                    switch (choice)
-                    {
-                        case null or InterlockChoice.UnableToShow:
-                            lock (_lock)
-                            {
-                                _overlayExhaustedFor = request.Id;
-                                EmitRoutingLocked(true);
-                            }
-
-                            break;
-                        case InterlockChoice.Awaiting:
-                            lock (_lock)
-                            {
-                                // 交接期保持 Awaiting：点击要么在此被 Resolve，要么由停放续体从邮箱取走。
-                                request.Awaiting = parkHandoff;
-                                request.ParkHandoffWaiting = parkHandoff;
-                            }
-
-                            return InterlockChoice.Awaiting;
-                        default:
-                            Close(request);
-                            return choice.Value;
-                    }
+                    if (FinishDirectOverlay(request, choice ?? InterlockChoice.UnableToShow, parkHandoff)
+                        is { } result) return result;
                 }
 
                 if (!_isForegroundCapable() && !_canNotify())
@@ -405,23 +384,10 @@ public sealed class InterlockQueue : IInterlockPresenter
                         return await WaitParkedAsync(request, waitBudgetMs, cancellationToken).ConfigureAwait(false);
 
                     var overlayChoice = await overlay.PresentAsync(prompt, cancellationToken).ConfigureAwait(false);
-                    if (overlayChoice.IsAnswer())
-                    {
-                        Close(request);
-                        return overlayChoice;
-                    }
-
-                    if (overlayChoice == InterlockChoice.Awaiting)
-                        // 悬浮卡已经在屏幕停放：即便通知被关闭也不能在此判死，继续等同一张卡片。
+                    var result = FinishDirectOverlay(request, overlayChoice, null);
+                    if (result == InterlockChoice.Awaiting)
                         return await WaitParkedAsync(request, waitBudgetMs, cancellationToken).ConfigureAwait(false);
-
-                    if (overlayChoice == InterlockChoice.UnableToShow)
-                        lock (_lock)
-                        {
-                            _overlayExhaustedFor = request.Id;
-                            // 与 PresentAsync 一致：重新仲裁路由，让通知栏卡片接替浮层。
-                            EmitRoutingLocked(true);
-                        }
+                    if (result is { } settled) return settled;
                 }
 
                 if (!_isForegroundCapable() && !_canNotify())
@@ -539,6 +505,40 @@ public sealed class InterlockQueue : IInterlockPresenter
             }
 
             return true;
+        }
+    }
+
+    // Direct presentation can return after a page/notification answer, cancellation or expiry.
+    // Settle under the same lock as ResolveCurrent. A null handoff means the parked waiter
+    // already owns the card. A null result means the caller must wait on the fallback route.
+    private InterlockChoice? FinishDirectOverlay(Request request, InterlockChoice choice, bool? parkHandoff)
+    {
+        lock (_lock)
+        {
+            if (!ReferenceEquals(request, _pending))
+                return request.PeekAnswered() ?? InterlockChoice.Expired;
+            if (_now() >= request.Prompt.DeadlineAtMs) choice = InterlockChoice.Expired;
+            if (choice == InterlockChoice.UnableToShow)
+            {
+                _overlayExhaustedFor = request.Id;
+                EmitRoutingLocked(true);
+                return null;
+            }
+
+            if (choice == InterlockChoice.Awaiting)
+            {
+                if (parkHandoff is { } handoff)
+                {
+                    request.Awaiting = handoff;
+                    request.ParkHandoffWaiting = handoff;
+                }
+                return choice;
+            }
+
+            var effective = choice.DowngradedFor(request.Prompt);
+            request.Resolve(effective);
+            Close(request);
+            return effective;
         }
     }
 
@@ -697,6 +697,12 @@ public sealed class InterlockQueue : IInterlockPresenter
             if (!choice.IsAnswer()) return;
             if (_pending is { } live && live.Matches(prompt))
             {
+                if (_now() >= live.Prompt.DeadlineAtMs)
+                {
+                    ExpireIfCurrent(live.Id);
+                    return;
+                }
+                if (live.Prompt.DeadlineAtMs != prompt.DeadlineAtMs) return;
                 if (live.ParkHandoffWaiting)
                 {
                     // 卡片仍在屏幕上、只是正在向停放续体交接：按活卡片应答记入邮箱，易逝目标也不丢。
@@ -969,6 +975,11 @@ public sealed class InterlockQueue : IInterlockPresenter
         lock (_lock)
         {
             if (_pending is not { } request || (requestId != AnyRequest && request.Id != requestId)) return false;
+            if (_now() >= request.Prompt.DeadlineAtMs)
+            {
+                ExpireIfCurrent(request.Id);
+                return false;
+            }
             var effective = choice.DowngradedFor(request.Prompt);
             if (request.ParkHandoffWaiting)
             {

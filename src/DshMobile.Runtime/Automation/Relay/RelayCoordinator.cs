@@ -33,6 +33,8 @@ public sealed record RelayCoordinatorParts
 {
     /// <summary>Who owns the node at this id (consent-screen check); null when unknown.</summary>
     public Func<int, TargetOwner?> NodeOwner { get; init; } = _ => null;
+    public Func<bool> RequireSingleApproval { get; init; } = static () => false;
+    public Func<IDisposable>? AcquireApprovalLease { get; init; }
 
     /// <summary>The trusted display came or went: capabilities.json must be re-rendered.</summary>
     public Action OnSurfaceChanged { get; init; } = () => { };
@@ -131,7 +133,7 @@ public sealed class RelayCoordinator
             (
              request, wire, targetLabel, paramDetail, argsIdentity,
              InterlockTargets.IsVolatileTarget(wire, request.Args),
-             ConsentTarget(request.Args), system, decision, budgetMs, startedAt, canonical
+             ConsentTarget(request.Args), _p.RequireSingleApproval(), system, decision, budgetMs, startedAt, canonical
             );
         var gateStartedAt = Now();
         // 审批卡片与停放使用同一个截止时刻：窗口先扣除回复余量与审批后最小派发时间，再封顶 60 秒。
@@ -145,6 +147,7 @@ public sealed class RelayCoordinator
                                            );
         // 首轮呈现时就决定是否走“停放交接”：能停放则让内联等待保留交接态，避免点击落在交接空窗里。
         var allowParkHandoff = CanPark(budgetMs, gateStartedAt);
+        using var lease = _p.AcquireApprovalLease?.Invoke();
         var gate = await AuthorizeAsync
                        (
                         question, budgetMs - ApprovalReplyMarginMs, bringToFront, approvalDeadlineAtMs,
@@ -186,7 +189,8 @@ public sealed class RelayCoordinator
     {
         return _p.Gate.AuthorizeAsync
             (
-             new GateCall(q.Wire, q.ArgsIdentity, q.System, budgetMs, q.ConsentScreen, hostBringToFront),
+             new GateCall(q.Wire, q.ArgsIdentity, q.System, budgetMs, q.ConsentScreen, hostBringToFront)
+                 { SingleApproval = q.SingleApproval },
              (gp, token) =>
              {
                  var prompt = new ApprovalPrompt
@@ -208,7 +212,8 @@ public sealed class RelayCoordinator
     /// <summary>停放等待沿用同一问题的审批卡片，截止时刻与首轮提示严格一致。</summary>
     private static ApprovalPrompt ParkedPrompt(Question q, long approvalDeadlineAtMs)
     {
-        var allowsSessionGrant = RelayGatePolicy.CeilingOf(q.Wire) != TierCeiling.AskOnly && !q.ConsentScreen;
+        var allowsSessionGrant = RelayGatePolicy.CeilingOf(q.Wire) != TierCeiling.AskOnly &&
+                                 !q.ConsentScreen && !q.SingleApproval;
         return new ApprovalPrompt
             (
              q.Wire, q.ArgsIdentity, q.VolatileTarget, q.TargetLabel, RiskOf(q.Wire), 0, q.ParamDetail,
@@ -389,8 +394,10 @@ public sealed class RelayCoordinator
             return new HandlerResult.Parked(park);
         }
 
+        // Acquire before the inline lease is disposed, including when the pool is busy.
+        var parkedLease = _p.AcquireApprovalLease?.Invoke();
         _ = Task.Run
-            (() => ApprovalWaitAsync(q, gate, deadlineAtMs, verdict, key, entry, scope), CancellationToken.None);
+            (() => ApprovalWaitAsync(q, gate, deadlineAtMs, verdict, key, entry, parkedLease, scope), CancellationToken.None);
         return new HandlerResult.Parked(park);
     }
 
@@ -406,6 +413,7 @@ public sealed class RelayCoordinator
         TaskCompletionSource<GateResult> verdict,
         string key,
         ParkedWaitTable.Entry entry,
+        IDisposable? parkedLease,
         CancellationToken scope
     )
     {
@@ -420,7 +428,8 @@ public sealed class RelayCoordinator
                 outcome = ApprovalTimedOutGate(gate);
             else
             {
-                var call = new GateCall(q.Wire, q.ArgsIdentity, q.System, q.BudgetMs, q.ConsentScreen, false);
+                var call = new GateCall(q.Wire, q.ArgsIdentity, q.System, q.BudgetMs, q.ConsentScreen, false)
+                    { SingleApproval = q.SingleApproval };
                 outcome = await _p.Gate
                                    .ContinueParkedAsync(call, ParkedPrompt(q, deadlineAtMs), _p.Presenter, scope)
                                    .ConfigureAwait(false);
@@ -444,6 +453,7 @@ public sealed class RelayCoordinator
         {
             // Conditional: only this loop's own registration (a same-question re-entry may already own the key).
             _parkedWaits.CondRemove(key, entry);
+            parkedLease?.Dispose();
         }
     }
 
@@ -613,6 +623,7 @@ public sealed class RelayCoordinator
         string ArgsIdentity,
         bool VolatileTarget,
         bool ConsentScreen,
+        bool SingleApproval,
         ProbeResult System,
         SurfaceDecision Decision,
         long BudgetMs,

@@ -2,6 +2,7 @@
     <!-- ApplicationId / ApplicationDisplayVersion / derived versionCode (ADR-0023). -->
     <Import Project="PackageIdentity.props"/>
     <Import Project="ReleaseSigning.props"/>
+    <!-- ADR-0055：受限原生 Android WebView 已正式迁入 src/DshMobile.Android/Portal/，Debug 与 Release 默认启用。 -->
     <PropertyGroup>
         <TargetFramework>net11.0-android</TargetFramework>
         <!-- Matches DSHBox / Interlock Relay minSdk 29 (plan section 0). -->
@@ -111,8 +112,6 @@
         <ProjectReference Include="..\DshMobile.Core\DshMobile.Core.csproj"/>
         <!-- C#-first layers (ADR-0007). -->
         <ProjectReference Include="..\DshMobile.Application\DshMobile.Application.csproj"/>
-        <!-- Pure managed native agent layer (ADR-0033). -->
-        <ProjectReference Include="..\DshMobile.Agent\DshMobile.Agent.csproj"/>
     </ItemGroup>
     <ItemGroup Condition="'$(DshDiagnostics)' == 'true'">
         <!-- 普通 Release 不引用诊断程序集：没有 DSH_DIAGNOSTICS 源码入口，也没有 E5 preload 资源。 -->

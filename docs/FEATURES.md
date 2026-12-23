@@ -57,3 +57,11 @@
 | `optional.remote-host`（TASK-012） | **待复测**：真机证据仅 PR-10 前（11-14 → Windows OpenSSH）；11-16 未验证 | ADR-0006：Keystore 硬件保护 ECDSA 密钥登录 Windows OpenSSH；首连 `HOST_KEY_UNKNOWN` → 核对固定 → 连接；探测远端 node v26.13.0 / dsh 0.2.1-rc.5；启动远端 `dsh web`（仅回环）、本地转发经 `GET /` 得 401、token 只在原生侧；停止 / 断开后远端端口释放；断线检出 `UNREACHABLE` 并作废 token，固定指纹免确认重连；与本机 DSH 同时运行互不影响。未做：远端 WebUI（需独立进程隔离 Cookie）、真实网络（经 `adb reverse`）、`HOST_KEY_CHANGED` 真机演练、Android 10 |
 
 其余 `未开始`：`optional.developer`、`optional.workflow`、`optional.gecko-renderer`。`entertainment.*` **不提供**。
+
+### 官方 WebUI 试用（W05）
+
+更多 → 浏览器主模式（试用）。原生默认保留，旧兼容开关不自动升级。试用时官方网页负责本机会话、插件、问答及 DSH 审批，手机写操作仍需单独授权。无可靠任务信号时不自动停止。切回前请保存网页内容、手动停止服务，再关闭试用开关。[Android 17 单机实测与限制](migration/parity/2026-12-21-M2007J1SC-A17-webui-W05/README.md)。
+
+[设备审批限制](migration/parity/2026-12-21-webui-W05-W06-relay.md)适用于浏览器主模式。切换前需关闭设备中继，切换后可重新开启。应用会逐次确认设备操作，旧会话授权及限时托管不自动放行。
+
+[集中修改](migration/parity/2026-12-21-webui-consolidated.md)　Web 主模式改用工作区写入。沙箱不可用时部分命令可能被拒绝。远程网页因存储隔离未验证而暂停，原生 SSH 保留。内嵌试验和文件授权仅限隔离诊断包。常规用户继续使用原生或显式选择浏览器。

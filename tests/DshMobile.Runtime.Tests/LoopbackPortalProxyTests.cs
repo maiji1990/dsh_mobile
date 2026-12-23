@@ -32,6 +32,148 @@ public sealed class LoopbackPortalProxyTests
         );
 
     [Fact]
+    public async Task RestrictedLargePluginPreservesChunkBoundariesAndTrailingBytes()
+    {
+        await using var harness = new Harness(restricted: true);
+        using var client = CreateHttpClient();
+        var ticket = harness.Proxy.TryIssueLaunchUri()!;
+        using var redeemed = await client.GetAsync(ticket);
+        var cookie = PortalCookie(ExtractPortalSecret(redeemed));
+        var root = ticket.GetLeftPart(UriPartial.Authority) + "/";
+        using var page = await SendGetAsync(client, root, cookie);
+        using var module = await SendGetAsync(client, root + "plugins/large.js", cookie);
+        Assert.Equal(HttpStatusCode.OK, module.StatusCode);
+        Assert.Equal("pre" + new string('a', 100003) + new string('b', 90007) + "end",
+            await module.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task RestrictedPortalLimitsConnectionsAndKeepsOfficialSocket()
+    {
+        await using var harness = new Harness(restricted: true);
+        using var client = CreateHttpClient();
+        var ticket = harness.Proxy.TryIssueLaunchUri()!;
+        using var redeemed = await client.GetAsync(ticket);
+        var secret = ExtractPortalSecret(redeemed);
+        var root = ticket.GetLeftPart(UriPartial.Authority) + "/";
+        using var page = await SendGetAsync(client, root, PortalCookie(secret));
+        Assert.Equal(HttpStatusCode.OK, page.StatusCode);
+        var policy = Assert.Single(page.Headers.GetValues("Content-Security-Policy"));
+        Assert.Contains($"ws://127.0.0.1:{ticket.Port}/api/remote.mux", policy);
+        Assert.Contains("worker-src blob:", policy);
+        Assert.DoesNotContain("worker-src 'self'", policy);
+        Assert.Contains("frame-src 'none'", policy);
+        Assert.DoesNotContain("unsafe-eval", policy);
+        foreach (var path in new[] { "worker.js", "arbitrary", "api/x?nonce=test" })
+        {
+            using var denial = await SendGetAsync(client, root + path, PortalCookie(secret));
+            Assert.Equal(HttpStatusCode.Forbidden, denial.StatusCode);
+        }
+        // 即使 CSP 放行同源内存 blob: 上传 Worker，HTTP 网络 Worker 与 Service Worker 脚本拉取仍必须 403 拒绝。
+        foreach (var dest in new[] { "worker", "serviceworker", "sharedworker" })
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Get, root + "assets/app.js");
+            req.Headers.Add("Cookie", PortalCookie(secret));
+            req.Headers.Add("Sec-Fetch-Dest", dest);
+            using var denial = await client.SendAsync(req);
+            Assert.Equal(HttpStatusCode.Forbidden, denial.StatusCode);
+        }
+        // 官方图片上传路由允许带同源 Origin 的 POST。
+        Assert.True(LoopbackPortalProxy.AllowsTarget(
+            "POST", "/api/session/uploadFileBinary?sessionId=s1&mediaType=image%2Fpng&name=ok.png",
+            origin: true, upgrade: false));
+        var (tcp, socket) = await OpenWebSocketAsync(ticket.Port, secret);
+        using (tcp)
+        using (socket) Assert.Equal(WebSocketState.Open, socket.State);
+    }
+
+    [Fact]
+    public void PortalVectors_CheckMissingOriginAndRedirectPolicy()
+    {
+        var vectors = Repo.Vectors("webui-portal.json");
+        var requests = vectors.GetProperty("requests");
+        Assert.Equal(11, requests.GetArrayLength());
+        foreach (var row in requests.EnumerateArray())
+            Assert.Equal(row.GetProperty("allow").GetBoolean(), LoopbackPortalProxy.AllowsTarget(
+                row.GetProperty("method").GetString()!, row.GetProperty("path").GetString()!,
+                row.GetProperty("origin").GetBoolean(), row.GetProperty("ws").GetBoolean()));
+        var redirects = vectors.GetProperty("locations");
+        Assert.Equal(7, redirects.GetArrayLength());
+        foreach (var row in redirects.EnumerateArray())
+            Assert.Equal(row.GetProperty("allow").GetBoolean(),
+                LoopbackPortalProxy.AllowsLocation(row.GetProperty("value").GetString()!));
+    }
+
+    [Fact]
+    public async Task FragmentedHeadersAndEarlyHints_FilterPrivateValuesAcrossResponses()
+    {
+        await using var harness = new Harness();
+        using var client = CreateHttpClient();
+        var launch = harness.Proxy.TryIssueLaunchUri()!;
+        using var redemption = await client.GetAsync(launch);
+        var cookie = PortalCookie(ExtractPortalSecret(redemption));
+        using var socket = new TcpClient();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await socket.ConnectAsync(IPAddress.Loopback, launch.Port, timeout.Token);
+        var stream = socket.GetStream();
+        await stream.WriteAsync("GET /hints HTTP/1.1\r\nHo"u8.ToArray(), timeout.Token);
+        await stream.WriteAsync(Encoding.ASCII.GetBytes($"st: 127.0.0.1:{launch.Port}\r\nCookie: {cookie}\r\n\r\n"), timeout.Token);
+        using var reader = new StreamReader(stream, Encoding.ASCII);
+        var raw = await reader.ReadToEndAsync(timeout.Token);
+        Assert.Contains("103 Early Hints", raw, StringComparison.Ordinal);
+        Assert.Contains("200 OK", raw, StringComparison.Ordinal);
+        Assert.DoesNotContain("marker", raw, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task SingleWinnerForConcurrentRedemption_AndTargetChangesInvalidateTicketsAndSessions()
+    {
+        await using var harness = new Harness();
+        using var client = CreateHttpClient();
+        var launch = harness.Proxy.TryIssueLaunchUri()!;
+        var results = await Task.WhenAll(client.GetAsync(launch), client.GetAsync(launch));
+        using var ok = Assert.Single(results, r => r.StatusCode == HttpStatusCode.SeeOther);
+        using var rejected = Assert.Single(results, r => r.StatusCode == HttpStatusCode.Forbidden);
+        var cookie = PortalCookie(ExtractPortalSecret(ok));
+        var second = harness.Proxy.TryIssueLaunchUri()!;
+        harness.Generation = new WebGeneration(2, 1);
+        using var stale = await client.GetAsync(second);
+        Assert.Equal(HttpStatusCode.Forbidden, stale.StatusCode);
+        using var denied = await SendGetAsync(client, $"http://127.0.0.1:{launch.Port}/", cookie);
+        Assert.Equal(HttpStatusCode.Unauthorized, denied.StatusCode);
+        Assert.Single(harness.Upstream.Requests);
+    }
+
+    [Fact]
+    public async Task ProxyRejectsOriginlessWritesAndExternalRedirects_AndFiltersUpstreamAuthentication()
+    {
+        await using var harness = new Harness();
+        using var client = CreateHttpClient();
+        var launch = harness.Proxy.TryIssueLaunchUri()!;
+        using var redemption = await client.GetAsync(launch);
+        var cookie = PortalCookie(ExtractPortalSecret(redemption));
+        var root = $"http://127.0.0.1:{launch.Port}";
+        using var post = new HttpRequestMessage(HttpMethod.Post, root + "/write");
+        post.Headers.TryAddWithoutValidation("Cookie", cookie);
+        using var rejected = await client.SendAsync(post);
+        Assert.Equal(HttpStatusCode.Forbidden, rejected.StatusCode);
+        Assert.Single(harness.Upstream.Requests);
+        using var redirect = await SendGetAsync(client, root + "/redirect", cookie);
+        Assert.Equal(HttpStatusCode.BadGateway, redirect.StatusCode);
+        Assert.Null(redirect.Headers.Location);
+        using var get = new HttpRequestMessage(HttpMethod.Get, root + "/sensitive");
+        get.Headers.TryAddWithoutValidation("Cookie", cookie);
+        get.Headers.TryAddWithoutValidation("Authorization", "Bearer client-marker");
+        using var filtered = await client.SendAsync(get);
+        Assert.Equal(HttpStatusCode.OK, filtered.StatusCode);
+        Assert.False(filtered.Headers.Contains("Set-Cookie"));
+        Assert.False(filtered.Headers.Contains("WWW-Authenticate"));
+        Assert.Equal("no-referrer", Header(filtered, "Referrer-Policy"));
+        Assert.False(harness.Upstream.Requests.Last().Headers.ContainsKey("Authorization"));
+        Assert.DoesNotContain("marker", string.Join("\n", harness.Logs), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task TryIssueLaunchUri_UsesOpaqueNonceAndNeverContainsLaunchToken()
     {
         await using var harness = new Harness();
@@ -56,10 +198,13 @@ public sealed class LoopbackPortalProxyTests
         Assert.DoesNotContain(LaunchToken, logs, StringComparison.Ordinal);
     }
 
-    [Fact]
-    public async Task LaunchTicket_FirstRedemption_Returns303WithStrictHttpOnlyPortalCookie()
+    [Theory]
+    [InlineData("/")]
+    [InlineData("./")]
+    public async Task LaunchTicket_FirstRedemption_Returns303WithStrictHttpOnlyPortalCookie(string location)
     {
         await using var harness = new Harness();
+        harness.Upstream.LoginLocation = location;
         using var client = CreateHttpClient();
         var launch = harness.Proxy.TryIssueLaunchUri();
         Assert.NotNull(launch);
@@ -166,6 +311,7 @@ public sealed class LoopbackPortalProxyTests
             Content = postContent
         };
         postRequest.Headers.TryAddWithoutValidation("Cookie", cookie);
+        postRequest.Headers.TryAddWithoutValidation("Origin", proxyOrigin);
         using var post = await client.SendAsync(postRequest);
         Assert.Equal(HttpStatusCode.OK, post.StatusCode);
         Assert.Equal("ok:POST:/echo", await post.Content.ReadAsStringAsync());
@@ -179,6 +325,7 @@ public sealed class LoopbackPortalProxyTests
         };
         chunkedRequest.Headers.TransferEncodingChunked = true;
         chunkedRequest.Headers.TryAddWithoutValidation("Cookie", cookie);
+        chunkedRequest.Headers.TryAddWithoutValidation("Origin", proxyOrigin);
         using var chunked = await client.SendAsync(chunkedRequest);
         Assert.Equal(HttpStatusCode.OK, chunked.StatusCode);
         var chunkedRequestSeen = Assert.Single
@@ -269,6 +416,79 @@ public sealed class LoopbackPortalProxyTests
         var rawResponse = await SendRawAndReadAllAsync(launch.Port, raw);
         Assert.StartsWith("HTTP/1.1 403 Forbidden", rawResponse, StringComparison.Ordinal);
         Assert.Contains("Cache-Control: no-store", rawResponse, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task UploadLease_ProtectsPartialBodiesAndReleasesExactlyOnce()
+    {
+        var cases = Repo.Vectors("webui-portal.json").GetProperty("uploadLease");
+        Assert.Equal(5, cases.GetArrayLength());
+        var window = TimeSpan.FromSeconds(5);
+        foreach (var row in cases.EnumerateArray())
+        {
+            var acquired = 0;
+            var released = 0;
+            IDisposable Acquire()
+            {
+                Interlocked.Increment(ref acquired);
+                return new TestUploadLease(() => Interlocked.Increment(ref released));
+            }
+
+            await using var harness = new Harness(acquireUpload: Acquire);
+            using var client = CreateHttpClient();
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+            timeout.CancelAfter(TimeSpan.FromSeconds(15));
+            var ct = timeout.Token;
+            var launch = harness.Proxy.TryIssueLaunchUri()!;
+            using var redemption = await client.GetAsync(launch, ct);
+            var end = row.GetProperty("end").GetString();
+            var chunked = row.GetProperty("chunked").GetBoolean();
+            var expected = row.GetProperty("leases").GetInt32();
+            var cookie = end == "unauthorized" ? "" : $"Cookie: {PortalCookie(ExtractPortalSecret(redemption))}\r\n";
+            var framing = chunked ? "Transfer-Encoding: chunked\r\n\r\n2\r\na" : "Content-Length: 2\r\n\r\na";
+            using var tcp = new TcpClient();
+            await tcp.ConnectAsync(IPAddress.Loopback, launch.Port, ct);
+            var stream = tcp.GetStream();
+            var head = $"POST /upload HTTP/1.1\r\nHost: {launch.Authority}\r\nOrigin: http://{launch.Authority}\r\n";
+            await stream.WriteAsync(Encoding.ASCII.GetBytes(head + cookie + framing), ct);
+            if (end == "unauthorized")
+            {
+                Assert.StartsWith("HTTP/1.1 401", await ReadHeadAsync(stream, ct), StringComparison.Ordinal);
+            }
+            else
+            {
+                Assert.True(await WaitUntilAsync(() => Volatile.Read(ref acquired) == 1, window));
+                // The redemption and request timestamps must both expire while the body is incomplete.
+                harness.Time.Advance(window + TimeSpan.FromSeconds(1));
+                Assert.True(harness.Proxy.HasActiveOrRecentClients(window));
+                Assert.Equal(0, Volatile.Read(ref released));
+                switch (end)
+                {
+                    case "complete":
+                        await stream.WriteAsync(Encoding.ASCII.GetBytes(chunked ? "b\r\n0\r\n\r\n" : "b"), ct);
+                        Assert.StartsWith("HTTP/1.1 200", await ReadHeadAsync(stream, ct), StringComparison.Ordinal);
+                        Assert.True(harness.Proxy.HasActiveOrRecentClients(window));
+                        break;
+                    case "disconnect":
+                        tcp.Close();
+                        break;
+                    case "revoke":
+                        harness.Proxy.RevokeAll();
+                        break;
+                    default:
+                        throw new InvalidOperationException(end);
+                }
+            }
+
+            harness.Time.Advance(window + TimeSpan.FromSeconds(1));
+            Assert.True(await WaitUntilAsync(() => Volatile.Read(ref released) == expected &&
+                !harness.Proxy.HasActiveOrRecentClients(window), window));
+            Assert.Equal(expected, Volatile.Read(ref acquired));
+            Assert.Equal(expected, Volatile.Read(ref released));
+            var uploads = harness.Upstream.Requests.Where(request => request.Path == "/upload");
+            if (end == "complete") Assert.Equal("ab", Assert.Single(uploads).Body);
+            else Assert.Empty(uploads);
+        }
     }
 
     [Fact]
@@ -544,7 +764,55 @@ public sealed class LoopbackPortalProxyTests
     }
 
     [Fact]
-    public async Task PortalRequest_WithoutOrForgedPortalCookie_Returns401AndClearsCookie()
+    public async Task StrictCookieLanding_OneUnauthenticatedDocumentRetryNeverAuthorizesARequest()
+    {
+        var cases = Repo.Vectors("webui-portal.json").GetProperty("landing");
+        Assert.Equal(10, cases.GetArrayLength());
+        foreach (var row in cases.EnumerateArray())
+        {
+            await using var harness = new Harness();
+            using var client = CreateHttpClient();
+            var launch = harness.Proxy.TryIssueLaunchUri()!;
+            using var redemption = await client.GetAsync(launch);
+            var cookie = PortalCookie(ExtractPortalSecret(redemption));
+            var scenario = row.GetProperty("case").GetString();
+            if (scenario == "timeout") harness.Time.Advance(TimeSpan.FromSeconds(5));
+            if (scenario == "revoked") harness.Proxy.RevokeAll();
+            if (scenario == "rotated") harness.Generation = new WebGeneration(9, 9);
+            if (scenario == "delivered")
+            {
+                using var delivered = await SendGetAsync(client, new Uri(launch, "/").AbsoluteUri, cookie);
+                Assert.Equal(HttpStatusCode.OK, delivered.StatusCode);
+            }
+            for (var i = 0; i < 2; i++)
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(launch, row.GetProperty("target").GetString()));
+                request.Headers.TryAddWithoutValidation("Accept", "text/html,application/xhtml+xml");
+                request.Headers.TryAddWithoutValidation("Sec-Fetch-Dest", scenario == "frame" ? "iframe" : "document");
+                request.Headers.TryAddWithoutValidation("Sec-Fetch-Mode", scenario == "fetch" ? "cors" : "navigate");
+                if (scenario == "forged") request.Headers.TryAddWithoutValidation("Cookie", PortalCookie("invalid"));
+                using var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+                Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+                Assert.False(response.Headers.Contains("Set-Cookie"));
+                var retry = i == 0 && row.GetProperty("retry").GetBoolean();
+                var body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+                Assert.Equal(retry, body.Contains("0;url=/", StringComparison.Ordinal));
+                if (!retry) continue;
+                Assert.Equal("text/html", response.Content.Headers.ContentType?.MediaType);
+                Assert.Contains("default-src 'none'", Header(response, "Content-Security-Policy"), StringComparison.Ordinal);
+                Assert.DoesNotContain("script", body, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain("nonce", body, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain(cookie, body, StringComparison.Ordinal);
+            }
+            Assert.Equal(scenario == "delivered" ? 2 : 1, harness.Upstream.Requests.Count);
+            if (scenario != "initial") continue;
+            using var authorized = await SendGetAsync(client, new Uri(launch, "/").AbsoluteUri, cookie);
+            Assert.Equal(HttpStatusCode.OK, authorized.StatusCode);
+        }
+    }
+
+    [Fact]
+    public async Task ParallelRequests_WithoutValidCookie_CannotLogOutTheAuthenticatedPage()
     {
         await using var harness = new Harness();
         using var client = CreateHttpClient();
@@ -553,24 +821,36 @@ public sealed class LoopbackPortalProxyTests
         using var redemption = await client.GetAsync(launch);
         Assert.Equal(HttpStatusCode.SeeOther, redemption.StatusCode);
         var portalBase = $"http://127.0.0.1:{launch.Port}/";
-
-        using var noCookie = await SendGetAsync(client, portalBase);
-        Assert.Equal(HttpStatusCode.Unauthorized, noCookie.StatusCode);
-        Assert.Contains
-            (
-             noCookie.Headers.GetValues("Set-Cookie"),
-             value => value.StartsWith("__dshmobile_portal=;", StringComparison.Ordinal) &&
-                      value.Contains("Max-Age=0", StringComparison.Ordinal)
-            );
-
-        using var forged = await SendGetAsync(client, portalBase, PortalCookie(new string('0', 64)));
-        Assert.Equal(HttpStatusCode.Unauthorized, forged.StatusCode);
-        Assert.Contains
-            (
-             forged.Headers.GetValues("Set-Cookie"),
-             value => value.StartsWith("__dshmobile_portal=;", StringComparison.Ordinal) &&
-                      value.Contains("Max-Age=0", StringComparison.Ordinal)
-            );
+        // Replay the response order of a browser subrequest that left without its new cookie.
+        var jar = new CookieContainer();
+        jar.SetCookies(launch, Assert.Single(redemption.Headers.GetValues("Set-Cookie")));
+        var expected = PortalCookie(ExtractPortalSecret(redemption));
+        Assert.Equal(expected, jar.GetCookieHeader(launch));
+        var rows = Repo.Vectors("webui-portal.json").GetProperty("parallelRequests");
+        Assert.Equal(3, rows.GetArrayLength());
+        foreach (var row in rows.EnumerateArray())
+        {
+            var cookie = row.GetProperty("cookie").GetString() switch
+            {
+                "absent" => null,
+                "expired" => PortalCookie(new string('0', 64)),
+                "malformed" => PortalCookie("invalid"),
+                _ => throw new InvalidOperationException()
+            };
+            var target = new Uri(launch, row.GetProperty("target").GetString());
+            using var rejected = await SendGetAsync(client, target.AbsoluteUri, cookie);
+            Assert.Equal(row.GetProperty("status").GetInt32(), (int)rejected.StatusCode);
+            if (rejected.Headers.TryGetValues("Set-Cookie", out var values))
+                foreach (var value in values) jar.SetCookies(target, value);
+            Assert.Equal(row.GetProperty("mutatesSession").GetBoolean(), jar.GetCookieHeader(launch) != expected);
+            Assert.False(rejected.Headers.Contains("Set-Cookie"));
+        }
+        Assert.Single(harness.Upstream.Requests);
+        using var page = await SendGetAsync(client, portalBase, jar.GetCookieHeader(launch));
+        Assert.Equal(HttpStatusCode.OK, page.StatusCode);
+        var (tcp, socket) = await OpenWebSocketAsync(launch.Port, ExtractPortalSecret(redemption));
+        using (tcp)
+        using (socket) Assert.Equal(WebSocketState.Open, socket.State);
     }
 
     [Fact]
@@ -607,7 +887,7 @@ public sealed class LoopbackPortalProxyTests
     }
 
     [Fact]
-    public async Task PortalRequest_RefererOutsideProxyOriginIsLeftUnchanged()
+    public async Task PortalRequest_RefererOutsideProxyOriginIsDropped()
     {
         await using var harness = new Harness();
         using var client = CreateHttpClient();
@@ -647,7 +927,7 @@ public sealed class LoopbackPortalProxyTests
                               .ToArray();
         Assert.Equal(2, requests.Length);
         Assert.Equal($"http://127.0.0.1:{harness.Upstream.Port}", requests[0].Headers["Referer"]);
-        Assert.Equal(lookalike, requests[1].Headers["Referer"]);
+        Assert.False(requests[1].Headers.ContainsKey("Referer"));
     }
 
     // ------------------------------------------------------------------------------------------------
@@ -765,6 +1045,95 @@ public sealed class LoopbackPortalProxyTests
         Assert.DoesNotContain(LaunchToken, logs, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task PortalRequest_RejectsHostAndOriginBoundaryVariantsWithoutForwarding()
+    {
+        await using var harness = new Harness();
+        using var client = CreateHttpClient();
+        var launch = harness.Proxy.TryIssueLaunchUri()!;
+        using var redemption = await client.GetAsync(launch);
+        var cookie = PortalCookie(ExtractPortalSecret(redemption));
+        var root = $"http://127.0.0.1:{launch.Port}/";
+        var before = harness.Upstream.Requests.Count;
+        var otherPort = launch.Port == 1 ? 2 : 1;
+
+        var hostLocalhost = await SendRawAndReadAllAsync
+            (
+             launch.Port,
+             $"GET / HTTP/1.1\r\nHost: localhost:{launch.Port}\r\nCookie: {cookie}\r\nConnection: close\r\n\r\n"
+            );
+        Assert.StartsWith("HTTP/1.1 403", hostLocalhost, StringComparison.Ordinal);
+        Assert.DoesNotContain("ok:GET:/", hostLocalhost, StringComparison.Ordinal);
+
+        var hostWrongPort = await SendRawAndReadAllAsync
+            (
+             launch.Port,
+             $"GET / HTTP/1.1\r\nHost: 127.0.0.1:{otherPort}\r\nCookie: {cookie}\r\nConnection: close\r\n\r\n"
+            );
+        Assert.StartsWith("HTTP/1.1 403", hostWrongPort, StringComparison.Ordinal);
+        Assert.DoesNotContain("ok:GET:/", hostWrongPort, StringComparison.Ordinal);
+
+        using var originWrongPort = await SendGetAsync
+                                        (client, root, cookie, $"http://127.0.0.1:{otherPort}");
+        Assert.Equal(HttpStatusCode.Forbidden, originWrongPort.StatusCode);
+
+        using var originUppercase = await SendGetAsync
+                                        (client, root, cookie, $"HTTP://127.0.0.1:{launch.Port}");
+        Assert.Equal(HttpStatusCode.Forbidden, originUppercase.StatusCode);
+
+        Assert.Equal(before, harness.Upstream.Requests.Count);
+    }
+
+    [Fact]
+    public async Task PortalRequest_RejectsExternalRedirectFormsAndStripsExtendedPrivateHeaders()
+    {
+        await using var harness = new Harness();
+        using var client = CreateHttpClient();
+        var launch = harness.Proxy.TryIssueLaunchUri()!;
+        using var redemption = await client.GetAsync(launch);
+        var cookie = PortalCookie(ExtractPortalSecret(redemption));
+        var root = $"http://127.0.0.1:{launch.Port}";
+
+        foreach (var path in new[] { "/redirect301", "/redirect307", "/redirect308", "/redirect-token", "/redirect-launch" })
+        {
+            using var response = await SendGetAsync(client, root + path, cookie);
+            Assert.Equal(HttpStatusCode.BadGateway, response.StatusCode);
+            Assert.Null(response.Headers.Location);
+        }
+
+        var raw = await SendRawAndReadAllAsync
+            (
+             launch.Port,
+             $"GET /private-headers HTTP/1.1\r\nHost: 127.0.0.1:{launch.Port}\r\nCookie: {cookie}\r\nConnection: close\r\n\r\n"
+            );
+        Assert.StartsWith("HTTP/1.1 200", raw, StringComparison.Ordinal);
+        Assert.Contains("ok", raw, StringComparison.Ordinal);
+        foreach (var forbidden in new[] { "Set-Cookie2", "Proxy-Authenticate", "Refresh", "Authorization", "server-marker" })
+            Assert.DoesNotContain(forbidden, raw, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task ConsecutiveLaunchTickets_AreDistinct_AndReplayOfFirstIsRejectedWhileSecondRedeems()
+    {
+        await using var harness = new Harness();
+        using var client = CreateHttpClient();
+        var first = harness.Proxy.TryIssueLaunchUri()!;
+        var second = harness.Proxy.TryIssueLaunchUri()!;
+        var firstNonce = QueryValue(first, "nonce");
+        var secondNonce = QueryValue(second, "nonce");
+        Assert.NotNull(firstNonce);
+        Assert.NotNull(secondNonce);
+        Assert.NotEqual(firstNonce, secondNonce);
+
+        using var firstRedemption = await client.GetAsync(first);
+        Assert.Equal(HttpStatusCode.SeeOther, firstRedemption.StatusCode);
+        using var replay = await client.GetAsync(first);
+        Assert.Equal(HttpStatusCode.Forbidden, replay.StatusCode);
+        using var secondRedemption = await client.GetAsync(second);
+        Assert.Equal(HttpStatusCode.SeeOther, secondRedemption.StatusCode);
+        Assert.Equal(2, harness.Upstream.Requests.Count(r => r.Path == "/" && QueryValue(r.Query, "token") is not null));
+    }
+
     private static HttpClient CreateHttpClient()
     {
         var handler = new SocketsHttpHandler
@@ -808,7 +1177,8 @@ public sealed class LoopbackPortalProxyTests
             await tcp.ConnectAsync(IPAddress.Loopback, proxyPort);
             var stream = tcp.GetStream();
             var key = Convert.ToBase64String(RandomNumberGenerator.GetBytes(16));
-            var originLine = origin is null ? string.Empty : $"Origin: {origin}\r\n";
+            origin ??= $"http://127.0.0.1:{proxyPort}";
+            var originLine = $"Origin: {origin}\r\n";
             var handshake = string.Create
                 (
                  CultureInfo.InvariantCulture,
@@ -821,6 +1191,7 @@ public sealed class LoopbackPortalProxyTests
             var responseHead = await ReadHeadAsync(stream, timeout.Token);
             Assert.NotNull(responseHead);
             Assert.StartsWith("HTTP/1.1 101", responseHead, StringComparison.Ordinal);
+            Assert.DoesNotContain("marker", responseHead, StringComparison.Ordinal);
 
             var socket = WebSocket.CreateFromStream
                 (
@@ -1122,11 +1493,17 @@ public sealed class LoopbackPortalProxyTests
     // 测试基础设施
     // ------------------------------------------------------------------------------------------------
 
+    private sealed class TestUploadLease(Action release) : IDisposable
+    {
+        public void Dispose() => release();
+    }
+
     private sealed class Harness : IAsyncDisposable
     {
         private readonly List<string> _logs = [];
 
-        public Harness(string? token = LaunchToken, string? authCookie = UpstreamCookieValue)
+        public Harness(string? token = LaunchToken, string? authCookie = UpstreamCookieValue,
+            Func<IDisposable>? acquireUpload = null, bool restricted = false)
         {
             Upstream = new FakeUpstream { AuthCookie = authCookie ?? string.Empty };
             Tokens = new TestTokenSource(token);
@@ -1143,8 +1520,9 @@ public sealed class LoopbackPortalProxyTests
                      {
                          _logs.Add(message);
                      }
-                 }
-                );
+                 },
+                 generation: () => Generation
+                ) { AcquireUpload = acquireUpload, Restricted = restricted };
         }
 
         public FakeUpstream Upstream { get; }
@@ -1154,6 +1532,7 @@ public sealed class LoopbackPortalProxyTests
         public FakeTimeProvider Time { get; }
 
         public bool Eligible { get; set; } = true;
+        public WebGeneration Generation { get; set; } = new(1, 1);
 
         public LoopbackPortalProxy Proxy { get; }
 
@@ -1225,6 +1604,7 @@ public sealed class LoopbackPortalProxyTests
 
     private sealed class FakeUpstream : IAsyncDisposable
     {
+        public string LoginLocation { get; set; } = "/";
         private readonly ConcurrentBag<Task> _clients = [];
         private readonly CancellationTokenSource _cts = new();
 
@@ -1335,13 +1715,74 @@ public sealed class LoopbackPortalProxyTests
                              stream,
                              303,
                              "See Other",
-                             [("Location", "/"), ("Set-Cookie", $"{AuthCookie}; Path=/; HttpOnly")],
+                             [("Location", LoginLocation), ("Set-Cookie", $"{AuthCookie}; Path=/; HttpOnly")],
                              string.Empty,
                              _cts.Token
                             ).ConfigureAwait(false);
                         return;
                     }
 
+                    if (request.Path == "/hints")
+                    {
+                        await stream.WriteAsync("HTTP/1.1 103 Early Hints\r\nSet-Cookie: a=marker\r\n\r\n"u8.ToArray(), _cts.Token);
+                        await WriteResponseAsync(stream, 200, "OK",
+                            [("Authentication-Info", "marker")], "ok", _cts.Token);
+                        return;
+                    }
+                    if (request.Path == "/redirect")
+                    {
+                        await WriteResponseAsync(stream, 302, "Found",
+                            [("Location", "https://outside.invalid/")], "", _cts.Token);
+                        return;
+                    }
+                    if (request.Path is "/redirect301" or "/redirect307" or "/redirect308")
+                    {
+                        var (code, reason) = request.Path switch
+                        {
+                            "/redirect301" => (301, "Moved Permanently"),
+                            "/redirect307" => (307, "Temporary Redirect"),
+                            _ => (308, "Permanent Redirect")
+                        };
+                        await WriteResponseAsync(stream, code, reason,
+                            [("Location", "https://outside.invalid/")], "", _cts.Token);
+                        return;
+                    }
+                    if (request.Path == "/redirect-token")
+                    {
+                        await WriteResponseAsync(stream, 302, "Found",
+                            [("Location", "/?token=secret")], "", _cts.Token);
+                        return;
+                    }
+                    if (request.Path == "/redirect-launch")
+                    {
+                        await WriteResponseAsync(stream, 302, "Found",
+                            [("Location", "/__dshmobile/launch?nonce=0123456789abcdef0123456789abcdef")], "", _cts.Token);
+                        return;
+                    }
+                    if (request.Path == "/private-headers")
+                    {
+                        await WriteResponseAsync(stream, 200, "OK",
+                            [("Content-Type", "text/plain; charset=utf-8"),
+                             ("Set-Cookie2", "legacy=server-marker"),
+                             ("Proxy-Authenticate", "Basic server-marker"),
+                             ("Refresh", "0;url=https://outside.invalid/"),
+                             ("Authorization", "Bearer server-marker")],
+                            "ok", _cts.Token);
+                        return;
+                    }
+                    if (request.Path == "/sensitive")
+                    {
+                        await WriteResponseAsync(stream, 200, "OK",
+                            [("Set-Cookie", "session=server-marker"), ("WWW-Authenticate", "Bearer server-marker")],
+                            "", _cts.Token);
+                        return;
+                    }
+                    if (request.Path == "/plugins/large.js")
+                    {
+                        await WriteChunkedResponseAsync(stream, ["pre", new string('a', 100003),
+                            new string('b', 90007), "end"], _cts.Token);
+                        return;
+                    }
                     if (request.Path == "/stream")
                     {
                         await WriteChunkedResponseAsync(stream, ["first", "second"], _cts.Token).ConfigureAwait(false);
@@ -1390,6 +1831,7 @@ public sealed class LoopbackPortalProxyTests
 #pragma warning restore CA5350
             var handshake =
                 "HTTP/1.1 101 Switching Protocols\r\n" +
+                "Set-Cookie: x=marker\r\nAuthentication-Info: marker\r\n" +
                 "Upgrade: websocket\r\n" +
                 "Connection: Upgrade\r\n" +
                 $"Sec-WebSocket-Accept: {accept}\r\n\r\n";

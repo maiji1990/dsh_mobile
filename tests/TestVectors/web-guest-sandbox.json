@@ -1,0 +1,46 @@
+[
+  [
+    "full missing",
+    "BWRAP_OK"
+  ],
+  [
+    "missing full",
+    "LANDLOCK_OK"
+  ],
+  [
+    "denied partial",
+    "LANDLOCK_PARTIAL"
+  ],
+  [
+    "missing unsupported",
+    "SANDBOX_UNAVAILABLE"
+  ],
+  [
+    "missing sigsys",
+    "SANDBOX_UNAVAILABLE"
+  ],
+  [
+    "module denied",
+    "SANDBOX_UNAVAILABLE"
+  ],
+  [
+    "missing timeout",
+    "SANDBOX_UNKNOWN"
+  ],
+  [
+    "missing rejected",
+    "SANDBOX_UNAVAILABLE"
+  ],
+  [
+    "partial full",
+    "SANDBOX_UNKNOWN"
+  ],
+  [
+    "not-valid full",
+    "SANDBOX_UNKNOWN"
+  ],
+  [
+    "full full extra",
+    "SANDBOX_UNKNOWN"
+  ]
+]

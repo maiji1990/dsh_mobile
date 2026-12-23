@@ -112,6 +112,103 @@ public sealed class RuntimeCoordinatorPluginTests : IDisposable
     }
 
     [Fact]
+    public async Task BrowserStart_SkipsManagedSduiAndNativeRestartRestoresIt()
+    {
+        var layout = CreateLayout();
+        TestRuntime.Install(layout.FilesDir);
+        var web = true;
+        var options = new RuntimeOptions
+        {
+            HostPathExists = LayerExtractor.AndroidLikeHost,
+            HostOptions = new DshHostOptions { UseWebPrimary = () => web }
+        };
+        using var coordinator = new RuntimeCoordinator(layout,
+            new RuntimeStateMachine(_journal, RuntimeCoordinator.Implementation), _fg, _log, _log, options,
+            hostFactory: (_, _, _) => new FakeDshHost(_hostCalls));
+        var ct = TestContext.Current.CancellationToken;
+        Assert.True((await coordinator.StartAsync(DshProfile.Web, ct)).Ok);
+        Assert.False(Directory.Exists(SduiDescribePluginInstaller.PackageDirectory(layout)));
+        Assert.False(Directory.Exists(SduiAdaptersPluginInstaller.PackageDirectory(layout)));
+        web = false;
+        Assert.True((await coordinator.RestartWebHostAsync(ct)).Ok);
+        Assert.True(Directory.Exists(SduiDescribePluginInstaller.PackageDirectory(layout)));
+        Assert.True(Directory.Exists(SduiAdaptersPluginInstaller.PackageDirectory(layout)));
+    }
+
+    [Fact]
+    public async Task RepeatedNativeWebSwitches_PreserveUserPatchAndDoNotStackHostSubscriptions()
+    {
+        var layout = CreateLayout();
+        TestRuntime.Install(layout.FilesDir);
+
+        const string userPatch =
+            "- insert:\n    - id: user-custom-plugin\n      name: 'user-custom-plugin'\n";
+        const string userPackage = """{"name":"user-custom-plugin","version":"1.0.0"}""";
+        var patchFile = GuestPluginService.WebProfilePatchFile(layout);
+        Directory.CreateDirectory(Path.GetDirectoryName(patchFile)!);
+        await File.WriteAllTextAsync(patchFile, userPatch);
+        var userPkg = Path.Combine
+            (
+             GuestPluginService.WebProfileNodeModulesHostDir(layout),
+             "user-custom-plugin",
+             "package.json"
+            );
+        Directory.CreateDirectory(Path.GetDirectoryName(userPkg)!);
+        await File.WriteAllTextAsync(userPkg, userPackage);
+        var expectedPatchLine = await File.ReadAllBytesAsync(patchFile);
+        var expectedUserPkg = await File.ReadAllBytesAsync(userPkg);
+
+        var factoryCalls = 0;
+        var web = false;
+        var options = new RuntimeOptions
+        {
+            HostPathExists = LayerExtractor.AndroidLikeHost,
+            HostOptions = new DshHostOptions { UseWebPrimary = () => web }
+        };
+        using var coordinator = new RuntimeCoordinator
+            (
+             layout,
+             new RuntimeStateMachine(_journal, RuntimeCoordinator.Implementation),
+             _fg,
+             _log,
+             _log,
+             options,
+             hostFactory: (_, _, _) =>
+             {
+                 factoryCalls++;
+                 return new FakeDshHost(_hostCalls);
+             }
+            );
+        var stateEvents = 0;
+        coordinator.State.Changed += (_, _) => stateEvents++;
+        var ct = TestContext.Current.CancellationToken;
+        Assert.True((await coordinator.StartAsync(DshProfile.Web, ct)).Ok);
+
+        var phaseDeltas = new List<int>();
+        for (var round = 0; round < 3; round++)
+        {
+            web = true;
+            var beforeWeb = stateEvents;
+            Assert.True((await coordinator.RestartWebHostAsync(ct)).Ok);
+            phaseDeltas.Add(stateEvents - beforeWeb);
+
+            web = false;
+            var beforeNative = stateEvents;
+            Assert.True((await coordinator.RestartWebHostAsync(ct)).Ok);
+            phaseDeltas.Add(stateEvents - beforeNative);
+        }
+
+        Assert.Equal(1, factoryCalls);
+        Assert.Equal(1, phaseDeltas.Distinct().Count());
+        Assert.Equal(expectedUserPkg, await File.ReadAllBytesAsync(userPkg));
+        var patchBytes = await File.ReadAllBytesAsync(patchFile);
+        Assert.Equal(expectedPatchLine, patchBytes[..expectedPatchLine.Length]);
+        Assert.Contains(userPatch, System.Text.Encoding.UTF8.GetString(patchBytes), StringComparison.Ordinal);
+        Assert.True(Directory.Exists(SduiDescribePluginInstaller.PackageDirectory(layout)));
+        Assert.True(Directory.Exists(SduiAdaptersPluginInstaller.PackageDirectory(layout)));
+    }
+
+    [Fact]
     public async Task RestartWebHostAsync_StopsRunningHostAndStartsFresh()
     {
         var layout = CreateLayout();

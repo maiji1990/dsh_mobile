@@ -58,9 +58,6 @@ jobs:
       - name: Application tests (coordinator)
         run: dotnet test tests/DshMobile.Application.Tests -c Release
 
-      - name: Agent tests (pure managed domain, engines, and quality ratchet gates)
-        run: dotnet test tests/DshMobile.Agent.Tests -c Release
-
       # Guest ui_* MCP facade (TASK-010): dependency-free. Explicit *.test.mjs list; fails on 0 files / 0 passing tests.
       - name: Guest facade tests
         run: node tooling/run-node-tests.mjs tests/guest
@@ -82,7 +79,7 @@ jobs:
       # and run NoBusinessWebViewGateTests against the resulting *-Signed.apk via DSHM_VERIFY_APK_PATH.
       - name: Clean-build app and verify APK has zero business WebView
         shell: pwsh
-        run: ./tooling/build-clean-release-apk.ps1 -NoBuildTests
+        run: ./tooling/build-clean-release-apk.ps1 -NoBuildTests -MinimumGateCases 5
 
       # CI preview only: this is not an independently signed stable release.
       # Runtime/DSH are separately versioned and downloaded from their Releases.

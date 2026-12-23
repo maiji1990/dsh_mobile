@@ -1,0 +1,10 @@
+[
+  [true, "timeout", "Hold"],
+  [false, "timeout", "Unavailable"],
+  [true, "error", "Hold"],
+  [false, "error", "Unavailable"],
+  [true, "recover", "Current"],
+  [true, "rotate", "Credential"],
+  [true, "stop", "Process"],
+  [true, "restart", "Process"]
+]

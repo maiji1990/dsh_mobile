@@ -183,3 +183,5 @@
 
 - 当前 `runtime-assets.lock` 精确指向 `maiji1990/dsh_mobile` 版本化 Release：Runtime `0.2.0`（SHA-256 `204d8489…3daba`）、DSH `0.2.1-rc.5`（SHA-256 `b8d45456…37352`）。此前 DSHBox 版本仅用于兼容性历史记录。
 - 新增 `upstream-update-proposals.yml` 按官方 nodejs.org SHA256 与 deepseek-harness tag + npm 包版本提出独立 PR；Node 26 是升级目标，而非已验证的当前运行版本。升级时追加此登记记录并审核后再合并。见 `docs/RELEASE_AUTOMATION.md`。
+
+2026-12-21　[内嵌诊断契约核对](migration/parity/2026-12-21-webui-consolidated.md)采用 `runtime-bundle/runtime-build.lock` 所列的 DSH 0.3.0-rc.3。核对官方权限预设、响应式模块、导出路径和图片类型。未复制上游源码、改变版本或引入新的 APK 依赖。

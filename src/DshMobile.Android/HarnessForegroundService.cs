@@ -46,7 +46,8 @@ public sealed class HarnessForegroundService : Service
             );
 
         var open = PendingIntent.GetActivity
-            (this, 0, new Intent(this, typeof(MainActivity)), PendingIntentFlags.Immutable);
+            (this, 0, new Intent(this, typeof(MainActivity)),
+             PendingIntentFlags.UpdateCurrent | PendingIntentFlags.Immutable);
         var notification = new Notification.Builder(this, ChannelId)
                           .SetContentTitle(GetString(ResourceConstant.String.app_name))
                           .SetContentText(GetString(ResourceConstant.String.fgs_text))

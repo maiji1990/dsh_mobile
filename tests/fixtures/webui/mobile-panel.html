@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DSH 移动布局校准 · 隔离样本 1.0</title>
+<style>
+  :root { color-scheme:light dark; font:100%/1.55 system-ui,sans-serif }
+  body { margin:0; padding:1rem; }
+  main { max-inline-size:60rem; margin:auto; }
+  .panel { container-type:inline-size; overflow-wrap:anywhere; }
+  .panel :is(pre,.table) { overflow:auto; max-inline-size:100%; }
+  .panel :is(input,button) { font:inherit; min-block-size:48px; box-sizing:border-box; max-inline-size:100% }
+  .panel form { display:grid; gap:.75rem; }
+  .panel label { display:grid; gap:.3rem; min-width:0 }
+  @container (min-width:40rem) { .panel form { grid-template-columns:1fr 1fr; } }
+  .panel table { white-space:nowrap; }
+  dialog { max-inline-size:80%; max-block-size:75%; }
+  #defect:checked ~ main { width:1800px; max-width:none }
+</style>
+<input type="checkbox" id="defect"><label for="defect">故意撑宽页面</label>
+<main>
+<h1>插件配置</h1>
+<section class="panel">
+<p>https://example.invalid/abcdefghijklmnopqrstuvwxyz0123456789abcdefghijklmnopqrstuvwxyz0123456789</p>
+<pre tabindex="0" aria-label="代码差异">- const original = [1, 2, 3]
++ const updated = [100, 200, 300, 400, 500, 600, 700, 800, 900, 1000] // 最右侧</pre>
+<div class="table" tabindex="0" aria-label="模型表格"><table><tr><th>模型</th><th>上下文窗口</th><th>工具支持</th><th>每月请求预算与剩余量</th><th>最后同步时间</th></tr></table></div>
+<form id="sample"><label>测试账号名称（只使用合成文字）<input required minlength="3" autocomplete="off"></label>
+<label>推理模型完整显示名称及候选版本<input required autocomplete="off"></label>
+<button>检查字段</button><button type="reset">重置</button></form>
+<dialog><p>仅验证弹层。不保存、不发送。</p><form method="dialog"><button>拒绝</button><button>确认</button></form></dialog>
+</section><output aria-live="polite"></output>
+</main>
+<script>
+const select = s => document.querySelector(s)
+select('#sample').onsubmit = event => { event.preventDefault(); select('dialog').showModal() }
+let frame
+function measure() {
+  cancelAnimationFrame(frame)
+  frame = requestAnimationFrame(() => {
+    const root = document.documentElement
+    select('output').textContent = '宽度 ' + root.clientWidth + ' px，根溢出 ' +
+      Math.max(0,root.scrollWidth - root.clientWidth) + ' px，代码块宽度 ' + select('pre').scrollWidth + ' px'
+  })
+}
+new ResizeObserver(measure).observe(select('main'))
+window.visualViewport?.addEventListener('resize', measure)
+</script>
+</html>

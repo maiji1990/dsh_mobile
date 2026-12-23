@@ -282,13 +282,6 @@ jobs:
           dotnet test tests/DshMobile.Application.Tests -c Release
           if ($LASTEXITCODE -ne 0) { throw "Application tests failed with exit code $LASTEXITCODE" }
 
-      - name: Agent tests (pure managed domain, engines, and quality ratchet gates)
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          dotnet test tests/DshMobile.Agent.Tests -c Release
-          if ($LASTEXITCODE -ne 0) { throw "Agent tests failed with exit code $LASTEXITCODE" }
-
       - name: Guest facade tests
         shell: pwsh
         run: |
@@ -342,6 +335,7 @@ jobs:
           $keystore = Join-Path $env:RUNNER_TEMP 'dshmobile-release.keystore'
           $apk = Join-Path $env:RUNNER_TEMP $env:APK_FILE
           ./tooling/build-clean-release-apk.ps1 `
+            -MinimumGateCases 5 `
             -Configuration Release `
             -NoBuildTests `
             -DisplayVersion $env:VERSION `

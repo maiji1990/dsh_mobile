@@ -2,6 +2,7 @@
 
 using DshMobile.Runtime.Bundle;
 using DshMobile.Runtime.Network;
+using DshMobile.Runtime.Plugins;
 using System.Collections;
 using System.Globalization;
 
@@ -120,9 +121,10 @@ public sealed class ProotCommandBuilder(RuntimeLayout layout)
     ///     Builds the PRoot DSH command line, always preserving <c>guest-cache</c> and <c>startup-fs-cache-shim.mjs</c>
     ///     (including on in-place restarts, fixing the legacy omission recorded in docs/MIGRATION.md section 7).
     ///     When <paramref name="trimmedWeb" /> is true and the staged Route B trim patch exists, passes it via <c>--patch</c>
-    ///     before user/plugin overlays and appends <c>--no-open</c> after <c>--patch</c> flags.
+    ///     before user/plugin overlays. Both profiles leave opening the page to the authenticated portal.
     /// </summary>
-    public IReadOnlyList<string> DshCommand(bool inPlaceRestart = false, bool trimmedWeb = false)
+    public IReadOnlyList<string> DshCommand(bool inPlaceRestart = false, bool trimmedWeb = false, bool webPrimary = false,
+        bool webTouch = false, Action<string>? touchStatus = null, Action<string>? hostBridgeStatus = null)
     {
         var shim = File.Exists(layout.ShimFile) ? layout.ShimDir : null;
         var guestCache = layout.GuestCacheDir;
@@ -167,13 +169,31 @@ public sealed class ProotCommandBuilder(RuntimeLayout layout)
             argv.Add(GuestAssetProvisioner.GuestWebTrimPatch);
         }
 
+        if (webPrimary && !trimmedWeb && WebPrimaryOverlay.Prepare(layout) is { } managed)
+        {
+            argv.Add("--patch");
+            argv.Add(managed);
+        }
+
+        if (webPrimary && !trimmedWeb && webTouch && ResponsivePlugin.Prepare(layout, touchStatus) is { } touch)
+        {
+            argv.Add("--patch");
+            argv.Add(touch);
+        }
+
+        if (webPrimary && !trimmedWeb && HostBridgePlugin.Prepare(layout, hostBridgeStatus) is { } hostBridge)
+        {
+            argv.Add("--patch");
+            argv.Add(hostBridge);
+        }
+
         foreach (var patch in DshOverlayGuestPaths())
         {
             argv.Add("--patch");
             argv.Add(patch);
         }
 
-        if (trimmedWeb) argv.Add("--no-open");
+        argv.Add("--no-open");
         return argv;
     }
 
@@ -245,6 +265,16 @@ public sealed class ProotCommandBuilder(RuntimeLayout layout)
         if (guestCache is not null) argv.Add($"--bind={guestCache}:{RuntimeConstants.GuestCacheDir}");
         argv.Add($"--bind={layout.UserDataDir}:{RuntimeConstants.SandboxWorkspace}");
         return argv;
+    }
+
+    internal IReadOnlyDictionary<string, string> DshEnvironment(GuestNetworkEnvironment? network, bool webPrimary)
+    {
+        var env = Environment("dsh", network);
+        // ADR-0051. Pin after every layer and the network overlay, including the missing-profile path.
+        return !webPrimary ? env : new Dictionary<string, string>(env, StringComparer.Ordinal)
+        {
+            ["DSH_PERMISSION_MODE"] = "workspace-write"
+        };
     }
 
     /// <summary><c>buildProotEnv(runtimeCurrentDir(), role)</c> for role <c>guest</c> or <c>dsh</c>.</summary>

@@ -417,12 +417,16 @@ public sealed class RuntimeCoordinator : IDisposable
         // 不需要额外的“重启 DSH”。此前只在插件详情页派生面板时安装，升级后直接打开原生面板会一直
         // 跑旧适配器（2026-12-04 真机：面板仍按旧的 accountRef 契约提交，上游一律拒绝）。
         // 失败不阻塞启动（面板会降级），但如实写进日志。
-        var hostPlugins = await Task.Run(EnsureSduiHostPluginsInstalled, CancellationToken.None)
-                                    .ConfigureAwait(false);
-        if (hostPlugins.Status == SduiDescribeInstallStatus.InstalledRestartRequired)
-            _log.Note("start: refreshed the bundled SDUI host plugins before DSH started");
-        else if (hostPlugins.Status == SduiDescribeInstallStatus.Failed)
-            _log.Note($"start: bundled SDUI host plugins FAILED {hostPlugins.Code}: {hostPlugins.Diagnostic}");
+        if (_options.HostOptions?.UseWebPrimary?.Invoke() != true)
+        {
+            var hostPlugins = await Task.Run(EnsureSduiHostPluginsInstalled, CancellationToken.None)
+                                        .ConfigureAwait(false);
+            if (hostPlugins.Status == SduiDescribeInstallStatus.InstalledRestartRequired)
+                _log.Note("start: refreshed the bundled SDUI host plugins before DSH started");
+            else if (hostPlugins.Status == SduiDescribeInstallStatus.Failed)
+                _log.Note($"start: bundled SDUI host plugins FAILED {hostPlugins.Code}: {hostPlugins.Diagnostic}");
+        }
+        else _log.Note("start: web primary, native SDUI installation skipped");
 
         _log.Note("start: DshHost");
         var r = await _host.StartAsync(ct, trace).ConfigureAwait(false);
@@ -569,9 +573,20 @@ public sealed class RuntimeCoordinator : IDisposable
         if (host is IDshTokenSource tokenSource) tokenSource.TokenChanged += (_, _) => _hostTokenSource.RaiseChanged();
         // ADR-0031: start/stop milestones for the UI (DshHost only; the test seam stays untouched).
         if (host is DshHost concrete)
+        {
             concrete.PhaseChanged += (_, _) => HostPhaseChanged?.Invoke(this, EventArgs.Empty);
+            void RefreshPortal(object? sender, EventArgs args)
+            {
+                if (ReferenceEquals(concrete, Host) && concrete.WebPrimary)
+                    PortalChanged?.Invoke(this, EventArgs.Empty);
+            }
+            concrete.WebAvailabilityChanged += RefreshPortal;
+            concrete.TokenChanged += RefreshPortal;
+        }
         return host;
     }
+
+    public event EventHandler? PortalChanged;
 
     /// <summary>Raised on an arbitrary thread when <see cref="HostPhase" /> changes.</summary>
     public event EventHandler? HostPhaseChanged;

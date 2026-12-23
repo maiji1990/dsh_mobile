@@ -1,0 +1,11 @@
+{
+  "sample": "plugin-compat-v1",
+  "client": "0.4.2",
+  "widths": [320, 359, 360, 393, 412, 480, 599, 600, 767, 768, 840, 1024],
+  "scales": [100, 130, 200],
+  "themes": ["light", "dark"],
+  "shortHeight": 360,
+  "mobileMax": 767,
+  "target": 48,
+  "rules": ["manager", "content", "install", "connectors", "cordis"]
+}

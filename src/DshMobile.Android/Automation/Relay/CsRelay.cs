@@ -183,6 +183,9 @@ public static class CsRelay
              new RelayHostPlatform
              {
                  FilesDir = app.FilesDir!.AbsolutePath,
+                 RequireSingleApproval = () => DshMobileApplication.Current.Bridge.RequiresSingleRelayApproval,
+                 AcquireApprovalLease = () => DshMobileApplication.Current.Bridge.Governance.Leases.Acquire(
+                     DshMobile.Application.Runtime.WorkLeaseKind.Approval, "relay.approval"),
                  PathPolicy = policy,
                  SelfPackage = app.PackageName!,
                  SdkInt = (int)Android.OS.Build.VERSION.SdkInt,

@@ -3,8 +3,6 @@
 using _Microsoft.Android.Resource.Designer;
 using Android.Content;
 using Android.OS;
-using DshMobile.Agent.Protocol;
-using DshMobile.Agent.Rendering;
 using DshMobile.App.Automation.Relay;
 using DshMobile.App.Files;
 using DshMobile.App.Governance;
@@ -32,7 +30,6 @@ using DshMobile.Runtime.Updates;
 using Microsoft.Extensions.DependencyInjection;
 using System.Diagnostics;
 using System.Globalization;
-using System.Text.Json;
 using Environment = System.Environment;
 using Log = Android.Util.Log;
 using OperationCanceledException = System.OperationCanceledException;
@@ -46,7 +43,7 @@ namespace DshMobile.App.Bridge;
 ///     Activity recreation (rotation, background/foreground) so in-flight work is not lost. Everything is C# since PR-10
 ///     (ADR-0018): the DSHBox bridge, its facade and the legacy fallbacks were removed.
 /// </summary>
-public sealed class BridgeHost : IDisposable, IDiagnosticsLog
+public sealed partial class BridgeHost : IDisposable, IDiagnosticsLog
 {
     public const string LogTag = "DshMobile";
     private const int MaxLogLines = 400;
@@ -65,6 +62,9 @@ public sealed class BridgeHost : IDisposable, IDiagnosticsLog
 
     /// <summary>本机回环一次性票据代理（ADR-0036）：启动令牌与 Cookie 只驻留内存，绝不进入 URL。</summary>
     private readonly LoopbackPortalProxy _localPortalProxy;
+
+    // 复用同一个宿主桥接实例，使最近一次沙箱探测缓存能在门户重建时保持可用。
+    private AndroidPortalHostBridge? _portalHostBridge;
 
     private readonly LinkedList<string> _log = new();
     private readonly object _logGate = new();
@@ -120,22 +120,26 @@ public sealed class BridgeHost : IDisposable, IDiagnosticsLog
             (
              () => Runtime.Host?.Port,
              Runtime.HostTokenSource,
-             () => IsFullWebUiCompatActive,
-             log: Append
-            );
+             () => CanOpenLocalWebUiPortal,
+             log: Append,
+             generation: () => Runtime.Host?.Web.Key ?? default,
+             authenticated: key => Runtime.Host?.ReportPortal(key, false)
+            ) { RootServed = PageServed, AcquireUpload = AcquireUploadLease };
         Updates = _services.GetRequiredService<UpdateChecker>();
         UpdateInstaller = _services.GetRequiredService<UpdateCoordinator>();
         Governance = new SystemGovernanceMonitor(_context, Append);
-        Agent = new AgentConnectionScope
-            (_context, Runtime, Layout, Append, RunRestartForPluginsAsync, Governance.Leases);
+        Runtime.Terminals.Changed += TrackTerminalWork;
         // 生产宿主默认启用受控裁剪：只禁用浏览器前端插件行，保留全部后端控制器与 ui_* 工具（ADR-0033）；
         // 当用户显式开启「完整 WebUI 兼容模式」时（ADR-0034），按需动态切换为非精简模式并在下次启动/重启时生效。
         runtimeOptions.HostOptions = new DshMobile.Runtime.Hosting.DshHostOptions(
             TrimmedWeb: true,
-            Agent.PerformStartupHandshakeAsync,
+            ProtocolHandshakeAsync: null,
             ShouldUseTrimmedWeb)
             {
-                GuestNetworkProvider = () => Network.Environment
+                GuestNetworkProvider = () => Network.Environment,
+                UseWebPrimary = () => RequestedMode == WebUiMode.Browser,
+                UseWebTouch = () => UiPrefs.WebTouch(_context),
+                TouchStatus = status => Append(status)
             };
         // An update the previous process did not finish is reported once (its layer was already restored by recovery).
         if (UpdateInstaller.SettleInterrupted() is { } interrupted)
@@ -158,6 +162,7 @@ public sealed class BridgeHost : IDisposable, IDiagnosticsLog
         // The status line follows the journal and, while starting, the host's real milestone (ADR-0031).
         Runtime.State.Changed += (_, _) => Changed?.Invoke(this, EventArgs.Empty);
         Runtime.HostPhaseChanged += (_, _) => Changed?.Invoke(this, EventArgs.Empty);
+        Runtime.PortalChanged += (_, _) => Changed?.Invoke(this, EventArgs.Empty);
         var s = Runtime.State.Current;
         Append
             (
@@ -182,9 +187,6 @@ public sealed class BridgeHost : IDisposable, IDiagnosticsLog
     /// <summary>ADR-0049：Android PackageInstaller 安装器，同时以 <see cref="IAppPackageInstaller" /> 注册到 DI。</summary>
     public AndroidAppPackageInstaller AppInstaller { get; }
 
-    /// <summary>Application-scoped native agent connection &amp; ChatViewModel (PR-04, ADR-0033).</summary>
-    public AgentConnectionScope Agent { get; }
-
     /// <summary>Android 系统治理与进程预算桥接（PR-08: N-08-02 / N-08-03 / N-08-04）。</summary>
     public SystemGovernanceMonitor Governance { get; }
 
@@ -194,6 +196,15 @@ public sealed class BridgeHost : IDisposable, IDiagnosticsLog
     public string? LastCheckChannel => Volatile.Read(ref _lastCheck)?.Channel;
 
     public RuntimeLayout Layout { get; }
+
+    /// <summary>宿主上下文（供内部桥接启动原生页面使用）。</summary>
+    internal Context HostContext => _context;
+
+    /// <summary>当前安装的 App 版本号。</summary>
+    internal string CurrentAppVersion => AppVersion(_context);
+
+    /// <summary>获取可复用的 Android 宿主桥接处理器实例。</summary>
+    internal IPortalHostBridgeHandler CreatePortalHostBridge() => _portalHostBridge ??= new AndroidPortalHostBridge(this);
 
     public RuntimeCoordinator Runtime { get; }
 
@@ -230,7 +241,7 @@ public sealed class BridgeHost : IDisposable, IDiagnosticsLog
         {
             var host = Runtime.Host;
             return IsFullWebUiCompatActive &&
-                   host is { State: DshHostState.Ready, Port: > 0 and <= 65535 } &&
+                   host is { State: DshHostState.Ready, Port: > 0 and <= 65535, Web.CanIssue: true } &&
                    !string.IsNullOrWhiteSpace(host.Token);
         }
     }
@@ -272,9 +283,16 @@ public sealed class BridgeHost : IDisposable, IDiagnosticsLog
     public void Dispose()
     {
         OnAppBackgroundChanged(false);
+        Runtime.Terminals.Changed -= TrackTerminalWork;
+        lock (_terminalSync)
+        {
+            _terminalClosed = true;
+            _terminalLease?.Dispose();
+            _terminalLease = null;
+        }
+        CloseDiagnosticPortal();
         _localPortalProxy.Dispose();
         Governance.Dispose();
-        Agent.Dispose();
         _services.Dispose();
         _http.Dispose();
         _networkMonitor.Dispose();
@@ -310,30 +328,36 @@ public sealed class BridgeHost : IDisposable, IDiagnosticsLog
     /// </summary>
     public Uri? TryIssueLocalWebUiPortalUri()
     {
-        return CanOpenLocalWebUiPortal ? _localPortalProxy.TryIssueLaunchUri() : null;
+        lock (_diagnosticGate)
+        {
+            if (_diagnosticPortal != null) return null;
+            return CanOpenLocalWebUiPortal ? _localPortalProxy.TryIssueLaunchUri() : null;
+        }
     }
 
     /// <summary>立即吊销全部一次性票据与代理会话（停止 / 重启 / 关闭兼容模式时调用）。</summary>
     public void RevokeLocalWebUiPortal()
     {
+        CloseDiagnosticPortal();
         _localPortalProxy.RevokeAll();
     }
 
     /// <summary>浏览器是否仍在（或刚在窗口内）使用本机回环代理，用于保护空闲自动停机。</summary>
     private bool IsLocalWebUiPortalBusy()
     {
+        if (Volatile.Read(ref _diagnosticPortal) != null) return true;
         return IsFullWebUiCompatActive && _localPortalProxy.HasActiveOrRecentClients(PortalIdleProtectionWindow);
     }
 
     private bool ShouldUseTrimmedWeb()
     {
-        return !UiPrefs.FullWebUiCompatEnabled(_context);
+        var selection = new WebUiChoice(RequestedMode);
+        return selection.LocalProfile == WebUiProfile.Trimmed;
     }
 
     /// <summary>同步前后台状态到后台通知通道与 <see cref="SystemGovernanceMonitor" /> 空闲优雅停机循环（N-06-04 / N-08-02）。</summary>
     public void OnAppBackgroundChanged(bool inBackground)
     {
-        Agent.RequestNotifications.SetAppInBackground(inBackground);
         Governance.SetAppInBackground(inBackground);
         CancellationTokenSource? oldCts;
         CancellationTokenSource? newCts = null;
@@ -357,6 +381,31 @@ public sealed class BridgeHost : IDisposable, IDiagnosticsLog
         }
     }
 
+    private readonly Lock _terminalSync = new();
+    private IDisposable? _terminalLease;
+    private bool _terminalClosed;
+
+    private IDisposable AcquireUploadLease() => Governance.Leases.Acquire(WorkLeaseKind.Upload, "portal.upload");
+
+    private void TrackTerminalWork()
+    {
+        lock (_terminalSync)
+        {
+            if (_terminalClosed) return;
+            if (Runtime.Terminals.Count > 0)
+                _terminalLease ??= Governance.Leases.Acquire(WorkLeaseKind.Terminal, "terminal");
+            else
+            {
+                _terminalLease?.Dispose();
+                _terminalLease = null;
+            }
+        }
+    }
+
+    private bool WorkIdle() => IdleStopPolicy.WorkIdle(
+        null,
+        IsLocalWebUiPortalBusy(), Runtime.Terminals.Count);
+
     private async Task IdleStopMonitorLoopAsync(CancellationToken ct)
     {
         try
@@ -366,7 +415,7 @@ public sealed class BridgeHost : IDisposable, IDiagnosticsLog
             {
                 var hostRunning = Runtime.Host is { State: DshHostState.Ready } or { OwnsProcesses: true };
                 var decision = Governance.EvaluateIdleStop
-                    (hostRunning, Agent.IsAgentIdleForIdleStop && !IsLocalWebUiPortalBusy());
+                    (hostRunning, WorkIdle());
                 if (decision == IdleStopDecision.Stop)
                     // 瞬态 busy 等失败不应让空闲回收永久退出：只有真正停机成功才结束循环，否则下一 tick 重试。
                     if (await RunIdleStopAsync().ConfigureAwait(false))
@@ -389,7 +438,7 @@ public sealed class BridgeHost : IDisposable, IDiagnosticsLog
                  var decision = Governance.EvaluateIdleStop
                      (
                       Runtime.Host is { State: DshHostState.Ready } or { OwnsProcesses: true },
-                      Agent.IsAgentIdleForIdleStop && !IsLocalWebUiPortalBusy()
+                      WorkIdle()
                      );
                  if (decision != IdleStopDecision.Stop)
                  {
@@ -416,7 +465,9 @@ public sealed class BridgeHost : IDisposable, IDiagnosticsLog
     public async Task<bool> TryWarmupAsync(bool enabled, bool lowBattery, bool powerSave)
     {
         var journal = Runtime.State.Current;
-        var idle = journal is { State: DshMobile.Runtime.RuntimeState.Ready, Harness: HarnessState.Stopped };
+        var idle = WarmupPolicy.LayersReady(
+            journal is { State: DshMobile.Runtime.RuntimeState.Ready, Harness: HarnessState.Stopped },
+            journal.DshVersion);
         var heat = Governance.CurrentHeatGovernance();
         var decision = WarmupPolicy.Decide
             (
@@ -798,17 +849,6 @@ public sealed class BridgeHost : IDisposable, IDiagnosticsLog
                  foreach (var line in await Runtime.DescribeHostAsync(CancellationToken.None).ConfigureAwait(false))
                      Append(line);
 
-                 var md = MarkdownParser.InspectSummary
-                     ("# DSH\n\n| A | B |\n| - | - |\n| 1 | 2 |\n\n```sh\necho ok\n```");
-                 var rpcJson = JsonSerializer.Serialize
-                     (
-                      new ProtocolHandshakeProbe("client-request", "diag", "session/list"),
-                      AgentProtocolJsonContext.Default.ProtocolHandshakeProbe
-                     );
-                 Append
-                     (
-                      $"agent smoke: md(h={md.Headings},code={md.CodeBlocks},tbl={md.Tables}) rpcBytes={rpcJson.Length}"
-                     );
                  // Each command in its own PRoot, independent of the host.
                  foreach (var (key, r) in await Runtime.RunGuestDiagnosticsAsync(CancellationToken.None).ConfigureAwait
                                               (false))

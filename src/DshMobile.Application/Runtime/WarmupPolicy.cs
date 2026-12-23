@@ -19,6 +19,9 @@ public enum WarmupDecision
 /// </summary>
 public static class WarmupPolicy
 {
+    public static bool LayersReady(bool idle, string? dshVersion) =>
+        idle && !string.IsNullOrWhiteSpace(dshVersion);
+
     /// <param name="enabled">The user's "start DSH in the background" setting.</param>
     /// <param name="userStopped">The user pressed stop in this app session (do not resurrect it behind their back).</param>
     /// <param name="busy">Another bridge operation holds the single-writer lock.</param>

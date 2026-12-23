@@ -1,6 +1,6 @@
-﻿<#
+<#
 .SYNOPSIS
-    发布前净构建并执行 APK 产物零业务 WebView 门禁检查（PR-09 / F27 防护）。
+    发布前净构建并执行受限原生 WebView 安全门禁（ADR-0055）检查（PR-09 / F27 防护）。
 .DESCRIPTION
     清理 src/DshMobile.Android 的 obj/<Configuration> 与 bin/<Configuration>，消除增量构建在
     classes*.dex 中残留已删除 Java 调用包装类型（F27）的风险；随后构建 APK 并通过
@@ -19,6 +19,9 @@ param(
     [switch]$NoBuildTests,
 
     [switch]$VerifyOnly,
+
+    [ValidateRange(5, 1000)]
+    [int]$MinimumGateCases = 5,
 
     [string]$ApkPath = "",
 
@@ -47,7 +50,7 @@ Set-StrictMode -Version Latest
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $androidProject = Join-Path $repoRoot "src\DshMobile.Android"
-$agentTestsProject = Join-Path $repoRoot "tests\DshMobile.Agent.Tests"
+$agentTestsProject = Join-Path $repoRoot "tests\DshMobile.Runtime.Tests"
 
 # 构建日志只显示参数名，绝不输出密码值。
 function Get-LogSafeBuildArguments {
@@ -144,12 +147,18 @@ $apkSha256 = (Get-FileHash -LiteralPath $ApkPath -Algorithm SHA256).Hash
 Write-Host "[apk]   $ApkPath ($($apkItem.Length) B, SHA-256: $apkSha256)"
 
 $previousVerifyPath = $env:DSHM_VERIFY_APK_PATH
+$previousHash = $env:DSHM_VERIFY_APK_SHA256
+$report = Join-Path ([System.IO.Path]::GetTempPath()) ("dsh-apk-" + [guid]::NewGuid() + ".trx")
 try {
     $env:DSHM_VERIFY_APK_PATH = $ApkPath
+    $env:DSHM_VERIFY_APK_SHA256 = $apkSha256
     $testArgs = @(
         "test", $agentTestsProject,
         "-c", $Configuration,
-        "--filter", "FullyQualifiedName~NoBusinessWebViewGateTests"
+        "--filter", "FullyQualifiedName~NoBusinessWebViewGateTests",
+        "--minimum-expected-tests", "$MinimumGateCases",
+        "--results-directory", (Split-Path -Parent $report),
+        "--report-xunit-trx", "--report-xunit-trx-filename", (Split-Path -Leaf $report)
     )
     if ($NoBuildTests) {
         $testArgs += @("--no-build", "--no-restore")
@@ -163,8 +172,18 @@ try {
     if ($LASTEXITCODE -ne 0) {
         throw "NoBusinessWebViewGateTests APK verification failed with exit code $LASTEXITCODE"
     }
+    [xml]$results = Get-Content -LiteralPath $report -Raw
+    $passed = @($results.TestRun.Results.UnitTestResult | Where-Object { $_.outcome -eq 'Passed' })
+    if ($passed.Count -lt $MinimumGateCases -or
+        -not ($passed.testName -match 'BuiltReleaseApk_WhenVerifyPathSpecified_HasZeroBusinessWebView') -or
+        -not ($passed.testName -match 'RestrictedPortal_IsTheOnlyWebViewFactory')) {
+        throw "APK gate did not execute all required checks"
+    }
+    if ((Get-FileHash -LiteralPath $ApkPath -Algorithm SHA256).Hash -ne $apkSha256) { throw "APK changed during verification" }
 }
 finally {
+    if (Test-Path -LiteralPath $report) { Remove-Item -LiteralPath $report }
+    $env:DSHM_VERIFY_APK_SHA256 = $previousHash
     if ($null -eq $previousVerifyPath) {
         Remove-Item Env:DSHM_VERIFY_APK_PATH -ErrorAction SilentlyContinue
     }
@@ -183,9 +202,12 @@ if (-not [string]::IsNullOrWhiteSpace($OutputApkPath)) {
             New-Item -ItemType Directory -Path $outputDirectory -Force | Out-Null
         }
         Copy-Item -LiteralPath $ApkPath -Destination $resolvedOutputPath -Force
+        if ((Get-FileHash -LiteralPath $resolvedOutputPath -Algorithm SHA256).Hash -ne $apkSha256) {
+            throw "Copied APK differs from verified artifact"
+        }
         Write-Host "[copy]  $resolvedOutputPath"
     }
     $ApkPath = $resolvedOutputPath
 }
 
-Write-Host "[ok]    Clean $Configuration APK verified (zero business WebView)."
+Write-Host "[ok]    Clean $Configuration APK verified (restricted native WebView safe gate, ADR-0055)."

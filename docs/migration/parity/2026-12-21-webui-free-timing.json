@@ -1,0 +1,42 @@
+{
+  "candidate": {
+    "apk": "11f0129fb232cace9e23b9d1eb5c110f92cff3d29f84557d69ed8a813f683cab",
+    "layer": "6fa603dea047373df9fec6f6f9e646868f5761ad0f1921c12cfbf716fce1e825"
+  },
+  "portalLog": [
+    "portal-lab stage=navigate elapsed_ms=25 width=1080 height=2019 page_id=1",
+    "portal-lab stage=layout elapsed_ms=26 width=1080 height=2019 page_id=1",
+    "portal-lab event=csp-other",
+    "portal-lab stage=commit elapsed_ms=943 width=1080 height=2019 page_id=1",
+    "portal-lab socket upgraded",
+    "portal-lab stage=mounted elapsed_ms=1767 width=1080 height=2019 page_id=1",
+    "portal-lab stage=document elapsed_ms=2505 width=1080 height=2019 page_id=1",
+    "portal-lab stage=editor-found elapsed_ms=2642 width=1080 height=2019 page_id=1",
+    "portal-lab hold=True page_id=1 elapsed_ms=6882",
+    "portal-lab hold=False page_id=1 elapsed_ms=11237",
+    "portal-lab stage=editable elapsed_ms=11435 width=1080 height=2019 page_id=1",
+    "portal-lab stage=layout elapsed_ms=17471 width=1080 height=1341 page_id=1",
+    "portal-lab insets page_id=1 ime=909 top=90 bottom=0",
+    "portal-lab stage=field-clipped elapsed_ms=17575 width=1080 height=1341 page_id=1",
+    "portal-lab stage=field-visible elapsed_ms=17622 width=1080 height=1341 page_id=1",
+    "portal-lab stage=beforeinput elapsed_ms=24076 width=1080 height=1341 page_id=1",
+    "portal-lab stage=mutation elapsed_ms=24096 width=1080 height=1341 page_id=1",
+    "portal-lab stage=feedback elapsed_ms=24112 width=1080 height=1341 page_id=1",
+    "portal-lab stage=layout elapsed_ms=30015 width=2027 height=990 page_id=1",
+    "portal-lab insets page_id=1 ime=0 top=90 bottom=0",
+    "portal-lab stage=field-clipped elapsed_ms=30116 width=2027 height=990 page_id=1",
+    "portal-lab stage=field-visible elapsed_ms=30159 width=2027 height=990 page_id=1",
+    "portal-lab stage=layout elapsed_ms=30195 width=2027 height=273 page_id=1",
+    "portal-lab insets page_id=1 ime=717 top=90 bottom=0",
+    "portal-lab stage=field-clipped elapsed_ms=30213 width=2027 height=273 page_id=1",
+    "portal-lab stage=field-visible elapsed_ms=30231 width=2027 height=273 page_id=1",
+    "portal-lab stage=layout elapsed_ms=34762 width=1080 height=2019 page_id=1",
+    "portal-lab insets page_id=1 ime=0 top=90 bottom=0",
+    "portal-lab stage=layout elapsed_ms=34976 width=1080 height=1341 page_id=1",
+    "portal-lab insets page_id=1 ime=909 top=90 bottom=0",
+    "portal-lab stage=field-clipped elapsed_ms=35066 width=1080 height=1341 page_id=1",
+    "portal-lab stage=field-visible elapsed_ms=35076 width=1080 height=1341 page_id=1",
+    "portal-lab stage=layout elapsed_ms=53731 width=1080 height=2019 page_id=1",
+    "portal-lab insets page_id=1 ime=0 top=90 bottom=0"
+  ]
+}

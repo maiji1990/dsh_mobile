@@ -1,4 +1,13 @@
 {
+  "directOverlayRace": [
+    { "first": "page", "late": "AllowOnce", "expected": "Deny" },
+    { "first": "notification", "late": "AllowSession", "expected": "Deny" },
+    { "first": "notification", "late": "Awaiting", "expected": "Deny" },
+    { "first": "page", "late": "UnableToShow", "expected": "Deny" },
+    { "first": "timeout", "late": "AllowOnce", "expected": "Expired" },
+    { "first": "cancel", "late": "AllowOnce", "expected": "Deny" },
+    { "first": "overlay", "late": "AllowSession", "expected": "AllowOnce" }
+  ],
   "comment": "PR-07 step 4: DSHBox interlock-relay-core InterlockTargets / ConsentSurfaces / InterlockQueue / ParkedAnswerMailbox @7c9d33c1 (GPL-3.0). charCount(n) renders as n+'c'. Queue request ids start at 1 (the id seed is pinned to 0). routing entries are [requestId|null, via, waitingCount, sorted deadEnds]; every step checks routing/revoked/withdrawn emitted during that step, and reason (lastDeadEndReason) when the key is present. csharpOnly cases follow Android libcore org.json (a JSON null reads 'null' in optString, '/' is escaped in toString); the JVM test's Maven org.json differs there.",
   "targets": [
     {
@@ -2478,7 +2487,7 @@
         {
           "op": "present",
           "q": "B",
-          "result": "ALLOW_SESSION",
+          "result": "ALLOW_ONCE",
           "revoked": [
             4
           ],

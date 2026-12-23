@@ -7,7 +7,9 @@ public enum WorkLeaseKind
     Approval,
     Setup,
     Update,
-    Reconcile
+    Reconcile,
+    Terminal,
+    Upload
 }
 
 /// <summary>工作租约时间上限配置（单租约上限与连续忙碌总上限）。</summary>

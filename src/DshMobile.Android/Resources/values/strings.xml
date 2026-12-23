@@ -6,7 +6,7 @@
     <string name="automation_stop">关闭中继</string>
     <string name="automation_a11y_settings">打开无障碍设置</string>
     <string name="automation_selftest">只读自检</string>
-    <string name="automation_selftest_running">正在运行 relay doctor 与 ui_* 工具自检（ui_snapshot + ui_get_element）… 请下拉通知栏，在「DSH 请求执行 …」上选择：点「本次会话允许」只需答一次；点「允许一次」则会再问一次（每次约 50 秒内）。</string>
+    <string name="automation_selftest_running">正在运行 relay doctor 和只读检查（ui_snapshot、ui_get_element）。如有审批请求，请查看应用内卡片、悬浮窗或通知。浏览器主模式下，每次操作都需要单独确认。每个请求最多等待约 50 秒。</string>
     <string name="automation_surface_pref">执行面偏好（开发者）：%1$s</string>
     <string name="automation_surface_pref_fg">前台</string>
     <string name="automation_surface_pref_bg">优先后台</string>
@@ -394,7 +394,7 @@
     <string name="automation_tools">DSH 工具（mcp__ui__*）</string>
     <string name="automation_open">去设置</string>
     <string name="automation_details">详细信息</string>
-    <string name="automation_selftest_sub">relay doctor 与 ui_snapshot / ui_get_element 只读检查；需要你在通知里批准。</string>
+    <string name="automation_selftest_sub">检查设备中继和界面读取能力。请按提示处理审批请求。</string>
 
     <string name="remote_section_key">本机公钥</string>
     <string name="remote_section_host">主机</string>
@@ -605,6 +605,38 @@
 
     <!-- 切片 1 / 任务 1.3：完整 WebUI 与页面插件兼容模式入口收敛到「更多」 -->
     <string name="more_webui_compat">完整 WebUI 与页面插件兼容模式</string>
+    <string name="web_primary">浏览器主模式（试用）</string>
+    <string name="web_inline_control">运行控制 · %1$s</string>
+    <string name="web_inline_reload">重新加载对话</string>
+    <string name="web_inline_reload_sub">页面异常时重新连接本机 DSH</string>
+    <string name="web_inline_reload_warning">这会关闭当前对话页面，未提交的草稿将丢失。DSH 服务将保持运行。</string>
+    <string name="web_inline_browser_warning">先保存对话草稿。切换到外部浏览器会关闭应用内页面。请仅使用可信浏览器，关闭标签页后再返回应用内对话。</string>
+    <string name="web_inline_mode">官方 WebUI 对话（试用）</string>
+    <string name="web_inline_mode_sub">在对话标签页自动载入本机官方页面，设备操作仍需单独授权。</string>
+    <string name="web_inline_confirm">先保存草稿并结束任务。从原生模式切换会重启 DSH。官方页面将直接在应用内「对话」页签中打开并负责聊天和审批，启动时使用工作区写入模式。缺少沙箱时部分命令可能被拒绝。设备操作仍由应用逐次审批，会话授权和限时托管暂停生效。网页任务状态未知，自动停机暂停。</string>
+    <string name="web_inline_off">退出官方 WebUI 对话？</string>
+    <string name="web_primary_sub">在官方页面聊天和审批。设备操作仍需单独授权。</string>
+    <string name="sandbox_probe">检查命令沙箱</string>
+    <string name="web_touch">插件与对话手机适配</string>
+    <string name="web_touch_sub">放大触摸区，适配插件配置和安装弹窗。仅限兼容的本机网页，重启 DSH 后生效。</string>
+    <string name="sandbox_probe_sub">检查本机运行层，不调用模型，不更改授权</string>
+    <string name="sandbox_probe_busy">运行层正忙，请稍后再试</string>
+    <string name="sandbox_probe_hint">检查结果只反映后端探测。缺少组件时检查运行层版本。系统不支持时，受限命令仍会被拦截，请勿改为完全访问。</string>
+    <string name="web_primary_on">使用官方 WebUI？</string>
+    <string name="web_primary_confirm">先保存草稿并结束任务。从原生或兼容模式切换会重启 DSH。官方页面负责聊天和审批，启动时使用工作区写入模式。缺少沙箱时部分命令可能被拒绝。设备操作仍由应用逐次审批，会话授权和限时托管暂停生效。网页任务状态未知，自动停机暂停。优先使用应用内浏览器标签页，不可用时可用系统浏览器。</string>
+    <string name="web_primary_off">退出浏览器主模式？</string>
+    <string name="web_primary_exit">将撤销网页访问并恢复原来的本机选择。服务会保持停止，下次由你手动启动。</string>
+    <string name="web_primary_start">切换并打开</string>
+    <string name="web_primary_restore">恢复原选择</string>
+    <string name="web_primary_stop_first">无法确认网页任务是否已完成。请先保存内容，从运行管理手动停止 DSH 后再退出。</string>
+    <string name="web_primary_blocked">有草稿、任务、终端或网页仍在使用。请先保存并结束相关操作。</string>
+    <string name="web_primary_relay">请先在设备自动化中关闭中继，避免将待处理的授权带入另一模式。切换完成后可重新开启。</string>
+    <string name="web_primary_failed">切换未完成。请在运行管理核对服务状态并重试。</string>
+    <string name="web_primary_saved">已恢复原来的本机选择</string>
+    <string name="web_primary_chat">只读观察不可用，网页任务状态未知，已暂停空闲自动停机。请在官方 WebUI 中查看会话、处理审批。</string>
+    <string name="web_primary_observer_offline">只读观察不可用（观察器离线），网页任务状态未知，已暂停空闲自动停机。请在官方 WebUI 中查看会话、处理审批。</string>
+    <string name="web_primary_observer_paused">只读观察不可用，网页任务状态未知，已暂停空闲自动停机。</string>
+    <string name="web_primary_plugins">浏览器主模式下，请在官方 WebUI 的插件目录查看和修改配置。</string>
     <string name="more_webui_compat_sub">开启后加载官方浏览器前端与页面插件，重启 DSH 生效</string>
     <string name="more_open_webui">在浏览器中打开完整 WebUI</string>
     <string name="plugins_title">插件目录</string>
@@ -706,6 +738,8 @@
     <string name="governance_heat_critical">临界高温（Critical）</string>
     <string name="governance_leases_title">活跃工作租约与空闲停机</string>
     <string name="governance_leases_idle">当前无活跃租约（后台空闲超阈值可优雅停机）</string>
+    <string name="governance_leases_web_unknown">当前无活跃租约。网页只读观察不可用，网页任务状态未知，已暂停空闲自动停机。</string>
+    <string name="governance_leases_web_unknown_active_fmt">活跃租约 %1$d 项：%2$s。网页只读观察不可用，网页任务状态未知，已暂停空闲自动停机。</string>
     <string name="governance_leases_active_fmt">活跃租约 %1$d 项：%2$s</string>
     <string name="governance_exit_title">上次退出死因分类</string>
     <string name="governance_exit_memory_limited">检测到上次进程被 Android 17 MemoryLimiter:AnonSwap 终止（已自动安全恢复）</string>
@@ -1100,4 +1134,22 @@
     <string name="sheet_auto_perm_notify_on">已开启：后台或未允许悬浮窗时可展示审批通知</string>
     <string name="sheet_auto_perm_notify_off">未开启：请点此前往系统通知设置允许通知</string>
     <string name="sheet_auto_open_full_btn">打开完整手机操控设置</string>
+
+    <!-- R3：极简原生外壳的启动覆盖层、装前镜像与代理 BottomSheet 及 SAF 提示 -->
+    <string name="launch_terminal_btn">应急终端</string>
+    <string name="launch_mirror_proxy_btn">镜像与代理</string>
+    <string name="launch_tools_title">装前配置与本地运维</string>
+    <string name="launch_logs_title">运行日志</string>
+    <string name="launch_logs_show">展开日志</string>
+    <string name="launch_logs_hide">收起日志</string>
+    <string name="launch_logs_copy">复制日志</string>
+    <string name="launch_logs_empty">暂无运行日志</string>
+    <string name="launch_web_loading_title">正在连接本机 DSH…</string>
+    <string name="launch_web_loading_detail">正在准备官方对话界面，通常只需几秒。</string>
+    <string name="launch_reload_chat">重新加载对话</string>
+    <string name="launch_network_sheet_title">镜像与代理</string>
+    <string name="launch_network_sheet_sub">安装前选择下载源或配置代理；改动会自动保存并用于后续下载。</string>
+    <string name="launch_saf_imported">已选择本地文件，开始校验与导入</string>
+    <string name="launch_saf_exported">已导出到所选位置</string>
+    <string name="launch_saf_failed">文件选择未成功，请重试</string>
 </resources>

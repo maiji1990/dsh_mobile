@@ -1,6 +1,14 @@
 {
   "description": "DSH health-loop decisions (DSHBox v1.5.1 sandbox-manager DshHealthPolicy.decideDshHealth, internal: the legacy side is called through reflection by native-bridge LegacyDshHealthPolicyParityTest; C# DshHealthPolicyParityTests). state/next = [wasReady, restartAttempts, unresponsiveSinceMs|null, startedAtMs, healthyStreak]; probe = [nowMs, webUiReady, processAlive, deviceInteractive, probeGapMs].",
   "params": { "readyTimeoutMs": 120000, "unresponsiveGraceMs": 20000, "maxRestartAttempts": 3 },
+  "web": [
+    {"status":401,"alive":true, "token":false,"http":true, "issue":false},
+    {"status":401,"alive":true, "token":true, "http":true, "issue":true},
+    {"status":503,"alive":true, "token":true, "http":true, "issue":false},
+    {"status":200,"alive":true, "token":true, "http":true, "issue":true},
+    {"status":200,"alive":false,"token":true, "http":false,"issue":false},
+    {"status":0,  "alive":true, "token":true, "http":false,"issue":false}
+  ],
   "cases": [
     { "name": "fresh instance becomes ready on the first successful probe", "state": [false, 0, null, 0, 0], "probe": [1000, true, true, true, 0], "decision": "Ready", "next": [true, 0, null, 0, 1] },
     { "name": "sustained success closes the window and resets the budget", "state": [true, 2, 1000, 0, 2], "probe": [5000, true, true, true, 2000], "decision": "Ready", "next": [true, 0, null, 0, 3] },

@@ -59,11 +59,69 @@ public sealed class WarmupDefaultsContractTests
     public void SilentWarmup_DoesNotRunTheLanPermissionGate()
     {
         var start = MainActivity.IndexOf("private async Task TryEagerWarmupAsync", StringComparison.Ordinal);
-        var end = MainActivity.IndexOf("public override void OnConfigurationChanged", start, StringComparison.Ordinal);
-        Assert.True(start >= 0 && end > start);
+        Assert.True(start >= 0, "未找到 TryEagerWarmupAsync 方法声明。");
 
-        var method = MainActivity[start..end];
+        var method = ExtractMethodBody(MainActivity, start);
+        Assert.False(string.IsNullOrWhiteSpace(method), "未能按花括号配对提取 TryEagerWarmupAsync 完整方法体。");
         Assert.DoesNotContain("LocalNetworkAccess", method, StringComparison.Ordinal);
         Assert.DoesNotContain("RequestPermissions", method, StringComparison.Ordinal);
+    }
+
+    // 从方法声明起按花括号深度配对提取完整方法体（跳过简单字符串/字符字面量与注释）。
+    private static string ExtractMethodBody(string source, int declarationStart)
+    {
+        var openBrace = source.IndexOf('{', declarationStart);
+        if (openBrace < 0)
+            return string.Empty;
+
+        var depth = 0;
+        for (var i = openBrace; i < source.Length; i++)
+        {
+            var c = source[i];
+            if (c == '"' || c == '\'')
+            {
+                var quote = c;
+                i++;
+                while (i < source.Length)
+                {
+                    if (source[i] == '\\')
+                    {
+                        i += 2;
+                        continue;
+                    }
+                    if (source[i] == quote)
+                        break;
+                    i++;
+                }
+                continue;
+            }
+            if (c == '/' && i + 1 < source.Length && source[i + 1] == '/')
+            {
+                var newline = source.IndexOf('\n', i + 2);
+                if (newline < 0)
+                    break;
+                i = newline;
+                continue;
+            }
+            if (c == '/' && i + 1 < source.Length && source[i + 1] == '*')
+            {
+                var close = source.IndexOf("*/", i + 2, StringComparison.Ordinal);
+                if (close < 0)
+                    break;
+                i = close + 1;
+                continue;
+            }
+            if (c == '{')
+            {
+                depth++;
+            }
+            else if (c == '}')
+            {
+                depth--;
+                if (depth == 0)
+                    return source[declarationStart..(i + 1)];
+            }
+        }
+        return string.Empty;
     }
 }

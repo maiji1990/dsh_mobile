@@ -1,5 +1,18 @@
 {
   "description": "Shared golden vectors for POSIX single-token quoting at the guest shell boundary, inherited from the legacy RuntimeController.shellQuote.",
+  "webProfiles": [
+    { "trim": true,  "asset": true,  "effective": true },
+    { "trim": true,  "asset": false, "effective": false },
+    { "trim": false, "asset": true,  "effective": false },
+    { "trim": false, "asset": false, "effective": false }
+  ],
+  "webTrim": "/opt/dshmobile-cache/dshmobile/dsh-web-trim-patch.yml",
+  "webOverlays": [
+    "/root/projects/.dsh/dshmobile/dsh-official-plugin/dsh-official-plugin-overlay.yml",
+    "/root/projects/.dsh/dshmobile/plugin-market/market-and-safe-mode-overlay.yml",
+    "/root/projects/.dsh/dshmobile/safe-mode/absolute-safe-mode.yml"
+  ],
+  "webTail": ["--no-open"],
   "quoting": [
     {
       "arg": "web",

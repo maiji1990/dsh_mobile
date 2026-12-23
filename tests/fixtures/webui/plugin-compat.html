@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>插件兼容性样本 · plugin-compat-v1</title>
+<style>
+  :root {font:100%/1.5 system-ui}
+  body {margin:0;padding:12px}
+  button,input {font:inherit;box-sizing:border-box}
+  button {min-height:28px}
+  section {padding:12px;margin-block-end:16px;border:1px solid;border-radius:12px}
+  .name {white-space:nowrap;max-width:100%;text-overflow:ellipsis;overflow:hidden}
+  button[role="switch"] {width:36px;height:20px;min-height:0}
+  .line {display:grid;gap:8px;align-items:center;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr) auto auto}
+  .line input,.arg input {min-width:0;width:100%}
+  .arg {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}
+  .line label {font-size:13px}
+  .line button,.arg button {width:32px}
+  .line span,.arg span {min-width:0}
+  .actions {display:flex;gap:10px}
+  .actions button {width:28px;height:28px;padding:0}
+  .dialog {height:320px;display:flex;flex-direction:column;max-height:calc(100dvh - 32px)}
+  .dialog > div:first-child {min-height:0;overflow-y:auto}
+  .dialog > div:last-child {flex:none}
+  .options {display:flex;flex-wrap:wrap;gap:8px}
+  #registry {box-sizing:border-box;min-width:0;width:100%;margin:0;padding:8px}
+  #registry > div {display:flex;flex-direction:column;padding:8px 10px}
+  #registry input[type="text"] {margin-left:26px;height:32px}
+  table {white-space:nowrap}
+  td {min-width:10em}
+  [data-plugin-body] {display:flex;flex-direction:column;height:220px;overflow:hidden auto;padding-bottom:48px}
+  [data-plugin-body] > * {flex:none;width:100%}
+  #tallList, #longConfig {height:680px;flex:none}
+</style>
+<section data-plugin-panel>
+  <div data-plugin-body><div id="tallList"></div></div>
+  <template id="details"><div data-plugin-item-detail>
+    <div data-window-drag><button aria-label="返回插件">返回</button></div>
+    <div id="longConfig"></div><button id="end">最后一项</button>
+  </div></template>
+</section>
+<section data-plugin-panel>
+  <div data-plugin-toolbar><button id="refresh">刷新</button></div>
+  <div data-plugin-item><div><div><div><button type="button" class="name" aria-label="插件详情" aria-describedby="desc" id="name">本地插件名称与长标识符-ExampleExtensionNameWithoutAnySpaceOrHyphen123456789</button></div>
+  <span id="desc">隔离样本，不连接任何服务</span></div></div></div>
+  <div data-plugin-row-detail>
+    <div data-window-drag><button type="button" aria-label="返回插件">返回</button>
+      <div><button id="uninstall" type="button" aria-label="卸载样本">卸载</button><button id="detailToggle" role="switch" aria-checked="false" aria-label="启用样本"></button></div></div>
+    <div data-plugin-source><dl><div><dt>来源</dt><dd><code>https://example.invalid/a/0123456789abcdef0123456789abcdef0123456789abcdef</code></dd></div></dl></div>
+    <div data-plugin-config>
+      <button role="switch" id="ownedToggle" aria-label="插件自有开关" aria-checked="false"></button>
+      <form><fieldset><legend>账号与配置</legend>
+      <label>这是一个需要在窄屏上仍能完整阅读的长标签 <input id="account" required type="email" aria-describedby="err"></label>
+      <div role="alert" id="err">请检查 example.invalid/invalid-address-multiple-parts-1234567890123456789</div>
+      <button type="submit" id="save">检查</button>
+      </fieldset></form>
+      <pre id="code"><code>+ const veryLongLine = '1234567890-1234567890-1234567890-1234567890-1234567890-1234567890-1234567890-1234567890-1234567890' // Diff 右端</code></pre>
+    </div>
+  </div>
+</section>
+<div data-conversation-content data-content-phase="hero" id="emptyDraft">
+  <div data-composer-card id="draftCard">
+    <div data-input-scroll><div id="shortDraft" data-composer-input contenteditable="true" role="textbox">本地草稿</div></div>
+    <button>操作样本</button>
+  </div>
+</div>
+<section data-custom-server-page>
+  <fieldset><legend>环境变量</legend>
+    <div class="line"><span><input aria-label="键" id="key"></span><span><input aria-label="值" id="value" type="password"></span><label><input type="checkbox">敏感</label><button id="remove" aria-label="删除变量">×</button></div>
+    <div class="arg"><span><input aria-label="参数" id="arg"></span><button aria-label="删除参数">×</button></div>
+  </fieldset>
+</section>
+<section data-cordis-panel>
+  <div data-cordis-row><div><span>示例插件</span></div>
+    <div class="actions"><button data-cordis-approve aria-label="允许一次">✓</button><button data-cordis-decline aria-label="拒绝">×</button><button data-cordis-switch aria-label="切换">↻</button><button data-cordis-remove aria-label="移除">−</button></div>
+  </div>
+</section>
+<section data-cordis-business-view>
+  <table id="table"><tbody><tr><td>模型</td><td>名称</td><td>额度</td><td>状态</td><td>到期日</td><td>最后一列</td></tr></tbody></table>
+  <div id="stream"></div>
+</section>
+<section role="dialog" aria-modal="true" class="dialog" id="installer">
+  <div>
+    <button aria-label="关闭" id="close">×</button>
+    <p>插件安装样本</p>
+    <input type="text" data-modal-autofocus aria-label="软件包" id="spec">
+    <div class="options"><button aria-expanded="false" aria-controls="guide">安装示例</button>
+    <button aria-expanded="false" aria-controls="registry" aria-haspopup="dialog" id="source">镜像源</button></div>
+    <p role="alert">请选择可信的软件包来源。</p>
+  </div>
+  <div><p role="note">只有当前隔离样本会处理这些操作。</p><button id="cancel">取消</button><button id="ok">确定</button></div>
+</section>
+<fieldset id="registry" data-install-registry>
+  <div><label><input type="radio" name="registry">自定义地址</label>
+    <input id="customSource" type="text" aria-label="自定义地址" placeholder="https://example.invalid/">
+    <span>校准带左边距的安装源输入框</span>
+  </div>
+</fieldset>
+<div role="dialog" aria-modal="true"><button id="unrelated">其他弹窗</button></div>
+<script>
+  document.querySelector('form').onsubmit = e => e.preventDefault();
+  window.__ModuleLoader__ = {load(module) {
+    window.mountSample = () => {
+      let dispose;
+      module.factory().apply({effect:callback => {dispose = callback();}});
+      return dispose;
+    };
+  }};
+</script>
+<script src="../../../src/DshMobile.Runtime/Plugins/Responsive/client.js"></script>
+</html>

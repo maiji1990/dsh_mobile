@@ -67,7 +67,14 @@ public sealed record DshHostOptions
     /// </summary>
     public Func<GuestNetworkEnvironment?>? GuestNetworkProvider { get; init; }
 
-    /// <summary>解析本次启动或原地重启实际生效的精简裁剪开关（优先读取动态委托，否则回退静态 <see cref="TrimmedWeb" /> 字段）。</summary>
+    // Explicit Web primary only. Compatibility mode still uses the native handshake.
+    public Func<bool>? UseWebPrimary { get; init; }
+    public Func<bool>? UseWebTouch { get; init; }
+    public Action<string>? TouchStatus { get; init; }
+    public Action<string>? HostBridgeStatus { get; init; }
+    public Func<IDshTokenSource, CancellationToken, Task<DshHostResult>>? ReadOnlyObserver { get; init; }
+
+    /// <summary>显式启动与探测读取偏好，原地重启沿用本代已生效的配置。</summary>
     public bool ResolveTrimmedWeb()
     {
         return UseTrimmedWeb?.Invoke() ?? TrimmedWeb;
@@ -98,6 +105,10 @@ public interface IDshTokenSource
 /// </summary>
 public interface IDshHost : IAsyncDisposable
 {
+    WebStatus Web => default;
+    bool WebPrimary => false;
+    bool ReportPortal(WebGeneration key, bool interactive) => false;
+
     DshHostState State { get; }
 
     /// <summary>
@@ -182,6 +193,12 @@ public sealed class DshHost : IDshTokenSource, IDshHost
     private readonly IGuestTerminator _terminator;
     private readonly TimeProvider _time;
     private readonly DshTokenRevisionTracker _tokens = new();
+    private readonly WebReadiness _web;
+    private long _process;
+    public bool WebPrimary { get; private set; }
+    public WebStatus Web => _web.Read();
+    public bool ReportPortal(WebGeneration key, bool interactive) =>
+        State == DshHostState.Ready && !IsTrimmedWebActive && _web.Page(key, interactive);
     private Process? _dsh;
     private int _dshFirstOutput;
     private double _dshSpawnMark;
@@ -190,6 +207,9 @@ public sealed class DshHost : IDshTokenSource, IDshHost
     private int _leftAfterKill;
 
     private CancellationTokenSource? _loop;
+    private CancellationTokenSource? _starting;
+    internal Func<CancellationToken, Task<DshHealthSnapshot>> CheckHealth { get; init; } =
+        ct => HttpHealthProbe.CheckAsync(ct: ct);
     private Task? _loopTask;
     private Process? _sandbox;
 
@@ -245,6 +265,7 @@ public sealed class DshHost : IDshTokenSource, IDshHost
         _builder = new ProotCommandBuilder(layout);
         _log = log ?? throw new ArgumentNullException(nameof(log));
         _time = time ?? TimeProvider.System;
+        _web = new WebReadiness(_time);
         _terminator = terminator ?? PosixGuestTerminator.Instance;
         _gracefulStopTimeout = gracefulStopTimeout ?? DefaultGracefulStopTimeout;
         _options = options ?? new DshHostOptions();
@@ -278,7 +299,8 @@ public sealed class DshHost : IDshTokenSource, IDshHost
     /// <inheritdoc />
     public Uri? TryBuildBrowserLaunchUri()
     {
-        return TryBuildBrowserLaunchUri(State, IsTrimmedWebActive, Port, Token);
+        lock (_gate)
+            return _web.Read().CanIssue ? TryBuildBrowserLaunchUri(State, IsTrimmedWebActive, Port, _tokens.Token) : null;
     }
 
     public event EventHandler? StateChanged;
@@ -286,6 +308,9 @@ public sealed class DshHost : IDshTokenSource, IDshHost
     public async Task<DshHostResult> StartAsync(CancellationToken ct, StartupTrace? trace = null)
     {
         await _op.WaitAsync(ct).ConfigureAwait(false);
+        using var starting = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        Volatile.Write(ref _starting, starting);
+        ct = starting.Token;
         try
         {
             if (State is not (DshHostState.Stopped or DshHostState.Failed))
@@ -335,11 +360,20 @@ public sealed class DshHost : IDshTokenSource, IDshHost
                  () => KillTreesByMarker(RuntimeConstants.DshStartScript),
                  _layout.UserDataDir
                 );
-            await trace.TraceAsync
-                (
-                 "sandbox.fixed_delay",
-                 () => WaitSandboxReadyAsync(_sandbox, sandboxReady.Task, SandboxReadyMaxWait, ct)
-                ).ConfigureAwait(false);
+            try
+            {
+                await trace.TraceAsync
+                    (
+                     "sandbox.fixed_delay",
+                     () => WaitSandboxReadyAsync(_sandbox, sandboxReady.Task, SandboxReadyMaxWait, ct)
+                    ).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                // The sweep must not continue into the next generation.
+                await ((Task)cleanupTask).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                throw;
+            }
             SetPhase(DshHostPhase.SandboxReady);
             if (_sandbox.HasExited)
             {
@@ -371,6 +405,7 @@ public sealed class DshHost : IDshTokenSource, IDshHost
                 _log($"host: removed {sweep.Removed.Count}/{sweep.Scanned} stale DSH writer lock(s)");
             using var startupWake = new SemaphoreSlim(0, 1);
             SetPhase(DshHostPhase.DshStarting);
+            WebPrimary = _options.UseWebPrimary?.Invoke() == true;
             _dsh = SpawnDsh
                 (
                  trace, () =>
@@ -390,7 +425,7 @@ public sealed class DshHost : IDshTokenSource, IDshHost
                 return ready;
             }
 
-            if (_options.ProtocolHandshakeAsync is { } handshakeAsync)
+            if (!WebPrimary && _options.ProtocolHandshakeAsync is { } handshakeAsync)
             {
                 // 宿主侧双保险：HTTP 可能先于 stdout 启动令牌就绪（PR-08 真机日志 83–114 ms），
                 // 此时直接握手会拿到 null token。这里按 TokenChanged 事件唤醒等待，不轮询、不固定 sleep；
@@ -419,11 +454,29 @@ public sealed class DshHost : IDshTokenSource, IDshHost
                 }
             }
 
+            ct.ThrowIfCancellationRequested();
+            if (_dsh.HasExited)
+            {
+                var exited = DshExitedDuringHandshake(_dsh.ExitCode);
+                await KillEverythingAsync().ConfigureAwait(false);
+                SetState(DshHostState.Failed);
+                SetPhase(DshHostPhase.Failed);
+                return exited;
+            }
             SetState(DshHostState.Ready);
             SetPhase(DshHostPhase.Ready);
             _loop = new CancellationTokenSource();
-            _loopTask = Task.Run(() => HealthLoopAsync(_loop.Token));
+            var loopToken = _loop.Token;
+            _loopTask = Task.Run(() => HealthLoopAsync(loopToken));
             return ready;
+        }
+        catch (OperationCanceledException)
+        {
+            var remaining = await KillEverythingAsync().ConfigureAwait(false);
+            UiToolsAtStart = null;
+            SetState(remaining == 0 ? DshHostState.Stopped : DshHostState.Failed);
+            SetPhase(remaining == 0 ? DshHostPhase.Idle : DshHostPhase.Failed);
+            throw;
         }
         catch (Exception e) when (e is Win32Exception or IOException or InvalidOperationException)
         {
@@ -434,12 +487,19 @@ public sealed class DshHost : IDshTokenSource, IDshHost
         }
         finally
         {
+            Volatile.Write(ref _starting, null);
             _op.Release();
         }
     }
 
     public async Task<DshHostResult> StopAsync(CancellationToken ct)
     {
+        ct.ThrowIfCancellationRequested();
+        try
+        {
+            if (Volatile.Read(ref _starting) is { } pending) await pending.CancelAsync().ConfigureAwait(false);
+        }
+        catch (ObjectDisposedException) { /* Startup already completed. */ }
         await _op.WaitAsync(ct).ConfigureAwait(false);
         try
         {
@@ -490,6 +550,7 @@ public sealed class DshHost : IDshTokenSource, IDshHost
             SetPhase(DshHostPhase.SandboxStarting);
 
             DshHostResult probeOutcome;
+            int left;
             try
             {
                 var sandboxReady = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -533,20 +594,27 @@ public sealed class DshHost : IDshTokenSource, IDshHost
             {
                 probeOutcome = new DshHostResult(false, ProotGuestProcess.SpawnFailed, e.Message);
             }
-
+            finally
+            {
+                // Cancellation must also tear down the temporary host before releasing _op.
+                SetState(DshHostState.Stopping);
+                SetPhase(DshHostPhase.Stopping);
+                try
+                {
+                    await StopDshGracefullyAsync().ConfigureAwait(false);
+                }
+                finally
+                {
+                    left = await KillEverythingAsync().ConfigureAwait(false);
+                    ReapOrphanProotLoaders();
+                    UiToolsAtStart = null;
+                    SetState(left == 0 ? DshHostState.Stopped : DshHostState.Failed);
+                    SetPhase(left == 0 ? DshHostPhase.Idle : DshHostPhase.Failed);
+                }
+            }
             var detectedVersion = probeOutcome.Ok
                                       ? InstalledVersionsReader.Read(_layout, "0.0.0").Dsh
                                       : null;
-
-            SetState(DshHostState.Stopping);
-            SetPhase(DshHostPhase.Stopping);
-            await StopDshGracefullyAsync().ConfigureAwait(false);
-            var left = await KillEverythingAsync().ConfigureAwait(false);
-            ReapOrphanProotLoaders();
-            UiToolsAtStart = null;
-            TrimmedWebAtStart = null;
-            SetState(left == 0 ? DshHostState.Stopped : DshHostState.Failed);
-            SetPhase(left == 0 ? DshHostPhase.Idle : DshHostPhase.Failed);
 
             if (!probeOutcome.Ok)
                 return new DshHealthProbeResult(false, probeOutcome.Code, probeOutcome.Message, detectedVersion);
@@ -596,6 +664,7 @@ public sealed class DshHost : IDshTokenSource, IDshHost
 
     /// <summary>Raised on an arbitrary thread when <see cref="Phase" /> changes.</summary>
     public event EventHandler? PhaseChanged;
+    public event EventHandler? WebAvailabilityChanged;
 
     /// <summary>
     ///     本机完整 WebUI 浏览器打开地址的安全门禁（ADR-0034）：
@@ -699,9 +768,9 @@ public sealed class DshHost : IDshTokenSource, IDshHost
     {
         _window = DshWindowState.Fresh(NowMs());
         UiToolsAtStart = UiToolsRegistration.IsRegistered(_layout.UserDataDir);
-        var argv = BuildDshArgv(_builder, _options, true, out var effectiveTrimmedWeb);
+        var argv = BuildDshArgv(_builder, _options, true, out var effectiveTrimmedWeb, TrimmedWebAtStart, WebPrimary);
         TrimmedWebAtStart = effectiveTrimmedWeb;
-        var env = _builder.Environment("dsh", _options.ResolveGuestNetwork());
+        var env = _builder.DshEnvironment(_options.ResolveGuestNetwork(), WebPrimary);
         return SpawnDshProcess(argv, env, null, null);
     }
 
@@ -711,9 +780,11 @@ public sealed class DshHost : IDshTokenSource, IDshHost
         // DSH reads its --patch layers once at start: this is what "loaded by DSH" means for the ui_* tools.
         UiToolsAtStart = UiToolsRegistration.IsRegistered(_layout.UserDataDir);
         var commandEnv = trace?.Measure("dsh.command_env");
-        var argv = BuildDshArgv(_builder, _options, false, out var effectiveTrimmedWeb);
+        var argv = BuildDshArgv(_builder, _options, false, out var effectiveTrimmedWeb, webPrimary: WebPrimary);
+        if (WebPrimary && effectiveTrimmedWeb)
+            throw new InvalidOperationException("WEB_PROFILE_CONFLICT");
         TrimmedWebAtStart = effectiveTrimmedWeb;
-        var env = _builder.Environment("dsh", _options.ResolveGuestNetwork());
+        var env = _builder.DshEnvironment(_options.ResolveGuestNetwork(), WebPrimary);
         commandEnv?.End();
         return SpawnDshProcess(argv, env, trace, onHintReady);
     }
@@ -735,18 +806,31 @@ public sealed class DshHost : IDshTokenSource, IDshHost
         ProotCommandBuilder builder,
         DshHostOptions options,
         bool inPlaceRestart,
-        out bool effectiveTrimmedWeb
+        out bool effectiveTrimmedWeb,
+        bool? runningTrimmedWeb = null,
+        bool webPrimary = false
     )
     {
         ArgumentNullException.ThrowIfNull(builder);
         ArgumentNullException.ThrowIfNull(options);
-        effectiveTrimmedWeb = options.ResolveTrimmedWeb();
-        return builder.DshCommand(inPlaceRestart: inPlaceRestart, effectiveTrimmedWeb);
+        // A health restart belongs to the current generation. Only an explicit start or probe
+        // may pick up a newly confirmed preference. Network and relay overlays remain dynamic.
+        effectiveTrimmedWeb = inPlaceRestart && runningTrimmedWeb.HasValue
+            ? runningTrimmedWeb.Value : options.ResolveTrimmedWeb();
+        var argv = builder.DshCommand(inPlaceRestart: inPlaceRestart, effectiveTrimmedWeb, webPrimary,
+            webPrimary && options.UseWebTouch?.Invoke() == true, options.TouchStatus,
+            hostBridgeStatus: options.HostBridgeStatus);
+        effectiveTrimmedWeb = argv.Contains(GuestAssetProvisioner.GuestWebTrimPatch);
+        if (inPlaceRestart && runningTrimmedWeb == true && !effectiveTrimmedWeb)
+            throw new InvalidOperationException("Web trim patch missing during restart");
+        return argv;
     }
 
     private Process SpawnDshProcess
         (IReadOnlyList<string> argv, IReadOnlyDictionary<string, string> env, StartupTrace? trace, Action? onHintReady)
     {
+        long processId;
+        lock (_gate) processId = _process = _web.Begin();
         var spawn = trace?.Measure("dsh.spawn");
         _trace = trace;
         _dshSpawnMark = trace?.Mark() ?? 0d;
@@ -763,10 +847,12 @@ public sealed class DshHost : IDshTokenSource, IDshHost
                      bool changed;
                      lock (_gate)
                      {
+                         if (_process != processId) return;
                          changed = _tokens.Update(token);
+                         if (changed) _web.Rotate(processId);
                      }
 
-                     SetPhase(DshHostPhase.DshTokenAvailable);
+                     if (State == DshHostState.Starting) SetPhase(DshHostPhase.DshTokenAvailable);
                      MarkStartupHint();
                      if (changed)
                      {
@@ -776,7 +862,7 @@ public sealed class DshHost : IDshTokenSource, IDshHost
 
                      // 解析到启动令牌时服务端通常已接近监听，立即唤醒健康探针避免白等轮询间隔。
                      onHintReady?.Invoke();
-                 }, onHintReady
+                 }, onHintReady, processId
                 );
         }
         catch
@@ -799,7 +885,7 @@ public sealed class DshHost : IDshTokenSource, IDshHost
         while (true)
         {
             ct.ThrowIfCancellationRequested();
-            var health = await HttpHealthProbe.CheckAsync(ct: ct).ConfigureAwait(false);
+            var health = await CheckHealth(ct).ConfigureAwait(false);
             probes++;
             if (trace is { Enabled: true })
             {
@@ -826,6 +912,7 @@ public sealed class DshHost : IDshTokenSource, IDshHost
 
             var now = NowMs();
             var alive = _dsh is { HasExited: false };
+            _web.Health(_process, alive, health.HttpStatus);
             var d = DshHealthPolicy.Decide
                 (
                  _window, new DshHealthProbe(now, health.WebUiReady, alive, true, now - last),
@@ -906,9 +993,16 @@ public sealed class DshHost : IDshTokenSource, IDshHost
         while (true)
         {
             ct.ThrowIfCancellationRequested();
-            if (tokenSource.Token is { Length: > 0 })
-                return await handshakeAsync(tokenSource, ct).ConfigureAwait(false);
             if (dsh is { HasExited: true }) return DshExitedDuringHandshake(dsh.ExitCode);
+            if (tokenSource.Token is { Length: > 0 } credential)
+            {
+                var revision = tokenSource.TokenRevision;
+                var result = await handshakeAsync(tokenSource, ct).ConfigureAwait(false);
+                ct.ThrowIfCancellationRequested();
+                if (dsh is { HasExited: true }) return DshExitedDuringHandshake(dsh.ExitCode);
+                return revision == tokenSource.TokenRevision && credential == tokenSource.Token
+                    ? result : new DshHostResult(false, NotReady, "Credential changed during handshake");
+            }
 
             var elapsed = TimeSpan.FromSeconds((time.GetTimestamp() - startedAt) / (double)frequency);
             var remaining = budget - elapsed;
@@ -989,9 +1083,15 @@ public sealed class DshHost : IDshTokenSource, IDshHost
             while (!ct.IsCancellationRequested)
             {
                 await Task.Delay(LoopInterval, ct).ConfigureAwait(false);
-                var health = await HttpHealthProbe.CheckAsync(ct: ct).ConfigureAwait(false);
+                var health = await CheckHealth(ct).ConfigureAwait(false);
                 var now = NowMs();
                 var alive = _dsh is { HasExited: false };
+                var wasEligible = WebPrimary && _web.Read().CanIssue;
+                _web.Health(_process, alive, health.HttpStatus);
+                if (WebPrimary && wasEligible != _web.Read().CanIssue)
+                    WebAvailabilityChanged?.Invoke(this, EventArgs.Empty);
+                if (WebPrimary && _options.ReadOnlyObserver is { } observer)
+                    _ = _web.ObserveAsync(inner => observer(this, inner), ct);
                 var d = DshHealthPolicy.Decide
                     (
                      _window, new DshHealthProbe(now, health.WebUiReady, alive, true, now - last),
@@ -1008,9 +1108,20 @@ public sealed class DshHost : IDshTokenSource, IDshHost
                          $"host: dsh unhealthy (alive={alive}), restart {d.Next.RestartAttempts}/{RuntimeConstants.MaxAutoRestartAttempts}"
                         );
                     KillProcessTree(_dsh);
+                    ReleaseWebGeneration();
                     KillTreesByMarker(RuntimeConstants.DshStartScript);
                     var keep = _window;
-                    _dsh = SpawnDshInPlaceRestart();
+                    try
+                    {
+                        _dsh = SpawnDshInPlaceRestart();
+                    }
+                    catch (Exception ex) when (ex is InvalidOperationException or IOException or Win32Exception)
+                    {
+                        _log($"host: in-place restart failed ({ProotGuestProcess.SpawnFailed})");
+                        SetState(DshHostState.Failed);
+                        SetPhase(DshHostPhase.Failed);
+                        return;
+                    }
                     _window = keep; // the policy already re-armed the window for the new instance
                 }
                 else if (d.Action is DshHealthAction.Exhausted or DshHealthAction.InitialTimeout)
@@ -1023,6 +1134,7 @@ public sealed class DshHost : IDshTokenSource, IDshHost
                     else
                         _log($"host: dsh {d.Action}; stopping DSH (sandbox kept)");
                     KillProcessTree(_dsh);
+                    ReleaseWebGeneration();
                     KillTreesByMarker(RuntimeConstants.DshStartScript);
                     SetState(DshHostState.Failed);
                     return;
@@ -1109,14 +1221,8 @@ public sealed class DshHost : IDshTokenSource, IDshHost
         _sandbox?.Dispose();
         _dsh = _sandbox = null;
         TrimmedWebAtStart = null;
-        bool hadToken;
-        lock (_gate)
-        {
-            hadToken = _tokens.Token is not null;
-            _tokens.ClearForRelease();
-        }
-
-        if (hadToken) TokenChanged?.Invoke(this, EventArgs.Empty);
+        WebPrimary = false;
+        ReleaseWebGeneration();
         for (var i = 0; i < 20; i++)
         {
             var left = RemainingMarkerProcesses();
@@ -1186,13 +1292,29 @@ public sealed class DshHost : IDshTokenSource, IDshHost
         }
     }
 
+    private void ReleaseWebGeneration()
+    {
+        bool changed;
+        lock (_gate)
+        {
+            _process = 0;
+            _web.End();
+            changed = _tokens.Token is not null;
+            _tokens.ClearForRelease();
+        }
+        if (changed) TokenChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    internal Func<ProcessStartInfo, Process?> StartProcess { get; init; } = Process.Start;
+
     private Process Spawn
     (
         IReadOnlyList<string> argv,
         IReadOnlyDictionary<string, string> env,
         string tag,
         Action<string>? onRawLine,
-        Action? onFirstOutput = null
+        Action? onFirstOutput = null,
+        long processId = 0
     )
     {
         var psi = new ProcessStartInfo(argv[0])
@@ -1204,21 +1326,22 @@ public sealed class DshHost : IDshTokenSource, IDshHost
         };
         foreach (var a in argv.Skip(1)) psi.ArgumentList.Add(a);
         foreach (var (k, v) in env) psi.Environment[k] = v;
-        var p = Process.Start(psi) ?? throw new InvalidOperationException($"could not start {tag} PRoot");
+        var p = StartProcess(psi) ?? throw new InvalidOperationException($"could not start {tag} PRoot");
         p.StandardInput.Close(); // non-interactive, like legacy
-        _ = PumpAsync(p.StandardOutput, tag, "stdout", onRawLine, onFirstOutput);
-        _ = PumpAsync(p.StandardError, tag, "stderr", onRawLine, onFirstOutput);
+        _ = PumpAsync(p.StandardOutput, tag, "stdout", onRawLine, onFirstOutput, processId);
+        _ = PumpAsync(p.StandardError, tag, "stderr", onRawLine, onFirstOutput, processId);
         _log($"host: started {tag} PRoot pid {p.Id}");
         return p;
     }
 
     private async Task PumpAsync
-        (StreamReader reader, string tag, string stream, Action<string>? onRawLine, Action? onFirstOutput = null)
+        (StreamReader reader, string tag, string stream, Action<string>? onRawLine, Action? onFirstOutput, long processId)
     {
         try
         {
             while (await reader.ReadLineAsync().ConfigureAwait(false) is { } line)
             {
+                if (tag == "dsh" && processId != Interlocked.Read(ref _process)) continue;
                 if (tag == "dsh" && Interlocked.Exchange(ref _dshFirstOutput, 1) == 0)
                 {
                     if (_trace is { Enabled: true } t)
@@ -1227,7 +1350,7 @@ public sealed class DshHost : IDshTokenSource, IDshHost
                              "dsh.first_output", t.Mark() - _dshSpawnMark,
                              details: new Dictionary<string, object?> { ["stream"] = stream }
                             );
-                    SetPhase(DshHostPhase.DshFirstOutput);
+                    if (State == DshHostState.Starting) SetPhase(DshHostPhase.DshFirstOutput);
                     MarkStartupHint();
                     onFirstOutput?.Invoke();
                 }
