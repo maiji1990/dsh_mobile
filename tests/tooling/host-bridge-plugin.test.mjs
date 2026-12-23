@@ -198,3 +198,107 @@ test('用例 5：连续 20 轮挂载卸载（含挂起请求）后无样式、�
   }
   h.assertRequestsValid();
 });
+
+test('用例 6：手势返回按优先级逐层关闭设置弹窗、右侧边栏与左侧边栏，卸载零监听泄漏', async () => {
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const observers = new Set();
+  const listeners = new Set();
+  const stack = [{ state: null, url: '/' }];
+  let idx = 0;
+  let dialogOpen = false, rightOpen = false, sidebarOpen = false;
+  const closedOrder = [];
+  const makeNode = (onEsc, onClick) => ({
+    hidden: false, isConnected: true,
+    hasAttribute: () => false, getAttribute: () => null, closest: () => null, contains: () => false,
+    dispatchEvent(evt) { if (evt.key === 'Escape' && onEsc) onEsc(); return true; },
+    click() { if (onClick) onClick(); }
+  });
+  const dialogNode = makeNode(() => { dialogOpen = false; closedOrder.push('dialog'); });
+  const rightCloseBtn = makeNode(null, () => { rightOpen = false; closedOrder.push('rightbar'); });
+  const sidebarCloseBtn = makeNode(null, () => { sidebarOpen = false; closedOrder.push('sidebar'); });
+  const sidebarNode = makeNode(() => { sidebarOpen = false; closedOrder.push('sidebar'); });
+  const document = {
+    head: { appendChild(n) { n.parentNode = this; return n; }, removeChild(n) { n.parentNode = null; return n; } },
+    body: {}, activeElement: null,
+    createElement() { const n = { id: '', textContent: '', parentNode: null }; n.remove = () => n.parentNode?.removeChild(n); return n; },
+    getElementById: () => null,
+    dispatchEvent() { return true; },
+    querySelectorAll(sel) {
+      if (sel.includes('[role="dialog"]')) return dialogOpen ? [dialogNode] : [];
+      if (sel.includes('收起右侧边栏')) return rightOpen ? [rightCloseBtn] : [];
+      if (sel.includes('收起侧边栏')) return sidebarOpen ? [sidebarCloseBtn] : [];
+      if (sel.includes('data-shortcut-modal="sidebar"')) return sidebarOpen ? [sidebarNode] : [];
+      return [];
+    },
+    querySelector: () => null
+  };
+  let loaded = null;
+  const firePop = () => { for (const fn of [...listeners]) fn({ type: 'popstate', state: stack[idx].state }); };
+  const history = {
+    get state() { return stack[idx].state; },
+    pushState(state, _title, url) { stack.splice(idx + 1); stack.push({ state, url }); idx = stack.length - 1; },
+    back() { if (idx > 0) { idx -= 1; firePop(); } },
+    go(delta) { const next = idx + delta; if (next >= 0 && next < stack.length && next !== idx) { idx = next; firePop(); } }
+  };
+  class FakeMutationObserver {
+    constructor(cb) { this.cb = cb; }
+    observe() { observers.add(this); }
+    disconnect() { observers.delete(this); }
+    trigger() { this.cb(); }
+  }
+  const window = {
+    location: { hostname: '127.0.0.1', pathname: '/', search: '', hash: '' }, top: null, history,
+    MutationObserver: FakeMutationObserver,
+    addEventListener(type, fn) { if (type === 'popstate') listeners.add(fn); },
+    removeEventListener(type, fn) { if (type === 'popstate') listeners.delete(fn); },
+    __ModuleLoader__: { load: (def) => { loaded = def; } }
+  };
+  window.top = window;
+  vm.runInNewContext(CLIENT_SRC, { window, document, fetch: async () => okJson({}), AbortController, console, setTimeout, clearTimeout }, { filename: 'client.js' });
+  const runtime = createReactRuntime();
+  const plugin = loaded.factory((id) => (id === 'react' ? runtime.React : null));
+  const ctx = { slots: { register: () => () => {}, inject: (_n, f) => f() }, effect: () => () => {} };
+
+  const dispose = plugin.apply(ctx);
+  assert.equal(observers.size, 1); assert.equal(listeners.size, 1); assert.equal(idx, 0);
+
+  // 逐层打开 3 层：左侧栏 → 右侧栏 → 设置弹窗 → 自动按深度压入 3 条同源哨兵
+  sidebarOpen = true;
+  for (const obs of observers) obs.trigger();
+  await sleep(40);
+  assert.equal(idx, 1, '打开左侧栏后应压入 1 条同源历史哨兵');
+  rightOpen = true;
+  for (const obs of observers) obs.trigger();
+  await sleep(40);
+  assert.equal(idx, 2, '叠加右侧栏后应压入第 2 条哨兵');
+  dialogOpen = true;
+  for (const obs of observers) obs.trigger();
+  await sleep(40);
+  assert.equal(idx, 3, '叠加设置弹窗后应压入第 3 条哨兵');
+
+  // 连续 3 次侧滑返回：按优先级逐层关闭设置弹窗 → 右侧边栏 → 左侧边栏，最后回到根历史 idx=0
+  history.back();
+  assert.deepEqual(closedOrder, ['dialog']);
+  assert.equal(idx, 2);
+  history.back();
+  assert.deepEqual(closedOrder, ['dialog', 'rightbar']);
+  assert.equal(idx, 1);
+  history.back();
+  assert.deepEqual(closedOrder, ['dialog', 'rightbar', 'sidebar']);
+  await sleep(90);
+  assert.equal(idx, 0, '所有浮层关闭后应回到根历史 idx=0，下一次返回交由 C# 双击防误触');
+
+  // 再次打开弹窗但用户手动点关闭：自动弹掉空哨兵
+  dialogOpen = true;
+  for (const obs of observers) obs.trigger();
+  await sleep(40);
+  assert.equal(idx, 1);
+  dialogOpen = false;
+  for (const obs of observers) obs.trigger();
+  await sleep(40);
+  assert.equal(idx, 0, '手动关闭浮层后应自动清理空哨兵');
+
+  dispose();
+  assert.equal(observers.size, 0, '卸载后 MutationObserver 必须归零');
+  assert.equal(listeners.size, 0, '卸载后 popstate 监听必须归零');
+});

@@ -142,4 +142,22 @@ public static class SafeAreaImePolicy
         if (immersiveWebActive) return new HostNavigationChromeVisibility(false, false);
         return new HostNavigationChromeVisibility(!isWideLayout && !imeVisible, isWideLayout);
     }
+
+    /// <summary>沉浸式主对话页「再按一次返回桌面」默认确认时间窗（毫秒）。</summary>
+    public const long DoubleBackExitWindowMs = 2000L;
+
+    /// <summary>
+    ///     判定当前系统返回是否应立即退回桌面：
+    ///     仅当距离上一次顶层返回提示在有效时间窗内（默认 2 秒）且时钟单调递增时返回 true；
+    ///     首次按下、超过时间窗或时钟回拨一律返回 false（提示用户再按一次，防止边缘侧滑误退）。
+    /// </summary>
+    public static bool ShouldExitOnSecondBack(
+        long nowElapsedMs,
+        long lastBackHintElapsedMs,
+        long windowMs = DoubleBackExitWindowMs)
+    {
+        if (lastBackHintElapsedMs <= 0 || windowMs <= 0) return false;
+        var delta = nowElapsedMs - lastBackHintElapsedMs;
+        return delta >= 0 && delta <= windowMs;
+    }
 }

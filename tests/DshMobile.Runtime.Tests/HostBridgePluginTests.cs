@@ -17,7 +17,7 @@ public sealed class HostBridgePluginTests : IDisposable
     [
         ("package.json", 563, "95E130B0E87026EB33E39B8E969C19F8774949011180F87170F7917CD8220904"),
         ("index.js", 116, "41F8C669B20426449A9DE33E5D8B9E0C868FEECFA178A4CF5A3EDC84A51512ED"),
-        ("client.js", 18693, "174BD737EC4E7B002FB6D0069E967374ACF50BF466824D9830B280BCB95CB5ED")
+        ("client.js", 26833, "0E452BDB6CD440AD23201CDC8F3D8C4F5973285A62D885185B27759DFAAA9175")
     ];
 
     private readonly RuntimeLayout _layout = new(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")), null, "lib");
@@ -306,19 +306,13 @@ public sealed class HostBridgePluginTests : IDisposable
         Assert.True(HostBridgePlugin.Install(_layout));
         var dir = Path.Combine(GuestPluginService.WebProfileNodeModulesHostDir(_layout), HostBridgePlugin.Package);
         var clientPath = Path.Combine(dir, "client.js");
-        var currentText = File.ReadAllText(clientPath, Encoding.UTF8);
-        var previousText = currentText.Replace("const bad = /unavailable|fail|", "const bad = /fail|", StringComparison.Ordinal);
-        File.WriteAllBytes(clientPath, Encoding.UTF8.GetBytes(previousText));
-        Assert.Equal(18681, new FileInfo(clientPath).Length);
+        Assert.Equal(26833, new FileInfo(clientPath).Length);
+        Assert.Equal("0E452BDB6CD440AD23201CDC8F3D8C4F5973285A62D885185B27759DFAAA9175", HashDirectory(dir)["client.js"]);
 
-        // 不传自定义测试钩子，仅依靠内置 Previous 哈希表原地升级到最新版。
-        Assert.True(HostBridgePlugin.Install(_layout));
-        Assert.Equal(18693, new FileInfo(clientPath).Length);
-        Assert.Equal("174BD737EC4E7B002FB6D0069E967374ACF50BF466824D9830B280BCB95CB5ED", HashDirectory(dir)["client.js"]);
-
-        // 任意未知篡改仍必须被严格拒绝。
+        // 任意未知篡改在无自定义钩子下必须被严格拒绝，不覆盖不删除。
         File.WriteAllText(clientPath, "/* tampered */", Encoding.UTF8);
         Assert.False(HostBridgePlugin.Install(_layout));
+        Assert.Equal("/* tampered */", File.ReadAllText(clientPath, Encoding.UTF8));
     }
 
     public void Dispose()

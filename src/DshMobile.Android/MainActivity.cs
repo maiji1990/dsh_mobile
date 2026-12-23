@@ -99,6 +99,7 @@ public sealed class MainActivity : AppCompatActivity
     public bool IsWideChatsDualPane => IsWideLayout && !_webOwner && _tab == ResourceConstant.Id.nav_chats;
     private bool _webOwner;
     private bool _immersiveWebReady;
+    private long _lastBackExitHintElapsedMs;
     private bool _listening;
 
     /// <summary>当前是否处于「DSH 正常运行且官方界面就绪」的沉浸式全屏状态。</summary>
@@ -663,12 +664,38 @@ public sealed class MainActivity : AppCompatActivity
     {
         public override void HandleOnBackPressed()
         {
-            if (owner.IsWideLayout && owner._tab == ResourceConstant.Id.nav_chats && owner.CloseDetailPane()) return;
-            if ((owner.Current() as ITabRoot)?.OnBack() == true) return;
+            if (owner.IsWideLayout && owner._tab == ResourceConstant.Id.nav_chats && owner.CloseDetailPane())
+            {
+                owner._lastBackExitHintElapsedMs = 0;
+                return;
+            }
+            if ((owner.Current() as ITabRoot)?.OnBack() == true)
+            {
+                owner._lastBackExitHintElapsedMs = 0;
+                return;
+            }
             if (owner._tab != ResourceConstant.Id.nav_chats)
             {
+                owner._lastBackExitHintElapsedMs = 0;
                 // Polish-P3：窄屏子页返回首页同样走 OpenTab，保证底部状态载体与侧轨同步且无残影。
                 owner.OpenTab(ResourceConstant.Id.nav_chats);
+                return;
+            }
+
+            // 沉浸式 DSH 主对话页无浮层可退时，启用「再按一次返回桌面」防边缘侧滑误退；
+            // 二次确认通过 MoveTaskToBack 移至后台，保留运行中的 DSH 与页面实例。
+            if (owner.IsImmersiveWebChromeActive)
+            {
+                var now = Android.OS.SystemClock.ElapsedRealtime();
+                if (!SafeAreaImePolicy.ShouldExitOnSecondBack(now, owner._lastBackExitHintElapsedMs))
+                {
+                    owner._lastBackExitHintElapsedMs = now;
+                    Toast.MakeText(owner, "再按一次返回桌面", ToastLength.Short)?.Show();
+                    return;
+                }
+
+                owner._lastBackExitHintElapsedMs = 0;
+                owner.MoveTaskToBack(true);
                 return;
             }
 

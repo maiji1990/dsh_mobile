@@ -237,9 +237,140 @@ window.__ModuleLoader__.load({
         else if (outer && typeof outer.dispose === 'function') onDispose(() => outer.dispose());
         else onDispose(cleanupInner);
       };
+      const installBackGestureGuard = () => {
+        if (!window.history || typeof window.history.pushState !== 'function' || typeof window.addEventListener !== 'function') return;
+        const BACK_GUARD_KEY = '__dshmobileBackGuard';
+        let handlingPop = false;
+        let suppressNextPop = false;
+        let syncTimer = null;
+        let rearmTimer = null;
+        const isVisible = (node) => {
+          if (!node || node.hidden) return false;
+          if (typeof node.hasAttribute === 'function' && node.hasAttribute('inert')) return false;
+          if (typeof node.getAttribute === 'function' && node.getAttribute('aria-hidden') === 'true') return false;
+          if (typeof node.closest === 'function' && node.closest('[inert], [hidden], [aria-hidden="true"]')) return false;
+          if (typeof window.getComputedStyle === 'function') {
+            try {
+              const styleObj = window.getComputedStyle(node);
+              if (styleObj && (styleObj.display === 'none' || styleObj.visibility === 'hidden')) return false;
+            } catch (e) { /* 忽略样式读取异常 */ }
+          }
+          if (typeof node.getBoundingClientRect === 'function') {
+            try {
+              const rect = node.getBoundingClientRect();
+              if (rect && rect.width === 0 && rect.height === 0) return false;
+            } catch (e) { /* 忽略布局读取异常 */ }
+          }
+          return true;
+        };
+        const lastVisible = (selector) => {
+          if (typeof document.querySelectorAll !== 'function') return null;
+          const nodes = Array.from(document.querySelectorAll(selector));
+          for (let i = nodes.length - 1; i >= 0; i -= 1) if (isVisible(nodes[i])) return nodes[i];
+          return null;
+        };
+        const listLayers = () => {
+          const layers = [];
+          const menu = lastVisible('[role="menu"], [role="listbox"]');
+          if (menu) layers.push({ kind: 'menu', node: menu });
+          const dialog = lastVisible('[role="dialog"][aria-modal="true"]:not([data-shortcut-modal="sidebar"]):not([data-layout-modal="sidebar"])');
+          if (dialog) layers.push({ kind: 'dialog', node: dialog });
+          const rightClose = lastVisible('button[aria-label="收起右侧边栏"], button[aria-label*="收起右侧"], button[aria-label*="Collapse right"], button[aria-label*="Close right"]');
+          if (rightClose) layers.push({ kind: 'rightbar', node: rightClose });
+          const leftClose = lastVisible('button[aria-label="收起侧边栏"], button[aria-label*="收起侧边"], button[aria-label*="Collapse sidebar"], button[aria-label*="Close sidebar"]');
+          if (leftClose) layers.push({ kind: 'sidebar-btn', node: leftClose });
+          else {
+            const sidebar = lastVisible('[data-shortcut-modal="sidebar"][aria-modal="true"], [data-layout-modal="sidebar"][aria-modal="true"]');
+            if (sidebar) layers.push({ kind: 'sidebar', node: sidebar });
+          }
+          return layers;
+        };
+        const findTopLayer = () => listLayers()[0] || null;
+        const dispatchEscape = (target) => {
+          const createEvent = () => {
+            if (typeof window.KeyboardEvent === 'function') return new window.KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true });
+            return { type: 'keydown', key: 'Escape', code: 'Escape', bubbles: true, cancelable: true, preventDefault() {} };
+          };
+          const focusTarget = (document.activeElement && target && typeof target.contains === 'function' && target.contains(document.activeElement))
+            ? document.activeElement
+            : (target || document);
+          try { if (focusTarget && typeof focusTarget.dispatchEvent === 'function') focusTarget.dispatchEvent(createEvent()); } catch (e) { /* 忽略事件派发异常 */ }
+          if (focusTarget !== document && typeof document.dispatchEvent === 'function') {
+            try { document.dispatchEvent(createEvent()); } catch (e) { /* 忽略事件派发异常 */ }
+          }
+        };
+        const dismissTopLayer = () => {
+          const top = findTopLayer();
+          if (!top) return false;
+          if (top.kind === 'rightbar' || top.kind === 'sidebar-btn') {
+            if (typeof top.node.click === 'function') top.node.click();
+            return true;
+          }
+          dispatchEscape(top.node);
+          const stillOpen = top.node.isConnected !== false && isVisible(top.node);
+          if (stillOpen && top.kind === 'dialog' && typeof top.node.querySelector === 'function') {
+            const closeBtn = top.node.querySelector('button[aria-label*="关闭"], button[aria-label*="Close"], button[aria-label*="取消"]');
+            if (closeBtn && isVisible(closeBtn) && typeof closeBtn.click === 'function') closeBtn.click();
+          } else if (stillOpen && top.kind === 'sidebar') {
+            const closeBtn = lastVisible('button[aria-label*="收起侧边栏"], button[aria-label*="关闭侧边栏"], button[aria-label*="Collapse sidebar"], button[aria-label*="Close sidebar"]')
+              || (typeof document.querySelector === 'function' ? document.querySelector('[data-layout-backdrop]') : null);
+            if (closeBtn && typeof closeBtn.click === 'function') closeBtn.click();
+          }
+          return true;
+        };
+        const guardDepth = () => {
+          const value = window.history.state && window.history.state[BACK_GUARD_KEY];
+          return typeof value === 'number' && value > 0 ? value : 0;
+        };
+        const syncGuard = () => {
+          if (disposed || handlingPop) return;
+          const wanted = listLayers().length;
+          const current = guardDepth();
+          if (wanted > current) {
+            const base = window.history.state && typeof window.history.state === 'object' ? window.history.state : {};
+            const url = (window.location?.pathname || '/') + (window.location?.search || '') + (window.location?.hash || '');
+            for (let level = current + 1; level <= wanted; level += 1) {
+              try { window.history.pushState({ ...base, [BACK_GUARD_KEY]: level }, '', url); } catch (e) { break; }
+            }
+          } else if (wanted < current && typeof window.history.go === 'function') {
+            suppressNextPop = true;
+            try { window.history.go(wanted - current); } catch (e) { suppressNextPop = false; }
+          } else if (wanted === 0 && current > 0 && typeof window.history.back === 'function') {
+            suppressNextPop = true;
+            try { window.history.back(); } catch (e) { suppressNextPop = false; }
+          }
+        };
+        const scheduleSync = () => {
+          if (disposed || syncTimer !== null) return;
+          syncTimer = setTimeout(() => { syncTimer = null; syncGuard(); }, 20);
+        };
+        const onPopState = () => {
+          if (disposed) return;
+          if (suppressNextPop) { suppressNextPop = false; return; }
+          handlingPop = true;
+          try { dismissTopLayer(); } finally {
+            if (rearmTimer !== null) clearTimeout(rearmTimer);
+            rearmTimer = setTimeout(() => { rearmTimer = null; handlingPop = false; syncGuard(); }, 60);
+          }
+        };
+        window.addEventListener('popstate', onPopState);
+        onDispose(() => {
+          if (typeof window.removeEventListener === 'function') window.removeEventListener('popstate', onPopState);
+          if (syncTimer !== null) { clearTimeout(syncTimer); syncTimer = null; }
+          if (rearmTimer !== null) { clearTimeout(rearmTimer); rearmTimer = null; }
+        });
+        const rootNode = document.body || document.documentElement;
+        if (rootNode && typeof window.MutationObserver === 'function') {
+          const observer = new window.MutationObserver(scheduleSync);
+          observer.observe(rootNode, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-modal', 'aria-hidden', 'inert', 'hidden', 'data-sidebar-collapsed'] });
+          onDispose(() => observer.disconnect());
+        }
+        syncGuard();
+      };
       try {
         register('settings.section', { id: 'dshmobile-android-host', order: 85, label: () => '应用与手机' }, HostSettingsSection);
         register('sidebar.right.tab.files.actions', { id: 'dshmobile-workspace-android' }, WorkspaceActions);
+        installBackGestureGuard();
       } catch (e) { dispose(); return noop; }
       ctx.effect?.(() => dispose);
       return dispose;

@@ -77,3 +77,22 @@
   - **DSH 右侧栏工作区文件**：沉浸无底栏且显示「从手机导入 / 原生文件 / Git Diff」；点击「原生文件」切入原生 `FilesFragment` 后底部三栏立即自动恢复（`has_nav_chats=True, has_nav_files=True, has_nav_more=True`）；点底栏「对话」返回官方 DSH 后再次自动隐藏（`has_nav_chats=False`）；
   - **稳定性**：`FATAL EXCEPTION = 0`、`ANR = 0`。
 
+---
+
+## 5. 追补切片：DSH 两层手势返回（页内逐层关闭浮层 + 主对话页双击防误触）真机验收（同日）
+
+- **复验安装包**：`io.github.maiji1990.dshmobile.webcheck`（arm64 隔离诊断包 `134,843,527 B`，SHA-256 `57F2771FA298F019BFA7319514195CF7D09A02D8B286A4B23C2563DB6A67BAAD`，覆盖安装，零 `EvaluateJavascript`）
+- **新增代码与单测**：
+  - 第一层（`src/DshMobile.Runtime/Plugins/HostBridge/client.js`）：新增多深度同源历史哨兵 `installBackGestureGuard`（按当前打开浮层深度同步压入/清理哨兵，适配 Chromium 历史防劫持规则），侧滑返回按优先级逐层关闭：弹出菜单 → 设置/模态弹窗（排除 `data-shortcut-modal="sidebar"`）→ 右侧边栏 → 左侧边栏抽屉；`tests/tooling/host-bridge-plugin.test.mjs` 新增用例 6（3 层逐级关闭 + 手动关闭弹哨兵 + 卸载零监听泄漏，`tests/tooling` **182/182 通过**）。
+  - 第二层（`src/DshMobile.Core/Ui/SafeAreaImePolicy.cs` + `src/DshMobile.Android/MainActivity.cs`）：新增 `ShouldExitOnSecondBack`（2 秒单调时钟窗口）与 `SafeAreaImePolicyTests`（**10/10 通过**）；沉浸式主对话页无浮层时首次返回提示「再按一次返回桌面」，2 秒内二次返回走 `MoveTaskToBack(true)` 保留后台 DSH 与页面实例。
+  - `HostBridgePlugin.cs` 同步更新 `client.js` 钉值（`26,833 B`）及历史升级链，`HostBridgePluginTests` **6/6 通过**，`NoBusinessWebViewGateTests + XmlFirstUiGateTests` **12/12 通过**。
+- **真机 5 项场景全绿实测**：
+  - 覆盖升级：`client.js` 自动原地升级为 `26,833 B`；
+  - **S1（右侧边栏）**：打开后侧滑返回 → `closed=True, fg=True`；
+  - **S2（左侧边栏抽屉）**：打开后侧滑返回 → `closed=True, fg=True`；
+  - **S3（多层叠加：左侧边栏 → 更多 → 设置弹窗）**：第 1 次侧滑返回关闭设置弹窗且保留左侧栏（`closed=True, sidebar_open=True, fg=True`）；第 2 次侧滑返回收起左侧栏回到主对话页（`sidebar_closed=True, fg=True`）；
+  - **S4（主对话页单次返回防误触）**：首次侧滑保留在 `MainActivity` 前台（`S4_SINGLE_BACK_ON_HOME_FG=True`）；
+  - **S5（2 秒内二次返回退后台）**：二次侧滑退出到桌面（`S5_DOUBLE_BACK_LEFT_APP=True`），重新点开秒回前台（`S5_REOPEN_FG=True`）；
+  - **稳定性**：`FATAL EXCEPTION = 0`、`ANR = 0`。
+
+

@@ -195,4 +195,20 @@ public sealed class SafeAreaImePolicyTests
         Assert.False(wideImmersive.ShowBottomBar);
         Assert.False(wideImmersive.ShowSideRail);
     }
+
+    [Fact]
+    public void ShouldExitOnSecondBack_EnforcesWindowAndMonotonicClock()
+    {
+        // 首次按下或未记录时间戳：不退出，提示再按一次。
+        Assert.False(SafeAreaImePolicy.ShouldExitOnSecondBack(nowElapsedMs: 5000, lastBackHintElapsedMs: 0));
+        // 2 秒确认窗内（含 0ms 与 2000ms 边界）：允许退回桌面。
+        Assert.True(SafeAreaImePolicy.ShouldExitOnSecondBack(nowElapsedMs: 5000, lastBackHintElapsedMs: 5000));
+        Assert.True(SafeAreaImePolicy.ShouldExitOnSecondBack(nowElapsedMs: 6500, lastBackHintElapsedMs: 5000));
+        Assert.True(SafeAreaImePolicy.ShouldExitOnSecondBack(nowElapsedMs: 7000, lastBackHintElapsedMs: 5000));
+        // 超过 2 秒确认窗：不退出，重新计时。
+        Assert.False(SafeAreaImePolicy.ShouldExitOnSecondBack(nowElapsedMs: 7001, lastBackHintElapsedMs: 5000));
+        // 时钟回拨或非法窗口：安全拒绝。
+        Assert.False(SafeAreaImePolicy.ShouldExitOnSecondBack(nowElapsedMs: 4999, lastBackHintElapsedMs: 5000));
+        Assert.False(SafeAreaImePolicy.ShouldExitOnSecondBack(nowElapsedMs: 5100, lastBackHintElapsedMs: 5000, windowMs: 0));
+    }
 }
