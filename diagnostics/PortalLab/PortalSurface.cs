@@ -652,9 +652,24 @@ namespace DshMobile.App.Chats
                 public override void OnPermissionRequest(PermissionRequest? request) => request?.Deny();
                 public override bool OnCreateWindow(AView? view, bool dialog, bool gesture, Message? result)
                 {
+                    // 官方聊天正文外链通常带 target="_blank"；仅在用户主动点击锚点且通过外部 HTTPS 分类策略时弹出原生外链确认框，
+                    // 绝不创建第二窗口或放行 window.open() 任意弹窗。
+                    var currentKey = scope._owner._bridge.Runtime.Host?.Web.Key ?? default;
+                    if (gesture && !dialog && view?.GetHitTestResult() is { } hit &&
+                        hit.Type is HitTestResult.SrcAnchorType or HitTestResult.SrcImageAnchorType &&
+                        !string.IsNullOrEmpty(hit.Extra))
+                    {
+                        var linkDecision = PortalExportPolicy.ClassifyNavigationOrDownload(
+                            hit.Extra, scope._port, scope._key, currentKey, hasUserGesture: true, isNewWindow: false);
+                        if (linkDecision.Category == PortalNavigationOrDownloadCategory.ExternalHttpConfirm)
+                        {
+                            scope.ConfirmLink(hit.Extra, hasUserGesture: true);
+                            return false;
+                        }
+                    }
+
                     var decision = PortalExportPolicy.ClassifyNavigationOrDownload(
-                        null, scope._port, scope._key,
-                        scope._owner._bridge.Runtime.Host?.Web.Key ?? default, gesture, isNewWindow: true);
+                        null, scope._port, scope._key, currentKey, gesture, isNewWindow: true);
                     scope._owner.Hint(decision.RejectionHint ?? "诊断页面不支持新窗口。");
                     return false;
                 }

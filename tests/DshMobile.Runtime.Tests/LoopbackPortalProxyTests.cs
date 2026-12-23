@@ -60,7 +60,8 @@ public sealed class LoopbackPortalProxyTests
         Assert.Equal(HttpStatusCode.OK, page.StatusCode);
         var policy = Assert.Single(page.Headers.GetValues("Content-Security-Policy"));
         Assert.Contains($"ws://127.0.0.1:{ticket.Port}/api/remote.mux", policy);
-        Assert.Contains("worker-src 'none'", policy);
+        Assert.Contains("worker-src blob:", policy);
+        Assert.DoesNotContain("worker-src 'self'", policy);
         Assert.Contains("frame-src 'none'", policy);
         Assert.DoesNotContain("unsafe-eval", policy);
         foreach (var path in new[] { "worker.js", "arbitrary", "api/x?nonce=test" })
@@ -68,6 +69,19 @@ public sealed class LoopbackPortalProxyTests
             using var denial = await SendGetAsync(client, root + path, PortalCookie(secret));
             Assert.Equal(HttpStatusCode.Forbidden, denial.StatusCode);
         }
+        // 即使 CSP 放行同源内存 blob: 上传 Worker，HTTP 网络 Worker 与 Service Worker 脚本拉取仍必须 403 拒绝。
+        foreach (var dest in new[] { "worker", "serviceworker", "sharedworker" })
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Get, root + "assets/app.js");
+            req.Headers.Add("Cookie", PortalCookie(secret));
+            req.Headers.Add("Sec-Fetch-Dest", dest);
+            using var denial = await client.SendAsync(req);
+            Assert.Equal(HttpStatusCode.Forbidden, denial.StatusCode);
+        }
+        // 官方图片上传路由允许带同源 Origin 的 POST。
+        Assert.True(LoopbackPortalProxy.AllowsTarget(
+            "POST", "/api/session/uploadFileBinary?sessionId=s1&mediaType=image%2Fpng&name=ok.png",
+            origin: true, upgrade: false));
         var (tcp, socket) = await OpenWebSocketAsync(ticket.Port, secret);
         using (tcp)
         using (socket) Assert.Equal(WebSocketState.Open, socket.State);

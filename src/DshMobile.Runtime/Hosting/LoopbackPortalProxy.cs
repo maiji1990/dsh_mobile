@@ -1093,7 +1093,7 @@ public sealed class LoopbackPortalProxy : IDisposable
         {
             if (root != null) builder.Append(FormattableString.Invariant($"Content-Length: {root.Length}\r\n"));
             builder.Append("Content-Security-Policy: default-src 'none'; base-uri 'none'; frame-ancestors 'none'; ")
-                .Append("frame-src 'none'; worker-src 'none'; object-src 'none'; form-action 'self'; ")
+                .Append("frame-src 'none'; worker-src blob:; object-src 'none'; form-action 'self'; ")
                 .Append("script-src 'self'").Append(root == null ? "" : PortalNavigation.BootScripts(root))
                 .Append("; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; ")
                 .Append("font-src 'self' data:; media-src 'self' blob:; manifest-src 'self'; connect-src 'self' ")

@@ -5,12 +5,12 @@
 
 ## 实施对账
 
-2026-12-21 先按 `839a7ea` 回填 11 项，从 38/140 更新为 49/140。[插件手机化首轮](../migration/parity/2026-12-21-webui-plugin-mobile.md)增加 6 项至 55/140。[OpenCode Free 复验及发布检查](../migration/parity/2026-12-21-webui-free.md)补充 W13-03、W17-A3、W19-02。[W02 ARM64 真机复测](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W02.md)补充 W02-A2、W02-A3。[W06 六类工作与租约复核](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W06.md)补充 W06-01、W06-03。[W07 门禁负例与净包扫描](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W07.md)补充 W07-A2。[W08 恢复策略与安全返回](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W08.md)补充 W08-03、W08-04。[W09 附件策略与单次结算](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W09.md)补充 W09-01、W09-03。[W10 导出分类与异常单测](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W10.md)补充 W10-01、W10-04。[W11 安全区与宿主防双扣](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W11.md)补充 W11-04。[W13 规则拆解与红线守卫](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W13.md)补充 W13-01。[W15 性能对账与门禁复算](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W15.md)补充 W15-01。[W16 远程目标隔离策略](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W16.md)补充 W16-03。[W17 升级对照审计](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W17.md)补充 W17-01。[W18 准入聚合评审](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W18.md)补充 W18-02。[HEAD `9f09057` 免账号全链路真机实测](../migration/parity/2026-12-22-M2007J1SC-A17-webui-non-account-e2e.md)补充 W12-A3。当前 W00–W19 共 **76/140**，实施 **57/80**，验收 **19/60**，尚有 **64** 项未勾选。编号项相同权重，仅表示证据覆盖，未勾选的复合项可能部分实现。整卡验收与发布准入单独判断。
+2026-12-21 先按 `839a7ea` 回填 11 项，从 38/140 更新为 49/140。[插件手机化首轮](../migration/parity/2026-12-21-webui-plugin-mobile.md)增加 6 项至 55/140。[OpenCode Free 复验及发布检查](../migration/parity/2026-12-21-webui-free.md)补充 W13-03、W17-A3、W19-02。[W02 ARM64 真机复测](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W02.md)补充 W02-A2、W02-A3。[W06 六类工作与租约复核](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W06.md)补充 W06-01、W06-03。[W07 门禁负例与净包扫描](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W07.md)补充 W07-A2。[W08 恢复策略与安全返回](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W08.md)补充 W08-03、W08-04。[W09 附件策略与单次结算](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W09.md)补充 W09-01、W09-03。[W10 导出分类与异常单测](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W10.md)补充 W10-01、W10-04。[W11 安全区与宿主防双扣](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W11.md)补充 W11-04。[W13 规则拆解与红线守卫](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W13.md)补充 W13-01。[W15 性能对账与门禁复算](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W15.md)补充 W15-01。[W16 远程目标隔离策略](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W16.md)补充 W16-03。[W17 升级对照审计](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W17.md)补充 W17-01。[W18 准入聚合评审](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W18.md)补充 W18-02。[HEAD `9f09057` 免账号全链路真机实测](../migration/parity/2026-12-22-M2007J1SC-A17-webui-non-account-e2e.md)补充 W12-A3。[真实模型全链路实测与修复复验](../migration/parity/2026-12-23-M2007J1SC-A17-webui-real-model-e2e.md)补充 W09-A1、W09-A2、W10-A1、W10-A2、W10-A3。当前 W00–W19 共 **81/140**，实施 **57/80**，验收 **24/60**，尚有 **59** 项未勾选。编号项相同权重，仅表示证据覆盖，未勾选的复合项可能部分实现。整卡验收与发布准入单独判断。
 
 | 范围 | 可核查的进展 | 未满足条件 |
 | --- | --- | --- |
 | W00–W06 | [迁移记录](../MIGRATION.md)和[真机联验](../migration/parity/2026-12-21-webui-guest-touch.md)覆盖真实发送、模式回退与设备拒绝 | 长会话、独立工具核对、真人审批与并发保活仍有缺口 |
-| W07–W10 | [受限容器](../../diagnostics/PortalLab/PortalSurface.cs)、[文件处理](../../diagnostics/PortalLab/PortalFiles.cs)、[集中复验](../migration/parity/2026-12-21-webui-consolidated.md)。按 [ADR-0053](../ADR/0053-inline-chat-lifecycle.md) 在试用包中选择本机 Web 主模式后直接进入，空白页不再二次确认 | 只有隔离包可用。进程回收、恶意导航、真实附件与导出异常不能凭实现勾选 |
+| W07–W10 | [受限容器](../../diagnostics/PortalLab/PortalSurface.cs)、[文件处理](../../diagnostics/PortalLab/PortalFiles.cs)、[真实模型实测与修复](../migration/parity/2026-12-23-M2007J1SC-A17-webui-real-model-e2e.md)。W10 已 7/7、W09 已 5/7（合法/中文图片上传与真实发送、SAF 导出与外链取消确认均已真机复验通过） | 只有隔离包可用。无引擎真机、云端 URI/大文件压测与正式包准入仍待补 |
 | W11–W14 | 依次为 2/7、6/7、4/7、2/7。已测真机旋转、短屏输入、长按选区、原生关增强重启零补丁差异、临时安装和卸载 [OpenCode Free](../migration/parity/2026-12-21-webui-free.md) | 仍缺分屏及完整输入法、读屏、长历史、插件成功激活与实际业务写入。真实账号延期 |
 | W15–W19 | 依次为 1/7、1/7、2/7、1/7、1/7。[脱敏时序](../migration/parity/2026-12-21-webui-free-timing.json)、[候选和调用清单](../migration/parity/2026-12-21-webui-free-audit.json)、[W15 复算对账](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W15.md)、[W16 目标隔离](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W16.md)、[W17 升级审计](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W17.md)、[W18 准入评审](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W18.md)、[W19 清理门禁](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W19.md) | 性能仍未达准入条件。无独立 SSH 双目标、历史签名恢复组合和完整观察期。远程 Web 关闭，保持原默认与旧客户端 |
 
@@ -316,11 +316,11 @@ pwsh tooling/build-clean-release-apk.ps1 -Configuration Release
 
 **验收标准**
 
-- [ ] **W09-A1**　支持样本可预览并只发送一次，内容与所选样本一致。多选等未支持能力明确提示。真实发送需有独立证据。
-- [ ] **W09-A2**　取消和无效文件不上传，换页后的旧结果不进入新目标，无额外广泛存储权限或持久授权。
+- [x] **W09-A1**　支持样本可预览并只发送一次，内容与所选样本一致。多选等未支持能力明确提示。真实发送需有独立证据。
+- [x] **W09-A2**　取消和无效文件不上传，换页后的旧结果不进入新目标，无额外广泛存储权限或持久授权。
 - [ ] **W09-A3**　大文件处理期间界面可响应，无整文件控制面传输，完成或失败后无悬挂请求与临时文件泄漏。
 
-**交付证据**　文件样例矩阵、内容摘要、回调计数、授权和资源检查。[2026-12-22 W09 报告](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W09.md)：已落盘 `PortalTransfer.SanitizeAttachmentName`、`PortalAttachmentPolicy` / `PortalChooserCoordinator`、`diagnostics/PortalLab/PortalFiles.cs` 对话框与临时文件清理、`tests/DshMobile.Runtime.Tests/PortalAttachmentPolicyTests.cs` 7 类样本单测（配合既有 `PortalTransferTests.cs`），真机 `4bf97d61`（`webcheck`）只读核查 `cache/` 下 `portal-image-*.tmp` 残留 `0`、`dshmobile-ui.xml` 哈希不变。宿主 4 项验证全绿：`PortalAttachmentPolicyTests + PortalTransferTests` 16/16、`NoBusinessWebViewGateTests` 7/7、普通 Debug 0 错误、隔离包 `CoreCompile` 0 警告 0 错误，核定勾选 `W09-01`、`W09-03`。`W09-04` 与验收项 `W09-A1`–`W09-A3` 待新 `webcheck` 装机完成真实 7 类样本选择/上传/发送三阶段与断流实测。
+**交付证据**　文件样例矩阵、内容摘要、回调计数、授权和资源检查。[2026-12-22 W09 报告](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W09.md)、[2026-12-23 真实模型实测与 `worker-src blob:` 修复复验](../migration/parity/2026-12-23-M2007J1SC-A17-webui-real-model-e2e.md)：修复 `LoopbackPortalProxy` 受限 CSP `worker-src blob:` 后，真机实测 `live_red_square.png`（纯红）与 `中文样本图.png`（纯蓝）均 `cspHits=0`、自动上传成功、单次发送（`userHits=1`）并由真实模型准确识别回复 `Red` / `Blue`；结合免账号实测取消选择器与伪装 GIF 拒绝零残留及单选提示，核定勾选 `W09-A1`、`W09-A2`；`W09-04`（云端 URI/权限撤销实机）与 `W09-A3`（大文件压测）保留 `[ ]`。
 
 **回退**　仅停用异常附件能力，保留聊天和原生工作区，说明可用替代流程。
 
@@ -340,11 +340,11 @@ pwsh tooling/build-clean-release-apk.ps1 -Configuration Release
 
 **验收标准**
 
-- [ ] **W10-A1**　正常导出目标和内容摘要相符，不覆盖未经确认的文件。异常时清理本次临时输出，无法撤销的外部提供方残留须明确告知。
-- [ ] **W10-A2**　受限导出给出原因，恶意文件名不影响其他文件。无用户确认或已取消时不启动外部程序，无敏感头外传。
-- [ ] **W10-A3**　外链、下载和新窗口失败后原有会话仍可操作，导航栈保持可信。
+- [x] **W10-A1**　正常导出目标和内容摘要相符，不覆盖未经确认的文件。异常时清理本次临时输出，无法撤销的外部提供方残留须明确告知。
+- [x] **W10-A2**　受限导出给出原因，恶意文件名不影响其他文件。无用户确认或已取消时不启动外部程序，无敏感头外传。
+- [x] **W10-A3**　外链、下载和新窗口失败后原有会话仍可操作，导航栈保持可信。
 
-**交付证据**　导出样本表、系统交互录像、去敏目标与拒绝原因、残留检查。[2026-12-22 W10 报告](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W10.md)：已落盘 `PortalExportPolicy`、`PortalTransfer` 文件名规范化、`PortalFiles`/`PortalSurface` 接入与 5 个全场景异常单测。宿主 4 项验证全绿：`PortalExportPolicyTests + PortalTransferTests` 14/14、`NoBusinessWebViewGateTests` 7/7、普通与隔离包 `CoreCompile` 0 错误，核定勾选 `W10-01`、`W10-04`。`W10-A1`–`W10-A3` 待新 `webcheck` 装机实测真机 SAF 导出与外链交互。
+**交付证据**　导出样本表、系统交互录像、去敏目标与拒绝原因、残留检查。[2026-12-22 W10 报告](../migration/parity/2026-12-22-M2007J1SC-A17-webui-W10.md)、[2026-12-23 真实模型实测与 `OnCreateWindow` 外链确认修复复验](../migration/parity/2026-12-23-M2007J1SC-A17-webui-real-model-e2e.md)：真机实测 `/export` SAF 取消零残留、SAF 真实导出 `DSH-session.zip`（`23,131` B，PKZIP 合法、含 `W05_LIVE_OK`、敏感串全 `0`），以及修复后点击聊天外链 `https://example.org` 弹出原生 `在系统浏览器中打开？` 确认框、点「取消」不拉起浏览器且原会话可继续操作，核定勾选 `W10-A1`、`W10-A2`、`W10-A3`（W10 全部 7/7 完成）。
 
 **回退**　分别关闭有问题的下载或外部导航入口，保留原生文件功能和安全拒绝策略。
 
