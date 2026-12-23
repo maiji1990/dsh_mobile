@@ -13,6 +13,7 @@
     <ItemGroup>
         <InternalsVisibleTo Include="DshMobile.Runtime.Tests"/>
         <EmbeddedResource Include="Plugins/Responsive/*" LogicalName="DshMobile.Touch.%(Filename)%(Extension)"/>
+        <EmbeddedResource Include="Plugins/HostBridge/*" LogicalName="DshMobile.HostBridge.%(Filename)%(Extension)"/>
     </ItemGroup>
 
     <ItemGroup>

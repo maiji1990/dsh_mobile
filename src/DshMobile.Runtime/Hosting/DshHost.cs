@@ -71,6 +71,7 @@ public sealed record DshHostOptions
     public Func<bool>? UseWebPrimary { get; init; }
     public Func<bool>? UseWebTouch { get; init; }
     public Action<string>? TouchStatus { get; init; }
+    public Action<string>? HostBridgeStatus { get; init; }
     public Func<IDshTokenSource, CancellationToken, Task<DshHostResult>>? ReadOnlyObserver { get; init; }
 
     /// <summary>显式启动与探测读取偏好，原地重启沿用本代已生效的配置。</summary>
@@ -817,7 +818,8 @@ public sealed class DshHost : IDshTokenSource, IDshHost
         effectiveTrimmedWeb = inPlaceRestart && runningTrimmedWeb.HasValue
             ? runningTrimmedWeb.Value : options.ResolveTrimmedWeb();
         var argv = builder.DshCommand(inPlaceRestart: inPlaceRestart, effectiveTrimmedWeb, webPrimary,
-            webPrimary && options.UseWebTouch?.Invoke() == true, options.TouchStatus);
+            webPrimary && options.UseWebTouch?.Invoke() == true, options.TouchStatus,
+            hostBridgeStatus: options.HostBridgeStatus);
         effectiveTrimmedWeb = argv.Contains(GuestAssetProvisioner.GuestWebTrimPatch);
         if (inPlaceRestart && runningTrimmedWeb == true && !effectiveTrimmedWeb)
             throw new InvalidOperationException("Web trim patch missing during restart");

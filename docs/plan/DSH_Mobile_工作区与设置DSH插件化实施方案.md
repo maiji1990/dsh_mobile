@@ -73,13 +73,13 @@
 - [x] **HB-05**：在 `diagnostics/PortalLab/PortalSurface.cs` 的 `BeginDiagnosticPortal` 挂载 `HostBridge`（保持 `diagnostics/PortalLab/` 仅 2 个 `.cs` 文件、零业务 WebView 门禁 `7/7` 全绿）。
 
 ### P3 · DSH 托管插件 `dshmobile-host-bridge`（设置 + 工作区统一风格）
-- [ ] **HB-06**：新增嵌入资源 `src/DshMobile.Runtime/Plugins/HostBridge/`（`package.json`、`index.js`、`client.js`）：
+- [x] **HB-06**：新增嵌入资源 `src/DshMobile.Runtime/Plugins/HostBridge/`（`package.json`、`index.js`、`client.js`）：
   - `client.js` 按 DSH `0.3.0-rc.3` 模块格式（`window.__ModuleLoader__.load`）使用运行时 `react` 与 `@deepseek-ai/dsh-client-ui-primitives/client` 注册：
     1. `settings.section`（`id: 'dshmobile-android-host'`，标题「应用与手机」）：外观主题、后台预热、手机适配、终端着色实时读写 + 沙箱探测 + 原生管理/权限/SSH/网络/终端/重载入口；
     2. `sidebar.right.tab.files.actions`（`id: 'dshmobile-workspace-android'`）：官方文件栏挂接「从手机导入」与「原生文件与 Diff」快捷按钮；
   - 所有网络请求仅调用同源 `/__dshmobile/host/*`，严格处理离线/非回环/异常降级，卸载时零资源泄漏。
-- [ ] **HB-07**：新增 `src/DshMobile.Runtime/Plugins/HostBridgePlugin.cs`（沿用 `ResponsivePlugin` 幂等安装、冲突拒绝、SHA-256 钉值、版本兼容门禁与启动 `--patch` 挂载），接入 `DshMobile.Runtime.csproj` 嵌入资源与 `DshHost.cs` / `ProotCommandBuilder.cs` 启动参数（仅在完整 Web 主模式且兼容核验通过时挂载，未知上游版本自动跳过）。
-- [ ] **HB-08**：新增 C# 测试 `tests/DshMobile.Runtime.Tests/HostBridgePluginTests.cs` 与 Node 测试 `tests/tooling/host-bridge-plugin.test.mjs`（验证插件安装幂等/冲突拒绝/错哈希降级、两个官方插槽注册、状态读写、错误隔离与多次装卸零泄漏）。
+- [x] **HB-07**：新增 `src/DshMobile.Runtime/Plugins/HostBridgePlugin.cs`（沿用 `ResponsivePlugin` 幂等安装、冲突拒绝、SHA-256 钉值、版本兼容门禁与启动 `--patch` 挂载），接入 `DshMobile.Runtime.csproj` 嵌入资源与 `DshHost.cs` / `ProotCommandBuilder.cs` 启动参数（仅在完整 Web 主模式且兼容核验通过时挂载，未知上游版本自动跳过）。
+- [x] **HB-08**：新增 C# 测试 `tests/DshMobile.Runtime.Tests/HostBridgePluginTests.cs` 与 Node 测试 `tests/tooling/host-bridge-plugin.test.mjs`（验证插件安装幂等/冲突拒绝/错哈希降级、两个官方插槽注册、状态读写、错误隔离与多次装卸零泄漏）。
 
 ### P4 · 宿主全量验证与 Android 17 真机端到端验收
 - [ ] **HB-09**：宿主全量测试（Core / Runtime / Application / Agent / guest / tooling）+ 常规与隔离包编译 + 零业务 WebView 门禁 `7/7` 全绿。

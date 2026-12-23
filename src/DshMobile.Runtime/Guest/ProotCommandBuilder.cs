@@ -124,7 +124,7 @@ public sealed class ProotCommandBuilder(RuntimeLayout layout)
     ///     before user/plugin overlays. Both profiles leave opening the page to the authenticated portal.
     /// </summary>
     public IReadOnlyList<string> DshCommand(bool inPlaceRestart = false, bool trimmedWeb = false, bool webPrimary = false,
-        bool webTouch = false, Action<string>? touchStatus = null)
+        bool webTouch = false, Action<string>? touchStatus = null, Action<string>? hostBridgeStatus = null)
     {
         var shim = File.Exists(layout.ShimFile) ? layout.ShimDir : null;
         var guestCache = layout.GuestCacheDir;
@@ -179,6 +179,12 @@ public sealed class ProotCommandBuilder(RuntimeLayout layout)
         {
             argv.Add("--patch");
             argv.Add(touch);
+        }
+
+        if (webPrimary && !trimmedWeb && HostBridgePlugin.Prepare(layout, hostBridgeStatus) is { } hostBridge)
+        {
+            argv.Add("--patch");
+            argv.Add(hostBridge);
         }
 
         foreach (var patch in DshOverlayGuestPaths())

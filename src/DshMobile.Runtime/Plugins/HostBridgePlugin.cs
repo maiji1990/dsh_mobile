@@ -1,0 +1,155 @@
+using System.Security.Cryptography;
+using System.Text;
+
+namespace DshMobile.Runtime.Plugins;
+
+/// <summary>可选的本机宿主桥接插件；仅作为启动叠加层启用，绝不改写持久化配置。</summary>
+internal static class HostBridgePlugin
+{
+    internal const string Package = "dshmobile-host-bridge";
+    internal const string Overlay = "/root/projects/.dsh/profiles/web/node_modules/" + Package + "/enable.yml";
+
+    // 嵌入资源钉值：资源前缀统一为 DshMobile.HostBridge.，与 csproj 的逻辑名一致。
+    private const string ResourcePrefix = "DshMobile.HostBridge.";
+
+    private static readonly Dictionary<string, string> Pins = new()
+    {
+        ["package.json"] = "95E130B0E87026EB33E39B8E969C19F8774949011180F87170F7917CD8220904",
+        ["index.js"] = "41F8C669B20426449A9DE33E5D8B9E0C868FEECFA178A4CF5A3EDC84A51512ED",
+        ["client.js"] = "15F2350B9E13998C688282A9690A4DF6317A9803066B9B34C320037F814BE04D"
+    };
+
+    // 预留历史哈希钩子：后续版本升级时按需登记旧资源哈希以支持平滑原地升级。
+    private static bool Previous(string name, string file) => false;
+
+    private static bool Matches(string file, int size, string hash)
+    {
+        var info = new FileInfo(file);
+        if (info.LinkTarget != null || !info.Exists || info.Length != size) return false;
+        using var stream = info.OpenRead();
+        return Convert.ToHexString(SHA256.HashData(stream)).Equals(hash, StringComparison.OrdinalIgnoreCase);
+    }
+
+    internal static bool Compatible(RuntimeLayout layout)
+    {
+        var root = Path.Combine(GuestPluginService.DshRuntimeNodeModulesHostDir(layout), "@deepseek-ai");
+        var local = Path.Combine(GuestPluginService.WebProfileNodeModulesHostDir(layout), "@deepseek-ai");
+        bool Match(string module, int length, string digest)
+        {
+            // web profile 下存在同名模块覆盖目录或符号链接时一律判定为不兼容。
+            var overrideDir = Path.Combine(local, module);
+            if (Directory.Exists(overrideDir) || new DirectoryInfo(overrideDir).LinkTarget != null ||
+                new FileInfo(overrideDir).LinkTarget != null) return false;
+            return Matches(Path.Combine(root, module, "lib", "client.js"), length, digest);
+        }
+        return Match("dsh-client-ui-settings-shell", 10720, "0eaca76066ddb98bcef399e1fa1f8829cee1d60ae0d714d11af1a54ede433e8b") &&
+               Match("dsh-client-ui-settings-general", 102080, "e3652e85705f34221938b962fbcec64e23ded4f3de0ed25f12156d3f5eb8661e") &&
+               Match("dsh-client-ui-open-in-app", 44093, "f6560387ffe09f02fad9a516fa5dbaa710d1a90edc43650a9ec7002a1fd5a78f") &&
+               Match("dsh-client-ui-sidebar-files", 126907, "41a853471a596dbbe9b7d1f6988fdabb47a95629c4ba4826499ba80ec87a70fd") &&
+               Match("dsh-client-ui-primitives", 1653580, "61ee51dd5af12681961a3c2f7ad7d98596b721c663afb6682c0c3cb281213d2b");
+    }
+
+    public static string? Prepare(RuntimeLayout layout, Action<string>? notify)
+    {
+        string? Skip(string code) { notify?.Invoke(code); return null; }
+        try
+        {
+            if (!Compatible(layout)) return Skip("HOST_BRIDGE_INCOMPATIBLE");
+            if (!Install(layout)) return Skip("HOST_BRIDGE_CONFLICT");
+            notify?.Invoke("HOST_BRIDGE_STAGED");
+            return Overlay;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            return Skip("HOST_BRIDGE_INSTALL_FAILED");
+        }
+    }
+
+    internal static bool Install(RuntimeLayout layout) => Install(layout, null);
+
+    internal static bool Install(RuntimeLayout layout, Func<string, string, bool>? isPreviousManaged)
+    {
+        var path = layout.UserDataDir;
+        // 逐级检查到 node_modules 的每一层目录，任何一层是符号链接都拒绝写入。
+        foreach (var part in new[] { ".dsh", "profiles", RuntimeConstants.DshWebProfile, "node_modules" })
+        {
+            path = Path.Combine(path, part);
+            if (new DirectoryInfo(path).LinkTarget != null) return false;
+        }
+
+        // 检查 profile 级配置文件：禁止符号链接、超过 1 MiB 的体积，或已含本插件标识。
+        var profile = GuestPluginService.WebProfileHostDir(layout);
+        foreach (var name in new[] { "cordis.patch.yml", "cordis.yml", "package.json" })
+        {
+            var file = new FileInfo(Path.Combine(profile, name));
+            if (file.LinkTarget != null || file.Exists && (file.Length > 1024 * 1024 ||
+                File.ReadAllText(file.FullName).Contains(Package, StringComparison.Ordinal))) return false;
+        }
+
+        // 读取嵌入资源并做 SHA-256 自检，任何缺失或篡改都直接失败。
+        var assets = new Dictionary<string, byte[]>();
+        foreach (var (name, digest) in Pins)
+        {
+            using var resource = typeof(HostBridgePlugin).Assembly.GetManifestResourceStream(ResourcePrefix + name);
+            if (resource == null) return false;
+            using var buffer = new MemoryStream();
+            resource.CopyTo(buffer);
+            var bytes = buffer.ToArray();
+            if (Convert.ToHexString(SHA256.HashData(bytes)) != digest) return false;
+            assets.Add(name, bytes);
+        }
+        assets.Add("enable.yml", Encoding.UTF8.GetBytes(
+            $"# DSH Mobile managed v1\n- insert:\n    - id: {Package}\n      name: '{Package}'\n"));
+
+        var target = Path.Combine(path, Package);
+        if (new DirectoryInfo(target).LinkTarget != null || File.Exists(target)) return false;
+        var upgrade = Directory.Exists(target);
+        bool Complete() => new DirectoryInfo(target).LinkTarget == null &&
+            Directory.EnumerateFileSystemEntries(target).Take(assets.Count + 1).Count() == assets.Count;
+        bool Current(string name) => Matches(Path.Combine(target, name), assets[name].Length,
+            Convert.ToHexString(SHA256.HashData(assets[name])));
+        // 仅单元测试可注入历史受管判定，生产路径始终只认 Previous 白名单。
+        bool Managed(string name) => Previous(name, Path.Combine(target, name)) ||
+            isPreviousManaged?.Invoke(name, Path.Combine(target, name)) == true;
+        if (upgrade)
+        {
+            if (!Complete()) return false;
+            if (assets.Keys.All(Current)) return true;
+            // 上次中断可能留下已知版本文件混合；仅当全部为当前或历史已知哈希时才允许原地升级。
+            if (!assets.Keys.All(name => Current(name) || Managed(name))) return false;
+        }
+
+        // 先写入带随机后缀的暂存目录，再整目录移动或逐文件替换，避免出现半成品目录。
+        var stage = Path.Combine(path, ".host-bridge-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(stage);
+        try
+        {
+            foreach (var (name, bytes) in assets)
+            {
+                using var output = new FileStream(Path.Combine(stage, name), FileMode.CreateNew, FileAccess.Write);
+                output.Write(bytes);
+            }
+            if (!upgrade)
+            {
+                Directory.Move(stage, target);
+                return true;
+            }
+            foreach (var name in assets.Keys)
+            {
+                if (Current(name)) continue;
+                var file = Path.Combine(target, name);
+                if (!Complete() || !Managed(name)) return false;
+                File.Move(Path.Combine(stage, name), file, overwrite: true);
+            }
+            return Complete() && assets.Keys.All(Current);
+        }
+        finally
+        {
+            if (Directory.Exists(stage) && new DirectoryInfo(stage).LinkTarget == null)
+            {
+                foreach (var name in assets.Keys) File.Delete(Path.Combine(stage, name));
+                Directory.Delete(stage);
+            }
+        }
+    }
+}
