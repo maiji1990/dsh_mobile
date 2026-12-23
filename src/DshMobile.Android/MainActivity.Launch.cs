@@ -46,6 +46,11 @@ public sealed partial class MainActivity
     private MaterialButton _copyLogsBtn = null!;
     private LinearLayout _logsContainer = null!;
     private TextView _logsText = null!;
+    private View _launchOverlayScroll = null!;
+    private int _scrollBaseLeft;
+    private int _scrollBaseTop;
+    private int _scrollBaseRight;
+    private int _scrollBaseBottom;
 
     private HomeAction? _primaryAction;
     private bool _logsExpanded;
@@ -57,6 +62,11 @@ public sealed partial class MainActivity
     {
         _launchOverlayBody = FindViewById<LinearLayout>(ResourceConstant.Id.launch_overlay_body)!;
         Edges.ClampMaxWidth(_launchOverlayBody);
+        // <include android:id="@+id/launch_overlay" /> 会覆盖根节点 ID launch_overlay_scroll，
+        // _launchOverlay 本身即 view_launch_overlay.xml 根 NestedScrollView。
+        _launchOverlayScroll = _launchOverlay;
+        (_scrollBaseLeft, _scrollBaseTop, _scrollBaseRight, _scrollBaseBottom) =
+            (_launchOverlayScroll.PaddingLeft, _launchOverlayScroll.PaddingTop, _launchOverlayScroll.PaddingRight, _launchOverlayScroll.PaddingBottom);
 
         _phaseBadge = FindViewById<TextView>(ResourceConstant.Id.launch_phase_badge)!;
         _terminalBtn = FindViewById<MaterialButton>(ResourceConstant.Id.launch_btn_terminal)!;
@@ -97,6 +107,16 @@ public sealed partial class MainActivity
         _copyLogsBtn.Click += (_, _) => CopyRedactedLogs();
         _primaryBtn.Click += (_, _) => HandlePrimaryClick();
         _cancelOrStopBtn.Click += (_, _) => HandleCancelOrStopClick();
+    }
+
+    partial void ApplyLaunchOverlayInsets(int contentTop, int contentBottom)
+    {
+        if (_launchOverlayScroll is null) return;
+        _launchOverlayScroll.SetPadding(
+            _scrollBaseLeft,
+            _scrollBaseTop + contentTop,
+            _scrollBaseRight,
+            _scrollBaseBottom + contentBottom);
     }
 
     partial void OnLaunchStart()

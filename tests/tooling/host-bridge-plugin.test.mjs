@@ -150,7 +150,7 @@ test('用例 1：空 apply 与元数据合法，非回环或非顶层窗口安�
     assert.equal(h.activeSlots(), 0); assert.equal(h.getStyleCount(), 0); assert.equal(h.calls.length, 0); h.assertRequestsValid();
   }
   const h = setupHarness(), dispose = h.loadClient().apply(h.ctx);
-  assert.ok(h.registration('settings.section')); assert.ok(h.registration('sidebar.right.tab.files.actions')); assert.equal(h.getStyleCount(), 1);
+  assert.ok(h.registration('settings.section')); assert.ok(h.registration('sidebar.right.tab.files.actions')); assert.equal(h.getStyleCount(), 2);
   dispose(); h.disposeAll(); assert.equal(h.getStyleCount(), 0); assert.equal(h.activeSlots(), 0);
 });
 
@@ -160,7 +160,7 @@ test('用例 2：设置页通用分组交互、白名单偏好保存与运行与
   const view = h.mountComponent(reg.component);
   await h.waitFor(() => view.button('刷新状态').length === 1 && idle(view), '读取状态完成');
   assert.match(view.textContent(), /应用信息/);
-  await act(h, view, () => view.clickRadio('深色'), 2, '保存主题');
+  await act(h, view, () => view.clickRadio('深色'), 3, '保存主题');
   assert.deepEqual(h.calls.at(-1).body, { themeMode: 'dark' });
   for (const [label, key] of [['后台静默预热', 'eagerWarmup'], ['手机触控适配', 'webTouch'], ['终端语义着色', 'terminalHighlight']]) {
     const before = h.calls.length;
@@ -193,7 +193,7 @@ test('用例 2：设置页通用分组交互、白名单偏好保存与运行与
   assert.ok(unavailableTag, '应渲染 SANDBOX_UNAVAILABLE 胶囊');
   assert.equal(unavailableTag.props['data-tone'], 'danger', 'SANDBOX_UNAVAILABLE 不得误判为 success 绿色');
   h.setFetch(defaultFetch);
-  assert.equal(h.calls.length, 11); h.assertRequestsValid(); view.unmount(); dispose(); h.disposeAll();
+  assert.equal(h.calls.length, 12); h.assertRequestsValid(); view.unmount(); dispose(); h.disposeAll();
 });
 
 test('用例 3：工作区动作按钮分别请求导入与原生命令接口', async () => {
@@ -215,13 +215,13 @@ test('用例 4：设置页与工作区动作失败时隔离错误且不外抛', 
   h.setFetch(async () => { throw new Error('网络不可用'); });
   settings.click('重试');
   await h.waitFor(() => settings.textContent().includes('网络不可用') && settings.button('重试').length === 1, '网络异常展示且可重试');
-  assert.equal(h.calls.length, 2);
+  assert.equal(h.calls.length, 3);
   h.setFetch(async () => fail503('原生动作失败'));
   const ws = h.mountComponent(h.registration('sidebar.right.tab.files.actions').component);
-  await act(h, ws, () => ws.click('原生文件'), 3, '原生文件 503');
+  await act(h, ws, () => ws.click('原生文件'), 4, '原生文件 503');
   assert.match(ws.textContent(), /原生动作失败/); assert.equal(ws.button('从手机导入').length, 1);
   h.setFetch(async () => { throw new Error('工作区离线'); });
-  await act(h, ws, () => ws.click('Git Diff'), 4, 'Git Diff 网络异常');
+  await act(h, ws, () => ws.click('Git Diff'), 5, 'Git Diff 网络异常');
   assert.match(ws.textContent(), /工作区离线/);
   h.assertRequestsValid(); settings.unmount(); ws.unmount(); dispose(); h.disposeAll();
 });
@@ -231,9 +231,9 @@ test('用例 5：连续 20 轮挂载卸载（含挂起请求）后无样式、�
   const plugin = h.loadClient();
   for (let round = 0; round < 20; round += 1) {
     const dispose = plugin.apply(h.ctx), view = h.mountComponent(h.registration('settings.section').component);
-    assert.equal(h.activeSlots(), 2); assert.equal(h.getStyleCount(), 1);
+    assert.equal(h.activeSlots(), 2); assert.equal(h.getStyleCount(), 2);
     await tick();
-    assert.equal(h.activeAborts(), 1, `第 ${round + 1} 轮应挂起 1 个控制器`);
+    assert.equal(h.activeAborts(), 2, `第 ${round + 1} 轮应挂起 2 个控制器`);
     view.unmount(); dispose(); h.disposeAll(); await tick();
     assert.equal(h.getStyleCount(), 0, `第 ${round + 1} 轮样式泄漏`);
     assert.equal(h.activeSlots(), 0, `第 ${round + 1} 轮插槽泄漏`);
@@ -350,7 +350,7 @@ test('用例 7：运行与更新分组完整交互、二次确认停机与脱敏
   const h = setupHarness(), dispose = h.loadClient().apply(h.ctx), reg = h.registration('settings.section');
   const view = h.mountComponent(reg.component);
   await h.waitFor(() => view.button('刷新状态').length === 1 && idle(view), '读取状态完成');
-  await act(h, view, () => view.click('运行与更新'), 2, '加载运行信息');
+  await act(h, view, () => view.click('运行与更新'), 3, '加载运行信息');
   assert.equal(h.calls.at(-1).url, '/__dshmobile/host/runtime/info'); assert.equal(h.calls.at(-1).method, 'GET');
   const beforeChannel = h.calls.length;
   await act(h, view, () => view.clickRadio('预览'), beforeChannel + 1, '切换更新通道');
@@ -388,7 +388,7 @@ test('用例 7：运行与更新分组完整交互、二次确认停机与脱敏
   view.click('收起运行日志');
   await h.waitFor(() => view.button('展开运行日志').length === 1 && !view.textContent().includes('[runtime] ok'), '收起日志');
   assert.equal(h.calls.length, beforeLogs + 1, '收起日志不得再次请求');
-  assert.equal(h.calls.length, 9);
+  assert.equal(h.calls.length, 10);
   h.assertRequestsValid(); view.unmount(); dispose(); h.disposeAll();
   assert.equal(h.getStyleCount(), 0); assert.equal(h.activeSlots(), 0); assert.equal(h.activeAborts(), 0);
 });
@@ -397,7 +397,7 @@ test('用例 8：网络与镜像分组测速、固定、启停、自定义源校
   const h = setupHarness(), dispose = h.loadClient().apply(h.ctx), reg = h.registration('settings.section');
   const view = h.mountComponent(reg.component);
   await h.waitFor(() => view.button('刷新状态').length === 1 && idle(view), '读取状态完成');
-  await act(h, view, () => view.click('网络与镜像'), 2, '加载网络状态');
+  await act(h, view, () => view.click('网络与镜像'), 3, '加载网络状态');
   assert.equal(h.calls.at(-1).url, '/__dshmobile/host/network/state'); assert.equal(h.calls.at(-1).method, 'GET');
   const beforeAutoProbe = h.calls.length;
   await act(h, view, () => view.toggle('启动时自动测速择优'), beforeAutoProbe + 1, '切换自动测速');
@@ -448,7 +448,7 @@ test('用例 8：网络与镜像分组测速、固定、启停、自定义源校
   const beforeProxyDisable = h.calls.length;
   await act(h, view, () => view.toggle('启用 HTTP 代理'), beforeProxyDisable + 1, '关闭 HTTP 代理');
   assert.equal(h.calls.at(-1).url, '/__dshmobile/host/network/config'); assert.equal(h.calls.at(-1).method, 'POST'); assert.deepEqual(h.calls.at(-1).body, { proxyEnabled: false, proxyUrl: null });
-  assert.equal(h.calls.length, 11);
+  assert.equal(h.calls.length, 12);
   h.assertRequestsValid(); view.unmount(); dispose(); h.disposeAll();
   assert.equal(h.getStyleCount(), 0); assert.equal(h.activeSlots(), 0); assert.equal(h.activeAborts(), 0);
 });
@@ -457,7 +457,7 @@ test('用例 9：权限与自动化分组状态展示、策略切换与五项权
   const h = setupHarness(), dispose = h.loadClient().apply(h.ctx), reg = h.registration('settings.section');
   const view = h.mountComponent(reg.component);
   await h.waitFor(() => view.button('刷新状态').length === 1 && idle(view), '读取状态完成');
-  await act(h, view, () => view.click('权限与自动化'), 2, '加载自动化状态');
+  await act(h, view, () => view.click('权限与自动化'), 3, '加载自动化状态');
   assert.equal(h.calls.at(-1).url, '/__dshmobile/host/automation/state'); assert.equal(h.calls.at(-1).method, 'GET');
   const content = view.textContent();
   assert.match(content, /running/);
@@ -479,7 +479,7 @@ test('用例 9：权限与自动化分组状态展示、策略切换与五项权
     assert.equal(h.calls.at(-1).method, 'POST');
     assert.deepEqual(h.calls.at(-1).body, { permission: permissions[i] });
   }
-  assert.equal(h.calls.length, 9);
+  assert.equal(h.calls.length, 10);
   h.assertRequestsValid(); view.unmount(); dispose(); h.disposeAll();
   assert.equal(h.getStyleCount(), 0); assert.equal(h.activeSlots(), 0); assert.equal(h.activeAborts(), 0);
 });
@@ -488,7 +488,7 @@ test('用例 10：远程 SSH 分组公钥复制、主机增删连断与端口表
   const h = setupHarness(), dispose = h.loadClient().apply(h.ctx), reg = h.registration('settings.section');
   const view = h.mountComponent(reg.component);
   await h.waitFor(() => view.button('刷新状态').length === 1 && idle(view), '读取状态完成');
-  await act(h, view, () => view.click('远程 SSH'), 2, '加载远程 SSH 状态');
+  await act(h, view, () => view.click('远程 SSH'), 3, '加载远程 SSH 状态');
   assert.equal(h.calls.at(-1).url, '/__dshmobile/host/remote/state'); assert.equal(h.calls.at(-1).method, 'GET');
   const assertNoPrivateKey = (value, label) => {
     assert.ok(!String(value).includes('privateKey'), `${label} 不得包含 privateKey`);
@@ -539,7 +539,142 @@ test('用例 10：远程 SSH 分组公钥复制、主机增删连断与端口表
   await act(h, view, () => view.click('连接'), beforeRefresh + 1, '远程刷新失败隔离');
   assert.match(view.textContent(), /远程状态读取失败/);
   assert.equal(view.button('重试').length, 1);
-  assert.equal(h.calls.length, 7);
+  assert.equal(h.calls.length, 8);
   h.assertRequestsValid(); view.unmount(); dispose(); h.disposeAll();
   assert.equal(h.getStyleCount(), 0); assert.equal(h.activeSlots(), 0); assert.equal(h.activeAborts(), 0);
+});
+
+test('用例 11：启动即同步安全区 CSS 变量并响应尺寸/方向/可见性变化，20 轮装卸零泄漏', async () => {
+  const styles = [];
+  const vars = new Map();
+  const rootStyle = {
+    setProperty(name, value) { vars.set(name, value); },
+    removeProperty(name) { const old = vars.get(name); vars.delete(name); return old ?? ''; }
+  };
+  const head = {
+    appendChild(node) { node.parentNode = head; styles.push(node); return node; },
+    removeChild(node) { const i = styles.indexOf(node); if (i >= 0) styles.splice(i, 1); node.parentNode = null; return node; }
+  };
+  const winListeners = new Map(), docListeners = new Map();
+  const addListener = (map, type, fn) => { if (!map.has(type)) map.set(type, new Set()); map.get(type).add(fn); };
+  const removeListener = (map, type, fn) => { map.get(type)?.delete(fn); };
+  const fireListeners = (map, type) => { for (const fn of [...(map.get(type) || [])]) fn({ type }); };
+  const listenerCount = (map) => [...map.values()].reduce((sum, set) => sum + set.size, 0);
+  const document = {
+    head, visibilityState: 'visible', documentElement: { style: rootStyle },
+    createElement() { const node = { id: '', textContent: '', parentNode: null }; node.remove = () => node.parentNode?.removeChild(node); return node; },
+    getElementById: (id) => styles.find((s) => s.id === id) || null,
+    querySelectorAll: (sel) => sel === '#dshmobile-safe-area-style' ? styles.filter((s) => s.id === 'dshmobile-safe-area-style') : [],
+    addEventListener(type, fn) { addListener(docListeners, type, fn); },
+    removeEventListener(type, fn) { removeListener(docListeners, type, fn); }
+  };
+  const active = new Set(), bySignal = new WeakMap();
+  class TrackingAbortController extends AbortController { constructor() { super(); active.add(this); bySignal.set(this.signal, this); } abort(reason) { active.delete(this); return super.abort(reason); } }
+  const calls = [];
+  let safeAreaResponse = { safeAreaTopCssPx: 140, safeAreaBottomCssPx: -5 };
+  let fetchImpl = async () => okJson({ ...safeAreaResponse });
+  const fetch = async (url, init = {}) => {
+    calls.push({ url, method: String(init.method || 'GET').toUpperCase() });
+    const controller = init.signal ? bySignal.get(init.signal) : null;
+    try { return await fetchImpl(url, init); } finally { if (controller) active.delete(controller); }
+  };
+  let loaded = null;
+  const window = {
+    location: { hostname: '127.0.0.1', pathname: '/', search: '', hash: '' }, top: null,
+    __ModuleLoader__: { load: (def) => { loaded = def; } },
+    addEventListener(type, fn) { addListener(winListeners, type, fn); },
+    removeEventListener(type, fn) { removeListener(winListeners, type, fn); }
+  };
+  window.top = window;
+  vm.runInNewContext(CLIENT_SRC, { window, document, fetch, AbortController: TrackingAbortController, console, setTimeout, clearTimeout }, { filename: 'client.js' });
+  const runtime = createReactRuntime();
+  const plugin = loaded.factory((id) => (id === 'react' ? runtime.React : null));
+  const effectCleanups = [];
+  const ctx = {
+    slots: { inject: (_n, f) => f(), register: () => () => {} },
+    effect(fn) { const cleanup = fn(); if (typeof cleanup === 'function') effectCleanups.push(cleanup); return () => {}; }
+  };
+  const disposeAllEffects = () => { while (effectCleanups.length) effectCleanups.pop()(); };
+  const waitFor = async (pred, label) => {
+    for (let i = 0; i < 200; i += 1) {
+      if (pred()) return;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    assert.fail(`等待超时: ${label}`);
+  };
+
+  // 第 1 阶段：仅 apply() 即挂载安全区样式并立即同步宿主安全区
+  const dispose1 = plugin.apply(ctx);
+  const safeStyle = styles.find((s) => s.id === 'dshmobile-safe-area-style');
+  assert.ok(safeStyle, 'apply 应挂载 dshmobile-safe-area-style 样式');
+  assert.ok(safeStyle.textContent.includes('padding-block-start: var(--dshm-safe-top'), '安全区样式应使用 --dshm-safe-top 变量');
+  assert.ok(safeStyle.textContent.includes('[role="dialog"][aria-modal="true"]:not([data-shortcut-modal="sidebar"]):not([data-layout-modal="sidebar"]):not([role="dialog"] *)'), '固定弹窗应保留安全区隔离规则');
+  const firstStateCall = calls.find((c) => c.url === '/__dshmobile/host/state');
+  assert.ok(firstStateCall, 'apply 应立即发出 GET /__dshmobile/host/state');
+  assert.equal(firstStateCall.method, 'GET');
+  await waitFor(() => vars.get('--dshm-safe-top') === '128px' && vars.get('--dshm-safe-bottom') === '0px', '安全区变量钳制写入');
+  assert.equal(vars.get('--dshm-safe-top'), '128px', 'safeAreaTopCssPx=140 应钳制为 128px');
+  assert.equal(vars.get('--dshm-safe-bottom'), '0px', 'safeAreaBottomCssPx=-5 应归零为 0px');
+  assert.equal(winListeners.get('resize')?.size, 1);
+  assert.equal(winListeners.get('orientationchange')?.size, 1);
+  assert.equal(docListeners.get('visibilitychange')?.size, 1);
+
+  // 第 2 阶段：响应 resize / orientationchange / visibilitychange 变化
+  safeAreaResponse = { safeAreaTopCssPx: 33, safeAreaBottomCssPx: 24 };
+  let before = calls.length;
+  rootStyle.removeProperty('--dshm-safe-top'); rootStyle.removeProperty('--dshm-safe-bottom');
+  fireListeners(winListeners, 'resize');
+  await waitFor(() => vars.get('--dshm-safe-top') === '33px' && vars.get('--dshm-safe-bottom') === '24px', 'resize 同步安全区');
+  assert.equal(calls.length, before + 1, 'resize 应触发 1 次安全区同步');
+
+  before = calls.length;
+  rootStyle.removeProperty('--dshm-safe-top'); rootStyle.removeProperty('--dshm-safe-bottom');
+  fireListeners(winListeners, 'orientationchange');
+  await waitFor(() => vars.get('--dshm-safe-top') === '33px' && vars.get('--dshm-safe-bottom') === '24px', 'orientationchange 同步安全区');
+  assert.equal(calls.length, before + 1, 'orientationchange 应触发 1 次安全区同步');
+
+  before = calls.length;
+  rootStyle.removeProperty('--dshm-safe-top'); rootStyle.removeProperty('--dshm-safe-bottom');
+  document.visibilityState = 'hidden';
+  fireListeners(docListeners, 'visibilitychange');
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  assert.equal(vars.has('--dshm-safe-top'), false, 'hidden 不应触发安全区同步');
+  assert.equal(vars.has('--dshm-safe-bottom'), false, 'hidden 不应触发安全区同步');
+  assert.equal(calls.length, before, 'hidden 不应发出同步请求');
+
+  document.visibilityState = 'visible';
+  fireListeners(docListeners, 'visibilitychange');
+  await waitFor(() => vars.get('--dshm-safe-top') === '33px' && vars.get('--dshm-safe-bottom') === '24px', 'visible 同步安全区');
+  assert.equal(calls.length, before + 1, 'visible 应触发 1 次安全区同步');
+  dispose1();
+  disposeAllEffects();
+  assert.equal(styles.length, 0);
+  assert.equal(vars.has('--dshm-safe-top'), false);
+  assert.equal(vars.has('--dshm-safe-bottom'), false);
+  assert.equal(listenerCount(winListeners), 0);
+  assert.equal(listenerCount(docListeners), 0);
+  assert.equal(active.size, 0);
+
+  // 第 3 阶段：连续 20 轮 apply → 挂起请求 → dispose，零泄漏
+  fetchImpl = (url, init) => new Promise((resolve, reject) => {
+    if (!url.endsWith('/state')) return resolve(okJson({}));
+    const fail = () => { const err = new Error('已中止'); err.name = 'AbortError'; reject(err); };
+    if (init.signal?.aborted) return fail();
+    init.signal?.addEventListener('abort', fail);
+  });
+  for (let round = 0; round < 20; round += 1) {
+    const dispose = plugin.apply(ctx);
+    assert.equal(styles.length, 2, `第 ${round + 1} 轮应挂载主样式与安全区样式`);
+    await tick();
+    assert.equal(active.size, 1, `第 ${round + 1} 轮应挂起 1 个安全区同步控制器`);
+    dispose();
+    disposeAllEffects();
+    await tick();
+    assert.equal(styles.length, 0, `第 ${round + 1} 轮样式泄漏`);
+    assert.equal(vars.has('--dshm-safe-top'), false, `第 ${round + 1} 轮 --dshm-safe-top 泄漏`);
+    assert.equal(vars.has('--dshm-safe-bottom'), false, `第 ${round + 1} 轮 --dshm-safe-bottom 泄漏`);
+    assert.equal(listenerCount(winListeners), 0, `第 ${round + 1} 轮窗口监听泄漏`);
+    assert.equal(listenerCount(docListeners), 0, `第 ${round + 1} 轮文档监听泄漏`);
+    assert.equal(active.size, 0, `第 ${round + 1} 轮控制器泄漏`);
+  }
 });

@@ -382,7 +382,9 @@ public sealed class PortalHostBridgeTests
                         "ok",
                         "ok",
                         "ok",
-                        CreateWorkspaceSummary())));
+                        CreateWorkspaceSummary(),
+                        SafeAreaTopCssPx: 33,
+                        SafeAreaBottomCssPx: 24)));
         }
 
         public Task<PortalHostBridgeResult> UpdatePrefsAsync(
@@ -916,6 +918,8 @@ public sealed class PortalHostBridgeTests
             Assert.False(data.GetProperty("eagerWarmup").GetBoolean());
             Assert.True(data.GetProperty("webTouch").GetBoolean());
             Assert.Equal("dsh_mobile", data.GetProperty("workspace").GetProperty("projectName").GetString());
+            Assert.Equal(33, data.GetProperty("safeAreaTopCssPx").GetInt32());
+            Assert.Equal(24, data.GetProperty("safeAreaBottomCssPx").GetInt32());
         }
 
         Assert.Equal("GetStateAsync", handler.Calls.Last().Name);

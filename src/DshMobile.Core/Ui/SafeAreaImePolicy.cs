@@ -87,6 +87,25 @@ public sealed record TwoStateShellLayout(
     HostShellInsets Insets,
     bool RequiresHostRecreation);
 
+/// <summary>极简双态壳沉浸式安全区与单层 IME 消费结果（单位：px）。</summary>
+/// <param name="RootLeft">根布局左内边距。</param>
+/// <param name="RootTop">根布局上内边距。</param>
+/// <param name="RootRight">根布局右内边距。</param>
+/// <param name="RootBottom">根布局下内边距（单层消费 IME 或底栏）。</param>
+/// <param name="ContentTop">内容区顶部内边距。</param>
+/// <param name="ContentBottom">内容区底部内边距。</param>
+/// <param name="PageSafeTopPx">页面（DSH 插件）自行消费的顶部安全区（px）。</param>
+/// <param name="PageSafeBottomPx">页面（DSH 插件）自行消费的底部安全区（px）。</param>
+public sealed record TwoStateImmersiveInsets(
+    int RootLeft,
+    int RootTop,
+    int RootRight,
+    int RootBottom,
+    int ContentTop,
+    int ContentBottom,
+    int PageSafeTopPx,
+    int PageSafeBottomPx);
+
 /// <summary>宿主安全区、IME 单层避让与宽度断点的纯托管策略（可脱离 Android 单测）。</summary>
 public static class SafeAreaImePolicy
 {
@@ -230,6 +249,73 @@ public static class SafeAreaImePolicy
         var activeView = portalImmersiveReady ? TwoStateShellView.FullscreenPortal : TwoStateShellView.LaunchOverlay;
         var overlayVisible = !portalImmersiveReady;
         return new TwoStateShellLayout(activeView, overlayVisible, true, insets, false);
+    }
+
+    /// <summary>将物理像素换算为 CSS 像素（px），非正值归零并按 0..128 夹紧；非法 density 沿用 1f 兜底。</summary>
+    /// <param name="physicalPx">物理像素值。</param>
+    /// <param name="density">屏幕密度（px/dp）；NaN 或非正时按 1f 处理，且下限夹紧为 1f。</param>
+    public static int ToCssPx(int physicalPx, float density)
+    {
+        if (physicalPx <= 0) return 0;
+        var safeDensity = float.IsNaN(density) || density <= 0f ? 1f : density;
+        var scaled = (int)MathF.Ceiling(physicalPx / MathF.Max(safeDensity, 1f));
+        return Math.Clamp(scaled, 0, 128);
+    }
+
+    /// <summary>
+    ///     计算极简双态壳的沉浸式安全区与单层 IME 消费：
+    ///     启动覆盖层允许背景延伸至顶边 y=0 并由 launch_overlay_scroll 消费顶部安全区；
+    ///     全屏门户在页面消费顶部安全区时由宿主消费 IME、页面单独消费顶部安全区，避免双扣；
+    ///     页面不消费顶部安全区（降级/原生错误覆盖层）时回退为根布局顶部与底部避让。
+    /// </summary>
+    /// <param name="activeView">当前激活的视图。</param>
+    /// <param name="pageConsumesTopInset">页面是否自行消费顶部安全区（DSH 插件单层消费）。</param>
+    /// <param name="barLeft">系统栏/刘海左侧安全区（px）。</param>
+    /// <param name="barTop">系统栏/刘海顶部安全区（px）。</param>
+    /// <param name="barRight">系统栏/刘海右侧安全区（px）。</param>
+    /// <param name="barBottom">系统栏/手势条底部安全区（px）。</param>
+    /// <param name="imeBottom">输入法底部高度（px）。</param>
+    /// <param name="imeVisible">输入法是否可见。</param>
+    public static TwoStateImmersiveInsets ComputeTwoStateImmersiveInsets(
+        TwoStateShellView activeView,
+        bool pageConsumesTopInset,
+        int barLeft,
+        int barTop,
+        int barRight,
+        int barBottom,
+        int imeBottom,
+        bool imeVisible)
+    {
+        var left = Math.Max(0, barLeft);
+        var top = Math.Max(0, barTop);
+        var right = Math.Max(0, barRight);
+        var bottomBar = Math.Max(0, barBottom);
+        var ime = Math.Max(0, imeBottom);
+
+        if (activeView == TwoStateShellView.LaunchOverlay)
+        {
+            // 背景与滚动延伸至顶边 y=0，顶部安全区交由 launch_overlay_scroll 单层消费；
+            // 底部按 IME 显隐在根布局与内容区之间互斥归属，悬浮键盘（ime == 0）保底底栏高度。
+            var overlayRootBottom = imeVisible ? Math.Max(bottomBar, ime) : 0;
+            var overlayContentBottom = imeVisible ? 0 : bottomBar;
+            return new TwoStateImmersiveInsets
+                (left, 0, right, overlayRootBottom, top, overlayContentBottom, 0, 0);
+        }
+
+        if (pageConsumesTopInset)
+        {
+            // 全屏门户：WebView 从 y=0 铺满屏幕顶边，顶部安全区交由 DSH 插件单层消费；
+            // 宿主根布局单层消费 IME，IME 展开时页面底部安全区归零防止双扣。
+            var portalRootBottom = imeVisible ? Math.Max(bottomBar, ime) : 0;
+            var pageSafeBottom = imeVisible ? 0 : bottomBar;
+            return new TwoStateImmersiveInsets
+                (left, 0, right, portalRootBottom, 0, 0, top, pageSafeBottom);
+        }
+
+        // 降级/原生错误覆盖层：页面不消费顶部安全区，回退为根布局消费顶部与底部避让。
+        var fallbackRootBottom = imeVisible ? Math.Max(bottomBar, ime) : bottomBar;
+        return new TwoStateImmersiveInsets
+            (left, top, right, fallbackRootBottom, 0, 0, 0, 0);
     }
 
     /// <summary>

@@ -311,6 +311,12 @@ window.__ModuleLoader__.load({
         while (cleanups.length) { const fn = cleanups.pop(); try { fn(); } catch (e) { /* 忽略卸载异常 */ } }
       };
       const call = async (path, method = 'GET', payload) => { const controller = new AbortController(); const release = onDispose(() => controller.abort()); try { return await requestHost(path, method, payload, controller.signal); } finally { release(); } };
+      let applySafeAreaSnapshot = noop;
+      const applySafeAreaFromSnapshot = (data) => {
+        if (!isObject(data)) return;
+        if (!hasOwn(data, 'safeAreaTopCssPx') && !hasOwn(data, 'safeAreaBottomCssPx')) return;
+        applySafeAreaSnapshot(data.safeAreaTopCssPx, data.safeAreaBottomCssPx);
+      };
       const styleId = 'dshmobile-host-bridge-styles';
       let style = document.getElementById(styleId);
       if (!style) { style = document.createElement('style'); style.id = styleId; style.textContent = CSS; document.head.appendChild(style); }
@@ -422,6 +428,7 @@ window.__ModuleLoader__.load({
           if (!alive.current) return;
           if (!r.ok) { statePatch({ loading: false, error: r.message || '读取应用状态失败' }); return; }
           const data = isObject(r.data) ? r.data : {};
+          applySafeAreaFromSnapshot(data);
           statePatch({ loading: false, state: data, workspace: data.workspace != null ? data.workspace : null, error: '' });
         };
         const loadRuntime = async (force) => {
@@ -534,6 +541,7 @@ window.__ModuleLoader__.load({
           runAction('general', `pref:${key}`, '/__dshmobile/host/prefs', 'POST', { [key]: value }, (data) => {
             if (!alive.current) return;
             const next = isObject(data) ? data : { [key]: value };
+            applySafeAreaFromSnapshot(next);
             setStateModel((prev) => {
               const merged = { ...(isObject(prev.state) ? prev.state : {}), ...next };
               merged[key] = value;
@@ -1233,10 +1241,123 @@ window.__ModuleLoader__.load({
         }
         syncGuard();
       };
+      const installSafeAreaSync = () => {
+        const SAFE_AREA_STYLE_ID = 'dshmobile-safe-area-style';
+        const SAFE_AREA_CSS = `
+          html, body { box-sizing: border-box; }
+          body { padding-block-start: var(--dshm-safe-top, env(safe-area-inset-top, 0px)); padding-block-end: var(--dshm-safe-bottom, env(safe-area-inset-bottom, 0px)); }
+          [data-shortcut-modal="sidebar"][aria-modal="true"], [data-layout-modal="sidebar"][aria-modal="true"], [role="dialog"][aria-modal="true"]:not([data-shortcut-modal="sidebar"]):not([data-layout-modal="sidebar"]):not([role="dialog"] *) { box-sizing: border-box; padding-block-start: var(--dshm-safe-top, env(safe-area-inset-top, 0px)); padding-block-end: var(--dshm-safe-bottom, env(safe-area-inset-bottom, 0px)); }
+        `;
+        const removeSafeAreaStyleNodes = () => {
+          const removed = [];
+          try {
+            if (typeof document.querySelectorAll === 'function') {
+              for (const node of Array.from(document.querySelectorAll(`#${SAFE_AREA_STYLE_ID}`))) removed.push(node);
+            }
+          } catch (e) { /* 忽略查询异常 */ }
+          try {
+            if (!removed.length && typeof document.getElementById === 'function') {
+              const node = document.getElementById(SAFE_AREA_STYLE_ID);
+              if (node) removed.push(node);
+            }
+          } catch (e) { /* 忽略查询异常 */ }
+          for (const node of removed) {
+            try {
+              if (node && node.parentNode) node.parentNode.removeChild(node);
+              else if (node && typeof node.remove === 'function') node.remove();
+            } catch (e) { /* 忽略清理异常 */ }
+          }
+        };
+        removeSafeAreaStyleNodes();
+        let safeAreaStyle = null;
+        try {
+          const mountNode = document.head || document.documentElement;
+          if (mountNode && typeof document.createElement === 'function' && typeof mountNode.appendChild === 'function') {
+            safeAreaStyle = document.createElement('style');
+            safeAreaStyle.id = SAFE_AREA_STYLE_ID;
+            safeAreaStyle.textContent = SAFE_AREA_CSS;
+            mountNode.appendChild(safeAreaStyle);
+          }
+        } catch (e) { safeAreaStyle = null; }
+        onDispose(() => {
+          try {
+            if (safeAreaStyle && safeAreaStyle.parentNode) safeAreaStyle.parentNode.removeChild(safeAreaStyle);
+            else if (safeAreaStyle && typeof safeAreaStyle.remove === 'function') safeAreaStyle.remove();
+          } catch (e) { /* 忽略清理异常 */ }
+          try {
+            const rootStyle = document.documentElement?.style;
+            if (rootStyle && typeof rootStyle.removeProperty === 'function') {
+              rootStyle.removeProperty('--dshm-safe-top');
+              rootStyle.removeProperty('--dshm-safe-bottom');
+            }
+          } catch (e) { /* 忽略清理异常 */ }
+        });
+        const clampSafePx = (value) => {
+          const n = Number(value);
+          return Number.isFinite(n) && n > 0 ? Math.min(128, Math.round(n)) : 0;
+        };
+        const applySafeAreaVars = (topPx, bottomPx) => {
+          const rootStyle = document.documentElement?.style;
+          if (!rootStyle || typeof rootStyle.setProperty !== 'function') return;
+          rootStyle.setProperty('--dshm-safe-top', `${clampSafePx(topPx)}px`);
+          rootStyle.setProperty('--dshm-safe-bottom', `${clampSafePx(bottomPx)}px`);
+        };
+        applySafeAreaSnapshot = applySafeAreaVars;
+        onDispose(() => { applySafeAreaSnapshot = noop; });
+        const syncSafeArea = async () => {
+          if (disposed) return;
+          try {
+            const r = await call('/__dshmobile/host/state', 'GET');
+            if (disposed || !r || !r.ok || !isObject(r.data)) return;
+            applySafeAreaVars(r.data.safeAreaTopCssPx, r.data.safeAreaBottomCssPx);
+          } catch (e) { /* 静默保留 env 安全区兜底 */ }
+        };
+        let safeAreaSyncTimer = null;
+        let disposedSafeArea = false;
+        const scheduleSafeAreaSync = () => {
+          if (disposed || disposedSafeArea) return;
+          if (typeof setTimeout !== 'function') { syncSafeArea().catch(noop); return; }
+          if (safeAreaSyncTimer !== null) clearTimeout(safeAreaSyncTimer);
+          safeAreaSyncTimer = setTimeout(() => {
+            safeAreaSyncTimer = null;
+            if (!disposed && !disposedSafeArea) syncSafeArea().catch(noop);
+          }, 120);
+        };
+        const onResize = () => scheduleSafeAreaSync();
+        const onOrientationChange = () => scheduleSafeAreaSync();
+        const onVisibilityChange = () => {
+          if (document.visibilityState === undefined || document.visibilityState === 'visible') scheduleSafeAreaSync();
+        };
+        let windowListenersBound = false;
+        if (typeof window.addEventListener === 'function' && typeof window.removeEventListener === 'function') {
+          window.addEventListener('resize', onResize);
+          window.addEventListener('orientationchange', onOrientationChange);
+          windowListenersBound = true;
+        }
+        let documentListenerBound = false;
+        if (typeof document.addEventListener === 'function' && typeof document.removeEventListener === 'function') {
+          document.addEventListener('visibilitychange', onVisibilityChange);
+          documentListenerBound = true;
+        }
+        onDispose(() => {
+          disposedSafeArea = true;
+          if (safeAreaSyncTimer !== null) {
+            if (typeof clearTimeout === 'function') clearTimeout(safeAreaSyncTimer);
+            safeAreaSyncTimer = null;
+          }
+          if (windowListenersBound) {
+            window.removeEventListener('resize', onResize);
+            window.removeEventListener('orientationchange', onOrientationChange);
+          }
+          if (documentListenerBound) document.removeEventListener('visibilitychange', onVisibilityChange);
+        });
+        syncSafeArea().catch(noop);
+      };
       try {
         register('settings.section', { id: 'dshmobile-android-host', order: 85, label: () => '应用与手机' }, HostSettingsSection);
         register('sidebar.right.tab.files.actions', { id: 'dshmobile-workspace-android' }, WorkspaceActions);
         installBackGestureGuard();
+        installSafeAreaSync();
       } catch (e) { dispose(); return noop; }
       ctx.effect?.(() => dispose);
       return dispose;

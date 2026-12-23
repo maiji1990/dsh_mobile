@@ -20,6 +20,17 @@ public static class Edges
         WindowCompat.SetDecorFitsSystemWindows(window, false);
     }
 
+    /// <summary>按背景明暗设置状态栏与导航栏图标/文字的深浅外观。</summary>
+    public static void ApplySystemBarAppearance(Window? window, bool lightBackground)
+    {
+        if (window?.DecorView is not { } decorView) return;
+        if (WindowCompat.GetInsetsController(window, decorView) is { } controller)
+        {
+            controller.AppearanceLightStatusBars = lightBackground;
+            controller.AppearanceLightNavigationBars = lightBackground;
+        }
+    }
+
     /// <summary>Pads <paramref name="view" /> with the insets of the given sides (the keyboard counts as bottom).</summary>
     public static void Pad(View view, bool top = true, bool bottom = true)
     {

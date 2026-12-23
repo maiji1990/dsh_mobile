@@ -343,4 +343,163 @@ public sealed class SafeAreaImePolicyTests
         Assert.Equal(909, pageOwned.Insets.PageLayerImeCompensation);
         Assert.False(pageOwned.RequiresHostRecreation);
     }
+
+    [Fact]
+    public void ComputeTwoStateImmersiveInsets_LaunchOverlay_MutuallyExclusiveTopAndBottomWithSingleLayerIme()
+    {
+        // IME 展开：背景延伸至 y=0（RootTop=0），顶部交给 launch_overlay_scroll（ContentTop=top），
+        // 底部由根布局单层消费 max(底栏, IME)，内容区底部归零，页面安全区全部为 0。
+        var docked = SafeAreaImePolicy.ComputeTwoStateImmersiveInsets(
+            TwoStateShellView.LaunchOverlay,
+            pageConsumesTopInset: false,
+            barLeft: 0, barTop: 90, barRight: 0, barBottom: 132,
+            imeBottom: 909, imeVisible: true);
+        Assert.Equal(0, docked.RootLeft);
+        Assert.Equal(0, docked.RootTop);
+        Assert.Equal(0, docked.RootRight);
+        Assert.Equal(909, docked.RootBottom);
+        Assert.Equal(90, docked.ContentTop);
+        Assert.Equal(0, docked.ContentBottom);
+        Assert.Equal(0, docked.PageSafeTopPx);
+        Assert.Equal(0, docked.PageSafeBottomPx);
+
+        // 悬浮键盘（imeBottom == 0）：根布局底部仍保底底栏高度，避免跌入导航栏/手势条。
+        var floating = SafeAreaImePolicy.ComputeTwoStateImmersiveInsets(
+            TwoStateShellView.LaunchOverlay,
+            pageConsumesTopInset: false,
+            barLeft: 0, barTop: 90, barRight: 0, barBottom: 132,
+            imeBottom: 0, imeVisible: true);
+        Assert.Equal(0, floating.RootTop);
+        Assert.Equal(132, floating.RootBottom);
+        Assert.Equal(90, floating.ContentTop);
+        Assert.Equal(0, floating.ContentBottom);
+
+        // 键盘收起：根布局底部归零，底栏高度移入内容区底部，避免残留空白与双扣。
+        var idle = SafeAreaImePolicy.ComputeTwoStateImmersiveInsets(
+            TwoStateShellView.LaunchOverlay,
+            pageConsumesTopInset: false,
+            barLeft: 0, barTop: 90, barRight: 0, barBottom: 132,
+            imeBottom: 909, imeVisible: false);
+        Assert.Equal(0, idle.RootTop);
+        Assert.Equal(0, idle.RootBottom);
+        Assert.Equal(90, idle.ContentTop);
+        Assert.Equal(132, idle.ContentBottom);
+        Assert.Equal(0, idle.PageSafeTopPx);
+        Assert.Equal(0, idle.PageSafeBottomPx);
+    }
+
+    [Fact]
+    public void ComputeTwoStateImmersiveInsets_FullscreenPortal_PageConsumesTopInset_KeepsRootTopZeroAndPageOwnsTop()
+    {
+        // 门户沉浸态：WebView 从 y=0 铺满屏幕顶边，顶部安全区交由 DSH 插件单层消费；
+        // IME 展开时宿主单层消费 max(底栏, IME)，页面底部安全区归零防止双扣。
+        var imeOpen = SafeAreaImePolicy.ComputeTwoStateImmersiveInsets(
+            TwoStateShellView.FullscreenPortal,
+            pageConsumesTopInset: true,
+            barLeft: 0, barTop: 90, barRight: 0, barBottom: 132,
+            imeBottom: 909, imeVisible: true);
+        Assert.Equal(0, imeOpen.RootTop);
+        Assert.Equal(909, imeOpen.RootBottom);
+        Assert.Equal(0, imeOpen.ContentTop);
+        Assert.Equal(0, imeOpen.ContentBottom);
+        Assert.Equal(90, imeOpen.PageSafeTopPx);
+        Assert.Equal(0, imeOpen.PageSafeBottomPx);
+
+        // 悬浮键盘：宿主根布局保底底栏高度，页面底部安全区仍归零。
+        var floating = SafeAreaImePolicy.ComputeTwoStateImmersiveInsets(
+            TwoStateShellView.FullscreenPortal,
+            pageConsumesTopInset: true,
+            barLeft: 0, barTop: 90, barRight: 0, barBottom: 132,
+            imeBottom: 0, imeVisible: true);
+        Assert.Equal(0, floating.RootTop);
+        Assert.Equal(132, floating.RootBottom);
+        Assert.Equal(90, floating.PageSafeTopPx);
+        Assert.Equal(0, floating.PageSafeBottomPx);
+
+        // 键盘收起：根布局底部归零，底部安全区归还页面层。
+        var idle = SafeAreaImePolicy.ComputeTwoStateImmersiveInsets(
+            TwoStateShellView.FullscreenPortal,
+            pageConsumesTopInset: true,
+            barLeft: 0, barTop: 90, barRight: 0, barBottom: 132,
+            imeBottom: 909, imeVisible: false);
+        Assert.Equal(0, idle.RootTop);
+        Assert.Equal(0, idle.RootBottom);
+        Assert.Equal(0, idle.ContentTop);
+        Assert.Equal(0, idle.ContentBottom);
+        Assert.Equal(90, idle.PageSafeTopPx);
+        Assert.Equal(132, idle.PageSafeBottomPx);
+    }
+
+    [Fact]
+    public void ComputeTwoStateImmersiveInsets_FullscreenPortal_PageDoesNotConsumeTopInset_FallsBackToHostInsets()
+    {
+        // 降级/原生错误覆盖层：页面不消费顶部安全区，回退为根布局消费顶部与底部避让。
+        var imeOpen = SafeAreaImePolicy.ComputeTwoStateImmersiveInsets(
+            TwoStateShellView.FullscreenPortal,
+            pageConsumesTopInset: false,
+            barLeft: 0, barTop: 90, barRight: 0, barBottom: 132,
+            imeBottom: 909, imeVisible: true);
+        Assert.Equal(90, imeOpen.RootTop);
+        Assert.Equal(909, imeOpen.RootBottom);
+        Assert.Equal(0, imeOpen.ContentTop);
+        Assert.Equal(0, imeOpen.ContentBottom);
+        Assert.Equal(0, imeOpen.PageSafeTopPx);
+        Assert.Equal(0, imeOpen.PageSafeBottomPx);
+
+        // 键盘收起时根布局保留底栏高度；负入参一律夹紧至 0。
+        var idle = SafeAreaImePolicy.ComputeTwoStateImmersiveInsets(
+            TwoStateShellView.FullscreenPortal,
+            pageConsumesTopInset: false,
+            barLeft: -10, barTop: 90, barRight: -30, barBottom: 132,
+            imeBottom: 909, imeVisible: false);
+        Assert.Equal(0, idle.RootLeft);
+        Assert.Equal(90, idle.RootTop);
+        Assert.Equal(0, idle.RootRight);
+        Assert.Equal(132, idle.RootBottom);
+        Assert.Equal(0, idle.ContentTop);
+        Assert.Equal(0, idle.ContentBottom);
+        Assert.Equal(0, idle.PageSafeTopPx);
+        Assert.Equal(0, idle.PageSafeBottomPx);
+
+        var clamped = SafeAreaImePolicy.ComputeTwoStateImmersiveInsets(
+            TwoStateShellView.LaunchOverlay,
+            pageConsumesTopInset: true,
+            barLeft: -5, barTop: -10, barRight: -15, barBottom: -20,
+            imeBottom: -25, imeVisible: true);
+        Assert.Equal(0, clamped.RootLeft);
+        Assert.Equal(0, clamped.RootTop);
+        Assert.Equal(0, clamped.RootRight);
+        Assert.Equal(0, clamped.RootBottom);
+        Assert.Equal(0, clamped.ContentTop);
+        Assert.Equal(0, clamped.ContentBottom);
+        Assert.Equal(0, clamped.PageSafeTopPx);
+        Assert.Equal(0, clamped.PageSafeBottomPx);
+    }
+
+    [Fact]
+    public void ToCssPx_ConvertsByDensity_AndClampsZeroNegativeNaNAndUpperBound()
+    {
+        // 常规换算：向上取整（物理像素 90 / density 3 = 30；1 / 2 = 0.5 → 1）。
+        Assert.Equal(30, SafeAreaImePolicy.ToCssPx(90, 3f));
+        Assert.Equal(1, SafeAreaImePolicy.ToCssPx(1, 2f));
+        Assert.Equal(34, SafeAreaImePolicy.ToCssPx(100, 3f));
+        Assert.Equal(50, SafeAreaImePolicy.ToCssPx(100, 2f));
+
+        // 零值与负值：直接归零。
+        Assert.Equal(0, SafeAreaImePolicy.ToCssPx(0, 3f));
+        Assert.Equal(0, SafeAreaImePolicy.ToCssPx(-90, 3f));
+
+        // 非法 density：NaN / 0 / 负值均按 1f 兜底。
+        Assert.Equal(90, SafeAreaImePolicy.ToCssPx(90, float.NaN));
+        Assert.Equal(90, SafeAreaImePolicy.ToCssPx(90, 0f));
+        Assert.Equal(90, SafeAreaImePolicy.ToCssPx(90, -3f));
+
+        // density < 1 时按 MathF.Max(density, 1f) 夹紧，不会放大像素值。
+        Assert.Equal(90, SafeAreaImePolicy.ToCssPx(90, 0.5f));
+
+        // 128 上限边界：不超过 128 原样返回，超过一律夹紧为 128。
+        Assert.Equal(128, SafeAreaImePolicy.ToCssPx(128, 1f));
+        Assert.Equal(128, SafeAreaImePolicy.ToCssPx(129, 1f));
+        Assert.Equal(128, SafeAreaImePolicy.ToCssPx(20000, 1f));
+    }
 }

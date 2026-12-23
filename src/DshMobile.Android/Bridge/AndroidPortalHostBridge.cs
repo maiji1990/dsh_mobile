@@ -105,6 +105,9 @@ internal sealed class AndroidPortalHostBridge(BridgeHost bridge) : IPortalHostBr
             ? _bridge.Runtime.HostState?.ToString().ToLowerInvariant() ?? "unknown"
             : _bridge.Runtime.State.Current.State.ToString().ToLowerInvariant();
         var probe = ReadCachedSandboxProbe();
+        var foreground = MainActivity.ForegroundActivity;
+        var safeAreaTopCssPx = foreground?.SafeAreaTopCssPx ?? 0;
+        var safeAreaBottomCssPx = foreground?.SafeAreaBottomCssPx ?? 0;
         var snapshot = new PortalHostBridgeSnapshot
         (
             AppVersion: _bridge.CurrentAppVersion,
@@ -117,7 +120,9 @@ internal sealed class AndroidPortalHostBridge(BridgeHost bridge) : IPortalHostBr
             SandboxCode: probe is null ? "not_probed" : probe.Code,
             SandboxBubblewrap: probe is null ? "" : probe.Bubblewrap,
             SandboxLandlock: probe is null ? "" : probe.Landlock,
-            Workspace: workspace
+            Workspace: workspace,
+            SafeAreaTopCssPx: safeAreaTopCssPx,
+            SafeAreaBottomCssPx: safeAreaBottomCssPx
         );
         return PortalHostBridgeResult.Ok(snapshot);
     }
@@ -146,6 +151,7 @@ internal sealed class AndroidPortalHostBridge(BridgeHost bridge) : IPortalHostBr
             await RunOnMainThreadAsync(() =>
                                      {
                                          UiPrefs.ApplyThemeMode(context);
+                                         MainActivity.ForegroundActivity?.RefreshSystemBarAppearance();
                                          return true;
                                      },
                                      cancellationToken)

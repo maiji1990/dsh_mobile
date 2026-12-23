@@ -69,6 +69,8 @@ public sealed record PortalSandboxProbeResult
 /// <summary>
 ///     宿主脱敏状态快照：供「应用与手机」设置页读取当前偏好、环境摘要与工作区概况；
 ///     不包含启动令牌、Cookie、SSH 私钥或主机指纹等敏感信息。
+///     安全区字段 <see cref="SafeAreaTopCssPx" /> 与 <see cref="SafeAreaBottomCssPx" /> 为 CSS px 整数且默认 0，
+///     未提供时保持向后兼容。
 /// </summary>
 public sealed record PortalHostBridgeSnapshot
 (
@@ -93,7 +95,11 @@ public sealed record PortalHostBridgeSnapshot
     [property: JsonPropertyName("sandboxLandlock")]
     string SandboxLandlock,
     [property: JsonPropertyName("workspace")]
-    PortalWorkspaceSummary Workspace
+    PortalWorkspaceSummary Workspace,
+    [property: JsonPropertyName("safeAreaTopCssPx")]
+    int SafeAreaTopCssPx = 0,
+    [property: JsonPropertyName("safeAreaBottomCssPx")]
+    int SafeAreaBottomCssPx = 0
 );
 
 /// <summary>

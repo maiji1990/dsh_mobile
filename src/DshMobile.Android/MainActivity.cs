@@ -76,6 +76,12 @@ public sealed partial class MainActivity : AppCompatActivity
     /// <summary>当前是否处于受限门户沉浸就绪态，用于返回手势与覆盖层显隐判断。</summary>
     private bool IsImmersiveWebChromeActive => _bridge.BrowserSelected && _immersiveWebReady;
 
+    /// <summary>顶部安全区（CSS px），供门户桥接向页面同步。</summary>
+    internal int SafeAreaTopCssPx { get; private set; }
+
+    /// <summary>底部安全区（CSS px），供门户桥接向页面同步。</summary>
+    internal int SafeAreaBottomCssPx { get; private set; }
+
     /// <summary>同步受限门户是否已具备沉浸式就绪态，并刷新覆盖层显隐。</summary>
     internal void SetImmersiveWebReady(bool ready)
     {
@@ -83,6 +89,7 @@ public sealed partial class MainActivity : AppCompatActivity
         if (_launchOverlay is not null)
             _launchOverlay.Visibility = ready ? ViewStates.Gone : ViewStates.Visible;
         RenderLaunchOverlay();
+        if (_root is not null) ViewCompat.RequestApplyInsets(_root);
     }
 
     /// <summary>门户状态变化时更新等待态标记与覆盖层显隐，并触发覆盖层重绘。</summary>
@@ -92,12 +99,31 @@ public sealed partial class MainActivity : AppCompatActivity
         _portalStatusWaiting = waiting;
         _launchOverlay.Visibility = immersiveReady ? ViewStates.Gone : ViewStates.Visible;
         RenderLaunchOverlay();
+        if (_root is not null) ViewCompat.RequestApplyInsets(_root);
+    }
+
+    /// <summary>按 AppCompat 夜间模式配置判断当前是否处于深色主题。</summary>
+    private bool IsNightModeActive()
+    {
+        return AppCompatDelegate.DefaultNightMode switch
+               {
+                   AppCompatDelegate.ModeNightYes => true,
+                   AppCompatDelegate.ModeNightNo => false,
+                   _ => (Resources?.Configuration?.UiMode & UiMode.NightMask) == UiMode.NightYes
+               };
+    }
+
+    /// <summary>按当前主题明暗刷新状态栏与导航栏图标外观。</summary>
+    internal void RefreshSystemBarAppearance()
+    {
+        Edges.ApplySystemBarAppearance(Window, !IsNightModeActive());
     }
 
     protected override void OnCreate(Bundle? savedInstanceState)
     {
         base.OnCreate(null);
         Edges.Enable(Window!);
+        RefreshSystemBarAppearance();
         SetContentView(ResourceConstant.Layout.activity_main);
 
         _root = FindViewById(ResourceConstant.Id.screen_root)!;
@@ -115,12 +141,20 @@ public sealed partial class MainActivity : AppCompatActivity
                   {
                       var bars = insets.GetInsets
                           (WindowInsetsCompat.Type.SystemBars() | WindowInsetsCompat.Type.DisplayCutout())!;
-                      var ime = Edges.ImeVisible(insets);
-                      // 统一由 SafeAreaImePolicy 计算单层避让，门户宿主承担输入法区域，壳内容区只保留底部安全高度。
-                      var layout = SafeAreaImePolicy.ComputeShellInsets
-                          (bars.Left, bars.Top, bars.Right, bars.Bottom, insets.GetInsets(WindowInsetsCompat.Type.Ime())!.Bottom, ime, hostConsumesIme: true);
+                      var imeBottom = insets.GetInsets(WindowInsetsCompat.Type.Ime())!.Bottom;
+                      var imeVisible = Edges.ImeVisible(insets);
+                      var density = Resources?.DisplayMetrics?.Density ?? 1f;
+                      SafeAreaTopCssPx = SafeAreaImePolicy.ToCssPx(bars.Top, density);
+                      SafeAreaBottomCssPx = SafeAreaImePolicy.ToCssPx(imeVisible ? 0 : bars.Bottom, density);
+                      var activeView = IsImmersiveWebChromeActive
+                          ? TwoStateShellView.FullscreenPortal
+                          : TwoStateShellView.LaunchOverlay;
+                      var pageConsumesTop = IsImmersiveWebChromeActive;
+                      var layout = SafeAreaImePolicy.ComputeTwoStateImmersiveInsets
+                          (activeView, pageConsumesTop, bars.Left, bars.Top, bars.Right, bars.Bottom, imeBottom, imeVisible);
                       view.SetPadding(layout.RootLeft, layout.RootTop, layout.RootRight, layout.RootBottom);
-                      _shellContent.SetPadding(0, 0, 0, layout.ContentBottom);
+                      _shellContent.SetPadding(0, 0, 0, 0);
+                      ApplyLaunchOverlayInsets(layout.ContentTop, layout.ContentBottom);
                       return insets;
                   }
                  )
@@ -167,6 +201,7 @@ public sealed partial class MainActivity : AppCompatActivity
     protected override void OnResume()
     {
         base.OnResume();
+        RefreshSystemBarAppearance();
         _portalResumed = true;
         _foregroundActivity = new WeakReference<MainActivity>(this);
         UpdatePortalVisibility(false);
@@ -214,6 +249,7 @@ public sealed partial class MainActivity : AppCompatActivity
     public override void OnConfigurationChanged(Configuration newConfig)
     {
         base.OnConfigurationChanged(newConfig);
+        RefreshSystemBarAppearance();
         ViewCompat.RequestApplyInsets(_root);
     }
 
@@ -451,6 +487,9 @@ public sealed partial class MainActivity : AppCompatActivity
 
     /// <summary>前台启动时的覆盖层钩子，具体实现由下一轮的覆盖层分部文件提供。</summary>
     partial void OnLaunchStart();
+
+    /// <summary>按两态安全区计算刷新启动覆盖层顶部与底部内边距的钩子，具体实现由覆盖层分部文件提供。</summary>
+    partial void ApplyLaunchOverlayInsets(int contentTop, int contentBottom);
 
     /// <summary>桥接状态变化后的覆盖层钩子，具体实现由下一轮的覆盖层分部文件提供。</summary>
     partial void OnLaunchBridgeChanged();
