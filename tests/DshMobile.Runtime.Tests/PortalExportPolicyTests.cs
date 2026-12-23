@@ -77,6 +77,27 @@ public sealed class PortalExportPolicyTests
         var popup = PortalExportPolicy.ClassifyNavigationOrDownload(markdown, Port, Active, Active, true, true);
         Assert.Equal(PortalNavigationOrDownloadCategory.RejectedNewWindow, popup.Category);
         Assert.Equal("PORTAL_POPUP_REJECTED", popup.ReasonCode);
+        Assert.False(string.IsNullOrWhiteSpace(popup.RejectionHint));
+        Assert.DoesNotContain("诊断", popup.RejectionHint!, StringComparison.Ordinal);
+
+        var externalLogin = Classify(
+            "https://auth.deepseek.com/oauth2/authorize?client_id=dsh_app" +
+            "&redirect_uri=http%3A%2F%2F127.0.0.1%3A3456%2Fcallback" +
+            "&response_type=code&state=xyz_123");
+        Assert.Equal(PortalNavigationOrDownloadCategory.ExternalHttpConfirm, externalLogin.Category);
+        Assert.Equal("PORTAL_EXTERNAL_CONFIRM", externalLogin.ReasonCode);
+
+        foreach (var raw in new[]
+                 {
+                     "https://example.org/auth?access_token=secret123",
+                     "https://example.org/auth?token=secret123",
+                     "https://example.org/auth?state=%ZZ"
+                 })
+        {
+            var decision = Classify(raw);
+            Assert.Equal(PortalNavigationOrDownloadCategory.RejectedUntrustedOrNoGesture, decision.Category);
+            Assert.Equal("PORTAL_UNTRUSTED_OR_DISALLOWED", decision.ReasonCode);
+        }
 
         var noGesture = PortalExportPolicy.ClassifyNavigationOrDownload(
             "https://example.org/docs", Port, Active, Active, false, false);

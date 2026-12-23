@@ -35,7 +35,7 @@ public static class PortalExportPolicy
             return new PortalExportDecision(
                 PortalNavigationOrDownloadCategory.RejectedNewWindow,
                 "PORTAL_POPUP_REJECTED",
-                RejectionHint: "诊断页面不支持新窗口。");
+                RejectionHint: "当前页面不支持直接打开新窗口，如需登录或浏览外部页面请在系统浏览器中打开。");
 
         if (string.IsNullOrWhiteSpace(rawUrl) || rawUrl.Contains('\\') ||
             rawUrl.Any(c => char.IsControl(c) || char.IsWhiteSpace(c)))
@@ -74,6 +74,8 @@ public static class PortalExportPolicy
                 "PORTAL_EXPORT_TRUSTED",
                 ExportMime: mime);
 
+        // 凭据参数（access_token=、token=、nonce= 等）以及结构化的编码变体由
+        // PortalNavigation.Decide 的 ExternalLink 校验最终拒绝；此处保留显式兜底检查。
         if (!rawUrl.Contains("token=", StringComparison.Ordinal) &&
             !rawUrl.Contains("nonce=", StringComparison.Ordinal) &&
             !rawUrl.Contains('@') &&

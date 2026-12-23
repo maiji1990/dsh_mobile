@@ -48,6 +48,12 @@
     ["Resource","http://127.0.0.1:48001/plugins/a%252fb","Deny"],
     ["Navigate","http://127.0.0.1:48001/#token=synthetic","Deny"],
     ["Resource","http://127.0.0.1:48001/assets/index.css","Allow"],
-    ["Navigate","http://127.0.0.1:48001/?nonce=test","Deny"]
+    ["Navigate","http://127.0.0.1:48001/?nonce=test","Deny"],
+    ["ExternalLink","https://auth.deepseek.com/oauth2/authorize_long_endpoint_segment_for_mobile_login?client_id=dsh_app&redirect_uri=http%3A%2F%2F127.0.0.1%3A3456%2Fcallback&response_type=code&state=xyz_123","ConfirmExternally"],
+    ["ExternalLink","https://example.org/auth?access_token=secret123","Deny"],
+    ["ExternalLink","https://example.org/auth?%74oken=secret123","Deny"],
+    ["ExternalLink","https://example.org/auth?state=%ZZ","Deny"],
+    ["ExternalLink","https://example.org/auth?redirect_uri=http%3A%2F%2F127.0.0.1%3A48001%2F__dshmobile%2Flaunch%3Fnonce%3Dabc","Deny"],
+    ["ExternalLink","https://example.org/auth?next=1#frag","Deny"]
   ]
 }

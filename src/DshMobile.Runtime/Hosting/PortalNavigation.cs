@@ -13,6 +13,32 @@ public enum PortalDecision { Deny, Allow, ConfirmExternally }
 /// </summary>
 public static class PortalNavigation
 {
+    private const int MaxExternalUrlLength = 2048;
+
+    private static readonly HashSet<string> SensitiveQueryKeys = new(StringComparer.Ordinal)
+    {
+        "token",
+        "nonce",
+        "access_token",
+        "refresh_token",
+        "id_token",
+        "session",
+        "session_id",
+        "cookie",
+        "auth_token",
+        "api_key"
+    };
+
+    private static readonly string[] DangerousRedirectSchemes =
+    [
+        "javascript:",
+        "data:",
+        "file:",
+        "content:",
+        "intent:",
+        "blob:"
+    ];
+
     // Only the reviewed rc.3 boot module uses Cordis dynamic expressions. Inline scripts
     // vary per profile. Bind their CSP digests to this authenticated response, never log them.
     internal static string BootScripts(byte[] html)
@@ -45,14 +71,15 @@ public static class PortalNavigation
         if (kind == PortalRequestKind.ExternalLink)
         {
             // This result only permits showing a confirmation. Never feed this URL to the local renderer.
-            return userGesture && raw.StartsWith("https://", StringComparison.Ordinal) &&
-                   !raw.Contains('%') && !raw.Contains('@') && !raw.Contains('?') && !raw.Contains('#') &&
+            return userGesture && raw.Length <= MaxExternalUrlLength &&
+                   raw.StartsWith("https://", StringComparison.Ordinal) &&
+                   !raw.Contains('@') && !raw.Contains('#') &&
                    Uri.TryCreate(raw, UriKind.Absolute, out var link) && link.HostNameType == UriHostNameType.Dns &&
-                   !link.IsLoopback && link.IsDefaultPort && link.UserInfo == "" && link.Query == "" &&
+                   !link.IsLoopback && link.IsDefaultPort && link.UserInfo == "" &&
+                   link.Fragment == "" && link.Host.Contains('.') &&
                    !link.Host.EndsWith('.') && !link.Host.EndsWith(".local", StringComparison.OrdinalIgnoreCase) &&
-                   link.AbsolutePath.Split('/').All(segment => segment.Length <= 32 &&
-                       segment.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.')) &&
-                   link.Fragment == "" && link.Host.Contains('.') && !link.Host.EndsWith(".localhost", StringComparison.OrdinalIgnoreCase)
+                   !link.Host.EndsWith(".localhost", StringComparison.OrdinalIgnoreCase) &&
+                   IsSafeExternalUrl(raw)
                 ? PortalDecision.ConfirmExternally : PortalDecision.Deny;
         }
 
@@ -95,5 +122,179 @@ public static class PortalNavigation
             _ => false
         };
         return allowed ? PortalDecision.Allow : PortalDecision.Deny;
+    }
+
+    // 校验外部 HTTPS 链接原始路径与查询串的结构安全：只接受可打印 ASCII、合法百分号转义，
+    // 拒绝空字节、控制字符、路径穿越与敏感凭据参数，避免开放重定向或凭据外泄。
+    private static bool IsSafeExternalUrl(string raw)
+    {
+        const int schemeLength = 8; // "https://".Length
+        var authorityEnd = raw.Length;
+        for (var index = schemeLength; index < raw.Length; index++)
+        {
+            if (raw[index] is '/' or '?' or '#')
+            {
+                authorityEnd = index;
+                break;
+            }
+        }
+
+        if (authorityEnd == schemeLength) return false;
+        if (raw.IndexOf('#', authorityEnd) >= 0) return false;
+
+        var queryIndex = raw.IndexOf('?', authorityEnd);
+        var pathEnd = queryIndex >= 0 ? queryIndex : raw.Length;
+        var rawPath = raw[authorityEnd..pathEnd];
+        if (!IsValidPercentEncoded(rawPath)) return false;
+
+        if (rawPath.Length > 0)
+        {
+            if (rawPath[0] != '/') return false;
+            foreach (var segment in rawPath.Split('/'))
+            {
+                if (segment.Length == 0) continue;
+                if (!IsSafeExternalPathSegment(segment)) return false;
+            }
+        }
+
+        if (queryIndex < 0) return true;
+        return IsSafeExternalQuery(raw[(queryIndex + 1)..]);
+    }
+
+    private static bool IsSafeExternalPathSegment(string segment)
+    {
+        if (segment is "." or "..") return false;
+        if (!IsValidPercentEncoded(segment)) return false;
+
+        var current = segment;
+        for (var round = 0; round < 2; round++)
+        {
+            string decoded;
+            try
+            {
+                decoded = Uri.UnescapeDataString(current);
+            }
+            catch (UriFormatException)
+            {
+                return false;
+            }
+
+            if (decoded is "." or "..") return false;
+            if (decoded.Contains("..", StringComparison.Ordinal)) return false;
+            foreach (var c in decoded)
+                if (c == '\0' || c == '\\' || c == '/' || char.IsControl(c) || c > 0x7F)
+                    return false;
+
+            if (decoded == current) break;
+            current = decoded;
+        }
+
+        return true;
+    }
+
+    private static bool IsSafeExternalQuery(string rawQuery)
+    {
+        if (rawQuery.Length == 0) return true;
+        if (!IsValidPercentEncoded(rawQuery)) return false;
+
+        foreach (var pair in rawQuery.Split('&'))
+        {
+            if (pair.Length == 0) continue;
+            var separator = pair.IndexOf('=');
+            var rawKey = separator >= 0 ? pair[..separator] : pair;
+            var rawValue = separator >= 0 ? pair[(separator + 1)..] : "";
+
+            var key = NormalizeQueryKey(rawKey);
+            if (key is null) return false;
+            if (SensitiveQueryKeys.Contains(key)) return false;
+            if (key == "redirect_uri" && !IsSafeRedirectUri(rawValue)) return false;
+        }
+
+        return true;
+    }
+
+    // 对查询键做最多两轮解码（防 %25 二次编码绕过），去除空白并转小写后比对敏感凭据键。
+    private static string? NormalizeQueryKey(string rawKey)
+    {
+        var decoded = DecodeUpToTwice(rawKey);
+        if (decoded is null) return null;
+
+        var builder = new System.Text.StringBuilder(decoded.Length);
+        foreach (var c in decoded)
+        {
+            if (char.IsControl(c)) return null;
+            if (char.IsWhiteSpace(c)) continue;
+            builder.Append(char.ToLowerInvariant(c));
+        }
+
+        return builder.ToString();
+    }
+
+    private static bool IsSafeRedirectUri(string rawValue)
+    {
+        var decoded = DecodeUpToTwice(rawValue);
+        if (decoded is null) return false;
+        if (decoded.Any(char.IsControl)) return false;
+        if (decoded.Contains("/__dshmobile/", StringComparison.OrdinalIgnoreCase)) return false;
+        if (decoded.Contains("token=", StringComparison.OrdinalIgnoreCase) ||
+            decoded.Contains("nonce=", StringComparison.OrdinalIgnoreCase)) return false;
+
+        var trimmed = decoded.TrimStart();
+        foreach (var scheme in DangerousRedirectSchemes)
+            if (trimmed.StartsWith(scheme, StringComparison.OrdinalIgnoreCase))
+                return false;
+
+        return true;
+    }
+
+    private static string? DecodeUpToTwice(string value)
+    {
+        var current = value;
+        for (var round = 0; round < 2; round++)
+        {
+            string decoded;
+            try
+            {
+                decoded = Uri.UnescapeDataString(current);
+            }
+            catch (UriFormatException)
+            {
+                return null;
+            }
+
+            if (decoded == current) break;
+            current = decoded;
+        }
+
+        return current;
+    }
+
+    private static bool IsValidPercentEncoded(string value)
+    {
+        for (var index = 0; index < value.Length; index++)
+        {
+            var c = value[index];
+            if (c < 0x20 || c > 0x7E || char.IsControl(c)) return false;
+            if (c != '%') continue;
+            if (index + 2 >= value.Length) return false;
+
+            var high = HexValue(value[index + 1]);
+            var low = HexValue(value[index + 2]);
+            if (high < 0 || low < 0) return false;
+
+            var decoded = (high << 4) | low;
+            if (decoded == 0 || decoded < 0x20 || decoded == 0x7F) return false;
+            index += 2;
+        }
+
+        return true;
+    }
+
+    private static int HexValue(char c)
+    {
+        if (c is >= '0' and <= '9') return c - '0';
+        if (c is >= 'a' and <= 'f') return c - 'a' + 10;
+        if (c is >= 'A' and <= 'F') return c - 'A' + 10;
+        return -1;
     }
 }

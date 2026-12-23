@@ -385,6 +385,8 @@ namespace DshMobile.App
             private int _port;
             private string? _ticket;
             private bool _landed;
+            private AView? _popupTrap;
+            private long _popupTrapToken;
             private bool _committed;
             private bool _rendererGone;
             private readonly long _startedAt = Android.OS.SystemClock.ElapsedRealtime();
@@ -428,7 +430,7 @@ namespace DshMobile.App
                 Current && raw != null && PortalNavigation.Decide(raw, kind, _port, _key,
                     _owner._bridge.Runtime.Host?.Web.Key ?? default, _ticket, false) == PortalDecision.Allow;
 
-            public static AView Create(Context context)
+            public static AView Create(Context context, bool urlTrapOnly = false)
             {
                 AView.SetWebContentsDebuggingEnabled(false);
                 var page = new AView(context)
@@ -447,18 +449,144 @@ namespace DshMobile.App
                     #pragma warning restore CS0618, CA1422
                     settings.MixedContentMode = MixedContentHandling.NeverAllow;
                     settings.JavaScriptCanOpenWindowsAutomatically = false;
-                    settings.SetSupportMultipleWindows(true); // 拦截 target=_blank 新窗口请求并拒绝
+                    settings.SetSupportMultipleWindows(!urlTrapOnly);
                     settings.SetGeolocationEnabled(false);
                     settings.SafeBrowsingEnabled = true;
                     settings.MediaPlaybackRequiresUserGesture = true;
-                    settings.DomStorageEnabled = true;
+                    settings.DomStorageEnabled = !urlTrapOnly;
                     settings.UseWideViewPort = true;
                     settings.LoadWithOverviewMode = false;
-                    settings.JavaScriptEnabled = true;
+                    settings.JavaScriptEnabled = !urlTrapOnly;
                     CookieManager.Instance?.SetAcceptThirdPartyCookies(page, false);
                     return page;
                 }
                 catch { page.Destroy(); throw; }
+            }
+
+            public void DisposePopupTrap()
+            {
+                Interlocked.Increment(ref _popupTrapToken);
+                var trap = _popupTrap;
+                _popupTrap = null;
+                if (trap == null) return;
+                try
+                {
+                    trap.SetWebViewClient(null!);
+                    trap.StopLoading();
+                    trap.Destroy();
+                }
+                catch (Exception)
+                {
+                    // 无 WebView 引擎或视图已销毁时，清理路径不应阻断后续释放。
+                }
+            }
+
+            private bool OpenPopupUrlTrap(AView.WebViewTransport transport, Message result)
+            {
+                DisposePopupTrap();
+                var token = Volatile.Read(ref _popupTrapToken);
+                AView trap;
+                try
+                {
+                    trap = Create(_owner, urlTrapOnly: true);
+                }
+                catch (Exception)
+                {
+                    // 无 WebView 引擎或系统组件不可用时，捕获器创建失败，直接拒绝新窗口。
+                    DisposePopupTrap();
+                    return false;
+                }
+                _popupTrap = trap;
+                trap.SetWebViewClient(new PopupUrlTrapClient(this, token));
+                transport.WebView = trap;
+                result.SendToTarget();
+                Page.PostDelayed(() =>
+                {
+                    if (token != Volatile.Read(ref _popupTrapToken)) return;
+                    DisposePopupTrap();
+                }, 15000);
+                return true;
+            }
+
+            public void HandleCapturedPopupUrl(string raw)
+            {
+                if (!Current) return;
+                var currentKey = _owner._bridge.Runtime.Host?.Web.Key ?? default;
+                var external = PortalNavigation.Decide(raw, PortalRequestKind.ExternalLink, _port, _key, currentKey, null,
+                    userGesture: true);
+                var navigate = Allows(raw, PortalRequestKind.Navigate);
+                PortalExportDecision? classify = null;
+                if (external != PortalDecision.ConfirmExternally && !navigate)
+                    classify = PortalExportPolicy.ClassifyNavigationOrDownload(
+                        raw, _port, _key, currentKey, hasUserGesture: true, isNewWindow: false);
+                Uri.TryCreate(raw, UriKind.Absolute, out var u);
+                var outcome = external == PortalDecision.ConfirmExternally
+                    ? "ExternalLink:ConfirmExternally"
+                    : navigate
+                        ? "Navigate:Allow"
+                        : classify is { } rejected
+                            ? $"Classify:{rejected.Category}:{rejected.ReasonCode}"
+                            : "Classify:unknown";
+                Android.Util.Log.Info("DshMobile",
+                    $"portal-popup scheme={u?.Scheme ?? "none"} host={u?.Host ?? "none"} result={outcome}");
+                if (external == PortalDecision.ConfirmExternally)
+                    ConfirmLink(raw, hasUserGesture: true);
+                else if (navigate)
+                    Page?.LoadUrl(raw);
+                else
+                    _owner.Hint(classify?.RejectionHint ?? "当前页面不支持打开该链接，请留在当前页面。");
+            }
+
+            private sealed class PopupUrlTrapClient(Surface scope, long token) : WebViewClient
+            {
+                private int _captured;
+
+                private bool TryCapture(string? raw)
+                {
+                    if (string.IsNullOrEmpty(raw)) return false;
+                    var captured = Interlocked.Exchange(ref _captured, 1) == 0;
+                    if (!captured) return false;
+                    scope._owner.RunOnUiThread(() =>
+                    {
+                        if (Volatile.Read(ref scope._popupTrapToken) != token) return;
+                        scope.DisposePopupTrap();
+                        scope.HandleCapturedPopupUrl(raw);
+                    });
+                    return true;
+                }
+
+                public override bool ShouldOverrideUrlLoading(AView? trapView, IWebResourceRequest? request)
+                {
+                    if (request?.IsForMainFrame != true) return true;
+                    var raw = request.Url?.ToString();
+                    if (string.IsNullOrEmpty(raw) || raw.Equals("about:blank", StringComparison.OrdinalIgnoreCase))
+                        return false; // 等待 window.open('about:blank') 后的首次地址赋值。
+                    TryCapture(raw);
+                    return true;
+                }
+
+                public override WebResourceResponse? ShouldInterceptRequest(AView? trapView, IWebResourceRequest? request)
+                {
+                    if (Volatile.Read(ref scope._popupTrapToken) != token || !scope.Current ||
+                        request is not { IsForMainFrame: true })
+                        return new WebResourceResponse("text/plain", "utf-8", 204, "No Content",
+                            new Dictionary<string, string>(), Stream.Null);
+                    var raw = request.Url?.ToString();
+                    if (string.IsNullOrEmpty(raw) || raw.Equals("about:blank", StringComparison.OrdinalIgnoreCase))
+                        return null;
+                    TryCapture(raw);
+                    return new WebResourceResponse("text/plain", "utf-8", 204, "No Content",
+                        new Dictionary<string, string>(), Stream.Null);
+                }
+
+                public override void OnPageStarted(AView? trapView, string? url, Android.Graphics.Bitmap? favicon)
+                {
+                    if (Volatile.Read(ref scope._popupTrapToken) != token || string.IsNullOrEmpty(url) ||
+                        url.Equals("about:blank", StringComparison.OrdinalIgnoreCase))
+                        return;
+                    trapView?.StopLoading();
+                    TryCapture(url);
+                }
             }
 
             public void Open(FrameLayout root)
@@ -505,6 +633,7 @@ namespace DshMobile.App
             {
                 Android.Util.Log.Info("DshMobile", $"portal-lab release={reason} page_id={_id}");
                 _lifetime.Cancel();
+                DisposePopupTrap();
                 CancelFiles();
                 _owner._bridge.CloseDiagnosticPortal(_proxy);
                 try
@@ -550,7 +679,7 @@ namespace DshMobile.App
             {
                 public override void OnPageStarted(AView? view, string? url, Android.Graphics.Bitmap? icon)
                 {
-                    if (scope._landed)
+                    if (scope._landed && !scope.Allows(url, PortalRequestKind.Navigate))
                         scope.Fail(PortalFailureKind.LoadError, "原页面已离开。请重新打开，以免把文件交给其他页面。");
                 }
 
@@ -665,24 +794,37 @@ namespace DshMobile.App
                 public override bool OnCreateWindow(AView? view, bool dialog, bool gesture, Message? result)
                 {
                     // 官方聊天正文外链通常带 target="_blank"；仅在用户主动点击锚点且通过外部 HTTPS 分类策略时弹出原生外链确认框，
-                    // 绝不创建第二窗口或放行 window.open() 任意弹窗。
+                    // 其余用户手势弹窗交给单工厂创建的瞬态 URL 捕获器读取首个真实 URL，绝不创建可见第二窗口或放行任意弹窗。
                     var currentKey = scope._owner._bridge.Runtime.Host?.Web.Key ?? default;
-                    if (gesture && !dialog && view?.GetHitTestResult() is { } hit &&
+                    var hitLink = gesture && !dialog && view?.GetHitTestResult() is { } hit &&
                         hit.Type is HitTestResult.SrcAnchorType or HitTestResult.SrcImageAnchorType &&
-                        !string.IsNullOrEmpty(hit.Extra))
+                        !string.IsNullOrEmpty(hit.Extra) ? hit.Extra : null;
+                    if (hitLink != null)
                     {
                         var linkDecision = PortalExportPolicy.ClassifyNavigationOrDownload(
-                            hit.Extra, scope._port, scope._key, currentKey, hasUserGesture: true, isNewWindow: false);
+                            hitLink, scope._port, scope._key, currentKey, hasUserGesture: true, isNewWindow: false);
                         if (linkDecision.Category == PortalNavigationOrDownloadCategory.ExternalHttpConfirm)
                         {
-                            scope.ConfirmLink(hit.Extra, hasUserGesture: true);
+                            scope.ConfirmLink(hitLink, hasUserGesture: true);
                             return false;
                         }
+                        if (scope.Allows(hitLink, PortalRequestKind.Navigate))
+                        {
+                            scope.Page.LoadUrl(hitLink);
+                            return false;
+                        }
+                    }
+                    else if (gesture && !dialog && scope.Current &&
+                        result is { Obj: AView.WebViewTransport transport } &&
+                        scope.OpenPopupUrlTrap(transport, result))
+                    {
+                        return true;
                     }
 
                     var decision = PortalExportPolicy.ClassifyNavigationOrDownload(
                         null, scope._port, scope._key, currentKey, gesture, isNewWindow: true);
-                    scope._owner.Hint(decision.RejectionHint ?? "诊断页面不支持新窗口。");
+                    scope._owner.Hint(decision.RejectionHint ??
+                        "当前页面不支持直接打开新窗口，如需登录或浏览外部页面请在系统浏览器中打开。");
                     return false;
                 }
 
