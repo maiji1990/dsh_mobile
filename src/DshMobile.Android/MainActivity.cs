@@ -150,7 +150,6 @@ public sealed class MainActivity : AppCompatActivity
         return files;
     }
 
-#if DSH_PORTAL_LAB
     internal void OpenOfficialChat(bool reload = false)
     {
         if (SupportFragmentManager.IsStateSaved || IsFinishing || IsDestroyed) return;
@@ -161,12 +160,10 @@ public sealed class MainActivity : AppCompatActivity
 
     internal void ReleaseOfficialChat() =>
         (SupportFragmentManager.FindFragmentByTag("chats") as ChatsFragment)?.ReleaseChat();
-#endif
 
     /// <summary>宿主桥接触发官方对话重载确认弹窗；用户确认后才重载，取消则不改变当前会话。</summary>
     internal bool TriggerOfficialChatReloadFromBridge()
     {
-#if DSH_PORTAL_LAB
         if (SupportFragmentManager.IsStateSaved || IsFinishing || IsDestroyed) return false;
         var bridge = DshMobileApplication.Current.Bridge;
         if (!bridge.BrowserSelected || bridge.IsBusy || !bridge.CanOpenLocalWebUiPortal) return false;
@@ -182,9 +179,6 @@ public sealed class MainActivity : AppCompatActivity
                 OpenOfficialChat(reload: true);
             }).Show();
         return true;
-#else
-        return false;
-#endif
     }
 
     /// <summary>同步两个导航控件的选中态；底部栏在窄屏仅作为不可见状态载体，不参与布局高度。</summary>

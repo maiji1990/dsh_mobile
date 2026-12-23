@@ -148,11 +148,7 @@ public sealed partial class ChatsFragment : Fragment,
     {
         _bridge = DshMobileApplication.Current.Bridge;
         _vm = _bridge.Agent.Sessions;
-#if DSH_PORTAL_LAB
         return CreateChatRoot(inflater, container, savedInstanceState);
-#else
-        return CreateNativeChats(inflater, container);
-#endif
     }
 
     private View CreateNativeChats(LayoutInflater inflater, ViewGroup? container)
@@ -347,9 +343,7 @@ public sealed partial class ChatsFragment : Fragment,
     public override void OnHiddenChanged(bool hidden)
     {
         base.OnHiddenChanged(hidden);
-#if DSH_PORTAL_LAB
         UpdateDiagnosticVisibility(hidden);
-#endif
         if (!hidden)
         {
             Render(_vm.State);
@@ -392,9 +386,7 @@ public sealed partial class ChatsFragment : Fragment,
         var ctx = RequireContext();
         var web = _bridge.BrowserSelected;
         ListenToNative(_started && !web);
-#if DSH_PORTAL_LAB
         if (RenderChatRoot(web)) return;
-#endif
         var toolbar = View?.FindViewById<MaterialToolbar>(ResourceConstant.Id.chats_toolbar);
         toolbar?.Menu?.FindItem(ResourceConstant.Id.chats_menu_search)?.SetVisible(!web);
         toolbar?.Menu?.FindItem(ResourceConstant.Id.chats_menu_refresh)?.SetVisible(!web);
@@ -704,9 +696,7 @@ public sealed partial class ChatsFragment : Fragment,
 #pragma warning disable CS0618
         base.OnActivityResult(requestCode, resultCode, data);
 #pragma warning restore CS0618
-#if DSH_PORTAL_LAB
         if (HandleDocument(requestCode, (Result)resultCode, data)) return;
-#endif
         HostQuickControlSupport.HandleActivityResult(_bridge, requestCode, (Result)resultCode, data);
     }
 

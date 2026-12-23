@@ -1,6 +1,6 @@
-﻿<#
+<#
 .SYNOPSIS
-    发布前净构建并执行 APK 产物零业务 WebView 门禁检查（PR-09 / F27 防护）。
+    发布前净构建并执行受限原生 WebView 安全门禁（ADR-0055）检查（PR-09 / F27 防护）。
 .DESCRIPTION
     清理 src/DshMobile.Android 的 obj/<Configuration> 与 bin/<Configuration>，消除增量构建在
     classes*.dex 中残留已删除 Java 调用包装类型（F27）的风险；随后构建 APK 并通过
@@ -176,7 +176,7 @@ try {
     $passed = @($results.TestRun.Results.UnitTestResult | Where-Object { $_.outcome -eq 'Passed' })
     if ($passed.Count -lt $MinimumGateCases -or
         -not ($passed.testName -match 'BuiltReleaseApk_WhenVerifyPathSpecified_HasZeroBusinessWebView') -or
-        -not ($passed.testName -match 'IsolatedPanel_IsTheOnlyDiagnosticFactory')) {
+        -not ($passed.testName -match 'RestrictedPortal_IsTheOnlyWebViewFactory')) {
         throw "APK gate did not execute all required checks"
     }
     if ((Get-FileHash -LiteralPath $ApkPath -Algorithm SHA256).Hash -ne $apkSha256) { throw "APK changed during verification" }
@@ -210,4 +210,4 @@ if (-not [string]::IsNullOrWhiteSpace($OutputApkPath)) {
     $ApkPath = $resolvedOutputPath
 }
 
-Write-Host "[ok]    Clean $Configuration APK verified (zero business WebView)."
+Write-Host "[ok]    Clean $Configuration APK verified (restricted native WebView safe gate, ADR-0055)."

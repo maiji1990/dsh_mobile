@@ -64,24 +64,18 @@ internal static class PluginBrowserDialogs
 
         new MaterialAlertDialogBuilder(context)
            .SetTitle(ResourceConstant.String.plugins_webui_browser_confirm_title)!
-#if DSH_PORTAL_LAB
            .SetMessage(bridge.BrowserSelected
                ? context.GetString(ResourceConstant.String.web_inline_browser_warning) + "\n\n" +
                  context.GetString(ResourceConstant.String.plugins_webui_browser_confirm_msg)
                : context.GetString(ResourceConstant.String.plugins_webui_browser_confirm_msg))!
-#else
-           .SetMessage(ResourceConstant.String.plugins_webui_browser_confirm_msg)!
-#endif
            .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })
            .SetPositiveButton
                 (
                  ResourceConstant.String.plugins_webui_browser_confirm_open, (_, _) =>
                  {
                      if (bridge.IsBusy) return;
-#if DSH_PORTAL_LAB
                      if (bridge.BrowserSelected && context is MainActivity shell && !shell.SupportFragmentManager.IsStateSaved)
                          shell.ReleaseOfficialChat();
-#endif
                      var portalUri = bridge.TryIssueLocalWebUiPortalUri();
                      if (portalUri is null || !CustomTabsPortalLauncher.Launch(context, snackbarAnchor, portalUri))
                          ShowSnackbar(snackbarAnchor, ResourceConstant.String.plugins_webui_browser_unavailable);

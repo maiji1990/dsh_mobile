@@ -170,9 +170,7 @@ public sealed partial class BridgeHost : IDisposable, IDiagnosticsLog
         // The status line follows the journal and, while starting, the host's real milestone (ADR-0031).
         Runtime.State.Changed += (_, _) => Changed?.Invoke(this, EventArgs.Empty);
         Runtime.HostPhaseChanged += (_, _) => Changed?.Invoke(this, EventArgs.Empty);
-#if DSH_PORTAL_LAB
         Runtime.PortalChanged += (_, _) => Changed?.Invoke(this, EventArgs.Empty);
-#endif
         var s = Runtime.State.Current;
         Append
             (
@@ -303,9 +301,7 @@ public sealed partial class BridgeHost : IDisposable, IDiagnosticsLog
             _terminalLease?.Dispose();
             _terminalLease = null;
         }
-#if DSH_PORTAL_LAB
         CloseDiagnosticPortal();
-#endif
         _localPortalProxy.Dispose();
         Governance.Dispose();
         Agent.Dispose();
@@ -344,32 +340,24 @@ public sealed partial class BridgeHost : IDisposable, IDiagnosticsLog
     /// </summary>
     public Uri? TryIssueLocalWebUiPortalUri()
     {
-#if DSH_PORTAL_LAB
         lock (_diagnosticGate)
         {
             if (_diagnosticPortal != null) return null;
             return CanOpenLocalWebUiPortal ? _localPortalProxy.TryIssueLaunchUri() : null;
         }
-#else
-        return CanOpenLocalWebUiPortal ? _localPortalProxy.TryIssueLaunchUri() : null;
-#endif
     }
 
     /// <summary>立即吊销全部一次性票据与代理会话（停止 / 重启 / 关闭兼容模式时调用）。</summary>
     public void RevokeLocalWebUiPortal()
     {
-#if DSH_PORTAL_LAB
         CloseDiagnosticPortal();
-#endif
         _localPortalProxy.RevokeAll();
     }
 
     /// <summary>浏览器是否仍在（或刚在窗口内）使用本机回环代理，用于保护空闲自动停机。</summary>
     private bool IsLocalWebUiPortalBusy()
     {
-#if DSH_PORTAL_LAB
         if (Volatile.Read(ref _diagnosticPortal) != null) return true;
-#endif
         return IsFullWebUiCompatActive && _localPortalProxy.HasActiveOrRecentClients(PortalIdleProtectionWindow);
     }
 

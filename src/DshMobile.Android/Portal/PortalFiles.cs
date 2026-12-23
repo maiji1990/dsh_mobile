@@ -1,6 +1,4 @@
-#if !DEBUG || !DSH_PORTAL_LAB
-#error File transfers require the isolated diagnostic application.
-#endif
+// ADR-0055：受限 Android 原生 WebView 文件快照与安全导出桥接（按应用包名隔离 ContentProvider authority）。
 using Android.Content;
 using Android.Database;
 using Android.Graphics;
@@ -18,7 +16,7 @@ using Path = System.IO.Path;
 namespace DshMobile.App.Chats;
 
 // Do not pass the original provider URI to the renderer. Serve only validated, bounded snapshots.
-[ContentProvider(["io.github.maiji1990.dshmobile.webcheck.snapshot"], Exported = false, GrantUriPermissions = false)]
+[ContentProvider(["${applicationId}.portal.snapshot"], Exported = false, GrantUriPermissions = false)]
 public sealed class PortalSnapshotProvider : ContentProvider
 {
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Entry> Items = new();
@@ -40,9 +38,10 @@ public sealed class PortalSnapshotProvider : ContentProvider
 
     private static readonly DateTime Started = DateTime.UtcNow;
 
-    internal static AUri Publish(Entry entry)
+    internal static AUri Publish(Context context, Entry entry)
     {
-        var uri = AUri.Parse($"content://io.github.maiji1990.dshmobile.webcheck.snapshot/{Guid.NewGuid():N}")!;
+        var authority = (context.PackageName ?? "io.github.maiji1990.dshmobile") + ".portal.snapshot";
+        var uri = AUri.Parse($"content://{authority}/{Guid.NewGuid():N}")!;
         Items[uri.ToString()!] = entry;
         return uri;
     }
@@ -265,7 +264,7 @@ public sealed partial class ChatsFragment
                     TryDeleteFile(entry.FilePath);
                     return;
                 }
-                var snapshot = PortalSnapshotProvider.Publish(entry);
+                var snapshot = PortalSnapshotProvider.Publish(context, entry);
                 _images.Add(snapshot);
                 var currentKey = _owner._bridge.Runtime.Host?.Web.Key ?? default;
                 if (!_chooserCoordinator.TryComplete(requestCode, currentKey, snapshot.ToString()))

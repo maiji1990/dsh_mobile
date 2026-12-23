@@ -56,11 +56,9 @@ public sealed class MoreFragment : Fragment, ITabRoot, HostQuickControlBottomShe
     private View _rowRemote = null!;
     private View _rowRuntime = null!;
     private View _rowUpdates = null!;
-#if DSH_PORTAL_LAB
     private MaterialSwitch _browserSwitch = null!;
     private View _browserRow = null!;
     private bool _syncingBrowser;
-#endif
     private NestedScrollView _scroll = null!;
     private TextView _statusDetail = null!;
     private ImageView _statusDot = null!;
@@ -148,7 +146,6 @@ public sealed class MoreFragment : Fragment, ITabRoot, HostQuickControlBottomShe
         Rows.BindNavRow(view.FindViewById(ResourceConstant.Id.more_row_sandbox_probe)!,
             ResourceConstant.Drawable.ic_storage, GetString(ResourceConstant.String.sandbox_probe),
             GetString(ResourceConstant.String.sandbox_probe_sub), CheckSandbox);
-#if DSH_PORTAL_LAB
         Rows.BindNavRow(view.FindViewById(ResourceConstant.Id.more_row_chat_reload)!,
             ResourceConstant.Drawable.ic_refresh, GetString(ResourceConstant.String.web_inline_reload),
             GetString(ResourceConstant.String.web_inline_reload_sub), ConfirmReload);
@@ -157,7 +154,6 @@ public sealed class MoreFragment : Fragment, ITabRoot, HostQuickControlBottomShe
         _browserSwitch = Rows.BindSwitchRow(_browserRow, ResourceConstant.Drawable.ic_open_in_new,
             GetString(ResourceConstant.String.web_inline_mode), GetString(ResourceConstant.String.web_inline_mode_sub),
             _bridge.BrowserSelected, ConfirmInlineWebUi);
-#endif
 
         _rowAutomation = view.FindViewById(ResourceConstant.Id.more_row_automation)!;
         Rows.BindNavRow
@@ -318,11 +314,7 @@ public sealed class MoreFragment : Fragment, ITabRoot, HostQuickControlBottomShe
                            HomePhase.Failed => ResourceConstant.String.home_label_failed,
                            _ => ResourceConstant.String.home_label_stopped
                        };
-#if DSH_PORTAL_LAB
         _statusTitle.Text = Rows.Fmt(ctx, ResourceConstant.String.web_inline_control, GetString(phaseRes));
-#else
-        _statusTitle.Text = Rows.Fmt(ctx, ResourceConstant.String.more_summary_local_fmt, GetString(phaseRes));
-#endif
 
         var version = status.DshVersion;
         var remoteSession = CsRemoteConnection.Session;
@@ -476,7 +468,6 @@ public sealed class MoreFragment : Fragment, ITabRoot, HostQuickControlBottomShe
     /// </summary>
     private void RenderWebUiCompatSection(bool busy)
     {
-#if DSH_PORTAL_LAB
         var inlineWebEnabled = _bridge.BrowserSelected;
         _syncingBrowser = true;
         try { _browserSwitch.Checked = inlineWebEnabled; }
@@ -490,10 +481,8 @@ public sealed class MoreFragment : Fragment, ITabRoot, HostQuickControlBottomShe
             reload.Visibility = inlineWebEnabled ? ViewStates.Visible : ViewStates.Gone;
             Rows.SetRowEnabled(reload, inlineWebEnabled && canOpen && !busy);
         }
-#endif
     }
 
-#if DSH_PORTAL_LAB
     private void ConfirmInlineWebUi(bool enable)
     {
         if (_syncingBrowser || !IsAdded || _browserSwitch is null) return;
@@ -552,7 +541,6 @@ public sealed class MoreFragment : Fragment, ITabRoot, HostQuickControlBottomShe
                     shell.OpenOfficialChat(reload: true);
             }).Show();
     }
-#endif
 
     private void RenderInboxEntry(InboxUiState inbox)
     {

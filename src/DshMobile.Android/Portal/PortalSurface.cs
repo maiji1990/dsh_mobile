@@ -1,6 +1,4 @@
-#if !DEBUG || !DSH_PORTAL_LAB
-#error The local portal may only be linked into the isolated diagnostic application.
-#endif
+// ADR-0055：受限 Android 原生 WebView 唯一容器实现（常规 Debug 与 Release 默认启用）。
 using Android.Content;
 using _Microsoft.Android.Resource.Designer;
 using Message = Android.OS.Message;
