@@ -60,3 +60,20 @@
 1. **已当场修正（测后微调）**：真机截图 `03-settings-sandbox.png` 暴露 `SANDBOX_UNAVAILABLE` 胶囊因正则 `/ok|...|available|.../` 误命中子串 `available` 而显示为绿色（`success`）；已在 `src/DshMobile.Runtime/Plugins/HostBridge/client.js` 的 `bad` 正则补入 `unavailable`，更新 `HostBridgePlugin.cs` / `HostBridgePluginTests.cs` 钉值，并在 `tests/tooling/host-bridge-plugin.test.mjs` 增加 `SANDBOX_UNAVAILABLE` 必须为 `data-tone="danger"` 的回归断言（注：该 1 行 UI 色调修正尚未重新打包复拍，行为由单测锁定）。
 2. **已知观察项**：WebView 中 DSH 官方 `<button role="switch">` 的无障碍属性映射在 `uiautomator` 中未同步反映 `checked` 状态（视觉状态与 `UiPrefs` 持久化均准确），属 WebView/A11y 属性映射细节。
 3. **保留边界不变**：常规 Release 构建仍严格执行零业务 WebView 门禁（`7/7`），W18 维持 `HOLD_DEFAULT`，W19 维持 `HOLD_RETIREMENT`，原生兜底壳与安全信任根未作削弱。
+
+---
+
+## 4. 追补切片：DSH 正常运行沉浸式隐藏原生底栏 + 插件原地升级真机复验（同日）
+
+- **复验安装包**：`io.github.maiji1990.dshmobile.webcheck`（arm64 隔离诊断包 `134,839,431 B`，SHA-256 `82FC33A7F1BC3D70A3978AE79098FAD69C109D74C48D095FCB1D7FF15E2C5FB2`，覆盖安装，保留用户数据）
+- **新增代码与单测**：
+  - `SafeAreaImePolicy.ComputeNavigationChromeVisibility`（`src/DshMobile.Core/Ui/SafeAreaImePolicy.cs`）与 `SafeAreaImePolicyTests`（9/9 通过）：沉浸式 WebUI 就绪时自动隐藏底部三栏与宽屏侧轨，启动/停机/恢复/离开对话页时立即恢复；
+  - `MainActivity.SetImmersiveWebReady` 与 `PortalSurface.cs` 就绪/状态卡/销毁生命周期联动；
+  - `HostBridgePlugin.Previous` 补全历史受管 `client.js` 哈希（`18681 B` / `18555 B`）及 `HostBridgePluginTests.Install_UpgradesBuiltInPreviousClientBytes_AndRejectsUnknownTamper`（6/6 通过），解决覆盖升级时旧版受管 `client.js` 被判冲突跳过挂载的问题。
+- **真机实测结果**（截图归档于 `artifacts/screenshots/verify-2026-12-23-immersive-chrome/`）：
+  - **覆盖升级原地替换**：磁盘旧 `client.js`（`18,681 B`）自动原子升级为新版（`18,693 B`），DSH 正常挂载 `dshmobile-host-bridge/enable.yml`；
+  - **启动加载阶段**：`has_nav_bar=True`（底部三栏正常显示兜底）；
+  - **DSH 就绪进入沉浸态**：`has_nav_chats=False, has_nav_files=False, has_nav_more=False`（底部「对话 / 工作区 / 设置」全部自动隐藏，手势条底部安全区留白正常）；
+  - **DSH 右侧栏工作区文件**：沉浸无底栏且显示「从手机导入 / 原生文件 / Git Diff」；点击「原生文件」切入原生 `FilesFragment` 后底部三栏立即自动恢复（`has_nav_chats=True, has_nav_files=True, has_nav_more=True`）；点底栏「对话」返回官方 DSH 后再次自动隐藏（`has_nav_chats=False`）；
+  - **稳定性**：`FATAL EXCEPTION = 0`、`ANR = 0`。
+

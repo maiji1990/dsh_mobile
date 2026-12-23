@@ -300,6 +300,27 @@ public sealed class HostBridgePluginTests : IDisposable
         AssertBothInstalled();
     }
 
+    [Fact]
+    public void Install_UpgradesBuiltInPreviousClientBytes_AndRejectsUnknownTamper()
+    {
+        Assert.True(HostBridgePlugin.Install(_layout));
+        var dir = Path.Combine(GuestPluginService.WebProfileNodeModulesHostDir(_layout), HostBridgePlugin.Package);
+        var clientPath = Path.Combine(dir, "client.js");
+        var currentText = File.ReadAllText(clientPath, Encoding.UTF8);
+        var previousText = currentText.Replace("const bad = /unavailable|fail|", "const bad = /fail|", StringComparison.Ordinal);
+        File.WriteAllBytes(clientPath, Encoding.UTF8.GetBytes(previousText));
+        Assert.Equal(18681, new FileInfo(clientPath).Length);
+
+        // 不传自定义测试钩子，仅依靠内置 Previous 哈希表原地升级到最新版。
+        Assert.True(HostBridgePlugin.Install(_layout));
+        Assert.Equal(18693, new FileInfo(clientPath).Length);
+        Assert.Equal("174BD737EC4E7B002FB6D0069E967374ACF50BF466824D9830B280BCB95CB5ED", HashDirectory(dir)["client.js"]);
+
+        // 任意未知篡改仍必须被严格拒绝。
+        File.WriteAllText(clientPath, "/* tampered */", Encoding.UTF8);
+        Assert.False(HostBridgePlugin.Install(_layout));
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_layout.FilesDir)) Directory.Delete(_layout.FilesDir, true);

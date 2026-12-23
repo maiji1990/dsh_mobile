@@ -120,8 +120,14 @@ namespace DshMobile.App.Chats
             if (Context is { } context) Toast.MakeText(context, text, ToastLength.Long)?.Show();
         }
 
+        private void SyncImmersiveChrome(bool ready)
+        {
+            (Activity as MainActivity)?.SetImmersiveWebReady(ready);
+        }
+
         private void Status(string text, bool waiting = false)
         {
+            SyncImmersiveChrome(false);
             if (_recovery.RecycledDraftNoticePending && !text.Contains(RecycledNotice, StringComparison.Ordinal))
                 text += RecycledNotice;
             _status.Visibility = ViewStates.Visible;
@@ -135,6 +141,7 @@ namespace DshMobile.App.Chats
             if (_chatRoot is not { } root) return true;
             if (!web)
             {
+                SyncImmersiveChrome(false);
                 ReleaseChat("mode");
                 _status.Visibility = ViewStates.Gone;
                 if (_nativeChats == null)
@@ -283,13 +290,18 @@ namespace DshMobile.App.Chats
         private bool RetainSurface()
         {
             if (_surface is not { } page) return false;
-            if (page.ReleaseReason() is not { } reason) return true;
+            if (page.ReleaseReason() is not { } reason)
+            {
+                SyncImmersiveChrome(page.IsImmersiveReady);
+                return true;
+            }
             DestroySurface(reason);
             return false;
         }
 
         private void DestroySurface(string reason)
         {
+            SyncImmersiveChrome(false);
             var old = _surface;
             _surface = null;
             old?.Close(reason);
@@ -393,6 +405,7 @@ namespace DshMobile.App.Chats
                 _owner._bridge.OwnsDiagnosticPortal(_proxy) &&
                 ReferenceEquals(_owner._bridge.Runtime.Host, _host) && _host.WebPrimary &&
                 _host.Web.Key == _key && _owner._bridge.CanOpenLocalWebUiPortal && !CsRemoteConnection.Current;
+            public bool IsImmersiveReady => (_committed || _landed) && Current;
             internal int Port => _port;
             internal WebGeneration BoundKey => _key;
 
@@ -574,6 +587,7 @@ namespace DshMobile.App.Chats
                     scope._committed = true;
                     scope._owner._recovery.MarkCommitted();
                     scope._owner._status.Visibility = ViewStates.Gone;
+                    scope._owner.SyncImmersiveChrome(scope.IsImmersiveReady);
                     scope.Mark("commit");
                 }
 
@@ -584,6 +598,7 @@ namespace DshMobile.App.Chats
                     scope._ticket = null;
                     scope._landed = true;
                     scope._owner._status.Visibility = ViewStates.Gone;
+                    scope._owner.SyncImmersiveChrome(scope.IsImmersiveReady);
                     scope.Mark("document");
                     view?.ClearHistory();
                 }

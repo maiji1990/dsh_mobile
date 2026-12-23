@@ -168,4 +168,31 @@ public sealed class SafeAreaImePolicyTests
         Assert.True(SafeAreaImePolicy.IsShortViewport(120));
         Assert.False(SafeAreaImePolicy.IsShortViewport(181));
     }
+
+    [Fact]
+    public void ComputeNavigationChromeVisibility_HidesBarsInImmersiveWebAndRestoresOnFallback()
+    {
+        // 非沉浸状态（原生模式 / DSH 启动中 / 停机 / 崩溃恢复 / 切到原生文件页）：
+        // 窄屏收键盘显示底栏、弹键盘收起底栏；宽屏显示侧轨。
+        var compactNormal = SafeAreaImePolicy.ComputeNavigationChromeVisibility(isWideLayout: false, imeVisible: false, immersiveWebActive: false);
+        Assert.True(compactNormal.ShowBottomBar);
+        Assert.False(compactNormal.ShowSideRail);
+
+        var compactIme = SafeAreaImePolicy.ComputeNavigationChromeVisibility(isWideLayout: false, imeVisible: true, immersiveWebActive: false);
+        Assert.False(compactIme.ShowBottomBar);
+        Assert.False(compactIme.ShowSideRail);
+
+        var wideNormal = SafeAreaImePolicy.ComputeNavigationChromeVisibility(isWideLayout: true, imeVisible: false, immersiveWebActive: false);
+        Assert.False(wideNormal.ShowBottomBar);
+        Assert.True(wideNormal.ShowSideRail);
+
+        // 沉浸式状态（DSH 正常运行且官方界面就绪）：窄屏与宽屏均自动隐藏原生三栏/侧轨。
+        var compactImmersive = SafeAreaImePolicy.ComputeNavigationChromeVisibility(isWideLayout: false, imeVisible: false, immersiveWebActive: true);
+        Assert.False(compactImmersive.ShowBottomBar);
+        Assert.False(compactImmersive.ShowSideRail);
+
+        var wideImmersive = SafeAreaImePolicy.ComputeNavigationChromeVisibility(isWideLayout: true, imeVisible: false, immersiveWebActive: true);
+        Assert.False(wideImmersive.ShowBottomBar);
+        Assert.False(wideImmersive.ShowSideRail);
+    }
 }

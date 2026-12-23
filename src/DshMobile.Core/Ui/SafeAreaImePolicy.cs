@@ -40,6 +40,11 @@ public sealed record HostShellInsets
 public sealed record HostShellWidthTransition
     (HostShellWidthClass WidthClass, bool IsWideRail, bool EnablesNativeDualPane, bool AllowsWebResponsiveCss, bool RequiresHostRecreation);
 
+/// <summary>宿主底部导航栏与宽屏侧轨的显隐决策。</summary>
+/// <param name="ShowBottomBar">是否显示窄屏底部导航栏（对话 / 工作区 / 设置）。</param>
+/// <param name="ShowSideRail">是否显示宽屏左侧导航轨。</param>
+public sealed record HostNavigationChromeVisibility(bool ShowBottomBar, bool ShowSideRail);
+
 /// <summary>宿主安全区、IME 单层避让与宽度断点的纯托管策略（可脱离 Android 单测）。</summary>
 public static class SafeAreaImePolicy
 {
@@ -122,5 +127,19 @@ public static class SafeAreaImePolicy
     public static bool IsShortViewport(int availableHeightDp)
     {
         return availableHeightDp <= ShortViewportHeightThresholdDp;
+    }
+
+    /// <summary>
+    ///     计算宿主底部三栏导航与宽屏侧轨的显隐状态：
+    ///     当处于对话页签且本机 DSH 官方界面已正常运行并就绪呈现时进入沉浸模式，隐藏原生底栏与侧轨；
+    ///     一旦 DSH 停止、启动中、故障恢复或切入原生工作区/设置页，则立即恢复原生导航兜底。
+    /// </summary>
+    public static HostNavigationChromeVisibility ComputeNavigationChromeVisibility(
+        bool isWideLayout,
+        bool imeVisible,
+        bool immersiveWebActive)
+    {
+        if (immersiveWebActive) return new HostNavigationChromeVisibility(false, false);
+        return new HostNavigationChromeVisibility(!isWideLayout && !imeVisible, isWideLayout);
     }
 }

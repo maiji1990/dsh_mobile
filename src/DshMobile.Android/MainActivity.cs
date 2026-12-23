@@ -98,7 +98,19 @@ public sealed class MainActivity : AppCompatActivity
     /// <summary>UI-S6：当前是否处于「宽屏 + 会话页签」的列表-详情双栏模式。</summary>
     public bool IsWideChatsDualPane => IsWideLayout && !_webOwner && _tab == ResourceConstant.Id.nav_chats;
     private bool _webOwner;
+    private bool _immersiveWebReady;
     private bool _listening;
+
+    /// <summary>当前是否处于「DSH 正常运行且官方界面就绪」的沉浸式全屏状态。</summary>
+    private bool IsImmersiveWebChromeActive => _webOwner && _tab == ResourceConstant.Id.nav_chats && _immersiveWebReady;
+
+    /// <summary>由对话页同步官方界面就绪状态，控制 DSH 正常运行时自动隐藏底部三栏、异常或停机时立即恢复。</summary>
+    internal void SetImmersiveWebReady(bool ready)
+    {
+        if (_immersiveWebReady == ready) return;
+        _immersiveWebReady = ready;
+        UpdateNavigationChromeVisibility();
+    }
     private static WeakReference<MainActivity>? _foregroundActivity;
 
     internal static MainActivity? ForegroundActivity =>
@@ -367,8 +379,10 @@ public sealed class MainActivity : AppCompatActivity
         var bridge = DshMobileApplication.Current.Bridge;
         var changed = _webOwner != bridge.BrowserSelected;
         _webOwner = bridge.BrowserSelected;
+        if (!_webOwner) _immersiveWebReady = false;
         ListenToNative(!_webOwner);
         if (changed) ApplyChatPanes();
+        UpdateNavigationChromeVisibility();
         RenderInbox(bridge.Agent.Inbox.State);
     }
 
@@ -509,9 +523,10 @@ public sealed class MainActivity : AppCompatActivity
 
     private void UpdateNavigationChromeVisibility()
     {
-        var showBottom = !IsWideLayout && !_imeVisible;
-        var bottomState = showBottom ? ViewStates.Visible : ViewStates.Gone;
-        var railState = IsWideLayout ? ViewStates.Visible : ViewStates.Gone;
+        var chrome = SafeAreaImePolicy.ComputeNavigationChromeVisibility(
+            IsWideLayout, _imeVisible, IsImmersiveWebChromeActive);
+        var bottomState = chrome.ShowBottomBar ? ViewStates.Visible : ViewStates.Gone;
+        var railState = chrome.ShowSideRail ? ViewStates.Visible : ViewStates.Gone;
         _bar.Visibility = bottomState;
         _barDivider.Visibility = bottomState;
         _rail.Visibility = railState;
@@ -622,6 +637,7 @@ public sealed class MainActivity : AppCompatActivity
         tx.CommitNow();
         _tab = id;
         ApplyChatPanes();
+        UpdateNavigationChromeVisibility();
         // 保持不可见的底部状态载体与可见侧轨同步到同一页签。
         SelectNav(id);
         (fm.FindFragmentByTag(Tabs.First(t => t.Id == id).Tag) as ITabRoot)?.OnShellWidthChanged(IsWideLayout);

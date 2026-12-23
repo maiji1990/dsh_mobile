@@ -19,8 +19,13 @@ internal static class HostBridgePlugin
         ["client.js"] = "174BD737EC4E7B002FB6D0069E967374ACF50BF466824D9830B280BCB95CB5ED"
     };
 
-    // 预留历史哈希钩子：后续版本升级时按需登记旧资源哈希以支持平滑原地升级。
-    private static bool Previous(string name, string file) => false;
+    // 历史受管版本哈希：覆盖升级 APK 时允许原地原子替换已知旧版受管资源，拒绝未知/篡改文件。
+    private static bool Previous(string name, string file) => name switch
+    {
+        "client.js" => Matches(file, 18681, "15F2350B9E13998C688282A9690A4DF6317A9803066B9B34C320037F814BE04D") ||
+                       Matches(file, 18555, "00B0DB8826DE1B8CFD3517BFD1BEE5F82E46538B824B1038106FC7B700D3B8B4"),
+        _ => false
+    };
 
     private static bool Matches(string file, int size, string hash)
     {
