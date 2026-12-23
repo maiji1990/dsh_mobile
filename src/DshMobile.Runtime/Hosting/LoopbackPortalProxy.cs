@@ -71,6 +71,7 @@ public sealed class LoopbackPortalProxy : IDisposable
     public bool Restricted { private get; init; }
     public RuntimeLayout? DiagnosticAssets { private get; init; }
     public Action<string, long>? DiagnosticTiming { private get; init; }
+    public IPortalHostBridgeHandler? HostBridge { get; init; }
 
     /// <summary>
     ///     创建回环代理。代理按需在 <c>127.0.0.1:0</c> 上启动监听，只向上游回环端口转发。
@@ -686,6 +687,14 @@ public sealed class LoopbackPortalProxy : IDisposable
             return;
         }
 
+        var requestPath = PathOf(request.Target);
+        if (!IsWebSocketUpgrade(request) &&
+            requestPath.StartsWith(PortalHostBridgeRouter.RoutePrefix, StringComparison.Ordinal))
+        {
+            await HandleHostBridgeAsync(client, reader, request, requestPath, ct).ConfigureAwait(false);
+            return;
+        }
+
         using var upload = connection.Uploading ? AcquireUpload?.Invoke() : null;
         var started = Environment.TickCount64;
         if (Restricted && DiagnosticAssets is { } layout && request.Method == "GET" &&
@@ -957,6 +966,152 @@ public sealed class LoopbackPortalProxy : IDisposable
                upgrade.Equals("websocket", StringComparison.OrdinalIgnoreCase) &&
                request.TryGet("Connection", out var connection) &&
                connection.Split(',').Any(v => v.Trim().Equals("Upgrade", StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    ///     处理宿主桥接请求：在代理内部完成鉴权后直接由 <see cref="PortalHostBridgeRouter" /> 分发，
+    ///     绝不转发给上游；请求体严格限制在 <see cref="PortalHostBridgeRouter.MaxRequestBodyBytes" /> 以内。
+    /// </summary>
+    private async Task HandleHostBridgeAsync
+    (
+        NetworkStream client,
+        ConnectionReader reader,
+        HttpHead request,
+        string requestPath,
+        CancellationToken ct
+    )
+    {
+        PortalHostBridgeResult result;
+        try
+        {
+            PortalHostBridgeResult? bodyError;
+            var body = await ReadHostBridgeBodyAsync(reader, request, ct).ConfigureAwait(false);
+            bodyError = body.Error;
+            if (bodyError is not null)
+            {
+                result = bodyError;
+            }
+            else
+            {
+                result = await PortalHostBridgeRouter
+                    .DispatchAsync(request.Method, requestPath, body.Bytes, HostBridge, ct).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            result = PortalHostBridgeResult.Error(
+                500,
+                PortalHostBridgeCodes.HOST_BRIDGE_INTERNAL_ERROR,
+                "宿主桥接内部错误");
+        }
+
+        await WriteHostBridgeResponseAsync(client, result, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    ///     按请求头中的长度或分块编码读取宿主桥接请求体，并严格执行大小上限。
+    /// </summary>
+    private static async Task<(ReadOnlyMemory<byte> Bytes, PortalHostBridgeResult? Error)> ReadHostBridgeBodyAsync
+    (
+        ConnectionReader reader,
+        HttpHead request,
+        CancellationToken ct
+    )
+    {
+        try
+        {
+            if (request.TryGet("Transfer-Encoding", out var transferEncoding) &&
+                transferEncoding.Contains("chunked", StringComparison.OrdinalIgnoreCase))
+            {
+                using var chunkedBody = new MemoryStream();
+                await reader.CopyChunkedToAsync(chunkedBody, ct, PortalHostBridgeRouter.MaxRequestBodyBytes)
+                    .ConfigureAwait(false);
+                return (chunkedBody.ToArray(), null);
+            }
+
+            if (request.TryGet("Content-Length", out var lengthText))
+            {
+                if (!long.TryParse(lengthText, NumberStyles.None, CultureInfo.InvariantCulture, out var length) ||
+                    length < 0)
+                {
+                    return (ReadOnlyMemory<byte>.Empty, PortalHostBridgeResult.Error(
+                        400, PortalHostBridgeCodes.HOST_BRIDGE_INVALID_JSON, "请求体长度无效"));
+                }
+
+                if (length > PortalHostBridgeRouter.MaxRequestBodyBytes)
+                {
+                    return (ReadOnlyMemory<byte>.Empty, PortalHostBridgeResult.Error(
+                        413, PortalHostBridgeCodes.HOST_BRIDGE_BODY_TOO_LARGE, "请求体超出大小限制"));
+                }
+
+                if (length > 0)
+                {
+                    using var fixedBody = new MemoryStream((int)length);
+                    await reader.CopyExactToAsync(fixedBody, length, ct).ConfigureAwait(false);
+                    return (fixedBody.ToArray(), null);
+                }
+            }
+
+            return (ReadOnlyMemory<byte>.Empty, null);
+        }
+        catch (InvalidDataException e)
+        {
+            if (string.Equals(e.Message, "PORTAL_ROOT_TOO_LARGE", StringComparison.Ordinal))
+            {
+                return (ReadOnlyMemory<byte>.Empty, PortalHostBridgeResult.Error(
+                    413, PortalHostBridgeCodes.HOST_BRIDGE_BODY_TOO_LARGE, "请求体超出大小限制"));
+            }
+
+            return (ReadOnlyMemory<byte>.Empty, PortalHostBridgeResult.Error(
+                400, PortalHostBridgeCodes.HOST_BRIDGE_INVALID_JSON, "请求体不是有效的 JSON"));
+        }
+        catch (EndOfStreamException)
+        {
+            return (ReadOnlyMemory<byte>.Empty, PortalHostBridgeResult.Error(
+                400, PortalHostBridgeCodes.HOST_BRIDGE_INVALID_JSON, "请求体不完整"));
+        }
+        catch (IOException)
+        {
+            return (ReadOnlyMemory<byte>.Empty, PortalHostBridgeResult.Error(
+                400, PortalHostBridgeCodes.HOST_BRIDGE_INVALID_JSON, "请求体读取失败"));
+        }
+    }
+
+    /// <summary>
+    ///     写出宿主桥接 JSON 响应；固定安全响应头，且不透出上游 Cookie、启动令牌或异常信息。
+    /// </summary>
+    private static async Task WriteHostBridgeResponseAsync
+    (
+        NetworkStream client,
+        PortalHostBridgeResult result,
+        CancellationToken ct
+    )
+    {
+        var bytes = PortalHostBridgeResult.SerializeResponse(result);
+        var reason = result.StatusCode switch
+        {
+            200 => "OK",
+            400 => "Bad Request",
+            404 => "Not Found",
+            405 => "Method Not Allowed",
+            413 => "Content Too Large",
+            500 => "Internal Server Error",
+            _ => "Error"
+        };
+        var builder = new StringBuilder();
+        builder.Append(FormattableString.Invariant($"HTTP/1.1 {result.StatusCode} {reason}\r\n"));
+        builder.Append("Content-Type: application/json; charset=utf-8\r\n");
+        builder.Append(FormattableString.Invariant($"Content-Length: {bytes.Length}\r\n"));
+        builder.Append("Cache-Control: no-store\r\n");
+        builder.Append("Referrer-Policy: no-referrer\r\n");
+        builder.Append("X-Content-Type-Options: nosniff\r\n");
+        builder.Append("Connection: close\r\n\r\n");
+        await WriteAsciiAsync(client, builder.ToString(), ct).ConfigureAwait(false);
+        await client.WriteAsync(bytes, ct).ConfigureAwait(false);
     }
 
     private static async Task ForwardRequestBodyAsync

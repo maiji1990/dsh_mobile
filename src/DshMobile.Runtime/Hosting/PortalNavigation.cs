@@ -85,11 +85,13 @@ public static class PortalNavigation
         {
             PortalRequestKind.Navigate or PortalRequestKind.Redirect => path == "/",
             PortalRequestKind.Socket => target == "/api/remote.mux",
-            PortalRequestKind.Form => path.StartsWith("/api/", StringComparison.Ordinal),
+            PortalRequestKind.Form => path.StartsWith("/api/", StringComparison.Ordinal) ||
+                PortalHostBridgeRouter.IsAllowedPostPath(path),
             PortalRequestKind.Resource => path is "/manifest.webmanifest" or "/favicon.svg" or "/favicon-dark.svg" or
                 "/apple-touch-icon.png" || path.StartsWith("/plugins/", StringComparison.Ordinal) ||
                 path.StartsWith("/assets/", StringComparison.Ordinal) ||
-                path.StartsWith("/api/", StringComparison.Ordinal),
+                path.StartsWith("/api/", StringComparison.Ordinal) ||
+                PortalHostBridgeRouter.IsAllowedGetPath(path),
             _ => false
         };
         return allowed ? PortalDecision.Allow : PortalDecision.Deny;

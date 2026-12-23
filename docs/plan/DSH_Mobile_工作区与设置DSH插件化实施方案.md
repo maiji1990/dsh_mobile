@@ -64,9 +64,9 @@
 - [x] **HB-00**：落盘 [ADR-0054](../ADR/0054-dsh-host-bridge-settings-workspace-plugin.md) 与本实施方案，明确安全红线、白名单端点与原生兜底边界。
 
 ### P1 · C# 运行时安全宿主桥接层（`DshMobile.Runtime`）
-- [ ] **HB-01**：新增 `src/DshMobile.Runtime/Hosting/PortalHostBridge.cs`（纯托管、零受禁词）：定义 `PortalHostBridgeCodes`、`PortalHostBridgeSnapshot`、`PortalWorkspaceSummary`、`PortalHostBridgeResult`、`IPortalHostBridgeHandler` 与 `PortalHostBridgeRouter`（路由白名单、偏好校验、相对路径规范化与穿越拦截、`16 KiB` 负载上限）。
-- [ ] **HB-02**：在 `src/DshMobile.Runtime/Hosting/LoopbackPortalProxy.cs` 增加可选 `IPortalHostBridgeHandler? HostBridge` 属性，仅在通过 Cookie + Host + Origin + `Sec-Fetch-Site != cross-site` + 代次校验后拦截 `/__dshmobile/host/*` 并直接由 C# 返回 JSON（绝不转发上游 Node）；同步在 `PortalNavigation.cs` 精确放行 `/__dshmobile/host/*` 白名单路径（维持 `token=`/`nonce=`/`..`/`%` 拒绝）。
-- [ ] **HB-03**：新增 `tests/DshMobile.Runtime.Tests/PortalHostBridgeTests.cs`，覆盖未认证 `401`、缺/错 `Origin` `403`、`cross-site` `403`、未知路径 `404`、错方法 `405`、超大请求体 `413`、非法偏好键/值 `400`、`../` 路径穿越 `400`，以及 7 个白名单端点端到端往返成功且绝不向上游转发/不泄漏凭据。
+- [x] **HB-01**：新增 `src/DshMobile.Runtime/Hosting/PortalHostBridge.cs`（纯托管、零受禁词）：定义 `PortalHostBridgeCodes`、`PortalHostBridgeSnapshot`、`PortalWorkspaceSummary`、`PortalHostBridgeResult`、`IPortalHostBridgeHandler` 与 `PortalHostBridgeRouter`（路由白名单、偏好校验、相对路径规范化与穿越拦截、`16 KiB` 负载上限）。
+- [x] **HB-02**：在 `src/DshMobile.Runtime/Hosting/LoopbackPortalProxy.cs` 增加可选 `IPortalHostBridgeHandler? HostBridge` 属性，仅在通过 Cookie + Host + Origin + `Sec-Fetch-Site != cross-site` + 代次校验后拦截 `/__dshmobile/host/*` 并直接由 C# 返回 JSON（绝不转发上游 Node）；同步在 `PortalNavigation.cs` 精确放行 `/__dshmobile/host/*` 白名单路径（维持 `token=`/`nonce=`/`..`/`%` 拒绝）。
+- [x] **HB-03**：新增 `tests/DshMobile.Runtime.Tests/PortalHostBridgeTests.cs`，覆盖未认证 `401`、缺/错 `Origin` `403`、`cross-site` `403`、未知路径 `404`、错方法 `405`、超大请求体 `413`、非法偏好键/值 `400`、`../` 路径穿越 `400`，以及 7 个白名单端点端到端往返成功且绝不向上游转发/不泄漏凭据。
 
 ### P2 · Android 宿主桥接实现与 `PortalLab` 挂载（`DshMobile.Android`）
 - [ ] **HB-04**：新增 `src/DshMobile.Android/Bridge/AndroidPortalHostBridge.cs`（零 WebView 受禁词）：实现 `IPortalHostBridgeHandler`，对接 `UiPrefs`（含主题切换即时通知主线程生效）、`BridgeHost.CheckCommandSandboxAsync()`、`WorkspaceFileSystem` / `WorkspaceGitService` 摘要，以及主线程白名单原生页面拉起（`RuntimeActivity` / `AutomationActivity` / `RemoteActivity` / `NetworkSettingsActivity` / `TerminalActivity` / `CredentialsActivity` / `MainActivity` 切工作区 / `DiffReviewActivity` / 重载确认）。
