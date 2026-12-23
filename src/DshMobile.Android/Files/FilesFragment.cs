@@ -1348,6 +1348,48 @@ public sealed class FilesFragment : Fragment, ITabRoot, FileActionsBottomSheet.I
 #pragma warning restore CS0618
     }
 
+    // 桥接入口：从外部调用时切到 Git 变更视图。
+    internal void OpenGitChangesFromBridge() => SetGitMode(true, true);
+
+    // 桥接入口：从外部调用时触发导入，仅在已挂载且工作区可用时开始。
+    internal bool TriggerImportFromBridge()
+    {
+        if (!IsAdded || !EnsureProvider()) return false;
+        StartImport();
+        return true;
+    }
+
+    // 桥接入口：从外部调用时触发单个文件的导出，先校验路径与真实文件。
+    internal bool TriggerExportFromBridge(string relativePath)
+    {
+        if (!IsAdded || !EnsureProvider()) return false;
+        string norm;
+        try
+        {
+            norm = WorkspaceFileSystem.NormalizeRelative(relativePath);
+        }
+        catch (WorkspaceException)
+        {
+            return false;
+        }
+        if (norm.Length == 0 || WorkspaceFileSystem.IsProtected(norm)) return false;
+        string full;
+        try
+        {
+            full = _provider!.FileSystem.Resolve(norm);
+        }
+        catch (WorkspaceException)
+        {
+            return false;
+        }
+        if (!File.Exists(full)) return false;
+        _pendingExport = norm;
+#pragma warning disable CS0618
+        StartActivityForResult(DocumentPicker.CreateIntent(Path.GetFileName(norm)), RequestExport);
+#pragma warning restore CS0618
+        return true;
+    }
+
     [Obsolete("Uses Fragment activity result for SAF import/export parity")]
     public override async void OnActivityResult(int requestCode, int resultCode, Intent? data)
     {

@@ -69,8 +69,8 @@
 - [x] **HB-03**：新增 `tests/DshMobile.Runtime.Tests/PortalHostBridgeTests.cs`，覆盖未认证 `401`、缺/错 `Origin` `403`、`cross-site` `403`、未知路径 `404`、错方法 `405`、超大请求体 `413`、非法偏好键/值 `400`、`../` 路径穿越 `400`，以及 7 个白名单端点端到端往返成功且绝不向上游转发/不泄漏凭据。
 
 ### P2 · Android 宿主桥接实现与 `PortalLab` 挂载（`DshMobile.Android`）
-- [ ] **HB-04**：新增 `src/DshMobile.Android/Bridge/AndroidPortalHostBridge.cs`（零 WebView 受禁词）：实现 `IPortalHostBridgeHandler`，对接 `UiPrefs`（含主题切换即时通知主线程生效）、`BridgeHost.CheckCommandSandboxAsync()`、`WorkspaceFileSystem` / `WorkspaceGitService` 摘要，以及主线程白名单原生页面拉起（`RuntimeActivity` / `AutomationActivity` / `RemoteActivity` / `NetworkSettingsActivity` / `TerminalActivity` / `CredentialsActivity` / `MainActivity` 切工作区 / `DiffReviewActivity` / 重载确认）。
-- [ ] **HB-05**：在 `diagnostics/PortalLab/PortalSurface.cs` 的 `BeginDiagnosticPortal` 挂载 `HostBridge`（保持 `diagnostics/PortalLab/` 仅 2 个 `.cs` 文件、零业务 WebView 门禁 `7/7` 全绿）。
+- [x] **HB-04**：新增 `src/DshMobile.Android/Bridge/AndroidPortalHostBridge.cs`（零 WebView 受禁词）：实现 `IPortalHostBridgeHandler`，对接 `UiPrefs`（含主题切换即时通知主线程生效）、`BridgeHost.CheckCommandSandboxAsync()`、`WorkspaceFileSystem` / `WorkspaceGitService` 摘要，以及主线程白名单原生页面拉起（`RuntimeActivity` / `AutomationActivity` / `RemoteActivity` / `NetworkSettingsActivity` / `TerminalActivity` / `CredentialsActivity` / `MainActivity` 切工作区 / `DiffReviewActivity` / 重载确认）。
+- [x] **HB-05**：在 `diagnostics/PortalLab/PortalSurface.cs` 的 `BeginDiagnosticPortal` 挂载 `HostBridge`（保持 `diagnostics/PortalLab/` 仅 2 个 `.cs` 文件、零业务 WebView 门禁 `7/7` 全绿）。
 
 ### P3 · DSH 托管插件 `dshmobile-host-bridge`（设置 + 工作区统一风格）
 - [ ] **HB-06**：新增嵌入资源 `src/DshMobile.Runtime/Plugins/HostBridge/`（`package.json`、`index.js`、`client.js`）：

@@ -99,6 +99,13 @@ public sealed class MainActivity : AppCompatActivity
     public bool IsWideChatsDualPane => IsWideLayout && !_webOwner && _tab == ResourceConstant.Id.nav_chats;
     private bool _webOwner;
     private bool _listening;
+    private static WeakReference<MainActivity>? _foregroundActivity;
+
+    internal static MainActivity? ForegroundActivity =>
+        _foregroundActivity is { } reference && reference.TryGetTarget(out var activity) &&
+        !activity.IsFinishing && !activity.IsDestroyed
+            ? activity
+            : null;
 
     /// <summary>构造从原生聊天等页面直达工作区文件预览或 Git Diff 的 Intent（N-06-02）。</summary>
     public static Intent CreateWorkspaceIntent(Context context, string relativePath, bool openGitDiff)
@@ -121,6 +128,15 @@ public sealed class MainActivity : AppCompatActivity
         SelectNav(target);
     }
 
+    internal FilesFragment? EnsureFilesTabVisible(string? relativePath = null, bool preferDiff = false)
+    {
+        OpenTab(ResourceConstant.Id.nav_files);
+        var files = SupportFragmentManager.FindFragmentByTag("files") as FilesFragment;
+        if (files is not null && !string.IsNullOrWhiteSpace(relativePath))
+            files.OpenWorkspaceTarget(relativePath, preferDiff);
+        return files;
+    }
+
 #if DSH_PORTAL_LAB
     internal void OpenOfficialChat(bool reload = false)
     {
@@ -133,6 +149,30 @@ public sealed class MainActivity : AppCompatActivity
     internal void ReleaseOfficialChat() =>
         (SupportFragmentManager.FindFragmentByTag("chats") as ChatsFragment)?.ReleaseChat();
 #endif
+
+    /// <summary>宿主桥接触发官方对话重载确认弹窗；用户确认后才重载，取消则不改变当前会话。</summary>
+    internal bool TriggerOfficialChatReloadFromBridge()
+    {
+#if DSH_PORTAL_LAB
+        if (SupportFragmentManager.IsStateSaved || IsFinishing || IsDestroyed) return false;
+        var bridge = DshMobileApplication.Current.Bridge;
+        if (!bridge.BrowserSelected || bridge.IsBusy || !bridge.CanOpenLocalWebUiPortal) return false;
+        new Google.Android.Material.Dialog.MaterialAlertDialogBuilder(this)
+            .SetTitle(ResourceConstant.String.web_inline_reload)!
+            .SetMessage(ResourceConstant.String.web_inline_reload_warning)!
+            .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })
+            .SetPositiveButton(ResourceConstant.String.web_inline_reload, (_, _) =>
+            {
+                var current = DshMobileApplication.Current.Bridge;
+                if (SupportFragmentManager.IsStateSaved || IsFinishing || IsDestroyed) return;
+                if (!current.BrowserSelected || current.IsBusy || !current.CanOpenLocalWebUiPortal) return;
+                OpenOfficialChat(reload: true);
+            }).Show();
+        return true;
+#else
+        return false;
+#endif
+    }
 
     /// <summary>同步两个导航控件的选中态；底部栏在窄屏仅作为不可见状态载体，不参与布局高度。</summary>
     private void SelectNav(int id)
@@ -295,6 +335,20 @@ public sealed class MainActivity : AppCompatActivity
 
         // ADR-0031: 到前台时按用户开关与电源约束静默预热 DSH，让点击「启动 DSH」落在已就绪或接近就绪的宿主上。
         _ = TryEagerWarmupAsync();
+    }
+
+    protected override void OnResume()
+    {
+        base.OnResume();
+        _foregroundActivity = new WeakReference<MainActivity>(this);
+    }
+
+    protected override void OnPause()
+    {
+        if (_foregroundActivity is { } reference && reference.TryGetTarget(out var current) &&
+            ReferenceEquals(current, this))
+            _foregroundActivity = null;
+        base.OnPause();
     }
 
     private void OnOwnerChanged(object? sender, EventArgs args)

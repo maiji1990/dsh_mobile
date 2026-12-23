@@ -66,6 +66,9 @@ public sealed partial class BridgeHost : IDisposable, IDiagnosticsLog
     /// <summary>本机回环一次性票据代理（ADR-0036）：启动令牌与 Cookie 只驻留内存，绝不进入 URL。</summary>
     private readonly LoopbackPortalProxy _localPortalProxy;
 
+    // 复用同一个宿主桥接实例，使最近一次沙箱探测缓存能在门户重建时保持可用。
+    private AndroidPortalHostBridge? _portalHostBridge;
+
     private readonly LinkedList<string> _log = new();
     private readonly object _logGate = new();
 
@@ -206,6 +209,15 @@ public sealed partial class BridgeHost : IDisposable, IDiagnosticsLog
     public string? LastCheckChannel => Volatile.Read(ref _lastCheck)?.Channel;
 
     public RuntimeLayout Layout { get; }
+
+    /// <summary>宿主上下文（供内部桥接启动原生页面使用）。</summary>
+    internal Context HostContext => _context;
+
+    /// <summary>当前安装的 App 版本号。</summary>
+    internal string CurrentAppVersion => AppVersion(_context);
+
+    /// <summary>获取可复用的 Android 宿主桥接处理器实例。</summary>
+    internal IPortalHostBridgeHandler CreatePortalHostBridge() => _portalHostBridge ??= new AndroidPortalHostBridge(this);
 
     public RuntimeCoordinator Runtime { get; }
 
