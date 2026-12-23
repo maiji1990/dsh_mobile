@@ -119,6 +119,330 @@ public sealed record PortalHostBridgePrefsPatch
 }
 
 /// <summary>
+///     运行与更新状态快照：供设置页「运行与更新」模块展示应用与运行层版本、通道、占用状态与可用更新信息；
+///     不包含任何启动令牌或敏感凭据。
+/// </summary>
+public sealed record PortalRuntimeInfo
+(
+    [property: JsonPropertyName("appVersion")]
+    string AppVersion,
+    [property: JsonPropertyName("dshState")]
+    string DshState,
+    [property: JsonPropertyName("dshVersion")]
+    string? DshVersion,
+    [property: JsonPropertyName("runtimeVersion")]
+    string? RuntimeVersion,
+    [property: JsonPropertyName("channel")]
+    string Channel,
+    [property: JsonPropertyName("autoCheckUpdates")]
+    bool AutoCheckUpdates,
+    [property: JsonPropertyName("hostOwnsProcesses")]
+    bool HostOwnsProcesses,
+    [property: JsonPropertyName("isBusy")]
+    bool IsBusy,
+    [property: JsonPropertyName("currentOperation")]
+    string? CurrentOperation,
+    [property: JsonPropertyName("hasUpdate")]
+    bool HasUpdate,
+    [property: JsonPropertyName("updateTarget")]
+    string? UpdateTarget,
+    [property: JsonPropertyName("updateSummary")]
+    string? UpdateSummary,
+    [property: JsonPropertyName("lastErrorCode")]
+    string? LastErrorCode,
+    [property: JsonPropertyName("runtimeInstalled")]
+    bool RuntimeInstalled,
+    [property: JsonPropertyName("linkShimOk")]
+    bool LinkShimOk,
+    [property: JsonPropertyName("freeBytes")]
+    long? FreeBytes
+);
+
+/// <summary>运行层日志读取结果：只包含脱敏后的日志行与是否发生截断的标记。</summary>
+public sealed record PortalRuntimeLogsResult
+(
+    [property: JsonPropertyName("lines")]
+    IReadOnlyList<string> Lines,
+    [property: JsonPropertyName("truncated")]
+    bool Truncated
+);
+
+/// <summary>运行与更新通道补丁：两个字段均可省略；全空补丁必须被拒绝。</summary>
+public sealed record PortalRuntimeChannelPatch
+(
+    [property: JsonPropertyName("channel")]
+    string? Channel = null,
+    [property: JsonPropertyName("autoCheckUpdates")]
+    bool? AutoCheckUpdates = null
+)
+{
+    /// <summary>补丁是否未携带任何有效字段；全空补丁必须被拒绝。</summary>
+    public bool IsEmpty()
+    {
+        return Channel is null && AutoCheckUpdates is null;
+    }
+}
+
+/// <summary>检查运行层更新请求：可选指定通道，省略时沿用当前通道。</summary>
+public sealed record PortalRuntimeCheckUpdateRequest
+(
+    [property: JsonPropertyName("channel")]
+    string? Channel = null
+);
+
+/// <summary>应用更新请求：<c>kind</c> 为 <c>null</c>、<c>"layers"</c> 或 <c>"app"</c>。</summary>
+public sealed record PortalRuntimeApplyUpdateRequest
+(
+    [property: JsonPropertyName("kind")]
+    string? Kind = null
+);
+
+/// <summary>网络源（镜像）描述：包含源标识、地址、启用与固定状态以及最近探测结果。</summary>
+public sealed record PortalNetworkSourceDto
+(
+    [property: JsonPropertyName("id")]
+    string Id,
+    [property: JsonPropertyName("name")]
+    string Name,
+    [property: JsonPropertyName("kind")]
+    string Kind,
+    [property: JsonPropertyName("mode")]
+    string Mode,
+    [property: JsonPropertyName("baseUrl")]
+    string BaseUrl,
+    [property: JsonPropertyName("official")]
+    bool Official,
+    [property: JsonPropertyName("builtIn")]
+    bool BuiltIn,
+    [property: JsonPropertyName("enabled")]
+    bool Enabled,
+    [property: JsonPropertyName("pinned")]
+    bool Pinned,
+    [property: JsonPropertyName("latencyMs")]
+    int? LatencyMs,
+    [property: JsonPropertyName("reachable")]
+    bool Reachable,
+    [property: JsonPropertyName("errorCode")]
+    string? ErrorCode
+);
+
+/// <summary>网络代理配置摘要：只包含是否启用与代理地址，不包含任何代理凭据。</summary>
+public sealed record PortalNetworkProxyDto
+(
+    [property: JsonPropertyName("enabled")]
+    bool Enabled,
+    [property: JsonPropertyName("url")]
+    string? Url
+);
+
+/// <summary>网络与镜像状态快照：包含自动探测开关、代理摘要、获胜源与两类源列表。</summary>
+public sealed record PortalNetworkStateDto
+(
+    [property: JsonPropertyName("autoProbe")]
+    bool AutoProbe,
+    [property: JsonPropertyName("probing")]
+    bool Probing,
+    [property: JsonPropertyName("proxy")]
+    PortalNetworkProxyDto Proxy,
+    [property: JsonPropertyName("lastProbeUtc")]
+    string? LastProbeUtc,
+    [property: JsonPropertyName("userNpmrcPresent")]
+    bool UserNpmrcPresent,
+    [property: JsonPropertyName("githubWinner")]
+    PortalNetworkSourceDto? GithubWinner,
+    [property: JsonPropertyName("npmWinner")]
+    PortalNetworkSourceDto? NpmWinner,
+    [property: JsonPropertyName("github")]
+    IReadOnlyList<PortalNetworkSourceDto> Github,
+    [property: JsonPropertyName("npm")]
+    IReadOnlyList<PortalNetworkSourceDto> Npm
+);
+
+/// <summary>
+///     网络与镜像配置补丁：所有字段均可省略；<see cref="HasProxyUrl" /> 仅用于区分「未传代理地址」
+///     与「显式传 <c>null</c> 清空代理」，不参与 JSON 序列化。
+/// </summary>
+public sealed record PortalNetworkConfigPatch
+(
+    [property: JsonPropertyName("autoProbe")]
+    bool? AutoProbe = null,
+    [property: JsonPropertyName("proxyEnabled")]
+    bool? ProxyEnabled = null,
+    [property: JsonPropertyName("proxyUrl")]
+    string? ProxyUrl = null,
+    [property: JsonIgnore]
+    bool HasProxyUrl = false,
+    [property: JsonPropertyName("pinnedKind")]
+    string? PinnedKind = null,
+    [property: JsonPropertyName("pinnedId")]
+    string? PinnedId = null,
+    [property: JsonPropertyName("endpointId")]
+    string? EndpointId = null,
+    [property: JsonPropertyName("endpointEnabled")]
+    bool? EndpointEnabled = null
+)
+{
+    /// <summary>补丁是否未携带任何有效字段；全空补丁必须被拒绝。</summary>
+    public bool IsEmpty()
+    {
+        return AutoProbe is null && ProxyEnabled is null && !HasProxyUrl && ProxyUrl is null && PinnedKind is null &&
+               PinnedId is null && EndpointId is null && EndpointEnabled is null;
+    }
+}
+
+/// <summary>网络源新增或更新请求：<c>id</c> 省略表示新增，提供表示更新既有源。</summary>
+public sealed record PortalNetworkSourceUpsertRequest
+(
+    [property: JsonPropertyName("id")]
+    string? Id,
+    [property: JsonPropertyName("name")]
+    string Name,
+    [property: JsonPropertyName("kind")]
+    string Kind,
+    [property: JsonPropertyName("mode")]
+    string Mode,
+    [property: JsonPropertyName("baseUrl")]
+    string BaseUrl,
+    [property: JsonPropertyName("requiresAuthentication")]
+    bool RequiresAuthentication,
+    [property: JsonPropertyName("enabled")]
+    bool Enabled
+);
+
+/// <summary>权限与自动化状态快照：包含中继阶段、界面工具注册状态、系统授权状态与允许的能力列表。</summary>
+public sealed record PortalAutomationStateDto
+(
+    [property: JsonPropertyName("relayPhase")]
+    string RelayPhase,
+    [property: JsonPropertyName("relayRunning")]
+    bool RelayRunning,
+    [property: JsonPropertyName("channelRunning")]
+    bool ChannelRunning,
+    [property: JsonPropertyName("degradedReason")]
+    string? DegradedReason,
+    [property: JsonPropertyName("uiToolsRegistered")]
+    bool UiToolsRegistered,
+    [property: JsonPropertyName("hostUiToolsLoaded")]
+    bool? HostUiToolsLoaded,
+    [property: JsonPropertyName("accessibilityState")]
+    string AccessibilityState,
+    [property: JsonPropertyName("overlayGranted")]
+    bool OverlayGranted,
+    [property: JsonPropertyName("overlayReadyByA11y")]
+    bool OverlayReadyByA11y,
+    [property: JsonPropertyName("shizukuState")]
+    string ShizukuState,
+    [property: JsonPropertyName("shizukuVersion")]
+    int ShizukuVersion,
+    [property: JsonPropertyName("shizukuUid")]
+    int ShizukuUid,
+    [property: JsonPropertyName("localNetworkState")]
+    string LocalNetworkState,
+    [property: JsonPropertyName("surfacePreference")]
+    string SurfacePreference,
+    [property: JsonPropertyName("allowedCapabilities")]
+    IReadOnlyList<string> AllowedCapabilities
+);
+
+/// <summary>权限与自动化策略补丁：两个字段均可省略；全空补丁必须被拒绝。</summary>
+public sealed record PortalAutomationPolicyPatch
+(
+    [property: JsonPropertyName("relayEnabled")]
+    bool? RelayEnabled = null,
+    [property: JsonPropertyName("surfacePreference")]
+    string? SurfacePreference = null
+)
+{
+    /// <summary>补丁是否未携带任何有效字段；全空补丁必须被拒绝。</summary>
+    public bool IsEmpty()
+    {
+        return RelayEnabled is null && SurfacePreference is null;
+    }
+}
+
+/// <summary>远程 SSH 主机描述：只包含主机指纹预览，绝不包含完整指纹或任何私钥材料。</summary>
+public sealed record PortalRemoteHostDto
+(
+    [property: JsonPropertyName("id")]
+    string Id,
+    [property: JsonPropertyName("label")]
+    string Label,
+    [property: JsonPropertyName("host")]
+    string Host,
+    [property: JsonPropertyName("port")]
+    int Port,
+    [property: JsonPropertyName("user")]
+    string User,
+    [property: JsonPropertyName("dshPort")]
+    int DshPort,
+    [property: JsonPropertyName("hasPinnedFingerprint")]
+    bool HasPinnedFingerprint,
+    [property: JsonPropertyName("pinnedFingerprintPreview")]
+    string? PinnedFingerprintPreview
+);
+
+/// <summary>远程 SSH 连接状态：不包含启动令牌原文，只给出是否存在启动令牌的布尔标记。</summary>
+public sealed record PortalRemoteConnectionDto
+(
+    [property: JsonPropertyName("state")]
+    string State,
+    [property: JsonPropertyName("code")]
+    string Code,
+    [property: JsonPropertyName("message")]
+    string? Message,
+    [property: JsonPropertyName("hostId")]
+    string? HostId,
+    [property: JsonPropertyName("label")]
+    string? Label,
+    [property: JsonPropertyName("localPort")]
+    int? LocalPort,
+    [property: JsonPropertyName("dshPort")]
+    int? DshPort,
+    [property: JsonPropertyName("hasLaunchToken")]
+    bool HasLaunchToken,
+    [property: JsonPropertyName("unknownFingerprint")]
+    string? UnknownFingerprint,
+    [property: JsonPropertyName("unknownKeyType")]
+    string? UnknownKeyType
+);
+
+/// <summary>远程 SSH 状态快照：包含本机公钥行、指纹摘要、主机列表与当前连接状态。</summary>
+public sealed record PortalRemoteStateDto
+(
+    [property: JsonPropertyName("publicKeyLine")]
+    string? PublicKeyLine,
+    [property: JsonPropertyName("keyFingerprint")]
+    string? KeyFingerprint,
+    [property: JsonPropertyName("hardwareBacked")]
+    bool? HardwareBacked,
+    [property: JsonPropertyName("selfTestVerified")]
+    bool? SelfTestVerified,
+    [property: JsonPropertyName("keyError")]
+    string? KeyError,
+    [property: JsonPropertyName("hosts")]
+    IReadOnlyList<PortalRemoteHostDto> Hosts,
+    [property: JsonPropertyName("connection")]
+    PortalRemoteConnectionDto? Connection
+);
+
+/// <summary>远程 SSH 主机新增或更新请求：<c>id</c> 省略表示新增，提供表示更新既有主机。</summary>
+public sealed record PortalRemoteHostUpsertRequest
+(
+    [property: JsonPropertyName("id")]
+    string? Id,
+    [property: JsonPropertyName("label")]
+    string Label,
+    [property: JsonPropertyName("host")]
+    string Host,
+    [property: JsonPropertyName("port")]
+    int Port,
+    [property: JsonPropertyName("user")]
+    string User,
+    [property: JsonPropertyName("dshPort")]
+    int DshPort
+);
+
+/// <summary>
 ///     宿主桥接统一结果信封：包含 HTTP 状态码、稳定错误码、可选提示文本与可选数据。
 ///     序列化时采用 camelCase，并省略值为 <c>null</c> 的 <c>message</c> 与 <c>data</c>。
 /// </summary>
@@ -217,6 +541,170 @@ public interface IPortalHostBridgeHandler
         string? relativePath,
         CancellationToken cancellationToken
     );
+
+    /// <summary>读取运行与更新状态快照。</summary>
+    Task<PortalHostBridgeResult> GetRuntimeInfoAsync(CancellationToken cancellationToken)
+    {
+        return Task.FromResult(PortalHostBridgeResult.Unavailable());
+    }
+
+    /// <summary>读取运行层脱敏日志。</summary>
+    Task<PortalHostBridgeResult> GetRuntimeLogsAsync(CancellationToken cancellationToken)
+    {
+        return Task.FromResult(PortalHostBridgeResult.Unavailable());
+    }
+
+    /// <summary>更新运行与更新通道及自动检查开关。</summary>
+    Task<PortalHostBridgeResult> UpdateRuntimeChannelAsync
+    (
+        PortalRuntimeChannelPatch patch,
+        CancellationToken cancellationToken
+    )
+    {
+        return Task.FromResult(PortalHostBridgeResult.Unavailable());
+    }
+
+    /// <summary>检查运行层或应用更新。</summary>
+    Task<PortalHostBridgeResult> CheckRuntimeUpdateAsync
+    (
+        PortalRuntimeCheckUpdateRequest request,
+        CancellationToken cancellationToken
+    )
+    {
+        return Task.FromResult(PortalHostBridgeResult.Unavailable());
+    }
+
+    /// <summary>重启运行层。</summary>
+    Task<PortalHostBridgeResult> RestartRuntimeAsync(CancellationToken cancellationToken)
+    {
+        return Task.FromResult(PortalHostBridgeResult.Unavailable());
+    }
+
+    /// <summary>停止运行层。</summary>
+    Task<PortalHostBridgeResult> StopRuntimeAsync(CancellationToken cancellationToken)
+    {
+        return Task.FromResult(PortalHostBridgeResult.Unavailable());
+    }
+
+    /// <summary>应用更新：<c>kind</c> 为 <c>null</c>、<c>"layers"</c> 或 <c>"app"</c>。</summary>
+    Task<PortalHostBridgeResult> ApplyRuntimeUpdateAsync
+    (
+        PortalRuntimeApplyUpdateRequest request,
+        CancellationToken cancellationToken
+    )
+    {
+        return Task.FromResult(PortalHostBridgeResult.Unavailable());
+    }
+
+    /// <summary>读取网络与镜像状态快照。</summary>
+    Task<PortalHostBridgeResult> GetNetworkStateAsync(CancellationToken cancellationToken)
+    {
+        return Task.FromResult(PortalHostBridgeResult.Unavailable());
+    }
+
+    /// <summary>触发网络源延迟探测与获胜源选择。</summary>
+    Task<PortalHostBridgeResult> ProbeNetworkAsync(CancellationToken cancellationToken)
+    {
+        return Task.FromResult(PortalHostBridgeResult.Unavailable());
+    }
+
+    /// <summary>更新网络与镜像配置补丁。</summary>
+    Task<PortalHostBridgeResult> UpdateNetworkConfigAsync
+    (
+        PortalNetworkConfigPatch patch,
+        CancellationToken cancellationToken
+    )
+    {
+        return Task.FromResult(PortalHostBridgeResult.Unavailable());
+    }
+
+    /// <summary>新增或更新一个网络源。</summary>
+    Task<PortalHostBridgeResult> UpsertNetworkSourceAsync
+    (
+        PortalNetworkSourceUpsertRequest request,
+        CancellationToken cancellationToken
+    )
+    {
+        return Task.FromResult(PortalHostBridgeResult.Unavailable());
+    }
+
+    /// <summary>删除指定标识的自定义网络源。</summary>
+    Task<PortalHostBridgeResult> DeleteNetworkSourceAsync
+    (
+        string id,
+        CancellationToken cancellationToken
+    )
+    {
+        return Task.FromResult(PortalHostBridgeResult.Unavailable());
+    }
+
+    /// <summary>读取权限与自动化状态快照。</summary>
+    Task<PortalHostBridgeResult> GetAutomationStateAsync(CancellationToken cancellationToken)
+    {
+        return Task.FromResult(PortalHostBridgeResult.Unavailable());
+    }
+
+    /// <summary>更新权限与自动化策略补丁。</summary>
+    Task<PortalHostBridgeResult> UpdateAutomationPolicyAsync
+    (
+        PortalAutomationPolicyPatch patch,
+        CancellationToken cancellationToken
+    )
+    {
+        return Task.FromResult(PortalHostBridgeResult.Unavailable());
+    }
+
+    /// <summary>请求指定系统权限的授权入口。</summary>
+    Task<PortalHostBridgeResult> RequestAutomationPermissionAsync
+    (
+        string permission,
+        CancellationToken cancellationToken
+    )
+    {
+        return Task.FromResult(PortalHostBridgeResult.Unavailable());
+    }
+
+    /// <summary>读取远程 SSH 状态快照。</summary>
+    Task<PortalHostBridgeResult> GetRemoteStateAsync(CancellationToken cancellationToken)
+    {
+        return Task.FromResult(PortalHostBridgeResult.Unavailable());
+    }
+
+    /// <summary>新增或更新一个远程 SSH 主机。</summary>
+    Task<PortalHostBridgeResult> UpsertRemoteHostAsync
+    (
+        PortalRemoteHostUpsertRequest request,
+        CancellationToken cancellationToken
+    )
+    {
+        return Task.FromResult(PortalHostBridgeResult.Unavailable());
+    }
+
+    /// <summary>删除指定标识的远程 SSH 主机。</summary>
+    Task<PortalHostBridgeResult> DeleteRemoteHostAsync
+    (
+        string id,
+        CancellationToken cancellationToken
+    )
+    {
+        return Task.FromResult(PortalHostBridgeResult.Unavailable());
+    }
+
+    /// <summary>连接指定标识的远程 SSH 主机。</summary>
+    Task<PortalHostBridgeResult> ConnectRemoteHostAsync
+    (
+        string id,
+        CancellationToken cancellationToken
+    )
+    {
+        return Task.FromResult(PortalHostBridgeResult.Unavailable());
+    }
+
+    /// <summary>断开当前远程 SSH 连接。</summary>
+    Task<PortalHostBridgeResult> DisconnectRemoteHostAsync(CancellationToken cancellationToken)
+    {
+        return Task.FromResult(PortalHostBridgeResult.Unavailable());
+    }
 }
 
 /// <summary>
@@ -238,6 +726,34 @@ public static class PortalHostBridgeRouter
     public const string OpenNativePath = RoutePrefix + "open-native";
     public const string WorkspaceImportPath = RoutePrefix + "workspace/import";
     public const string WorkspaceActionPath = RoutePrefix + "workspace/action";
+
+    // 运行与更新路由。
+    public const string RuntimeInfoPath = RoutePrefix + "runtime/info";
+    public const string RuntimeLogsPath = RoutePrefix + "runtime/logs";
+    public const string RuntimeChannelPath = RoutePrefix + "runtime/channel";
+    public const string RuntimeCheckUpdatePath = RoutePrefix + "runtime/check-update";
+    public const string RuntimeRestartPath = RoutePrefix + "runtime/restart";
+    public const string RuntimeStopPath = RoutePrefix + "runtime/stop";
+    public const string RuntimeApplyUpdatePath = RoutePrefix + "runtime/apply-update";
+
+    // 网络与镜像路由。
+    public const string NetworkStatePath = RoutePrefix + "network/state";
+    public const string NetworkProbePath = RoutePrefix + "network/probe";
+    public const string NetworkConfigPath = RoutePrefix + "network/config";
+    public const string NetworkSourceUpsertPath = RoutePrefix + "network/sources/upsert";
+    public const string NetworkSourceDeletePath = RoutePrefix + "network/sources/delete";
+
+    // 权限与自动化路由。
+    public const string AutomationStatePath = RoutePrefix + "automation/state";
+    public const string AutomationPolicyPath = RoutePrefix + "automation/policy";
+    public const string AutomationRequestPermissionPath = RoutePrefix + "automation/request-permission";
+
+    // 远程 SSH 路由。
+    public const string RemoteStatePath = RoutePrefix + "remote/state";
+    public const string RemoteHostUpsertPath = RoutePrefix + "remote/hosts/upsert";
+    public const string RemoteHostDeletePath = RoutePrefix + "remote/hosts/delete";
+    public const string RemoteConnectPath = RoutePrefix + "remote/connect";
+    public const string RemoteDisconnectPath = RoutePrefix + "remote/disconnect";
 
     private static readonly HashSet<string> AllowedThemeModes = new(StringComparer.Ordinal)
     {
@@ -266,6 +782,60 @@ public static class PortalHostBridgeRouter
         "export_saf"
     };
 
+    private static readonly HashSet<string> AllowedRuntimeChannels = new(StringComparer.Ordinal)
+    {
+        "stable",
+        "preview"
+    };
+
+    private static readonly HashSet<string> AllowedUpdateKinds = new(StringComparer.Ordinal)
+    {
+        "layers",
+        "app"
+    };
+
+    private static readonly HashSet<string> AllowedNetworkKinds = new(StringComparer.Ordinal)
+    {
+        "npm",
+        "github"
+    };
+
+    private static readonly HashSet<string> AllowedNetworkModes = new(StringComparer.Ordinal)
+    {
+        "direct",
+        "prefix_proxy",
+        "mirror_base"
+    };
+
+    private static readonly HashSet<string> AllowedSurfacePreferences = new(StringComparer.Ordinal)
+    {
+        "foreground",
+        "background_preferred"
+    };
+
+    private static readonly HashSet<string> AllowedPermissionTargets = new(StringComparer.Ordinal)
+    {
+        "accessibility",
+        "overlay",
+        "shizuku",
+        "local_network",
+        "notifications"
+    };
+
+    private static readonly HashSet<string> AllowedBaseUrlSchemes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "http",
+        "https"
+    };
+
+    private static readonly HashSet<string> AllowedProxySchemes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "http",
+        "https",
+        "socks",
+        "socks5"
+    };
+
     /// <summary>
     ///     判断目标是否为白名单 GET 路由。兼容仅路径、origin-form 请求目标与完整本机回环 http(s) 地址，
     ///     统一按路径部分做精确匹配；任何查询串、片段、百分号编码或非法字符都拒绝。
@@ -273,7 +843,8 @@ public static class PortalHostBridgeRouter
     public static bool IsAllowedGetPath(string path)
     {
         var normalizedPath = NormalizeRoutePath(path);
-        return normalizedPath is StatePath or WorkspaceSummaryPath;
+        return normalizedPath is StatePath or WorkspaceSummaryPath or RuntimeInfoPath or RuntimeLogsPath
+            or NetworkStatePath or AutomationStatePath or RemoteStatePath;
     }
 
     /// <summary>
@@ -284,10 +855,14 @@ public static class PortalHostBridgeRouter
     {
         var normalizedPath = NormalizeRoutePath(path);
         return normalizedPath is PrefsPath or SandboxProbePath or OpenNativePath or WorkspaceImportPath
-            or WorkspaceActionPath;
+            or WorkspaceActionPath or RuntimeChannelPath or RuntimeCheckUpdatePath or RuntimeRestartPath
+            or RuntimeStopPath or RuntimeApplyUpdatePath or NetworkProbePath or NetworkConfigPath
+            or NetworkSourceUpsertPath or NetworkSourceDeletePath or AutomationPolicyPath
+            or AutomationRequestPermissionPath or RemoteHostUpsertPath or RemoteHostDeletePath
+            or RemoteConnectPath or RemoteDisconnectPath;
     }
 
-    /// <summary>判断目标是否属于七条已知宿主桥接路由之一（不区分其允许的请求方法）。</summary>
+    /// <summary>判断目标是否属于二十七条已知宿主桥接路由之一（不区分其允许的请求方法）。</summary>
     public static bool IsKnownRoute(string path)
     {
         return IsAllowedGetPath(path) || IsAllowedPostPath(path);
@@ -345,9 +920,8 @@ public static class PortalHostBridgeRouter
     )
     {
         var normalizedPath = NormalizeRoutePath(path);
-        var isGetPath = normalizedPath is StatePath or WorkspaceSummaryPath;
-        var isPostPath = normalizedPath is PrefsPath or SandboxProbePath or OpenNativePath or WorkspaceImportPath
-            or WorkspaceActionPath;
+        var isGetPath = IsAllowedGetPath(normalizedPath);
+        var isPostPath = IsAllowedPostPath(normalizedPath);
         if (!isGetPath && !isPostPath) return NotFoundResult();
 
         var expectedMethod = isGetPath ? "GET" : "POST";
@@ -358,9 +932,27 @@ public static class PortalHostBridgeRouter
         try
         {
             if (isGetPath)
-                return string.Equals(normalizedPath, StatePath, StringComparison.Ordinal)
-                    ? await handler.GetStateAsync(cancellationToken).ConfigureAwait(false)
-                    : await handler.GetWorkspaceSummaryAsync(cancellationToken).ConfigureAwait(false);
+            {
+                switch (normalizedPath)
+                {
+                    case StatePath:
+                        return await handler.GetStateAsync(cancellationToken).ConfigureAwait(false);
+                    case WorkspaceSummaryPath:
+                        return await handler.GetWorkspaceSummaryAsync(cancellationToken).ConfigureAwait(false);
+                    case RuntimeInfoPath:
+                        return await handler.GetRuntimeInfoAsync(cancellationToken).ConfigureAwait(false);
+                    case RuntimeLogsPath:
+                        return await handler.GetRuntimeLogsAsync(cancellationToken).ConfigureAwait(false);
+                    case NetworkStatePath:
+                        return await handler.GetNetworkStateAsync(cancellationToken).ConfigureAwait(false);
+                    case AutomationStatePath:
+                        return await handler.GetAutomationStateAsync(cancellationToken).ConfigureAwait(false);
+                    case RemoteStatePath:
+                        return await handler.GetRemoteStateAsync(cancellationToken).ConfigureAwait(false);
+                    default:
+                        return NotFoundResult();
+                }
+            }
 
             switch (normalizedPath)
             {
@@ -390,6 +982,93 @@ public static class PortalHostBridgeRouter
                     return parseError ??
                            await handler.RunWorkspaceActionAsync(action!, relativePath, cancellationToken)
                                .ConfigureAwait(false);
+                }
+                case RuntimeChannelPath:
+                {
+                    var parseError = TryParseRuntimeChannelPatch(body, out var patch);
+                    return parseError ??
+                           await handler.UpdateRuntimeChannelAsync(patch!, cancellationToken).ConfigureAwait(false);
+                }
+                case RuntimeCheckUpdatePath:
+                {
+                    var parseError = TryParseRuntimeCheckUpdate(body, out var request);
+                    return parseError ??
+                           await handler.CheckRuntimeUpdateAsync(request!, cancellationToken).ConfigureAwait(false);
+                }
+                case RuntimeRestartPath:
+                {
+                    var parseError = ValidateEmptyObjectBody(body);
+                    return parseError ?? await handler.RestartRuntimeAsync(cancellationToken).ConfigureAwait(false);
+                }
+                case RuntimeStopPath:
+                {
+                    var parseError = ValidateEmptyObjectBody(body);
+                    return parseError ?? await handler.StopRuntimeAsync(cancellationToken).ConfigureAwait(false);
+                }
+                case RuntimeApplyUpdatePath:
+                {
+                    var parseError = TryParseRuntimeApplyUpdate(body, out var request);
+                    return parseError ??
+                           await handler.ApplyRuntimeUpdateAsync(request!, cancellationToken).ConfigureAwait(false);
+                }
+                case NetworkProbePath:
+                {
+                    var parseError = ValidateEmptyObjectBody(body);
+                    return parseError ?? await handler.ProbeNetworkAsync(cancellationToken).ConfigureAwait(false);
+                }
+                case NetworkConfigPath:
+                {
+                    var parseError = TryParseNetworkConfigPatch(body, out var patch);
+                    return parseError ??
+                           await handler.UpdateNetworkConfigAsync(patch!, cancellationToken).ConfigureAwait(false);
+                }
+                case NetworkSourceUpsertPath:
+                {
+                    var parseError = TryParseNetworkSourceUpsert(body, out var request);
+                    return parseError ??
+                           await handler.UpsertNetworkSourceAsync(request!, cancellationToken).ConfigureAwait(false);
+                }
+                case NetworkSourceDeletePath:
+                {
+                    var parseError = TryParseIdRequest(body, out var id);
+                    return parseError ??
+                           await handler.DeleteNetworkSourceAsync(id!, cancellationToken).ConfigureAwait(false);
+                }
+                case AutomationPolicyPath:
+                {
+                    var parseError = TryParseAutomationPolicyPatch(body, out var patch);
+                    return parseError ??
+                           await handler.UpdateAutomationPolicyAsync(patch!, cancellationToken).ConfigureAwait(false);
+                }
+                case AutomationRequestPermissionPath:
+                {
+                    var parseError = TryParsePermissionRequest(body, out var permission);
+                    return parseError ??
+                           await handler.RequestAutomationPermissionAsync(permission!, cancellationToken)
+                               .ConfigureAwait(false);
+                }
+                case RemoteHostUpsertPath:
+                {
+                    var parseError = TryParseRemoteHostUpsert(body, out var request);
+                    return parseError ??
+                           await handler.UpsertRemoteHostAsync(request!, cancellationToken).ConfigureAwait(false);
+                }
+                case RemoteHostDeletePath:
+                {
+                    var parseError = TryParseIdRequest(body, out var id);
+                    return parseError ??
+                           await handler.DeleteRemoteHostAsync(id!, cancellationToken).ConfigureAwait(false);
+                }
+                case RemoteConnectPath:
+                {
+                    var parseError = TryParseIdRequest(body, out var id);
+                    return parseError ??
+                           await handler.ConnectRemoteHostAsync(id!, cancellationToken).ConfigureAwait(false);
+                }
+                case RemoteDisconnectPath:
+                {
+                    var parseError = ValidateEmptyObjectBody(body);
+                    return parseError ?? await handler.DisconnectRemoteHostAsync(cancellationToken).ConfigureAwait(false);
                 }
                 default:
                     return NotFoundResult();
@@ -682,6 +1361,646 @@ public static class PortalHostBridgeRouter
             action = rawAction;
             return null;
         }
+    }
+
+    /// <summary>解析运行与更新通道补丁：仅接受 <c>channel</c> 与 <c>autoCheckUpdates</c>，空补丁拒绝。</summary>
+    private static PortalHostBridgeResult? TryParseRuntimeChannelPatch
+    (
+        ReadOnlyMemory<byte> body,
+        out PortalRuntimeChannelPatch? patch
+    )
+    {
+        patch = null;
+        if (!TryParseJsonObject(body, out var document, out var parseError)) return parseError;
+        using (document)
+        {
+            string? channel = null;
+            bool? autoCheckUpdates = null;
+            var seenFields = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var property in document!.RootElement.EnumerateObject())
+            {
+                if (!seenFields.Add(property.Name)) return InvalidFieldResult("请求包含重复字段。");
+                switch (property.Name)
+                {
+                    case "channel":
+                        if (property.Value.ValueKind != JsonValueKind.String)
+                            return InvalidFieldResult("channel 必须是字符串。");
+                        var channelValue = property.Value.GetString();
+                        if (channelValue is null || !AllowedRuntimeChannels.Contains(channelValue))
+                            return InvalidFieldResult("channel 仅支持 stable 或 preview。");
+                        channel = channelValue;
+                        break;
+                    case "autoCheckUpdates":
+                        if (!TryReadBoolean(property.Value, out var autoCheckValue))
+                            return InvalidFieldResult("autoCheckUpdates 必须是布尔值。");
+                        autoCheckUpdates = autoCheckValue;
+                        break;
+                    default:
+                        return InvalidFieldResult("请求包含未知字段。");
+                }
+            }
+
+            var parsedPatch = new PortalRuntimeChannelPatch(channel, autoCheckUpdates);
+            if (parsedPatch.IsEmpty()) return InvalidFieldResult("通道补丁不能为空对象。");
+            patch = parsedPatch;
+            return null;
+        }
+    }
+
+    /// <summary>解析检查更新请求：允许空请求体或空对象，仅接受可选 <c>channel</c>（<c>null</c>、<c>stable</c> 或 <c>preview</c>）。</summary>
+    private static PortalHostBridgeResult? TryParseRuntimeCheckUpdate
+    (
+        ReadOnlyMemory<byte> body,
+        out PortalRuntimeCheckUpdateRequest? request
+    )
+    {
+        request = null;
+        if (body.IsEmpty)
+        {
+            request = new PortalRuntimeCheckUpdateRequest();
+            return null;
+        }
+
+        if (!TryParseJsonObject(body, out var document, out var parseError)) return parseError;
+        using (document)
+        {
+            string? channel = null;
+            var seenFields = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var property in document!.RootElement.EnumerateObject())
+            {
+                if (!seenFields.Add(property.Name)) return InvalidFieldResult("请求包含重复字段。");
+                if (!string.Equals(property.Name, "channel", StringComparison.Ordinal))
+                    return InvalidFieldResult("请求包含未知字段。");
+                if (property.Value.ValueKind == JsonValueKind.Null)
+                {
+                    channel = null;
+                    continue;
+                }
+
+                if (property.Value.ValueKind != JsonValueKind.String)
+                    return InvalidFieldResult("channel 必须是字符串或 null。");
+                var channelValue = property.Value.GetString();
+                if (channelValue is null || !AllowedRuntimeChannels.Contains(channelValue))
+                    return InvalidFieldResult("channel 仅支持 stable 或 preview。");
+                channel = channelValue;
+            }
+
+            request = new PortalRuntimeCheckUpdateRequest(channel);
+            return null;
+        }
+    }
+
+    /// <summary>解析应用更新请求：允许空请求体或空对象，仅接受可选 <c>kind</c>（<c>null</c>、<c>layers</c> 或 <c>app</c>）。</summary>
+    private static PortalHostBridgeResult? TryParseRuntimeApplyUpdate
+    (
+        ReadOnlyMemory<byte> body,
+        out PortalRuntimeApplyUpdateRequest? request
+    )
+    {
+        request = null;
+        if (body.IsEmpty)
+        {
+            request = new PortalRuntimeApplyUpdateRequest();
+            return null;
+        }
+
+        if (!TryParseJsonObject(body, out var document, out var parseError)) return parseError;
+        using (document)
+        {
+            string? kind = null;
+            var seenFields = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var property in document!.RootElement.EnumerateObject())
+            {
+                if (!seenFields.Add(property.Name)) return InvalidFieldResult("请求包含重复字段。");
+                if (!string.Equals(property.Name, "kind", StringComparison.Ordinal))
+                    return InvalidFieldResult("请求包含未知字段。");
+                if (property.Value.ValueKind == JsonValueKind.Null)
+                {
+                    kind = null;
+                    continue;
+                }
+
+                if (property.Value.ValueKind != JsonValueKind.String)
+                    return InvalidFieldResult("kind 必须是字符串或 null。");
+                var kindValue = property.Value.GetString();
+                if (kindValue is null || !AllowedUpdateKinds.Contains(kindValue))
+                    return InvalidFieldResult("kind 仅支持 layers 或 app。");
+                kind = kindValue;
+            }
+
+            request = new PortalRuntimeApplyUpdateRequest(kind);
+            return null;
+        }
+    }
+
+    /// <summary>
+    ///     解析网络与镜像配置补丁：仅接受白名单字段；<c>proxyUrl</c> 允许显式 <c>null</c> 表示清空代理，
+    ///     <c>pinnedKind</c>/<c>pinnedId</c> 与 <c>endpointId</c>/<c>endpointEnabled</c> 必须成对提供，空补丁拒绝。
+    /// </summary>
+    private static PortalHostBridgeResult? TryParseNetworkConfigPatch
+    (
+        ReadOnlyMemory<byte> body,
+        out PortalNetworkConfigPatch? patch
+    )
+    {
+        patch = null;
+        if (!TryParseJsonObject(body, out var document, out var parseError)) return parseError;
+        using (document)
+        {
+            bool? autoProbe = null;
+            bool? proxyEnabled = null;
+            string? proxyUrl = null;
+            var hasProxyUrl = false;
+            string? pinnedKind = null;
+            string? pinnedId = null;
+            var hasPinnedKind = false;
+            var hasPinnedId = false;
+            string? endpointId = null;
+            bool? endpointEnabled = null;
+            var hasEndpointId = false;
+            var hasEndpointEnabled = false;
+            var seenFields = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var property in document!.RootElement.EnumerateObject())
+            {
+                if (!seenFields.Add(property.Name)) return InvalidFieldResult("请求包含重复字段。");
+                switch (property.Name)
+                {
+                    case "autoProbe":
+                        if (!TryReadBoolean(property.Value, out var autoProbeValue))
+                            return InvalidFieldResult("autoProbe 必须是布尔值。");
+                        autoProbe = autoProbeValue;
+                        break;
+                    case "proxyEnabled":
+                        if (!TryReadBoolean(property.Value, out var proxyEnabledValue))
+                            return InvalidFieldResult("proxyEnabled 必须是布尔值。");
+                        proxyEnabled = proxyEnabledValue;
+                        break;
+                    case "proxyUrl":
+                        hasProxyUrl = true;
+                        if (property.Value.ValueKind == JsonValueKind.Null)
+                        {
+                            proxyUrl = null;
+                            break;
+                        }
+
+                        if (property.Value.ValueKind != JsonValueKind.String)
+                            return InvalidFieldResult("proxyUrl 必须是字符串或 null。");
+                        var rawProxyUrl = property.Value.GetString();
+                        if (rawProxyUrl is null || !TryValidateUrl(rawProxyUrl, AllowedProxySchemes))
+                            return InvalidFieldResult("proxyUrl 必须是无凭据的 http、https、socks 或 socks5 绝对地址。");
+                        proxyUrl = rawProxyUrl;
+                        break;
+                    case "pinnedKind":
+                        if (property.Value.ValueKind != JsonValueKind.String)
+                            return InvalidFieldResult("pinnedKind 必须是字符串。");
+                        var pinnedKindValue = property.Value.GetString();
+                        if (pinnedKindValue is null || !AllowedNetworkKinds.Contains(pinnedKindValue))
+                            return InvalidFieldResult("pinnedKind 仅支持 npm 或 github。");
+                        hasPinnedKind = true;
+                        pinnedKind = pinnedKindValue;
+                        break;
+                    case "pinnedId":
+                        if (property.Value.ValueKind != JsonValueKind.String)
+                            return InvalidFieldResult("pinnedId 必须是字符串。");
+                        var pinnedIdValue = property.Value.GetString();
+                        if (!IsValidAsciiId(pinnedIdValue))
+                            return InvalidFieldResult("pinnedId 必须是 1 到 64 位字母、数字、连字符或下划线。");
+                        hasPinnedId = true;
+                        pinnedId = pinnedIdValue;
+                        break;
+                    case "endpointId":
+                        if (property.Value.ValueKind != JsonValueKind.String)
+                            return InvalidFieldResult("endpointId 必须是字符串。");
+                        var endpointIdValue = property.Value.GetString();
+                        if (!IsValidAsciiId(endpointIdValue))
+                            return InvalidFieldResult("endpointId 必须是 1 到 64 位字母、数字、连字符或下划线。");
+                        hasEndpointId = true;
+                        endpointId = endpointIdValue;
+                        break;
+                    case "endpointEnabled":
+                        if (!TryReadBoolean(property.Value, out var endpointEnabledValue))
+                            return InvalidFieldResult("endpointEnabled 必须是布尔值。");
+                        hasEndpointEnabled = true;
+                        endpointEnabled = endpointEnabledValue;
+                        break;
+                    default:
+                        return InvalidFieldResult("请求包含未知字段。");
+                }
+            }
+
+            if (hasPinnedKind != hasPinnedId)
+                return InvalidFieldResult("pinnedKind 与 pinnedId 必须成对提供。");
+            if (hasEndpointId != hasEndpointEnabled)
+                return InvalidFieldResult("endpointId 与 endpointEnabled 必须成对提供。");
+
+            var parsedPatch = new PortalNetworkConfigPatch
+            (
+                autoProbe,
+                proxyEnabled,
+                proxyUrl,
+                hasProxyUrl,
+                pinnedKind,
+                pinnedId,
+                endpointId,
+                endpointEnabled
+            );
+            if (parsedPatch.IsEmpty()) return InvalidFieldResult("网络配置补丁不能为空对象。");
+            patch = parsedPatch;
+            return null;
+        }
+    }
+
+    /// <summary>解析网络源新增或更新请求：所有字段严格校验类型、长度、取值白名单与地址安全约束。</summary>
+    private static PortalHostBridgeResult? TryParseNetworkSourceUpsert
+    (
+        ReadOnlyMemory<byte> body,
+        out PortalNetworkSourceUpsertRequest? request
+    )
+    {
+        request = null;
+        if (!TryParseJsonObject(body, out var document, out var parseError)) return parseError;
+        using (document)
+        {
+            string? id = null;
+            string? name = null;
+            string? kind = null;
+            string? mode = null;
+            string? baseUrl = null;
+            var requiresAuthentication = false;
+            var enabled = true;
+            var hasName = false;
+            var hasKind = false;
+            var hasMode = false;
+            var hasBaseUrl = false;
+            var seenFields = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var property in document!.RootElement.EnumerateObject())
+            {
+                if (!seenFields.Add(property.Name)) return InvalidFieldResult("请求包含重复字段。");
+                switch (property.Name)
+                {
+                    case "id":
+                        if (property.Value.ValueKind == JsonValueKind.Null)
+                        {
+                            id = null;
+                            break;
+                        }
+
+                        if (property.Value.ValueKind != JsonValueKind.String)
+                            return InvalidFieldResult("id 必须是字符串或 null。");
+                        var rawId = property.Value.GetString();
+                        if (string.IsNullOrEmpty(rawId))
+                        {
+                            id = null;
+                            break;
+                        }
+
+                        if (!IsValidAsciiId(rawId))
+                            return InvalidFieldResult("id 必须是 1 到 64 位字母、数字、连字符或下划线。");
+                        id = rawId;
+                        break;
+                    case "name":
+                        if (property.Value.ValueKind != JsonValueKind.String)
+                            return InvalidFieldResult("name 必须是字符串。");
+                        var rawName = property.Value.GetString();
+                        if (rawName is null || ContainsControlCharacter(rawName))
+                            return InvalidFieldResult("name 不能包含控制字符。");
+                        var trimmedName = rawName.Trim();
+                        if (trimmedName.Length == 0 || trimmedName.Length > 128)
+                            return InvalidFieldResult("name 去空白后长度必须在 1 到 128 之间。");
+                        hasName = true;
+                        name = trimmedName;
+                        break;
+                    case "kind":
+                        if (property.Value.ValueKind != JsonValueKind.String)
+                            return InvalidFieldResult("kind 必须是字符串。");
+                        var kindValue = property.Value.GetString();
+                        if (kindValue is null || !AllowedNetworkKinds.Contains(kindValue))
+                            return InvalidFieldResult("kind 仅支持 npm 或 github。");
+                        hasKind = true;
+                        kind = kindValue;
+                        break;
+                    case "mode":
+                        if (property.Value.ValueKind != JsonValueKind.String)
+                            return InvalidFieldResult("mode 必须是字符串。");
+                        var modeValue = property.Value.GetString();
+                        if (modeValue is null || !AllowedNetworkModes.Contains(modeValue))
+                            return InvalidFieldResult("mode 仅支持 direct、prefix_proxy 或 mirror_base。");
+                        hasMode = true;
+                        mode = modeValue;
+                        break;
+                    case "baseUrl":
+                        if (property.Value.ValueKind != JsonValueKind.String)
+                            return InvalidFieldResult("baseUrl 必须是字符串。");
+                        var baseUrlValue = property.Value.GetString();
+                        if (baseUrlValue is null || !TryValidateUrl(baseUrlValue, AllowedBaseUrlSchemes))
+                            return InvalidFieldResult("baseUrl 必须是无凭据的 http 或 https 绝对地址。");
+                        hasBaseUrl = true;
+                        baseUrl = baseUrlValue;
+                        break;
+                    case "requiresAuthentication":
+                        if (!TryReadBoolean(property.Value, out var requiresAuthenticationValue))
+                            return InvalidFieldResult("requiresAuthentication 必须是布尔值。");
+                        requiresAuthentication = requiresAuthenticationValue;
+                        break;
+                    case "enabled":
+                        if (!TryReadBoolean(property.Value, out var enabledValue))
+                            return InvalidFieldResult("enabled 必须是布尔值。");
+                        enabled = enabledValue;
+                        break;
+                    default:
+                        return InvalidFieldResult("请求包含未知字段。");
+                }
+            }
+
+            if (!hasName) return InvalidFieldResult("缺少 name 字段。");
+            if (!hasKind) return InvalidFieldResult("缺少 kind 字段。");
+            if (!hasMode) return InvalidFieldResult("缺少 mode 字段。");
+            if (!hasBaseUrl) return InvalidFieldResult("缺少 baseUrl 字段。");
+            request = new PortalNetworkSourceUpsertRequest
+            (
+                id,
+                name!,
+                kind!,
+                mode!,
+                baseUrl!,
+                requiresAuthentication,
+                enabled
+            );
+            return null;
+        }
+    }
+
+    /// <summary>解析仅含必填 <c>id</c> 字段的请求体（删除网络源、删除远程主机、连接远程主机共用）。</summary>
+    private static PortalHostBridgeResult? TryParseIdRequest
+    (
+        ReadOnlyMemory<byte> body,
+        out string? id
+    )
+    {
+        id = null;
+        if (!TryParseJsonObject(body, out var document, out var parseError)) return parseError;
+        using (document)
+        {
+            string? rawId = null;
+            var hasId = false;
+            var seenFields = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var property in document!.RootElement.EnumerateObject())
+            {
+                if (!seenFields.Add(property.Name)) return InvalidFieldResult("请求包含重复字段。");
+                if (!string.Equals(property.Name, "id", StringComparison.Ordinal))
+                    return InvalidFieldResult("请求包含未知字段。");
+                hasId = true;
+                if (property.Value.ValueKind != JsonValueKind.String)
+                    return InvalidFieldResult("id 必须是字符串。");
+                rawId = property.Value.GetString();
+            }
+
+            if (!hasId || !IsValidAsciiId(rawId))
+                return InvalidFieldResult("缺少 id 字段或其取值不是合法标识。");
+            id = rawId;
+            return null;
+        }
+    }
+
+    /// <summary>解析权限与自动化策略补丁：仅接受 <c>relayEnabled</c> 与 <c>surfacePreference</c>，空补丁拒绝。</summary>
+    private static PortalHostBridgeResult? TryParseAutomationPolicyPatch
+    (
+        ReadOnlyMemory<byte> body,
+        out PortalAutomationPolicyPatch? patch
+    )
+    {
+        patch = null;
+        if (!TryParseJsonObject(body, out var document, out var parseError)) return parseError;
+        using (document)
+        {
+            bool? relayEnabled = null;
+            string? surfacePreference = null;
+            var seenFields = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var property in document!.RootElement.EnumerateObject())
+            {
+                if (!seenFields.Add(property.Name)) return InvalidFieldResult("请求包含重复字段。");
+                switch (property.Name)
+                {
+                    case "relayEnabled":
+                        if (!TryReadBoolean(property.Value, out var relayEnabledValue))
+                            return InvalidFieldResult("relayEnabled 必须是布尔值。");
+                        relayEnabled = relayEnabledValue;
+                        break;
+                    case "surfacePreference":
+                        if (property.Value.ValueKind != JsonValueKind.String)
+                            return InvalidFieldResult("surfacePreference 必须是字符串。");
+                        var surfacePreferenceValue = property.Value.GetString();
+                        if (surfacePreferenceValue is null) return InvalidFieldResult("surfacePreference 不能为 null。");
+                        if (!AllowedSurfacePreferences.Contains(surfacePreferenceValue))
+                            return InvalidFieldResult("surfacePreference 仅支持 foreground 或 background_preferred。");
+                        surfacePreference = surfacePreferenceValue;
+                        break;
+                    default:
+                        return InvalidFieldResult("请求包含未知字段。");
+                }
+            }
+
+            var parsedPatch = new PortalAutomationPolicyPatch(relayEnabled, surfacePreference);
+            if (parsedPatch.IsEmpty()) return InvalidFieldResult("自动化策略补丁不能为空对象。");
+            patch = parsedPatch;
+            return null;
+        }
+    }
+
+    /// <summary>解析系统权限请求：必填 <c>permission</c> 且必须属于五项白名单权限之一。</summary>
+    private static PortalHostBridgeResult? TryParsePermissionRequest
+    (
+        ReadOnlyMemory<byte> body,
+        out string? permission
+    )
+    {
+        permission = null;
+        if (!TryParseJsonObject(body, out var document, out var parseError)) return parseError;
+        using (document)
+        {
+            string? rawPermission = null;
+            var hasPermission = false;
+            var seenFields = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var property in document!.RootElement.EnumerateObject())
+            {
+                if (!seenFields.Add(property.Name)) return InvalidFieldResult("请求包含重复字段。");
+                if (!string.Equals(property.Name, "permission", StringComparison.Ordinal))
+                    return InvalidFieldResult("请求包含未知字段。");
+                hasPermission = true;
+                if (property.Value.ValueKind != JsonValueKind.String)
+                    return InvalidFieldResult("permission 必须是字符串。");
+                rawPermission = property.Value.GetString();
+            }
+
+            if (!hasPermission || rawPermission is null || !AllowedPermissionTargets.Contains(rawPermission))
+                return InvalidFieldResult("缺少 permission 字段或其取值不在白名单内。");
+            permission = rawPermission;
+            return null;
+        }
+    }
+
+    /// <summary>解析远程 SSH 主机新增或更新请求：严格校验主机各字段类型、长度、取值与端口范围。</summary>
+    private static PortalHostBridgeResult? TryParseRemoteHostUpsert
+    (
+        ReadOnlyMemory<byte> body,
+        out PortalRemoteHostUpsertRequest? request
+    )
+    {
+        request = null;
+        if (!TryParseJsonObject(body, out var document, out var parseError)) return parseError;
+        using (document)
+        {
+            string? id = null;
+            var label = string.Empty;
+            string? host = null;
+            int? port = null;
+            string? user = null;
+            int? dshPort = null;
+            var hasHost = false;
+            var hasPort = false;
+            var hasUser = false;
+            var hasDshPort = false;
+            var seenFields = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var property in document!.RootElement.EnumerateObject())
+            {
+                if (!seenFields.Add(property.Name)) return InvalidFieldResult("请求包含重复字段。");
+                switch (property.Name)
+                {
+                    case "id":
+                        if (property.Value.ValueKind == JsonValueKind.Null)
+                        {
+                            id = null;
+                            break;
+                        }
+
+                        if (property.Value.ValueKind != JsonValueKind.String)
+                            return InvalidFieldResult("id 必须是字符串或 null。");
+                        var rawId = property.Value.GetString();
+                        if (string.IsNullOrEmpty(rawId))
+                        {
+                            id = null;
+                            break;
+                        }
+
+                        if (!IsValidAsciiId(rawId))
+                            return InvalidFieldResult("id 必须是 1 到 64 位字母、数字、连字符或下划线。");
+                        id = rawId;
+                        break;
+                    case "label":
+                        if (property.Value.ValueKind != JsonValueKind.String)
+                            return InvalidFieldResult("label 必须是字符串。");
+                        var rawLabel = property.Value.GetString();
+                        if (rawLabel is null || ContainsControlCharacter(rawLabel))
+                            return InvalidFieldResult("label 不能包含控制字符。");
+                        var trimmedLabel = rawLabel.Trim();
+                        if (trimmedLabel.Length > 128)
+                            return InvalidFieldResult("label 长度不能超过 128。");
+                        label = trimmedLabel;
+                        break;
+                    case "host":
+                        if (property.Value.ValueKind != JsonValueKind.String)
+                            return InvalidFieldResult("host 必须是字符串。");
+                        var rawHost = property.Value.GetString();
+                        if (rawHost is null || rawHost.Length == 0 || rawHost.Length > 253 ||
+                            ContainsWhitespaceOrControl(rawHost))
+                            return InvalidFieldResult("host 必须是不超过 253 字符且不含空白的主机名。");
+                        hasHost = true;
+                        host = rawHost;
+                        break;
+                    case "port":
+                        if (!TryReadStrictInt(property.Value, 1, 65535, out var portValue))
+                            return InvalidFieldResult("port 必须是 1 到 65535 的整数。");
+                        hasPort = true;
+                        port = portValue;
+                        break;
+                    case "user":
+                        if (property.Value.ValueKind != JsonValueKind.String)
+                            return InvalidFieldResult("user 必须是字符串。");
+                        var rawUser = property.Value.GetString();
+                        if (rawUser is null || rawUser.Length == 0 || rawUser.Length > 128 ||
+                            ContainsWhitespaceOrControl(rawUser))
+                            return InvalidFieldResult("user 必须是 1 到 128 字符且不含空白的字符串。");
+                        hasUser = true;
+                        user = rawUser;
+                        break;
+                    case "dshPort":
+                        if (!TryReadStrictInt(property.Value, 1, 65535, out var dshPortValue))
+                            return InvalidFieldResult("dshPort 必须是 1 到 65535 的整数。");
+                        hasDshPort = true;
+                        dshPort = dshPortValue;
+                        break;
+                    default:
+                        return InvalidFieldResult("请求包含未知字段。");
+                }
+            }
+
+            if (!hasHost) return InvalidFieldResult("缺少 host 字段。");
+            if (!hasPort) return InvalidFieldResult("缺少 port 字段。");
+            if (!hasUser) return InvalidFieldResult("缺少 user 字段。");
+            if (!hasDshPort) return InvalidFieldResult("缺少 dshPort 字段。");
+            request = new PortalRemoteHostUpsertRequest
+            (
+                id,
+                label,
+                host!,
+                port!.Value,
+                user!,
+                dshPort!.Value
+            );
+            return null;
+        }
+    }
+
+    /// <summary>校验 1 到 64 位的 ASCII 标识：仅允许字母、数字、连字符与下划线。</summary>
+    private static bool IsValidAsciiId(string? value)
+    {
+        if (string.IsNullOrEmpty(value) || value.Length > 64) return false;
+        foreach (var character in value)
+            if (!(char.IsAsciiLetterOrDigit(character) || character is '-' or '_'))
+                return false;
+        return true;
+    }
+
+    private static bool ContainsControlCharacter(string value)
+    {
+        foreach (var character in value)
+            if (char.IsControl(character))
+                return true;
+        return false;
+    }
+
+    private static bool ContainsWhitespaceOrControl(string value)
+    {
+        foreach (var character in value)
+            if (char.IsWhiteSpace(character) || char.IsControl(character))
+                return true;
+        return false;
+    }
+
+    /// <summary>
+    ///     校验绝对地址：必须是给定方案之一、主机非空、不含空白或控制字符、反斜杠与用户凭据信息。
+    /// </summary>
+    private static bool TryValidateUrl(string candidate, HashSet<string> allowedSchemes)
+    {
+        if (string.IsNullOrWhiteSpace(candidate)) return false;
+        if (ContainsWhitespaceOrControl(candidate) || candidate.Contains('\\') || candidate.Contains('@'))
+            return false;
+        if (!Uri.TryCreate(candidate, UriKind.Absolute, out var uri)) return false;
+        if (!allowedSchemes.Contains(uri.Scheme)) return false;
+        if (string.IsNullOrEmpty(uri.Host)) return false;
+        if (!string.IsNullOrEmpty(uri.UserInfo)) return false;
+        return true;
+    }
+
+    /// <summary>严格读取 JSON 整数：仅接受整数字面量，拒绝字符串、布尔、小数与超出范围的值。</summary>
+    private static bool TryReadStrictInt(JsonElement value, int minValue, int maxValue, out int result)
+    {
+        result = 0;
+        if (value.ValueKind != JsonValueKind.Number) return false;
+        if (!value.TryGetInt32(out var parsed)) return false;
+        if (parsed < minValue || parsed > maxValue) return false;
+        result = parsed;
+        return true;
     }
 
     private static bool TryReadBoolean(JsonElement value, out bool result)

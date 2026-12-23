@@ -20,14 +20,14 @@
 - [x] **R0-03**：将 `NoBusinessWebViewGateTests` 升级为 `RestrictedWebViewSecurityGateTests`（同时保留对旧有害桥接/外部旧栈的永久拒绝），锁定唯一构造点、零 `AddJavascriptInterface`/`EvaluateJavascript`、全部 WebView 安全开关与 Release 零调试开关；验证常规 Debug 与 Release 编译全绿。
 
 ### R1 · 宿主桥接全功能白名单 API（`DshMobile.Runtime` + `DshMobile.Android`）
-- [ ] **R1-01**：扩充 `src/DshMobile.Runtime/Hosting/PortalHostBridge.cs` 与 `PortalNavigation.cs` 白名单路由与严格校验模型：
+- [x] **R1-01**：扩充 `src/DshMobile.Runtime/Hosting/PortalHostBridge.cs` 与 `PortalNavigation.cs` 白名单路由与严格校验模型：
   - 运行与更新：`GET /runtime/info`、`GET /runtime/logs`、`POST /runtime/channel`、`POST /runtime/check-update`、`POST /runtime/restart`、`POST /runtime/stop`、`POST /runtime/apply-update`；
   - 网络与镜像：`GET /network/state`、`POST /network/probe`、`POST /network/config`、`POST /network/sources/upsert`、`POST /network/sources/delete`；
   - 权限与自动化：`GET /automation/state`、`POST /automation/policy`、`POST /automation/request-permission`；
   - 远程 SSH：`GET /remote/state`、`POST /remote/hosts/upsert`、`POST /remote/hosts/delete`、`POST /remote/connect`、`POST /remote/disconnect`；
   - 工作区 SAF：`POST /workspace/import`、`POST /workspace/action`（由 `MainActivity` 直接承接 SAF，解耦对 `FilesFragment` 的依赖）。
-- [ ] **R1-02**：在 `src/DshMobile.Android/Bridge/AndroidPortalHostBridge.cs` 完整实现以上全部 C# 桥接处理器（含 SSH 未知/变更主机指纹原生确认框、系统权限 Intent 直达、`MainActivity` 直出 SAF 导入导出、停机/更新自动退回启动页）。
-- [ ] **R1-03**：在 `tests/DshMobile.Runtime.Tests/PortalHostBridgeTests.cs` 补全全部新路由的契约测试、负例安全校验（非法 URL/越权 target/跨源/超 16 KiB/零上游转发/零敏感凭据泄露）。
+- [x] **R1-02**：在 `src/DshMobile.Android/Bridge/AndroidPortalHostBridge.cs` 完整实现以上全部 C# 桥接处理器（含 SSH 未知/变更主机指纹原生确认框、系统权限 Intent 直达、`MainActivity` 直出 SAF 导入导出、停机/更新自动退回启动页）。
+- [x] **R1-03**：在 `tests/DshMobile.Runtime.Tests/PortalHostBridgeTests.cs` 补全全部新路由的契约测试、负例安全校验（非法 URL/越权 target/跨源/超 16 KiB/零上游转发/零敏感凭据泄露）。
 
 ### R2 · DSH 插件「应用与手机」全功能配置中心（`dshmobile-host-bridge`）
 - [ ] **R2-01**：升级 `src/DshMobile.Runtime/Plugins/HostBridge/client.js`：采用官方 `SegmentedControl` / 卡片分组呈现 **外观与体验 / 运行与更新 / 网络与镜像 / 权限与自动化 / 远程 SSH** 五大模块，支持表单校验、加载态、延迟胶囊、一键跳转系统授权与 SSH 公钥复制；右侧栏保留「从手机导入」与「导出文件」SAF 快捷按钮；继续保持两层手势返回与 20 轮装卸零泄漏。

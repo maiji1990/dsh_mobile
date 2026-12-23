@@ -353,6 +353,18 @@ public sealed class PortalHostBridgeTests
 
         public ConcurrentQueue<CallRecord> Calls { get; } = new();
 
+        public PortalRuntimeChannelPatch? LastRuntimeChannelPatch { get; private set; }
+
+        public PortalRuntimeCheckUpdateRequest? LastRuntimeCheckUpdateRequest { get; private set; }
+
+        public PortalRuntimeApplyUpdateRequest? LastRuntimeApplyUpdateRequest { get; private set; }
+
+        public PortalNetworkConfigPatch? LastNetworkConfigPatch { get; private set; }
+
+        public PortalNetworkSourceUpsertRequest? LastNetworkSourceUpsertRequest { get; private set; }
+
+        public string? LastDeletedNetworkSourceId { get; private set; }
+
         public Task<PortalHostBridgeResult> GetStateAsync(CancellationToken cancellationToken)
         {
             Record(nameof(GetStateAsync), null);
@@ -425,9 +437,296 @@ public sealed class PortalHostBridgeTests
             return Task.FromResult(PortalHostBridgeResult.Ok(new { action, relativePath }));
         }
 
+        public Task<PortalHostBridgeResult> GetRuntimeInfoAsync(CancellationToken cancellationToken)
+        {
+            Record(nameof(GetRuntimeInfoAsync), null);
+            ThrowIfConfigured();
+            return Task.FromResult(PortalHostBridgeResult.Ok(CreateRuntimeInfo()));
+        }
+
+        public Task<PortalHostBridgeResult> GetRuntimeLogsAsync(CancellationToken cancellationToken)
+        {
+            Record(nameof(GetRuntimeLogsAsync), null);
+            ThrowIfConfigured();
+            return Task.FromResult(
+                PortalHostBridgeResult.Ok(new PortalRuntimeLogsResult(["[runtime] ready"], false)));
+        }
+
+        public Task<PortalHostBridgeResult> UpdateRuntimeChannelAsync(
+            PortalRuntimeChannelPatch patch,
+            CancellationToken cancellationToken)
+        {
+            string detail =
+                $"channel={patch.Channel ?? "<null>"};"
+                + $"autoCheckUpdates={patch.AutoCheckUpdates?.ToString() ?? "<null>"}";
+            Record(nameof(UpdateRuntimeChannelAsync), detail);
+            ThrowIfConfigured();
+            LastRuntimeChannelPatch = patch;
+            return Task.FromResult(
+                PortalHostBridgeResult.Ok(
+                    new
+                    {
+                        channel = patch.Channel,
+                        autoCheckUpdates = patch.AutoCheckUpdates,
+                    }));
+        }
+
+        public Task<PortalHostBridgeResult> CheckRuntimeUpdateAsync(
+            PortalRuntimeCheckUpdateRequest request,
+            CancellationToken cancellationToken)
+        {
+            Record(nameof(CheckRuntimeUpdateAsync), request.Channel ?? "<null>");
+            ThrowIfConfigured();
+            LastRuntimeCheckUpdateRequest = request;
+            return Task.FromResult(PortalHostBridgeResult.Ok(new { ok = true, channel = request.Channel }));
+        }
+
+        public Task<PortalHostBridgeResult> RestartRuntimeAsync(CancellationToken cancellationToken)
+        {
+            Record(nameof(RestartRuntimeAsync), null);
+            ThrowIfConfigured();
+            return Task.FromResult(PortalHostBridgeResult.Ok(new { ok = true }));
+        }
+
+        public Task<PortalHostBridgeResult> StopRuntimeAsync(CancellationToken cancellationToken)
+        {
+            Record(nameof(StopRuntimeAsync), null);
+            ThrowIfConfigured();
+            return Task.FromResult(PortalHostBridgeResult.Ok(new { ok = true }));
+        }
+
+        public Task<PortalHostBridgeResult> ApplyRuntimeUpdateAsync(
+            PortalRuntimeApplyUpdateRequest request,
+            CancellationToken cancellationToken)
+        {
+            Record(nameof(ApplyRuntimeUpdateAsync), request.Kind ?? "<null>");
+            ThrowIfConfigured();
+            LastRuntimeApplyUpdateRequest = request;
+            return Task.FromResult(PortalHostBridgeResult.Ok(new { ok = true, kind = request.Kind }));
+        }
+
+        public Task<PortalHostBridgeResult> GetNetworkStateAsync(CancellationToken cancellationToken)
+        {
+            Record(nameof(GetNetworkStateAsync), null);
+            ThrowIfConfigured();
+            return Task.FromResult(PortalHostBridgeResult.Ok(CreateNetworkState()));
+        }
+
+        public Task<PortalHostBridgeResult> ProbeNetworkAsync(CancellationToken cancellationToken)
+        {
+            Record(nameof(ProbeNetworkAsync), null);
+            ThrowIfConfigured();
+            return Task.FromResult(PortalHostBridgeResult.Ok(new { ok = true }));
+        }
+
+        public Task<PortalHostBridgeResult> UpdateNetworkConfigAsync(
+            PortalNetworkConfigPatch patch,
+            CancellationToken cancellationToken)
+        {
+            string detail =
+                $"autoProbe={patch.AutoProbe?.ToString() ?? "<null>"};"
+                + $"proxyEnabled={patch.ProxyEnabled?.ToString() ?? "<null>"};"
+                + $"proxyUrl={patch.ProxyUrl ?? "<null>"};"
+                + $"hasProxyUrl={patch.HasProxyUrl};"
+                + $"pinnedKind={patch.PinnedKind ?? "<null>"};"
+                + $"pinnedId={patch.PinnedId ?? "<null>"};"
+                + $"endpointId={patch.EndpointId ?? "<null>"};"
+                + $"endpointEnabled={patch.EndpointEnabled?.ToString() ?? "<null>"}";
+            Record(nameof(UpdateNetworkConfigAsync), detail);
+            ThrowIfConfigured();
+            LastNetworkConfigPatch = patch;
+            return Task.FromResult(
+                PortalHostBridgeResult.Ok(
+                    new
+                    {
+                        ok = true,
+                        autoProbe = patch.AutoProbe,
+                        proxyEnabled = patch.ProxyEnabled,
+                        proxyUrl = patch.ProxyUrl,
+                        hasProxyUrl = patch.HasProxyUrl,
+                        pinnedKind = patch.PinnedKind,
+                        pinnedId = patch.PinnedId,
+                        endpointId = patch.EndpointId,
+                        endpointEnabled = patch.EndpointEnabled,
+                    }));
+        }
+
+        public Task<PortalHostBridgeResult> UpsertNetworkSourceAsync(
+            PortalNetworkSourceUpsertRequest request,
+            CancellationToken cancellationToken)
+        {
+            Record(nameof(UpsertNetworkSourceAsync), $"{request.Kind}:{request.Id ?? "<new>"}");
+            ThrowIfConfigured();
+            LastNetworkSourceUpsertRequest = request;
+            return Task.FromResult(PortalHostBridgeResult.Ok(new { ok = true, id = request.Id ?? "generated" }));
+        }
+
+        public Task<PortalHostBridgeResult> DeleteNetworkSourceAsync(
+            string id,
+            CancellationToken cancellationToken)
+        {
+            Record(nameof(DeleteNetworkSourceAsync), id);
+            ThrowIfConfigured();
+            LastDeletedNetworkSourceId = id;
+            return Task.FromResult(PortalHostBridgeResult.Ok(new { ok = true, id }));
+        }
+
+        public Task<PortalHostBridgeResult> GetAutomationStateAsync(CancellationToken cancellationToken)
+        {
+            Record(nameof(GetAutomationStateAsync), null);
+            ThrowIfConfigured();
+            return Task.FromResult(PortalHostBridgeResult.Ok(CreateAutomationState()));
+        }
+
+        public Task<PortalHostBridgeResult> UpdateAutomationPolicyAsync(
+            PortalAutomationPolicyPatch patch,
+            CancellationToken cancellationToken)
+        {
+            string detail =
+                $"relayEnabled={patch.RelayEnabled?.ToString() ?? "<null>"};"
+                + $"surfacePreference={patch.SurfacePreference ?? "<null>"}";
+            Record(nameof(UpdateAutomationPolicyAsync), detail);
+            ThrowIfConfigured();
+            return Task.FromResult(PortalHostBridgeResult.Ok(new { ok = true }));
+        }
+
+        public Task<PortalHostBridgeResult> RequestAutomationPermissionAsync(
+            string permission,
+            CancellationToken cancellationToken)
+        {
+            Record(nameof(RequestAutomationPermissionAsync), permission);
+            ThrowIfConfigured();
+            return Task.FromResult(PortalHostBridgeResult.Ok(new { ok = true, permission }));
+        }
+
+        public Task<PortalHostBridgeResult> GetRemoteStateAsync(CancellationToken cancellationToken)
+        {
+            Record(nameof(GetRemoteStateAsync), null);
+            ThrowIfConfigured();
+            return Task.FromResult(PortalHostBridgeResult.Ok(CreateRemoteState()));
+        }
+
+        public Task<PortalHostBridgeResult> UpsertRemoteHostAsync(
+            PortalRemoteHostUpsertRequest request,
+            CancellationToken cancellationToken)
+        {
+            Record(nameof(UpsertRemoteHostAsync), $"{request.Host}:{request.Port}:{request.User}:{request.DshPort}");
+            ThrowIfConfigured();
+            return Task.FromResult(PortalHostBridgeResult.Ok(new { ok = true, id = request.Id ?? "generated" }));
+        }
+
+        public Task<PortalHostBridgeResult> DeleteRemoteHostAsync(
+            string id,
+            CancellationToken cancellationToken)
+        {
+            Record(nameof(DeleteRemoteHostAsync), id);
+            ThrowIfConfigured();
+            return Task.FromResult(PortalHostBridgeResult.Ok(new { ok = true, id }));
+        }
+
+        public Task<PortalHostBridgeResult> ConnectRemoteHostAsync(
+            string id,
+            CancellationToken cancellationToken)
+        {
+            Record(nameof(ConnectRemoteHostAsync), id);
+            ThrowIfConfigured();
+            return Task.FromResult(PortalHostBridgeResult.Ok(new { ok = true, id }));
+        }
+
+        public Task<PortalHostBridgeResult> DisconnectRemoteHostAsync(CancellationToken cancellationToken)
+        {
+            Record(nameof(DisconnectRemoteHostAsync), null);
+            ThrowIfConfigured();
+            return Task.FromResult(PortalHostBridgeResult.Ok(new { ok = true }));
+        }
+
         private static PortalWorkspaceSummary CreateWorkspaceSummary()
         {
             return new PortalWorkspaceSummary("dsh_mobile", 4, 2, true);
+        }
+
+        private static PortalRuntimeInfo CreateRuntimeInfo()
+        {
+            return new PortalRuntimeInfo(
+                "0.1.0",
+                "ready",
+                "0.3.0-rc.3",
+                "2026.01",
+                "stable",
+                true,
+                true,
+                false,
+                null,
+                false,
+                null,
+                null,
+                null,
+                true,
+                true,
+                536_870_912L);
+        }
+
+        private static PortalNetworkSourceDto CreateNetworkSource()
+        {
+            return new PortalNetworkSourceDto(
+                "gh-official",
+                "GitHub 官方",
+                "github",
+                "direct",
+                "https://github.com",
+                true,
+                true,
+                true,
+                false,
+                42,
+                true,
+                null);
+        }
+
+        private static PortalNetworkStateDto CreateNetworkState()
+        {
+            return new PortalNetworkStateDto(
+                true,
+                false,
+                new PortalNetworkProxyDto(true, "http://127.0.0.1:7890"),
+                null,
+                false,
+                CreateNetworkSource(),
+                null,
+                [CreateNetworkSource()],
+                []);
+        }
+
+        private static PortalAutomationStateDto CreateAutomationState()
+        {
+            return new PortalAutomationStateDto(
+                "running",
+                true,
+                true,
+                null,
+                true,
+                true,
+                "granted",
+                true,
+                true,
+                "available",
+                1,
+                10_000,
+                "granted",
+                "foreground",
+                ["ui_snapshot", "ui_action"]);
+        }
+
+        private static PortalRemoteStateDto CreateRemoteState()
+        {
+            return new PortalRemoteStateDto(
+                null,
+                "SHA256:fake-preview",
+                true,
+                true,
+                null,
+                [],
+                null);
         }
 
         private void Record(string name, string? argument)
@@ -938,6 +1237,1082 @@ public sealed class PortalHostBridgeTests
         Assert.DoesNotContain(secret, serialized, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task Router_NewTwentyRoutes_AllowlistAndMethodSeparation()
+    {
+        string[] getRoutes =
+        [
+            PortalHostBridgeRouter.RuntimeInfoPath,
+            PortalHostBridgeRouter.RuntimeLogsPath,
+            PortalHostBridgeRouter.NetworkStatePath,
+            PortalHostBridgeRouter.AutomationStatePath,
+            PortalHostBridgeRouter.RemoteStatePath,
+        ];
+        string[] postRoutes =
+        [
+            PortalHostBridgeRouter.RuntimeChannelPath,
+            PortalHostBridgeRouter.RuntimeCheckUpdatePath,
+            PortalHostBridgeRouter.RuntimeRestartPath,
+            PortalHostBridgeRouter.RuntimeStopPath,
+            PortalHostBridgeRouter.RuntimeApplyUpdatePath,
+            PortalHostBridgeRouter.NetworkProbePath,
+            PortalHostBridgeRouter.NetworkConfigPath,
+            PortalHostBridgeRouter.NetworkSourceUpsertPath,
+            PortalHostBridgeRouter.NetworkSourceDeletePath,
+            PortalHostBridgeRouter.AutomationPolicyPath,
+            PortalHostBridgeRouter.AutomationRequestPermissionPath,
+            PortalHostBridgeRouter.RemoteHostUpsertPath,
+            PortalHostBridgeRouter.RemoteHostDeletePath,
+            PortalHostBridgeRouter.RemoteConnectPath,
+            PortalHostBridgeRouter.RemoteDisconnectPath,
+        ];
+
+        // 新增 5 条 GET 与 15 条 POST 路由必须互不重叠且全部属于已知路由。
+        Assert.Equal(5, getRoutes.Length);
+        Assert.Equal(15, postRoutes.Length);
+        Assert.Equal(20, getRoutes.Concat(postRoutes).Distinct(StringComparer.Ordinal).Count());
+        foreach (string route in getRoutes)
+        {
+            string absolute = $"http://127.0.0.1:3080{route}";
+            Assert.True(PortalHostBridgeRouter.IsAllowedGetPath(route), $"GET 路由 origin-form 应放行：{route}");
+            Assert.False(PortalHostBridgeRouter.IsAllowedPostPath(route), $"GET 路由不应进入 POST 白名单：{route}");
+            Assert.True(PortalHostBridgeRouter.IsKnownRoute(route), $"GET 路由应属于已知路由：{route}");
+            Assert.True(PortalHostBridgeRouter.IsAllowedGetPath(absolute), $"GET 路由完整回环地址应放行：{absolute}");
+            Assert.False(PortalHostBridgeRouter.IsAllowedPostPath(absolute), $"GET 路由完整地址不应进入 POST 白名单：{absolute}");
+            Assert.True(PortalHostBridgeRouter.IsKnownRoute(absolute), $"GET 路由完整地址应属于已知路由：{absolute}");
+        }
+
+        foreach (string route in postRoutes)
+        {
+            string absolute = $"http://127.0.0.1:3080{route}";
+            Assert.True(PortalHostBridgeRouter.IsAllowedPostPath(route), $"POST 路由 origin-form 应放行：{route}");
+            Assert.False(PortalHostBridgeRouter.IsAllowedGetPath(route), $"POST 路由不应进入 GET 白名单：{route}");
+            Assert.True(PortalHostBridgeRouter.IsKnownRoute(route), $"POST 路由应属于已知路由：{route}");
+            Assert.True(PortalHostBridgeRouter.IsAllowedPostPath(absolute), $"POST 路由完整回环地址应放行：{absolute}");
+            Assert.False(PortalHostBridgeRouter.IsAllowedGetPath(absolute), $"POST 路由完整地址不应进入 GET 白名单：{absolute}");
+            Assert.True(PortalHostBridgeRouter.IsKnownRoute(absolute), $"POST 路由完整地址应属于已知路由：{absolute}");
+        }
+
+        // 查询串、百分号编码与路径穿越（含 origin-form 与完整回环地址）必须一律被拒绝。
+        foreach (string route in getRoutes.Concat(postRoutes))
+        {
+            string absolute = $"http://127.0.0.1:3080{route}";
+            string[] invalidTargets =
+            [
+                route + "?x=1",
+                absolute + "?x=1",
+                route + "%2f",
+                absolute + "%2f",
+                route + "/../x",
+                absolute + "/../x",
+            ];
+            foreach (string target in invalidTargets)
+            {
+                Assert.False(PortalHostBridgeRouter.IsAllowedGetPath(target), $"非法目标不应放行 GET：{target}");
+                Assert.False(PortalHostBridgeRouter.IsAllowedPostPath(target), $"非法目标不应放行 POST：{target}");
+                Assert.False(PortalHostBridgeRouter.IsKnownRoute(target), $"非法目标不应属于已知路由：{target}");
+            }
+        }
+
+        // 方法错配统一返回 405 HOST_BRIDGE_METHOD_NOT_ALLOWED，且不得调用处理器。
+        FakeHostBridgeHandler handler = new();
+        CancellationToken ct = CancellationToken.None;
+        foreach (string route in getRoutes)
+        {
+            PortalHostBridgeResult result = await PortalHostBridgeRouter.DispatchAsync(
+                "POST",
+                route,
+                Utf8("{}"),
+                handler,
+                ct);
+            Assert.Equal(405, result.StatusCode);
+            Assert.Equal(PortalHostBridgeCodes.HOST_BRIDGE_METHOD_NOT_ALLOWED, result.Code);
+        }
+
+        foreach (string route in postRoutes)
+        {
+            PortalHostBridgeResult result = await PortalHostBridgeRouter.DispatchAsync(
+                "GET",
+                route,
+                ReadOnlyMemory<byte>.Empty,
+                handler,
+                ct);
+            Assert.Equal(405, result.StatusCode);
+            Assert.Equal(PortalHostBridgeCodes.HOST_BRIDGE_METHOD_NOT_ALLOWED, result.Code);
+        }
+
+        Assert.Empty(handler.Calls);
+
+        // PortalNavigation 放行校验：GET 路由作为 Resource、POST 路由作为 Form 必须放行，反向请求类型必须拒绝。
+        const int port = 3080;
+        string origin = $"http://127.0.0.1:{port}";
+        WebGeneration current = new(1, 1);
+        foreach (string route in getRoutes)
+        {
+            Assert.Equal(
+                PortalDecision.Allow,
+                PortalNavigation.Decide(
+                    origin + route,
+                    PortalRequestKind.Resource,
+                    port,
+                    current,
+                    current,
+                    null,
+                    false));
+            Assert.Equal(
+                PortalDecision.Deny,
+                PortalNavigation.Decide(
+                    origin + route,
+                    PortalRequestKind.Form,
+                    port,
+                    current,
+                    current,
+                    null,
+                    false));
+        }
+
+        foreach (string route in postRoutes)
+        {
+            Assert.Equal(
+                PortalDecision.Allow,
+                PortalNavigation.Decide(
+                    origin + route,
+                    PortalRequestKind.Form,
+                    port,
+                    current,
+                    current,
+                    null,
+                    false));
+            Assert.Equal(
+                PortalDecision.Deny,
+                PortalNavigation.Decide(
+                    origin + route,
+                    PortalRequestKind.Resource,
+                    port,
+                    current,
+                    current,
+                    null,
+                    false));
+        }
+
+        // 未登录代次（进程/凭据为 0）或代次不匹配时必须拒绝。
+        WebGeneration unbound = new(0, 0);
+        WebGeneration mismatched = new(2, 1);
+        foreach (string route in getRoutes)
+        {
+            Assert.Equal(
+                PortalDecision.Deny,
+                PortalNavigation.Decide(
+                    origin + route,
+                    PortalRequestKind.Resource,
+                    port,
+                    unbound,
+                    unbound,
+                    null,
+                    false));
+            Assert.Equal(
+                PortalDecision.Deny,
+                PortalNavigation.Decide(
+                    origin + route,
+                    PortalRequestKind.Resource,
+                    port,
+                    mismatched,
+                    current,
+                    null,
+                    false));
+        }
+
+        foreach (string route in postRoutes)
+        {
+            Assert.Equal(
+                PortalDecision.Deny,
+                PortalNavigation.Decide(
+                    origin + route,
+                    PortalRequestKind.Form,
+                    port,
+                    unbound,
+                    unbound,
+                    null,
+                    false));
+            Assert.Equal(
+                PortalDecision.Deny,
+                PortalNavigation.Decide(
+                    origin + route,
+                    PortalRequestKind.Form,
+                    port,
+                    mismatched,
+                    current,
+                    null,
+                    false));
+        }
+
+        // 已知前缀下的未知子路径必须拒绝。
+        string[] unknownSubPaths =
+        [
+            "/__dshmobile/host/unknown",
+            "/__dshmobile/host/runtime/unknown",
+            "/__dshmobile/host/network/unknown",
+            "/__dshmobile/host/automation/unknown",
+            "/__dshmobile/host/remote/unknown",
+        ];
+        foreach (string subPath in unknownSubPaths)
+        {
+            Assert.Equal(
+                PortalDecision.Deny,
+                PortalNavigation.Decide(
+                    origin + subPath,
+                    PortalRequestKind.Resource,
+                    port,
+                    current,
+                    current,
+                    null,
+                    false));
+            Assert.Equal(
+                PortalDecision.Deny,
+                PortalNavigation.Decide(
+                    origin + subPath,
+                    PortalRequestKind.Form,
+                    port,
+                    current,
+                    current,
+                    null,
+                    false));
+        }
+    }
+
+    [Fact]
+    public async Task Router_RuntimeRoutes_ValidAndInvalidInputs()
+    {
+        FakeHostBridgeHandler handler = new();
+        CancellationToken ct = CancellationToken.None;
+
+        // runtime/info 正常读取运行与更新状态快照。
+        PortalHostBridgeResult infoResult = await PortalHostBridgeRouter.DispatchAsync(
+            "GET",
+            PortalHostBridgeRouter.RuntimeInfoPath,
+            ReadOnlyMemory<byte>.Empty,
+            handler,
+            ct);
+        Assert.Equal(200, infoResult.StatusCode);
+        Assert.Equal(PortalHostBridgeCodes.HOST_BRIDGE_OK, infoResult.Code);
+        using (JsonDocument infoDocument = ParseSerialized(infoResult))
+        {
+            JsonElement data = infoDocument.RootElement.GetProperty("data");
+            Assert.Equal("0.1.0", data.GetProperty("appVersion").GetString());
+            Assert.Equal("ready", data.GetProperty("dshState").GetString());
+            Assert.Equal("stable", data.GetProperty("channel").GetString());
+            Assert.True(data.GetProperty("autoCheckUpdates").GetBoolean());
+            Assert.True(data.GetProperty("hostOwnsProcesses").GetBoolean());
+            Assert.True(data.GetProperty("runtimeInstalled").GetBoolean());
+            Assert.True(data.GetProperty("linkShimOk").GetBoolean());
+        }
+
+        Assert.Equal("GetRuntimeInfoAsync", handler.Calls.Last().Name);
+
+        // runtime/logs 正常读取脱敏日志。
+        PortalHostBridgeResult logsResult = await PortalHostBridgeRouter.DispatchAsync(
+            "GET",
+            PortalHostBridgeRouter.RuntimeLogsPath,
+            ReadOnlyMemory<byte>.Empty,
+            handler,
+            ct);
+        Assert.Equal(200, logsResult.StatusCode);
+        Assert.Equal(PortalHostBridgeCodes.HOST_BRIDGE_OK, logsResult.Code);
+        using (JsonDocument logsDocument = ParseSerialized(logsResult))
+        {
+            JsonElement data = logsDocument.RootElement.GetProperty("data");
+            Assert.Equal(1, data.GetProperty("lines").GetArrayLength());
+            Assert.Equal("[runtime] ready", data.GetProperty("lines")[0].GetString());
+            Assert.False(data.GetProperty("truncated").GetBoolean());
+        }
+
+        Assert.Equal("GetRuntimeLogsAsync", handler.Calls.Last().Name);
+
+        // runtime/restart 与 runtime/stop：空请求体与空对象均合法。
+        foreach (string route in new[] { PortalHostBridgeRouter.RuntimeRestartPath, PortalHostBridgeRouter.RuntimeStopPath })
+        {
+            string expectedCall = route == PortalHostBridgeRouter.RuntimeRestartPath
+                ? "RestartRuntimeAsync"
+                : "StopRuntimeAsync";
+            string?[] validBodies = [null, "{}"];
+            foreach (string? body in validBodies)
+            {
+                int before = handler.Calls.Count;
+                PortalHostBridgeResult result = await PortalHostBridgeRouter.DispatchAsync(
+                    "POST",
+                    route,
+                    body is null ? ReadOnlyMemory<byte>.Empty : Utf8(body),
+                    handler,
+                    ct);
+                Assert.Equal(200, result.StatusCode);
+                Assert.Equal(PortalHostBridgeCodes.HOST_BRIDGE_OK, result.Code);
+                Assert.Equal(before + 1, handler.Calls.Count);
+                Assert.Equal(expectedCall, handler.Calls.Last().Name);
+                using JsonDocument document = ParseSerialized(result);
+                Assert.True(document.RootElement.GetProperty("data").GetProperty("ok").GetBoolean());
+            }
+
+            string[] invalidBodies = ["{\"extra\":1}", "{\"force\":true}", "{\"reason\":\"manual\"}"];
+            foreach (string body in invalidBodies)
+            {
+                int before = handler.Calls.Count;
+                PortalHostBridgeResult result = await PortalHostBridgeRouter.DispatchAsync(
+                    "POST",
+                    route,
+                    Utf8(body),
+                    handler,
+                    ct);
+                Assert.Equal(400, result.StatusCode);
+                Assert.Equal(PortalHostBridgeCodes.HOST_BRIDGE_INVALID_FIELD, result.Code);
+                Assert.Equal(before, handler.Calls.Count);
+            }
+        }
+
+        // runtime/channel：支持仅改 channel、仅改 autoCheckUpdates 或两者同改。
+        (string Body, string? Channel, bool? AutoCheckUpdates)[] validChannelBodies =
+        [
+            ("{\"channel\":\"preview\"}", "preview", null),
+            ("{\"autoCheckUpdates\":false}", null, false),
+            ("{\"channel\":\"stable\",\"autoCheckUpdates\":true}", "stable", true),
+        ];
+        foreach ((string body, string? expectedChannel, bool? expectedAutoCheckUpdates) in validChannelBodies)
+        {
+            int before = handler.Calls.Count;
+            PortalHostBridgeResult result = await PortalHostBridgeRouter.DispatchAsync(
+                "POST",
+                PortalHostBridgeRouter.RuntimeChannelPath,
+                Utf8(body),
+                handler,
+                ct);
+            Assert.Equal(200, result.StatusCode);
+            Assert.Equal(PortalHostBridgeCodes.HOST_BRIDGE_OK, result.Code);
+            Assert.Equal(before + 1, handler.Calls.Count);
+            Assert.Equal("UpdateRuntimeChannelAsync", handler.Calls.Last().Name);
+            Assert.NotNull(handler.LastRuntimeChannelPatch);
+            Assert.Equal(expectedChannel, handler.LastRuntimeChannelPatch!.Channel);
+            Assert.Equal(expectedAutoCheckUpdates, handler.LastRuntimeChannelPatch.AutoCheckUpdates);
+        }
+
+        string[] invalidChannelBodies =
+        [
+            "{}",
+            "{\"unknown\":true}",
+            "{\"channel\":\"nightly\"}",
+            "{\"autoCheckUpdates\":\"true\"}",
+            "{\"channel\":\"stable\",\"channel\":\"preview\"}",
+        ];
+        foreach (string body in invalidChannelBodies)
+        {
+            int before = handler.Calls.Count;
+            PortalHostBridgeResult result = await PortalHostBridgeRouter.DispatchAsync(
+                "POST",
+                PortalHostBridgeRouter.RuntimeChannelPath,
+                Utf8(body),
+                handler,
+                ct);
+            Assert.Equal(400, result.StatusCode);
+            Assert.Equal(PortalHostBridgeCodes.HOST_BRIDGE_INVALID_FIELD, result.Code);
+            Assert.Equal(before, handler.Calls.Count);
+        }
+
+        // runtime/check-update：允许空体、空对象、channel 为 null 或白名单通道。
+        (string? Body, string? ExpectedChannel)[] validCheckUpdateBodies =
+        [
+            (null, null),
+            ("{}", null),
+            ("{\"channel\":null}", null),
+            ("{\"channel\":\"preview\"}", "preview"),
+            ("{\"channel\":\"stable\"}", "stable"),
+        ];
+        foreach ((string? body, string? expectedChannel) in validCheckUpdateBodies)
+        {
+            int before = handler.Calls.Count;
+            PortalHostBridgeResult result = await PortalHostBridgeRouter.DispatchAsync(
+                "POST",
+                PortalHostBridgeRouter.RuntimeCheckUpdatePath,
+                body is null ? ReadOnlyMemory<byte>.Empty : Utf8(body),
+                handler,
+                ct);
+            Assert.Equal(200, result.StatusCode);
+            Assert.Equal(PortalHostBridgeCodes.HOST_BRIDGE_OK, result.Code);
+            Assert.Equal(before + 1, handler.Calls.Count);
+            Assert.Equal("CheckRuntimeUpdateAsync", handler.Calls.Last().Name);
+            Assert.NotNull(handler.LastRuntimeCheckUpdateRequest);
+            Assert.Equal(expectedChannel, handler.LastRuntimeCheckUpdateRequest!.Channel);
+        }
+
+        string[] invalidCheckUpdateBodies =
+        [
+            "{\"channel\":\"nightly\"}",
+            "{\"channel\":\"stable\",\"other\":true}",
+            "{\"unknown\":true}",
+            "{\"channel\":\"stable\",\"channel\":\"preview\"}",
+        ];
+        foreach (string body in invalidCheckUpdateBodies)
+        {
+            int before = handler.Calls.Count;
+            PortalHostBridgeResult result = await PortalHostBridgeRouter.DispatchAsync(
+                "POST",
+                PortalHostBridgeRouter.RuntimeCheckUpdatePath,
+                Utf8(body),
+                handler,
+                ct);
+            Assert.Equal(400, result.StatusCode);
+            Assert.Equal(PortalHostBridgeCodes.HOST_BRIDGE_INVALID_FIELD, result.Code);
+            Assert.Equal(before, handler.Calls.Count);
+        }
+
+        // runtime/apply-update：允许空体、空对象、kind 为 null、layers 或 app。
+        (string? Body, string? ExpectedKind)[] validApplyUpdateBodies =
+        [
+            (null, null),
+            ("{}", null),
+            ("{\"kind\":null}", null),
+            ("{\"kind\":\"layers\"}", "layers"),
+            ("{\"kind\":\"app\"}", "app"),
+        ];
+        foreach ((string? body, string? expectedKind) in validApplyUpdateBodies)
+        {
+            int before = handler.Calls.Count;
+            PortalHostBridgeResult result = await PortalHostBridgeRouter.DispatchAsync(
+                "POST",
+                PortalHostBridgeRouter.RuntimeApplyUpdatePath,
+                body is null ? ReadOnlyMemory<byte>.Empty : Utf8(body),
+                handler,
+                ct);
+            Assert.Equal(200, result.StatusCode);
+            Assert.Equal(PortalHostBridgeCodes.HOST_BRIDGE_OK, result.Code);
+            Assert.Equal(before + 1, handler.Calls.Count);
+            Assert.Equal("ApplyRuntimeUpdateAsync", handler.Calls.Last().Name);
+            Assert.NotNull(handler.LastRuntimeApplyUpdateRequest);
+            Assert.Equal(expectedKind, handler.LastRuntimeApplyUpdateRequest!.Kind);
+        }
+
+        string[] invalidApplyUpdateBodies =
+        [
+            "{\"kind\":\"all\"}",
+            "{\"kind\":\"layers\",\"extra\":true}",
+            "{\"unknown\":true}",
+            "{\"kind\":\"app\",\"kind\":\"layers\"}",
+        ];
+        foreach (string body in invalidApplyUpdateBodies)
+        {
+            int before = handler.Calls.Count;
+            PortalHostBridgeResult result = await PortalHostBridgeRouter.DispatchAsync(
+                "POST",
+                PortalHostBridgeRouter.RuntimeApplyUpdatePath,
+                Utf8(body),
+                handler,
+                ct);
+            Assert.Equal(400, result.StatusCode);
+            Assert.Equal(PortalHostBridgeCodes.HOST_BRIDGE_INVALID_FIELD, result.Code);
+            Assert.Equal(before, handler.Calls.Count);
+        }
+
+        // 处理器抛异常时必须返回 500 HOST_BRIDGE_INTERNAL_ERROR，且响应体绝不泄露异常消息原文。
+        const string secret = "runtime-leak-secret-777";
+        FakeHostBridgeHandler throwingHandler = new()
+        {
+            ThrowOnCall = new InvalidOperationException($"token={secret}"),
+        };
+        PortalHostBridgeResult infoError = await PortalHostBridgeRouter.DispatchAsync(
+            "GET",
+            PortalHostBridgeRouter.RuntimeInfoPath,
+            ReadOnlyMemory<byte>.Empty,
+            throwingHandler,
+            ct);
+        Assert.Equal(500, infoError.StatusCode);
+        Assert.Equal(PortalHostBridgeCodes.HOST_BRIDGE_INTERNAL_ERROR, infoError.Code);
+        string infoErrorText = PortalHostBridgeResult.SerializeResponseText(infoError);
+        Assert.DoesNotContain(secret, infoErrorText, StringComparison.Ordinal);
+        Assert.DoesNotContain("InvalidOperationException", infoErrorText, StringComparison.Ordinal);
+
+        PortalHostBridgeResult restartError = await PortalHostBridgeRouter.DispatchAsync(
+            "POST",
+            PortalHostBridgeRouter.RuntimeRestartPath,
+            ReadOnlyMemory<byte>.Empty,
+            throwingHandler,
+            ct);
+        Assert.Equal(500, restartError.StatusCode);
+        Assert.Equal(PortalHostBridgeCodes.HOST_BRIDGE_INTERNAL_ERROR, restartError.Code);
+        string restartErrorText = PortalHostBridgeResult.SerializeResponseText(restartError);
+        Assert.DoesNotContain(secret, restartErrorText, StringComparison.Ordinal);
+        Assert.DoesNotContain("InvalidOperationException", restartErrorText, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Router_NetworkRoutes_ValidAndInvalidInputs()
+    {
+        FakeHostBridgeHandler handler = new();
+        CancellationToken ct = CancellationToken.None;
+
+        // network/state 正常读取网络与镜像状态快照。
+        PortalHostBridgeResult stateResult = await PortalHostBridgeRouter.DispatchAsync(
+            "GET",
+            PortalHostBridgeRouter.NetworkStatePath,
+            ReadOnlyMemory<byte>.Empty,
+            handler,
+            ct);
+        Assert.Equal(200, stateResult.StatusCode);
+        Assert.Equal(PortalHostBridgeCodes.HOST_BRIDGE_OK, stateResult.Code);
+        using (JsonDocument stateDocument = ParseSerialized(stateResult))
+        {
+            JsonElement data = stateDocument.RootElement.GetProperty("data");
+            Assert.True(data.GetProperty("autoProbe").GetBoolean());
+            Assert.True(data.GetProperty("proxy").GetProperty("enabled").GetBoolean());
+            Assert.Equal("http://127.0.0.1:7890", data.GetProperty("proxy").GetProperty("url").GetString());
+            Assert.Equal(1, data.GetProperty("github").GetArrayLength());
+            Assert.Equal("gh-official", data.GetProperty("github")[0].GetProperty("id").GetString());
+            Assert.Equal(0, data.GetProperty("npm").GetArrayLength());
+        }
+
+        Assert.Equal("GetNetworkStateAsync", handler.Calls.Last().Name);
+
+        // network/probe：空体与空对象均合法，非空字段拒绝。
+        foreach (string? body in new string?[] { null, "{}" })
+        {
+            int before = handler.Calls.Count;
+            PortalHostBridgeResult result = await PortalHostBridgeRouter.DispatchAsync(
+                "POST",
+                PortalHostBridgeRouter.NetworkProbePath,
+                body is null ? ReadOnlyMemory<byte>.Empty : Utf8(body),
+                handler,
+                ct);
+            Assert.Equal(200, result.StatusCode);
+            Assert.Equal(PortalHostBridgeCodes.HOST_BRIDGE_OK, result.Code);
+            Assert.Equal(before + 1, handler.Calls.Count);
+            Assert.Equal("ProbeNetworkAsync", handler.Calls.Last().Name);
+            using JsonDocument document = ParseSerialized(result);
+            Assert.True(document.RootElement.GetProperty("data").GetProperty("ok").GetBoolean());
+        }
+
+        int probeCallsBeforeInvalid = handler.Calls.Count;
+        PortalHostBridgeResult probeInvalid = await PortalHostBridgeRouter.DispatchAsync(
+            "POST",
+            PortalHostBridgeRouter.NetworkProbePath,
+            Utf8("{\"force\":true}"),
+            handler,
+            ct);
+        Assert.Equal(400, probeInvalid.StatusCode);
+        Assert.Equal(PortalHostBridgeCodes.HOST_BRIDGE_INVALID_FIELD, probeInvalid.Code);
+        Assert.Equal(probeCallsBeforeInvalid, handler.Calls.Count);
+
+        // network/config 合法补丁：单字段、成对字段与全字段组合。
+        async Task<PortalNetworkConfigPatch> DispatchValidConfigAsync(string body)
+        {
+            int before = handler.Calls.Count;
+            PortalHostBridgeResult result = await PortalHostBridgeRouter.DispatchAsync(
+                "POST",
+                PortalHostBridgeRouter.NetworkConfigPath,
+                Utf8(body),
+                handler,
+                ct);
+            Assert.Equal(200, result.StatusCode);
+            Assert.Equal(PortalHostBridgeCodes.HOST_BRIDGE_OK, result.Code);
+            Assert.Equal(before + 1, handler.Calls.Count);
+            Assert.Equal("UpdateNetworkConfigAsync", handler.Calls.Last().Name);
+            Assert.NotNull(handler.LastNetworkConfigPatch);
+            return handler.LastNetworkConfigPatch!;
+        }
+
+        PortalNetworkConfigPatch autoProbePatch = await DispatchValidConfigAsync("{\"autoProbe\":false}");
+        Assert.False(autoProbePatch.AutoProbe);
+        Assert.Null(autoProbePatch.ProxyEnabled);
+        Assert.False(autoProbePatch.HasProxyUrl);
+        Assert.Null(autoProbePatch.ProxyUrl);
+        Assert.Null(autoProbePatch.PinnedKind);
+        Assert.Null(autoProbePatch.PinnedId);
+        Assert.Null(autoProbePatch.EndpointId);
+        Assert.Null(autoProbePatch.EndpointEnabled);
+
+        PortalNetworkConfigPatch proxyEnabledPatch = await DispatchValidConfigAsync("{\"proxyEnabled\":true}");
+        Assert.True(proxyEnabledPatch.ProxyEnabled);
+        Assert.Null(proxyEnabledPatch.AutoProbe);
+        Assert.False(proxyEnabledPatch.HasProxyUrl);
+
+        // 显式传 proxyUrl: null 必须让 HasProxyUrl 为 true 且 ProxyUrl 为 null，以区别于未传代理地址。
+        PortalNetworkConfigPatch clearProxyPatch = await DispatchValidConfigAsync("{\"proxyUrl\":null}");
+        Assert.True(clearProxyPatch.HasProxyUrl);
+        Assert.Null(clearProxyPatch.ProxyUrl);
+        Assert.False(clearProxyPatch.IsEmpty());
+        Assert.Null(clearProxyPatch.ProxyEnabled);
+
+        PortalNetworkConfigPatch httpProxyPatch = await DispatchValidConfigAsync("{\"proxyUrl\":\"http://127.0.0.1:7890\"}");
+        Assert.True(httpProxyPatch.HasProxyUrl);
+        Assert.Equal("http://127.0.0.1:7890", httpProxyPatch.ProxyUrl);
+
+        PortalNetworkConfigPatch socksProxyPatch =
+            await DispatchValidConfigAsync("{\"proxyUrl\":\"socks5://127.0.0.1:1080\"}");
+        Assert.True(socksProxyPatch.HasProxyUrl);
+        Assert.Equal("socks5://127.0.0.1:1080", socksProxyPatch.ProxyUrl);
+
+        PortalNetworkConfigPatch pinnedPatch =
+            await DispatchValidConfigAsync("{\"pinnedKind\":\"github\",\"pinnedId\":\"gh-official\"}");
+        Assert.Equal("github", pinnedPatch.PinnedKind);
+        Assert.Equal("gh-official", pinnedPatch.PinnedId);
+        Assert.Null(pinnedPatch.EndpointId);
+        Assert.Null(pinnedPatch.EndpointEnabled);
+
+        PortalNetworkConfigPatch endpointPatch =
+            await DispatchValidConfigAsync("{\"endpointId\":\"gh-official\",\"endpointEnabled\":false}");
+        Assert.Equal("gh-official", endpointPatch.EndpointId);
+        Assert.False(endpointPatch.EndpointEnabled);
+        Assert.Null(endpointPatch.PinnedKind);
+        Assert.Null(endpointPatch.PinnedId);
+
+        PortalNetworkConfigPatch combinedPatch = await DispatchValidConfigAsync(
+            "{\"autoProbe\":true,\"proxyEnabled\":true,\"proxyUrl\":\"http://127.0.0.1:7890\","
+            + "\"pinnedKind\":\"npm\",\"pinnedId\":\"npm-1\",\"endpointId\":\"npm-1\",\"endpointEnabled\":false}");
+        Assert.True(combinedPatch.AutoProbe);
+        Assert.True(combinedPatch.ProxyEnabled);
+        Assert.True(combinedPatch.HasProxyUrl);
+        Assert.Equal("http://127.0.0.1:7890", combinedPatch.ProxyUrl);
+        Assert.Equal("npm", combinedPatch.PinnedKind);
+        Assert.Equal("npm-1", combinedPatch.PinnedId);
+        Assert.Equal("npm-1", combinedPatch.EndpointId);
+        Assert.False(combinedPatch.EndpointEnabled);
+
+        // network/config 非法补丁：空对象、单边不成对、带凭据 URL、非白名单 scheme、非法 pinnedId、未知字段。
+        string[] invalidConfigBodies =
+        [
+            "{}",
+            "{\"pinnedKind\":\"github\"}",
+            "{\"pinnedId\":\"gh-official\"}",
+            "{\"endpointId\":\"gh-official\"}",
+            "{\"endpointEnabled\":true}",
+            "{\"proxyUrl\":\"http://user:pass@127.0.0.1:7890\"}",
+            "{\"proxyUrl\":\"ftp://127.0.0.1:21\"}",
+            "{\"pinnedKind\":\"github\",\"pinnedId\":\"../x\"}",
+            "{\"unknown\":true}",
+        ];
+        foreach (string body in invalidConfigBodies)
+        {
+            int before = handler.Calls.Count;
+            PortalHostBridgeResult result = await PortalHostBridgeRouter.DispatchAsync(
+                "POST",
+                PortalHostBridgeRouter.NetworkConfigPath,
+                Utf8(body),
+                handler,
+                ct);
+            Assert.Equal(400, result.StatusCode);
+            Assert.Equal(PortalHostBridgeCodes.HOST_BRIDGE_INVALID_FIELD, result.Code);
+            Assert.Equal(before, handler.Calls.Count);
+        }
+
+        // network/sources/upsert 合法新增与更新。
+        async Task<PortalNetworkSourceUpsertRequest> DispatchValidUpsertAsync(string body)
+        {
+            int before = handler.Calls.Count;
+            PortalHostBridgeResult result = await PortalHostBridgeRouter.DispatchAsync(
+                "POST",
+                PortalHostBridgeRouter.NetworkSourceUpsertPath,
+                Utf8(body),
+                handler,
+                ct);
+            Assert.Equal(200, result.StatusCode);
+            Assert.Equal(PortalHostBridgeCodes.HOST_BRIDGE_OK, result.Code);
+            Assert.Equal(before + 1, handler.Calls.Count);
+            Assert.Equal("UpsertNetworkSourceAsync", handler.Calls.Last().Name);
+            Assert.NotNull(handler.LastNetworkSourceUpsertRequest);
+            return handler.LastNetworkSourceUpsertRequest!;
+        }
+
+        PortalNetworkSourceUpsertRequest upsertNewNullId = await DispatchValidUpsertAsync(
+            "{\"id\":null,\"name\":\"  镜像 A  \",\"kind\":\"npm\",\"mode\":\"mirror_base\","
+            + "\"baseUrl\":\"https://registry.npmmirror.com\",\"requiresAuthentication\":true,\"enabled\":false}");
+        Assert.Null(upsertNewNullId.Id);
+        Assert.Equal("镜像 A", upsertNewNullId.Name);
+        Assert.Equal("npm", upsertNewNullId.Kind);
+        Assert.Equal("mirror_base", upsertNewNullId.Mode);
+        Assert.Equal("https://registry.npmmirror.com", upsertNewNullId.BaseUrl);
+        Assert.True(upsertNewNullId.RequiresAuthentication);
+        Assert.False(upsertNewNullId.Enabled);
+        Assert.Equal("npm:<new>", handler.Calls.Last().Argument);
+
+        PortalNetworkSourceUpsertRequest upsertNewOmittedId = await DispatchValidUpsertAsync(
+            "{\"name\":\"镜像 B\",\"kind\":\"github\",\"mode\":\"direct\",\"baseUrl\":\"https://github.com\"}");
+        Assert.Null(upsertNewOmittedId.Id);
+        Assert.Equal("镜像 B", upsertNewOmittedId.Name);
+        Assert.Equal("github", upsertNewOmittedId.Kind);
+        Assert.Equal("direct", upsertNewOmittedId.Mode);
+        Assert.False(upsertNewOmittedId.RequiresAuthentication);
+        Assert.True(upsertNewOmittedId.Enabled);
+
+        PortalNetworkSourceUpsertRequest upsertExisting = await DispatchValidUpsertAsync(
+            "{\"id\":\"custom_1\",\"name\":\"镜像 C\",\"kind\":\"npm\",\"mode\":\"prefix_proxy\","
+            + "\"baseUrl\":\"http://127.0.0.1:4873\",\"requiresAuthentication\":false,\"enabled\":true}");
+        Assert.Equal("custom_1", upsertExisting.Id);
+        Assert.Equal("镜像 C", upsertExisting.Name);
+        Assert.Equal("npm", upsertExisting.Kind);
+        Assert.Equal("prefix_proxy", upsertExisting.Mode);
+        Assert.Equal("http://127.0.0.1:4873", upsertExisting.BaseUrl);
+        Assert.False(upsertExisting.RequiresAuthentication);
+        Assert.True(upsertExisting.Enabled);
+        Assert.Equal("npm:custom_1", handler.Calls.Last().Argument);
+
+        // network/sources/upsert 非法输入：缺失必填字段、非法 mode、带凭据或非 http(s) 地址、非法 name、未知字段。
+        string longNameBody = JsonSerializer.Serialize(
+            new
+            {
+                name = new string('a', 129),
+                kind = "npm",
+                mode = "mirror_base",
+                baseUrl = "https://registry.npmmirror.com",
+            });
+        string controlNameBody = JsonSerializer.Serialize(
+            new
+            {
+                name = "bad\u0001name",
+                kind = "npm",
+                mode = "mirror_base",
+                baseUrl = "https://registry.npmmirror.com",
+            });
+        string[] invalidUpsertBodies =
+        [
+            "{\"kind\":\"npm\",\"mode\":\"mirror_base\",\"baseUrl\":\"https://registry.npmmirror.com\"}",
+            "{\"name\":\"A\",\"mode\":\"mirror_base\",\"baseUrl\":\"https://registry.npmmirror.com\"}",
+            "{\"name\":\"A\",\"kind\":\"npm\",\"baseUrl\":\"https://registry.npmmirror.com\"}",
+            "{\"name\":\"A\",\"kind\":\"npm\",\"mode\":\"mirror_base\"}",
+            "{\"name\":\"A\",\"kind\":\"npm\",\"mode\":\"socks\",\"baseUrl\":\"https://registry.npmmirror.com\"}",
+            "{\"name\":\"A\",\"kind\":\"pypi\",\"mode\":\"mirror_base\",\"baseUrl\":\"https://registry.npmmirror.com\"}",
+            "{\"name\":\"A\",\"kind\":\"npm\",\"mode\":\"mirror_base\",\"baseUrl\":\"https://user:pass@registry.npmmirror.com\"}",
+            "{\"name\":\"A\",\"kind\":\"npm\",\"mode\":\"mirror_base\",\"baseUrl\":\"javascript:alert(1)\"}",
+            "{\"name\":\"A\",\"kind\":\"npm\",\"mode\":\"mirror_base\",\"baseUrl\":\"https://registry.npmmirror.com\",\"extra\":true}",
+            "{\"name\":\"   \",\"kind\":\"npm\",\"mode\":\"mirror_base\",\"baseUrl\":\"https://registry.npmmirror.com\"}",
+            longNameBody,
+            controlNameBody,
+        ];
+        foreach (string body in invalidUpsertBodies)
+        {
+            int before = handler.Calls.Count;
+            PortalHostBridgeResult result = await PortalHostBridgeRouter.DispatchAsync(
+                "POST",
+                PortalHostBridgeRouter.NetworkSourceUpsertPath,
+                Utf8(body),
+                handler,
+                ct);
+            Assert.Equal(400, result.StatusCode);
+            Assert.Equal(PortalHostBridgeCodes.HOST_BRIDGE_INVALID_FIELD, result.Code);
+            Assert.Equal(before, handler.Calls.Count);
+        }
+
+        // network/sources/delete 合法删除。
+        foreach (string validId in new[] { "custom_1", "custom-2" })
+        {
+            int before = handler.Calls.Count;
+            PortalHostBridgeResult result = await PortalHostBridgeRouter.DispatchAsync(
+                "POST",
+                PortalHostBridgeRouter.NetworkSourceDeletePath,
+                Utf8($"{{\"id\":\"{validId}\"}}"),
+                handler,
+                ct);
+            Assert.Equal(200, result.StatusCode);
+            Assert.Equal(PortalHostBridgeCodes.HOST_BRIDGE_OK, result.Code);
+            Assert.Equal(before + 1, handler.Calls.Count);
+            Assert.Equal("DeleteNetworkSourceAsync", handler.Calls.Last().Name);
+            Assert.Equal(validId, handler.LastDeletedNetworkSourceId);
+            Assert.Equal(validId, handler.Calls.Last().Argument);
+        }
+
+        // network/sources/delete 非法输入：空 id、含 / 或 .. 的 id、缺失 id、类型错误与未知字段。
+        string[] invalidDeleteBodies =
+        [
+            "{\"id\":\"\"}",
+            "{\"id\":\"a/b\"}",
+            "{\"id\":\"../a\"}",
+            "{\"id\":\"a..b\"}",
+            "{}",
+            "{\"id\":null}",
+            "{\"id\":123}",
+            "{\"id\":\"custom_1\",\"extra\":true}",
+        ];
+        foreach (string body in invalidDeleteBodies)
+        {
+            int before = handler.Calls.Count;
+            PortalHostBridgeResult result = await PortalHostBridgeRouter.DispatchAsync(
+                "POST",
+                PortalHostBridgeRouter.NetworkSourceDeletePath,
+                Utf8(body),
+                handler,
+                ct);
+            Assert.Equal(400, result.StatusCode);
+            Assert.Equal(PortalHostBridgeCodes.HOST_BRIDGE_INVALID_FIELD, result.Code);
+            Assert.Equal(before, handler.Calls.Count);
+        }
+    }
+
+    [Fact]
+    public async Task Router_AutomationRoutes_ValidAndInvalidInputs()
+    {
+        FakeHostBridgeHandler handler = new();
+        CancellationToken ct = CancellationToken.None;
+
+        // GET 自动化状态：返回 camelCase 字段。
+        PortalHostBridgeResult stateResult = await PortalHostBridgeRouter.DispatchAsync(
+            "GET",
+            PortalHostBridgeRouter.AutomationStatePath,
+            ReadOnlyMemory<byte>.Empty,
+            handler,
+            ct);
+        Assert.Equal(200, stateResult.StatusCode);
+        Assert.Equal(PortalHostBridgeCodes.HOST_BRIDGE_OK, stateResult.Code);
+        using (JsonDocument stateDoc = ParseSerialized(stateResult))
+        {
+            JsonElement data = stateDoc.RootElement.GetProperty("data");
+            Assert.True(data.TryGetProperty("relayPhase", out _));
+            Assert.True(data.TryGetProperty("allowedCapabilities", out _));
+            Assert.False(data.TryGetProperty("RelayPhase", out _));
+            Assert.False(data.TryGetProperty("AllowedCapabilities", out _));
+        }
+
+        // POST 自动化策略：支持仅 relayEnabled、仅 surfacePreference 或两者同时修改。
+        string[] validPolicyBodies =
+        [
+            "{\"relayEnabled\":true}",
+            "{\"surfacePreference\":\"foreground\"}",
+            "{\"surfacePreference\":\"background_preferred\"}",
+            "{\"relayEnabled\":false,\"surfacePreference\":\"background_preferred\"}",
+        ];
+        foreach (string body in validPolicyBodies)
+        {
+            int before = handler.Calls.Count;
+            PortalHostBridgeResult result = await PortalHostBridgeRouter.DispatchAsync(
+                "POST",
+                PortalHostBridgeRouter.AutomationPolicyPath,
+                Utf8(body),
+                handler,
+                ct);
+            Assert.Equal(200, result.StatusCode);
+            Assert.Equal(PortalHostBridgeCodes.HOST_BRIDGE_OK, result.Code);
+            Assert.Equal(before + 1, handler.Calls.Count);
+        }
+
+        // POST 自动化策略：拒绝空体、非法枚举、错误类型、未知字段与重复字段。
+        string[] invalidPolicyBodies =
+        [
+            "{}",
+            "{\"surfacePreference\":\"hidden\"}",
+            "{\"relayEnabled\":\"true\"}",
+            "{\"relayEnabled\":true,\"extra\":1}",
+            "{\"relayEnabled\":true,\"relayEnabled\":false}",
+        ];
+        foreach (string body in invalidPolicyBodies)
+        {
+            int before = handler.Calls.Count;
+            PortalHostBridgeResult result = await PortalHostBridgeRouter.DispatchAsync(
+                "POST",
+                PortalHostBridgeRouter.AutomationPolicyPath,
+                Utf8(body),
+                handler,
+                ct);
+            Assert.Equal(400, result.StatusCode);
+            Assert.Equal(PortalHostBridgeCodes.HOST_BRIDGE_INVALID_FIELD, result.Code);
+            Assert.Equal(before, handler.Calls.Count);
+        }
+
+        // POST 自动化权限申请：5 项白名单权限均命中处理器。
+        string[] allowedPermissions = ["accessibility", "overlay", "shizuku", "local_network", "notifications"];
+        foreach (string permission in allowedPermissions)
+        {
+            int before = handler.Calls.Count;
+            PortalHostBridgeResult result = await PortalHostBridgeRouter.DispatchAsync(
+                "POST",
+                PortalHostBridgeRouter.AutomationRequestPermissionPath,
+                Utf8($"{{\"permission\":\"{permission}\"}}"),
+                handler,
+                ct);
+            Assert.Equal(200, result.StatusCode);
+            Assert.Equal(PortalHostBridgeCodes.HOST_BRIDGE_OK, result.Code);
+            Assert.Equal(before + 1, handler.Calls.Count);
+        }
+
+        // POST 自动化权限申请：拒绝空串、未知权限、空体、非字符串值与未知字段。
+        string[] invalidPermissionBodies =
+        [
+            "{}",
+            "{\"permission\":\"\"}",
+            "{\"permission\":\"camera\"}",
+            "{\"permission\":\"root\"}",
+            "{\"permission\":123}",
+            "{\"permission\":\"accessibility\",\"extra\":true}",
+            "{\"permission\":\"accessibility\",\"permission\":\"overlay\"}",
+        ];
+        foreach (string body in invalidPermissionBodies)
+        {
+            int before = handler.Calls.Count;
+            PortalHostBridgeResult result = await PortalHostBridgeRouter.DispatchAsync(
+                "POST",
+                PortalHostBridgeRouter.AutomationRequestPermissionPath,
+                Utf8(body),
+                handler,
+                ct);
+            Assert.Equal(400, result.StatusCode);
+            Assert.Equal(PortalHostBridgeCodes.HOST_BRIDGE_INVALID_FIELD, result.Code);
+            Assert.Equal(before, handler.Calls.Count);
+        }
+    }
+
+    [Fact]
+    public async Task Router_RemoteRoutes_ValidAndInvalidInputs()
+    {
+        FakeHostBridgeHandler handler = new();
+        CancellationToken ct = CancellationToken.None;
+
+        // GET 远程状态：返回 publicKeyLine 为 null（不暴露私钥字段）与 hosts 列表。
+        PortalHostBridgeResult stateResult = await PortalHostBridgeRouter.DispatchAsync(
+            "GET",
+            PortalHostBridgeRouter.RemoteStatePath,
+            ReadOnlyMemory<byte>.Empty,
+            handler,
+            ct);
+        Assert.Equal(200, stateResult.StatusCode);
+        Assert.Equal(PortalHostBridgeCodes.HOST_BRIDGE_OK, stateResult.Code);
+        using (JsonDocument stateDoc = ParseSerialized(stateResult))
+        {
+            JsonElement root = stateDoc.RootElement;
+            JsonElement data = root.GetProperty("data");
+            Assert.True(!data.TryGetProperty("publicKeyLine", out JsonElement publicKeyLine)
+                || publicKeyLine.ValueKind == JsonValueKind.Null);
+            Assert.Equal("SHA256:fake-preview", data.GetProperty("keyFingerprint").GetString());
+            Assert.True(data.TryGetProperty("hosts", out JsonElement hosts));
+            Assert.Equal(JsonValueKind.Array, hosts.ValueKind);
+            Assert.False(data.TryGetProperty("privateKey", out _));
+            Assert.False(data.TryGetProperty("PrivateKey", out _));
+            Assert.False(root.TryGetProperty("privateKey", out _));
+            Assert.False(root.TryGetProperty("PrivateKey", out _));
+        }
+
+        const string remoteBase = "\"host\":\"example.com\",\"port\":22,\"user\":\"demo\",\"dshPort\":8765";
+        string[] validUpsertBodies =
+        [
+            $"{{\"label\":\"Home\",{remoteBase}}}",
+            $"{{\"id\":null,\"label\":\"Home\",{remoteBase}}}",
+            "{\"id\":\"host-1\",\"host\":\"example.com\",\"port\":22,\"user\":\"demo\",\"dshPort\":8765}",
+            "{\"id\":\"host-1\",\"label\":\"Home\",\"host\":\"example.com\",\"port\":1,\"user\":\"demo\",\"dshPort\":1}",
+            "{\"id\":\"host-1\",\"label\":\"Home\",\"host\":\"example.com\",\"port\":65535,\"user\":\"demo\",\"dshPort\":65535}",
+        ];
+        foreach (string body in validUpsertBodies)
+        {
+            int before = handler.Calls.Count;
+            PortalHostBridgeResult result = await PortalHostBridgeRouter.DispatchAsync(
+                "POST",
+                PortalHostBridgeRouter.RemoteHostUpsertPath,
+                Utf8(body),
+                handler,
+                ct);
+            Assert.Equal(200, result.StatusCode);
+            Assert.Equal(PortalHostBridgeCodes.HOST_BRIDGE_OK, result.Code);
+            Assert.Equal(before + 1, handler.Calls.Count);
+        }
+
+        // 缺失必填字段、越界端口、非整型端口、含空白主机/用户、控制字符标签、超长主机、未知与重复字段均拒绝。
+        string oversizedHost = new('a', 254);
+        string[] invalidUpsertBodies =
+        [
+            "{\"port\":22,\"user\":\"demo\",\"dshPort\":8765}",
+            "{\"host\":\"example.com\",\"user\":\"demo\",\"dshPort\":8765}",
+            "{\"host\":\"example.com\",\"port\":22,\"dshPort\":8765}",
+            "{\"host\":\"example.com\",\"port\":22,\"user\":\"demo\"}",
+            "{\"host\":\"example.com\",\"port\":0,\"user\":\"demo\",\"dshPort\":8765}",
+            "{\"host\":\"example.com\",\"port\":65536,\"user\":\"demo\",\"dshPort\":8765}",
+            "{\"host\":\"example.com\",\"port\":\"22\",\"user\":\"demo\",\"dshPort\":8765}",
+            "{\"host\":\"example.com\",\"port\":22.5,\"user\":\"demo\",\"dshPort\":8765}",
+            "{\"host\":\"exa mple.com\",\"port\":22,\"user\":\"demo\",\"dshPort\":8765}",
+            "{\"host\":\"example.com\",\"port\":22,\"user\":\"de mo\",\"dshPort\":8765}",
+            "{\"label\":\"bad\\u0001label\",\"host\":\"example.com\",\"port\":22,\"user\":\"demo\",\"dshPort\":8765}",
+            $"{{\"host\":\"{oversizedHost}\",\"port\":22,\"user\":\"demo\",\"dshPort\":8765}}",
+            "{\"host\":\"example.com\",\"port\":22,\"user\":\"demo\",\"dshPort\":8765,\"extra\":true}",
+            "{\"host\":\"example.com\",\"host\":\"example.org\",\"port\":22,\"user\":\"demo\",\"dshPort\":8765}",
+        ];
+        foreach (string body in invalidUpsertBodies)
+        {
+            int before = handler.Calls.Count;
+            PortalHostBridgeResult result = await PortalHostBridgeRouter.DispatchAsync(
+                "POST",
+                PortalHostBridgeRouter.RemoteHostUpsertPath,
+                Utf8(body),
+                handler,
+                ct);
+            Assert.Equal(400, result.StatusCode);
+            Assert.Equal(PortalHostBridgeCodes.HOST_BRIDGE_INVALID_FIELD, result.Code);
+            Assert.Equal(before, handler.Calls.Count);
+        }
+
+        // 删除与连接：合法 id 成功命中处理器，空体、空串、路径穿越与未知字段被拒绝。
+        string[] hostIdPaths =
+        [
+            PortalHostBridgeRouter.RemoteHostDeletePath,
+            PortalHostBridgeRouter.RemoteConnectPath,
+        ];
+        foreach (string path in hostIdPaths)
+        {
+            int before = handler.Calls.Count;
+            PortalHostBridgeResult valid = await PortalHostBridgeRouter.DispatchAsync(
+                "POST",
+                path,
+                Utf8("{\"id\":\"host-1\"}"),
+                handler,
+                ct);
+            Assert.Equal(200, valid.StatusCode);
+            Assert.Equal(PortalHostBridgeCodes.HOST_BRIDGE_OK, valid.Code);
+            Assert.Equal(before + 1, handler.Calls.Count);
+
+            string[] invalidBodies =
+            [
+                "{}",
+                "{\"id\":\"\"}",
+                "{\"id\":\"../x\"}",
+                "{\"id\":\"host-1\",\"extra\":true}",
+            ];
+            foreach (string body in invalidBodies)
+            {
+                int beforeInvalid = handler.Calls.Count;
+                PortalHostBridgeResult result = await PortalHostBridgeRouter.DispatchAsync(
+                    "POST",
+                    path,
+                    Utf8(body),
+                    handler,
+                    ct);
+                Assert.Equal(400, result.StatusCode);
+                Assert.Equal(PortalHostBridgeCodes.HOST_BRIDGE_INVALID_FIELD, result.Code);
+                Assert.Equal(beforeInvalid, handler.Calls.Count);
+            }
+        }
+
+        // 断开连接：支持空体与 {}，拒绝非空字段。
+        int beforeDisconnect = handler.Calls.Count;
+        PortalHostBridgeResult emptyDisconnect = await PortalHostBridgeRouter.DispatchAsync(
+            "POST",
+            PortalHostBridgeRouter.RemoteDisconnectPath,
+            ReadOnlyMemory<byte>.Empty,
+            handler,
+            ct);
+        Assert.Equal(200, emptyDisconnect.StatusCode);
+        Assert.Equal(PortalHostBridgeCodes.HOST_BRIDGE_OK, emptyDisconnect.Code);
+        Assert.Equal(beforeDisconnect + 1, handler.Calls.Count);
+
+        PortalHostBridgeResult emptyObjectDisconnect = await PortalHostBridgeRouter.DispatchAsync(
+            "POST",
+            PortalHostBridgeRouter.RemoteDisconnectPath,
+            Utf8("{}"),
+            handler,
+            ct);
+        Assert.Equal(200, emptyObjectDisconnect.StatusCode);
+        Assert.Equal(PortalHostBridgeCodes.HOST_BRIDGE_OK, emptyObjectDisconnect.Code);
+        Assert.Equal(beforeDisconnect + 2, handler.Calls.Count);
+
+        int beforeInvalidDisconnect = handler.Calls.Count;
+        PortalHostBridgeResult invalidDisconnect = await PortalHostBridgeRouter.DispatchAsync(
+            "POST",
+            PortalHostBridgeRouter.RemoteDisconnectPath,
+            Utf8("{\"id\":\"host-1\"}"),
+            handler,
+            ct);
+        Assert.Equal(400, invalidDisconnect.StatusCode);
+        Assert.Equal(PortalHostBridgeCodes.HOST_BRIDGE_INVALID_FIELD, invalidDisconnect.Code);
+        Assert.Equal(beforeInvalidDisconnect, handler.Calls.Count);
+    }
+
     // ------------------------------------------------------------------------------------------------
     // B 组：真实 LoopbackPortalProxy 端到端集成测试
     // ------------------------------------------------------------------------------------------------
@@ -1226,6 +2601,98 @@ public sealed class PortalHostBridgeTests
         }
 
         Assert.Equal(7, handler.Calls.Count);
+        Assert.Equal(0, CountHostBridgeUpstreamRequests(harness));
+
+        // 再发一个普通同源请求，确认上游桩本身工作正常，而宿主桥请求从未转发到上游。
+        using HttpRequestMessage pingRequest = harness.CreateAuthorizedRequest(HttpMethod.Get, "/api/ping");
+        using HttpResponseMessage pingResponse = await harness.Client.SendAsync(pingRequest);
+        Assert.Equal(HttpStatusCode.OK, pingResponse.StatusCode);
+        string pingBody = await pingResponse.Content.ReadAsStringAsync();
+        Assert.Contains("\"upstream\":true", pingBody, StringComparison.Ordinal);
+        Assert.Contains("GET /api/ping", harness.Upstream.Requests);
+        Assert.Equal(0, CountHostBridgeUpstreamRequests(harness));
+    }
+
+    [Fact]
+    public async Task Proxy_HostBridge_AllTwentyNewEndpoints_EndToEnd_HeadersZeroUpstreamAndZeroCredentialLeak()
+    {
+        FakeHostBridgeHandler handler = new();
+        await using ProxyHarness harness = new(
+            token: "dsh-launch-secret-999",
+            restricted: true,
+            hostBridge: handler);
+        string portalCookie = await harness.AuthenticateAsync();
+        Assert.NotEmpty(portalCookie);
+
+        // 显式覆盖全部 20 条新路由（5 条 GET + 15 条 POST），每条均使用真实合法 JSON。
+        (HttpMethod Method, string Path, string? Body)[] requests =
+        [
+            (HttpMethod.Get, PortalHostBridgeRouter.AutomationStatePath, null),
+            (HttpMethod.Post, PortalHostBridgeRouter.AutomationPolicyPath, "{\"relayEnabled\":true}"),
+            (HttpMethod.Post, PortalHostBridgeRouter.AutomationRequestPermissionPath, "{\"permission\":\"accessibility\"}"),
+            (HttpMethod.Get, PortalHostBridgeRouter.RemoteStatePath, null),
+            (HttpMethod.Post, PortalHostBridgeRouter.RemoteHostUpsertPath,
+                "{\"id\":\"host-1\",\"label\":\"Home\",\"host\":\"example.com\",\"port\":22,\"user\":\"demo\",\"dshPort\":8765}"),
+            (HttpMethod.Post, PortalHostBridgeRouter.RemoteHostDeletePath, "{\"id\":\"host-1\"}"),
+            (HttpMethod.Post, PortalHostBridgeRouter.RemoteConnectPath, "{\"id\":\"host-1\"}"),
+            (HttpMethod.Post, PortalHostBridgeRouter.RemoteDisconnectPath, "{}"),
+            (HttpMethod.Get, PortalHostBridgeRouter.NetworkStatePath, null),
+            (HttpMethod.Get, PortalHostBridgeRouter.RuntimeInfoPath, null),
+            (HttpMethod.Get, PortalHostBridgeRouter.RuntimeLogsPath, null),
+            (HttpMethod.Post, PortalHostBridgeRouter.NetworkConfigPath, "{\"autoProbe\":false}"),
+            (HttpMethod.Post, PortalHostBridgeRouter.NetworkProbePath, "{}"),
+            (HttpMethod.Post, PortalHostBridgeRouter.NetworkSourceUpsertPath,
+                "{\"name\":\"镜像A\",\"kind\":\"npm\",\"mode\":\"mirror_base\",\"baseUrl\":\"https://registry.npmmirror.com\"}"),
+            (HttpMethod.Post, PortalHostBridgeRouter.NetworkSourceDeletePath, "{\"id\":\"custom_1\"}"),
+            (HttpMethod.Post, PortalHostBridgeRouter.RuntimeChannelPath, "{\"channel\":\"preview\"}"),
+            (HttpMethod.Post, PortalHostBridgeRouter.RuntimeCheckUpdatePath, "{\"channel\":\"stable\"}"),
+            (HttpMethod.Post, PortalHostBridgeRouter.RuntimeApplyUpdatePath, "{\"kind\":\"layers\"}"),
+            (HttpMethod.Post, PortalHostBridgeRouter.RuntimeRestartPath, "{}"),
+            (HttpMethod.Post, PortalHostBridgeRouter.RuntimeStopPath, "{}"),
+        ];
+        Assert.Equal(20, requests.Length);
+
+        int getCount = 0;
+        int postCount = 0;
+        foreach ((HttpMethod method, string path, string? body) in requests)
+        {
+            if (method == HttpMethod.Get)
+            {
+                getCount++;
+            }
+            else
+            {
+                Assert.Equal(HttpMethod.Post, method);
+                postCount++;
+            }
+
+            using HttpRequestMessage request = harness.CreateAuthorizedRequest(
+                method,
+                path,
+                body is null ? null : new StringContent(body, Encoding.UTF8, "application/json"));
+            using HttpResponseMessage response = await harness.Client.SendAsync(request);
+
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            AssertHeaderContains(response, "Cache-Control", "no-store");
+            AssertHeaderContains(response, "Referrer-Policy", "no-referrer");
+            AssertHeaderContains(response, "X-Content-Type-Options", "nosniff");
+
+            string responseText = await response.Content.ReadAsStringAsync();
+            using JsonDocument document = JsonDocument.Parse(responseText);
+            JsonElement root = document.RootElement;
+            Assert.Equal(200, root.GetProperty("statusCode").GetInt32());
+            Assert.Equal(PortalHostBridgeCodes.HOST_BRIDGE_OK, root.GetProperty("code").GetString());
+            Assert.True(root.TryGetProperty("data", out _));
+            Assert.False(root.TryGetProperty("StatusCode", out _));
+            Assert.DoesNotContain("dsh-launch-secret-999", responseText, StringComparison.Ordinal);
+            Assert.DoesNotContain("upstream-secret-cookie", responseText, StringComparison.Ordinal);
+            Assert.DoesNotContain(portalCookie, responseText, StringComparison.Ordinal);
+            Assert.DoesNotContain("PRIVATE KEY", responseText, StringComparison.Ordinal);
+        }
+
+        Assert.Equal(5, getCount);
+        Assert.Equal(15, postCount);
+        Assert.Equal(20, handler.Calls.Count);
         Assert.Equal(0, CountHostBridgeUpstreamRequests(harness));
 
         // 再发一个普通同源请求，确认上游桩本身工作正常，而宿主桥请求从未转发到上游。

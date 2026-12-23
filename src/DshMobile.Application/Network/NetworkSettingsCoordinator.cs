@@ -100,6 +100,13 @@ public sealed class NetworkSettingsCoordinator : ISourceChainProvider, IDisposab
     /// <summary>The latest immutable snapshot; never null.</summary>
     public NetworkSettingsState State { get; private set; }
 
+    /// <summary>返回指定类别当前生效的源地址快照（只读），供宿主桥接读取真实 baseUrl。</summary>
+    public IReadOnlyDictionary<string, string> SnapshotSourceBaseUrls(SourceKind kind)
+    {
+        lock (_gate)
+            return _config.Sources(kind).ToDictionary(e => e.Id, e => e.BaseUrl, StringComparer.Ordinal);
+    }
+
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;

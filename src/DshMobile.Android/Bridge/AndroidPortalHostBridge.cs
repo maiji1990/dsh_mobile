@@ -1,20 +1,34 @@
 #region
 
+using _Microsoft.Android.Resource.Designer;
 using Android.App;
 using Android.Content;
 using Android.OS;
+using Android.Provider;
 using Android.Util;
 using DshMobile.App.Automation;
+using DshMobile.App.Automation.Relay;
 using DshMobile.App.Credentials;
 using DshMobile.App.Files;
+using DshMobile.App.LocalNetwork;
 using DshMobile.App.Network;
 using DshMobile.App.Remote;
 using DshMobile.App.RuntimeUi;
 using DshMobile.App.Terminal;
 using DshMobile.App.Ui;
+using DshMobile.Application.LocalNetwork;
+using DshMobile.Application.Network;
+using DshMobile.Core.Contracts;
 using DshMobile.Core.Files;
+using DshMobile.Core.Network;
 using DshMobile.Runtime.Guest;
 using DshMobile.Runtime.Hosting;
+using DshMobile.Runtime.Updates;
+using DshMobile.Runtime.Automation;
+using DshMobile.Runtime.Automation.Relay;
+using DshMobile.Runtime.Automation.Relay.Shizuku;
+using DshMobile.Runtime.Remote;
+using Google.Android.Material.Dialog;
 
 #endregion
 
@@ -27,6 +41,9 @@ namespace DshMobile.App.Bridge;
 internal sealed class AndroidPortalHostBridge(BridgeHost bridge) : IPortalHostBridgeHandler
 {
     private const int MaxWorkspaceFileCount = 5000;
+    // 运行日志最多保留的尾部行数与脱敏后的 UTF-8 总字节上限。
+    private const int MaxRuntimeLogLines = 120;
+    private const int MaxRuntimeLogBytes = 32 * 1024;
     private static readonly TimeSpan GitStatusTimeout = TimeSpan.FromSeconds(3);
     private readonly BridgeHost _bridge = bridge ?? throw new ArgumentNullException(nameof(bridge));
     private GuestSandboxProbe? _cachedSandboxProbe;
@@ -493,5 +510,1026 @@ internal sealed class AndroidPortalHostBridge(BridgeHost bridge) : IPortalHostBr
              },
              ct
             ).ConfigureAwait(false);
+    }
+
+    /// <summary>读取运行与更新状态快照。</summary>
+    public async Task<PortalHostBridgeResult> GetRuntimeInfoAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var info = await BuildRuntimeInfoAsync(cancellationToken).ConfigureAwait(false);
+        return PortalHostBridgeResult.Ok(info);
+    }
+
+    /// <summary>读取运行层脱敏日志：最多尾部 120 行与 32 KiB，始终保持完整行。</summary>
+    public Task<PortalHostBridgeResult> GetRuntimeLogsAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var rawLines = _bridge.LogText.Split(["\r\n", "\n"], StringSplitOptions.None);
+        var lineTruncated = rawLines.Length > MaxRuntimeLogLines;
+        var startIndex = Math.Max(0, rawLines.Length - MaxRuntimeLogLines);
+        var redactedLines = new List<string>(rawLines.Length - startIndex);
+        for (var i = startIndex; i < rawLines.Length; i++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            redactedLines.Add(LogRedactor.Redact(rawLines[i]));
+        }
+
+        var keptLines = new List<string>();
+        var totalBytes = 0;
+        var byteTruncated = false;
+        for (var i = redactedLines.Count - 1; i >= 0; i--)
+        {
+            var line = redactedLines[i];
+            // 计入换行符占用的 1 字节，确保最终序列化后的 UTF-8 体积不超过上限。
+            var lineBytes = System.Text.Encoding.UTF8.GetByteCount(line) + (keptLines.Count > 0 ? 1 : 0);
+            if (totalBytes + lineBytes > MaxRuntimeLogBytes)
+            {
+                byteTruncated = true;
+                break;
+            }
+
+            totalBytes += lineBytes;
+            keptLines.Add(line);
+        }
+
+        keptLines.Reverse();
+        var result = new PortalRuntimeLogsResult(keptLines, lineTruncated || byteTruncated);
+        return Task.FromResult(PortalHostBridgeResult.Ok(result));
+    }
+
+    /// <summary>更新运行与更新通道及自动检查开关，并返回最新运行信息。</summary>
+    public async Task<PortalHostBridgeResult> UpdateRuntimeChannelAsync
+    (
+        PortalRuntimeChannelPatch patch,
+        CancellationToken cancellationToken
+    )
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        ArgumentNullException.ThrowIfNull(patch);
+        var context = _bridge.HostContext;
+        if (patch.Channel is not null) UiPrefs.SetUpdateChannel(context, patch.Channel);
+        if (patch.AutoCheckUpdates is { } autoCheckUpdates)
+            UiPrefs.SetAutoCheckUpdatesEnabled(context, autoCheckUpdates);
+        var info = await BuildRuntimeInfoAsync(cancellationToken).ConfigureAwait(false);
+        return PortalHostBridgeResult.Ok(info);
+    }
+
+    /// <summary>检查运行层或应用更新；失败时返回脱敏后的稳定错误码与消息。</summary>
+    public async Task<PortalHostBridgeResult> CheckRuntimeUpdateAsync
+    (
+        PortalRuntimeCheckUpdateRequest request,
+        CancellationToken cancellationToken
+    )
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        ArgumentNullException.ThrowIfNull(request);
+        if (_bridge.IsBusy) return PortalHostBridgeResult.Unavailable("宿主正在执行其他操作，请稍后重试。");
+        var channel = request.Channel ?? UiPrefs.UpdateChannel(_bridge.HostContext);
+        var result = await _bridge.RunUpdateCheckForResultAsync(channel).ConfigureAwait(false);
+        if (result is null) return PortalHostBridgeResult.Unavailable("更新检查未返回结果。");
+        if (!result.Ok)
+        {
+            return PortalHostBridgeResult.Error
+                (
+                 502, PortalHostBridgeCodes.HOST_BRIDGE_UNAVAILABLE,
+                 LogRedactor.Redact($"{result.Code}: {result.Message}")
+                );
+        }
+
+        var info = await BuildRuntimeInfoAsync(cancellationToken).ConfigureAwait(false);
+        return PortalHostBridgeResult.Ok(info);
+    }
+
+    /// <summary>重启运行层：宿主在运行时重启宿主，停机状态则重新启动。</summary>
+    public async Task<PortalHostBridgeResult> RestartRuntimeAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (_bridge.IsBusy) return PortalHostBridgeResult.Unavailable("宿主正在执行其他操作，请稍后重试。");
+        if (_bridge.Runtime.HostOwnsProcesses)
+        {
+            var result = await _bridge.RunRestartForPluginsAsync(cancellationToken).ConfigureAwait(false);
+            if (!result.Ok)
+            {
+                return PortalHostBridgeResult.Error
+                    (
+                     503, PortalHostBridgeCodes.HOST_BRIDGE_UNAVAILABLE,
+                     LogRedactor.Redact($"{result.Code}: {result.Message}")
+                    );
+            }
+        }
+        else
+        {
+            await _bridge.RunStartAsync().ConfigureAwait(false);
+            if (_bridge.LastOutcome is { Ok: false } outcome)
+            {
+                return PortalHostBridgeResult.Error
+                    (
+                     503, PortalHostBridgeCodes.HOST_BRIDGE_UNAVAILABLE,
+                     LogRedactor.Redact($"{outcome.Code}: {outcome.Message}")
+                    );
+            }
+        }
+
+        var info = await BuildRuntimeInfoAsync(cancellationToken).ConfigureAwait(false);
+        return PortalHostBridgeResult.Ok(info);
+    }
+
+    /// <summary>停止运行层；停止失败时如实返回错误，不伪造成功。</summary>
+    public async Task<PortalHostBridgeResult> StopRuntimeAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (_bridge.IsBusy) return PortalHostBridgeResult.Unavailable("宿主正在执行其他操作，请稍后重试。");
+        await _bridge.RunStopAsync().ConfigureAwait(false);
+        if (_bridge.LastOutcome is { Ok: false } outcome)
+        {
+            return PortalHostBridgeResult.Error
+                (
+                 503, PortalHostBridgeCodes.HOST_BRIDGE_UNAVAILABLE,
+                 LogRedactor.Redact($"{outcome.Code}: {outcome.Message}")
+                );
+        }
+
+        var info = await BuildRuntimeInfoAsync(cancellationToken).ConfigureAwait(false);
+        return PortalHostBridgeResult.Ok(info);
+    }
+
+    /// <summary>应用更新：在当前通道已有检查结果的前提下，于主线程弹出原生确认弹窗。</summary>
+    public async Task<PortalHostBridgeResult> ApplyRuntimeUpdateAsync
+    (
+        PortalRuntimeApplyUpdateRequest request,
+        CancellationToken cancellationToken
+    )
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        ArgumentNullException.ThrowIfNull(request);
+        if (_bridge.IsBusy) return PortalHostBridgeResult.Unavailable("宿主正在执行其他操作，请稍后重试。");
+        var channel = UiPrefs.UpdateChannel(_bridge.HostContext);
+        if (_bridge.LastCheck is not { Ok: true } check ||
+            !string.Equals(_bridge.LastCheckChannel, channel, StringComparison.Ordinal))
+        {
+            return PortalHostBridgeResult.Error
+                (400, PortalHostBridgeCodes.HOST_BRIDGE_INVALID_FIELD, "请先在当前通道检查更新。");
+        }
+
+        var plan = UpdatePlanner.Plan(check.Choices);
+        var wantsAppUpdate = request.Kind == "app" ||
+                             (request.Kind is null && !plan.HasLayerWork && plan.HasAppUpdate);
+        if (wantsAppUpdate)
+        {
+            if (plan.App is not { } appArtifact)
+            {
+                return PortalHostBridgeResult.Error
+                    (400, PortalHostBridgeCodes.HOST_BRIDGE_INVALID_FIELD, "当前没有可用的应用更新。");
+            }
+
+            return await RunOnMainThreadAsync
+                (
+                 () =>
+                 {
+                     if (MainActivity.ForegroundActivity is not { } activity)
+                         return PortalHostBridgeResult.Unavailable("当前未在前台主界面，无法打开更新确认弹窗。");
+                     UpdateUi.ShowConfirmAppUpdateDialog(activity, _bridge, appArtifact);
+                     return PortalHostBridgeResult.Ok(new { started = true, kind = "app" });
+                 },
+                 cancellationToken
+                ).ConfigureAwait(false);
+        }
+
+        if (!plan.HasLayerWork)
+        {
+            return PortalHostBridgeResult.Error
+                (400, PortalHostBridgeCodes.HOST_BRIDGE_INVALID_FIELD, "当前没有可用的运行层更新。");
+        }
+
+        return await RunOnMainThreadAsync
+            (
+             () =>
+             {
+                 if (MainActivity.ForegroundActivity is not { } activity)
+                     return PortalHostBridgeResult.Unavailable("当前未在前台主界面，无法打开更新确认弹窗。");
+                 UpdateUi.ShowConfirmInstallDialog(activity, _bridge, plan);
+                 return PortalHostBridgeResult.Ok(new { started = true, kind = "layers" });
+             },
+             cancellationToken
+            ).ConfigureAwait(false);
+    }
+
+    // 组装运行与更新状态快照；更新摘要仅在检查结果与当前通道一致时基于验证过的检查结果计算。
+    private async Task<PortalRuntimeInfo> BuildRuntimeInfoAsync(CancellationToken ct)
+    {
+        var context = _bridge.HostContext;
+        var facts = await _bridge.Runtime.ReadFactsAsync(ct).ConfigureAwait(false);
+        var installed = InstalledVersionsReader.Read(_bridge.Layout, _bridge.CurrentAppVersion);
+        var dshState = _bridge.Runtime.HostOwnsProcesses
+            ? _bridge.Runtime.HostState?.ToString().ToLowerInvariant() ?? "unknown"
+            : _bridge.Runtime.State.Current.State.ToString().ToLowerInvariant();
+        var channel = UiPrefs.UpdateChannel(context);
+        var autoCheckUpdates = UiPrefs.AutoCheckUpdatesEnabled(context);
+        var hasUpdate = false;
+        string? updateTarget = null;
+        string? updateSummary = null;
+        if (_bridge.LastCheck is { Ok: true } check &&
+            string.Equals(_bridge.LastCheckChannel, channel, StringComparison.Ordinal))
+        {
+            var plan = UpdatePlanner.Plan(check.Choices);
+            hasUpdate = plan.HasWork;
+            updateTarget = plan.HasLayerWork && plan.HasAppUpdate
+                               ? "layers+app"
+                               : plan.HasLayerWork
+                                   ? "layers"
+                                   : plan.HasAppUpdate
+                                       ? "app"
+                                       : null;
+            updateSummary = plan.HasWork ? UpdateUi.DescribePlan(plan) : null;
+        }
+
+        var lastErrorCode = _bridge.Status.ErrorCode ??
+                            (_bridge.LastOutcome is { Ok: false } outcome ? outcome.Code : null);
+        return new PortalRuntimeInfo
+            (
+             AppVersion: _bridge.CurrentAppVersion,
+             DshState: dshState,
+             DshVersion: facts.DshVersion ?? installed.Dsh ?? _bridge.Status.DshVersion,
+             RuntimeVersion: installed.Runtime,
+             Channel: channel,
+             AutoCheckUpdates: autoCheckUpdates,
+             HostOwnsProcesses: _bridge.Runtime.HostOwnsProcesses,
+             IsBusy: _bridge.IsBusy,
+             CurrentOperation: _bridge.CurrentOperation,
+             HasUpdate: hasUpdate,
+             UpdateTarget: updateTarget,
+             UpdateSummary: updateSummary,
+             LastErrorCode: lastErrorCode,
+             RuntimeInstalled: facts.RuntimeInstalled,
+             LinkShimOk: facts.LinkShim,
+             FreeBytes: facts.FreeBytes
+            );
+    }
+
+    /// <summary>读取网络与镜像状态快照。</summary>
+    public Task<PortalHostBridgeResult> GetNetworkStateAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult(PortalHostBridgeResult.Ok(BuildNetworkStateDto()));
+    }
+
+    /// <summary>触发网络源延迟探测与获胜源选择，完成后返回最新状态快照。</summary>
+    public async Task<PortalHostBridgeResult> ProbeNetworkAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        await _bridge.Network.RefreshAsync(true, "host_bridge", cancellationToken).ConfigureAwait(false);
+        return PortalHostBridgeResult.Ok(BuildNetworkStateDto());
+    }
+
+    /// <summary>更新网络与镜像配置补丁；任一步返回稳定错误码时立即失败，不伪造成功。</summary>
+    public async Task<PortalHostBridgeResult> UpdateNetworkConfigAsync
+    (
+        PortalNetworkConfigPatch patch,
+        CancellationToken cancellationToken
+    )
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        ArgumentNullException.ThrowIfNull(patch);
+        if (patch.AutoProbe is { } autoProbe)
+        {
+            var autoProbeCode = await _bridge.Network.SetAutoProbeAsync(autoProbe).ConfigureAwait(false);
+            if (autoProbeCode is not null)
+            {
+                return PortalHostBridgeResult.Error
+                    (400, PortalHostBridgeCodes.HOST_BRIDGE_INVALID_FIELD, autoProbeCode);
+            }
+        }
+
+        if (patch.ProxyEnabled is not null || patch.HasProxyUrl)
+        {
+            var currentProxy = _bridge.Network.State.Proxy;
+            var nextEnabled = patch.ProxyEnabled ?? currentProxy?.Enabled ?? false;
+            var nextUrl = patch.HasProxyUrl
+                              ? string.IsNullOrWhiteSpace(patch.ProxyUrl) ? null : patch.ProxyUrl!.Trim()
+                              : currentProxy?.Url;
+            var proxyCode = await _bridge.Network.SetProxyAsync(new NetworkProxyConfig(nextEnabled, nextUrl))
+                                          .ConfigureAwait(false);
+            if (proxyCode is not null)
+            {
+                return PortalHostBridgeResult.Error
+                    (400, PortalHostBridgeCodes.HOST_BRIDGE_INVALID_FIELD, proxyCode);
+            }
+        }
+
+        if (patch.PinnedKind is { } pinnedKind && patch.PinnedId is { } pinnedId)
+        {
+            var kind = pinnedKind == "npm" ? SourceKind.Npm : SourceKind.GitHub;
+            var pinCode = await _bridge.Network.SetPinnedSourceAsync(kind, pinnedId).ConfigureAwait(false);
+            if (pinCode is not null)
+            {
+                return PortalHostBridgeResult.Error
+                    (400, PortalHostBridgeCodes.HOST_BRIDGE_INVALID_FIELD, pinCode);
+            }
+        }
+
+        if (patch.EndpointId is { } endpointId && patch.EndpointEnabled is { } endpointEnabled)
+        {
+            var endpointCode = await _bridge.Network.SetEndpointEnabledAsync(endpointId, endpointEnabled)
+                                             .ConfigureAwait(false);
+            if (endpointCode is not null)
+            {
+                return PortalHostBridgeResult.Error
+                    (400, PortalHostBridgeCodes.HOST_BRIDGE_INVALID_FIELD, endpointCode);
+            }
+        }
+
+        return PortalHostBridgeResult.Ok(BuildNetworkStateDto());
+    }
+
+    /// <summary>新增或更新一个自定义网络源；失败时返回协调器的稳定错误码。</summary>
+    public async Task<PortalHostBridgeResult> UpsertNetworkSourceAsync
+    (
+        PortalNetworkSourceUpsertRequest request,
+        CancellationToken cancellationToken
+    )
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        ArgumentNullException.ThrowIfNull(request);
+        var kind = request.Kind == "npm" ? SourceKind.Npm : SourceKind.GitHub;
+        var mode = request.Mode switch
+                   {
+                       "prefix_proxy" => SourceRouteMode.PrefixProxy,
+                       "mirror_base"  => SourceRouteMode.MirrorBase,
+                       _              => SourceRouteMode.Direct
+                   };
+        var endpoint = new SourceEndpoint
+            (
+             request.Id ?? string.Empty,
+             request.Name,
+             kind,
+             request.BaseUrl,
+             mode,
+             IsOfficial: false,
+             IsBuiltIn: false,
+             Enabled: request.Enabled,
+             RequiresAuthentication: request.RequiresAuthentication
+            );
+        var code = await _bridge.Network.AddOrUpdateSourceAsync(endpoint).ConfigureAwait(false);
+        if (code is not null)
+            return PortalHostBridgeResult.Error(400, PortalHostBridgeCodes.HOST_BRIDGE_INVALID_FIELD, code);
+
+        return PortalHostBridgeResult.Ok(BuildNetworkStateDto());
+    }
+
+    /// <summary>删除指定标识的自定义网络源；失败时返回协调器的稳定错误码。</summary>
+    public async Task<PortalHostBridgeResult> DeleteNetworkSourceAsync
+    (
+        string id,
+        CancellationToken cancellationToken
+    )
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var code = await _bridge.Network.RemoveSourceAsync(id).ConfigureAwait(false);
+        if (code is not null)
+            return PortalHostBridgeResult.Error(400, PortalHostBridgeCodes.HOST_BRIDGE_INVALID_FIELD, code);
+
+        return PortalHostBridgeResult.Ok(BuildNetworkStateDto());
+    }
+
+    // 将协调器内部状态映射为页面可用的网络与镜像快照，并用当前配置填充真实源地址。
+    private PortalNetworkStateDto BuildNetworkStateDto()
+    {
+        var state = _bridge.Network.State;
+        var npmBaseUrls = _bridge.Network.SnapshotSourceBaseUrls(SourceKind.Npm);
+        var githubBaseUrls = _bridge.Network.SnapshotSourceBaseUrls(SourceKind.GitHub);
+        var npm = state.Npm.Select(view => MapNetworkSource(view, npmBaseUrls)).ToList();
+        var github = state.GitHub.Select(view => MapNetworkSource(view, githubBaseUrls)).ToList();
+        var npmWinner = state.NpmWinner is { } npmWinnerSource ? MapNetworkSource(npmWinnerSource, npmBaseUrls) : null;
+        var githubWinner = state.GitHubWinner is { } githubWinnerSource ? MapNetworkSource(githubWinnerSource, githubBaseUrls) : null;
+        return new PortalNetworkStateDto
+            (
+             AutoProbe: state.AutoProbe,
+             Probing: state.Probing,
+             Proxy: new PortalNetworkProxyDto(state.Proxy?.Enabled ?? false, state.Proxy?.Url),
+             LastProbeUtc: state.LastProbeUtc?.ToString("O"),
+             UserNpmrcPresent: _bridge.Network.Environment?.UserNpmrcPresent == true,
+             GithubWinner: githubWinner,
+             NpmWinner: npmWinner,
+             Github: github,
+             Npm: npm
+            );
+    }
+
+    // 映射单条网络源视图；类别与路由模式转为页面约定的稳定字符串。
+    private static PortalNetworkSourceDto MapNetworkSource
+    (
+        NetworkSourceView view,
+        IReadOnlyDictionary<string, string> baseUrls
+    )
+    {
+        var mode = view.Mode switch
+                   {
+                       SourceRouteMode.PrefixProxy => "prefix_proxy",
+                       SourceRouteMode.MirrorBase  => "mirror_base",
+                       _                           => "direct"
+                   };
+        return new PortalNetworkSourceDto
+            (
+             Id: view.Id,
+             Name: view.Name,
+             Kind: view.Kind == SourceKind.Npm ? "npm" : "github",
+             Mode: mode,
+             BaseUrl: baseUrls.TryGetValue(view.Id, out var baseUrl) ? baseUrl : string.Empty,
+             Official: view.Official,
+             BuiltIn: view.BuiltIn,
+             Enabled: view.Enabled,
+             Pinned: view.Pinned,
+             LatencyMs: view.LatencyMs,
+             Reachable: view.Reachable,
+             ErrorCode: view.ErrorCode
+            );
+    }
+
+    /// <summary>读取权限与自动化状态快照。</summary>
+    public async Task<PortalHostBridgeResult> GetAutomationStateAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var dto = await BuildAutomationStateDtoAsync(cancellationToken).ConfigureAwait(false);
+        return PortalHostBridgeResult.Ok(dto);
+    }
+
+    /// <summary>更新权限与自动化策略补丁：通道策略写入偏好，按需启停 C# 中继宿主。</summary>
+    public async Task<PortalHostBridgeResult> UpdateAutomationPolicyAsync
+    (
+        PortalAutomationPolicyPatch patch,
+        CancellationToken cancellationToken
+    )
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        ArgumentNullException.ThrowIfNull(patch);
+        var context = _bridge.HostContext;
+        if (patch.SurfacePreference is { } surfacePreference)
+        {
+            var next = surfacePreference == "background_preferred"
+                           ? SurfacePreference.BackgroundPreferred
+                           : SurfacePreference.Foreground;
+            var editor = context.GetSharedPreferences(RelaySurfaces.PrefsFile, FileCreationMode.Private)!.Edit()!;
+            editor.PutString(RelaySurfaces.PreferenceKey, next.Name());
+            // 同步提交，确保随后通知宿主刷新时读到的是新偏好。
+            editor.Commit();
+            CsRelay.Host?.OnPreferencesChanged();
+            _bridge.Note($"relay surface preference -> {next.Name()} (host bridge)");
+        }
+
+        if (patch.RelayEnabled is { } relayEnabled)
+        {
+            if (relayEnabled)
+            {
+                var (registered, stageError) = await Task.Run
+                    (
+                     () => CsRelay.StartGuest(_bridge.HostContext, _bridge.Layout),
+                     cancellationToken
+                    ).ConfigureAwait(false);
+                _bridge.Note
+                    (
+                     $"relay start (host bridge): ui_* layer {(registered ? "registered" : stageError is null ? "conflict" : "not registered")}, stage {(stageError is null ? "ok" : "failed")}"
+                    );
+                // 脚本暂存失败时如实返回不可用，绝不把未注册的中继伪装成启动成功。
+                if (stageError is not null)
+                    return PortalHostBridgeResult.Unavailable("自动化层暂存失败：" + LogRedactor.Redact(stageError));
+            }
+            else
+            {
+                var removed = await Task.Run
+                    (
+                     () => CsRelay.StopGuest(_bridge.Layout.UserDataDir),
+                     cancellationToken
+                    ).ConfigureAwait(false);
+                _bridge.Note
+                    (
+                     $"relay stop (host bridge): ui_* layer {(removed ? "removed" : "left (not ours)")}"
+                    );
+            }
+        }
+
+        var dto = await BuildAutomationStateDtoAsync(cancellationToken).ConfigureAwait(false);
+        return PortalHostBridgeResult.Ok(dto);
+    }
+
+    /// <summary>按白名单打开指定系统权限的授权入口；不代替系统授予任何权限。</summary>
+    public async Task<PortalHostBridgeResult> RequestAutomationPermissionAsync
+    (
+        string permission,
+        CancellationToken cancellationToken
+    )
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        PortalHostBridgeResult? failure;
+        switch (permission)
+        {
+            case "accessibility":
+                failure = await RunOnMainThreadAsync(OpenAccessibilitySettingsOnMainThread, cancellationToken)
+                               .ConfigureAwait(false);
+                break;
+            case "overlay":
+                failure = await RunOnMainThreadAsync(OpenOverlaySettingsOnMainThread, cancellationToken)
+                               .ConfigureAwait(false);
+                break;
+            case "notifications":
+                failure = await RunOnMainThreadAsync(OpenNotificationSettingsOnMainThread, cancellationToken)
+                               .ConfigureAwait(false);
+                break;
+            case "shizuku":
+                failure = await RunOnMainThreadAsync(RequestShizukuOnMainThread, cancellationToken)
+                               .ConfigureAwait(false);
+                break;
+            case "local_network":
+            {
+                var requestTask = await RunOnMainThreadAsync
+                    (
+                     RequestLocalNetworkOnMainThread,
+                     cancellationToken
+                    ).ConfigureAwait(false);
+                // 在主线程拉起授权流程后，于后台等待用户作答，避免阻塞界面线程。
+                var decision = await requestTask.ConfigureAwait(false);
+                if (decision is null)
+                    return PortalHostBridgeResult.Unavailable("当前未在前台主界面，无法请求本地网络权限。");
+
+                failure = null;
+                break;
+            }
+            default:
+                return PortalHostBridgeResult.Error
+                    (400, PortalHostBridgeCodes.HOST_BRIDGE_INVALID_FIELD, "不支持的权限类型。");
+        }
+
+        if (failure is not null) return failure;
+        var dto = await BuildAutomationStateDtoAsync(cancellationToken).ConfigureAwait(false);
+        return PortalHostBridgeResult.Ok(dto);
+    }
+
+    // 在主线程打开无障碍服务详情页；失败回退到无障碍设置总页。
+    private static PortalHostBridgeResult? OpenAccessibilitySettingsOnMainThread()
+    {
+        if (MainActivity.ForegroundActivity is not { } activity)
+            return PortalHostBridgeResult.Unavailable("当前未在前台主界面，无法打开无障碍设置。");
+        try
+        {
+            var component = new ComponentName(activity.PackageName!, "dshmobile.relay.DshAccessibilityService")
+               .FlattenToString();
+            var details = new Intent("android.settings.ACCESSIBILITY_DETAILS_SETTINGS");
+            details.PutExtra(Intent.ExtraComponentName, component);
+            activity.StartActivity(details);
+            return null;
+        }
+        catch (Exception e) when (e is ActivityNotFoundException or Java.Lang.SecurityException or System.Security.SecurityException)
+        {
+        }
+
+        try
+        {
+            activity.StartActivity(new Intent(Settings.ActionAccessibilitySettings));
+            return null;
+        }
+        catch (Exception e) when (e is ActivityNotFoundException or Java.Lang.SecurityException or System.Security.SecurityException)
+        {
+            return PortalHostBridgeResult.Unavailable("无法打开无障碍设置页面。");
+        }
+    }
+
+    // 在主线程打开悬浮窗权限页；优先带 package 参数，失败回退到总列表。
+    private static PortalHostBridgeResult? OpenOverlaySettingsOnMainThread()
+    {
+        if (MainActivity.ForegroundActivity is not { } activity)
+            return PortalHostBridgeResult.Unavailable("当前未在前台主界面，无法打开悬浮窗权限设置。");
+        try
+        {
+            activity.StartActivity
+                (
+                 new Intent
+                     (
+                      Settings.ActionManageOverlayPermission,
+                      Android.Net.Uri.Parse("package:" + activity.PackageName)
+                     )
+                );
+            return null;
+        }
+        catch (Exception e) when (e is ActivityNotFoundException or Java.Lang.SecurityException or System.Security.SecurityException)
+        {
+        }
+
+        try
+        {
+            activity.StartActivity(new Intent(Settings.ActionManageOverlayPermission));
+            return null;
+        }
+        catch (Exception e) when (e is ActivityNotFoundException or Java.Lang.SecurityException or System.Security.SecurityException)
+        {
+            return PortalHostBridgeResult.Unavailable("无法打开悬浮窗权限设置页面。");
+        }
+    }
+
+    // 在主线程打开通知设置页；失败回退到应用详情页。
+    private static PortalHostBridgeResult? OpenNotificationSettingsOnMainThread()
+    {
+        if (MainActivity.ForegroundActivity is not { } activity)
+            return PortalHostBridgeResult.Unavailable("当前未在前台主界面，无法打开通知设置。");
+        try
+        {
+            var intent = new Intent(Settings.ActionAppNotificationSettings);
+            intent.PutExtra(Settings.ExtraAppPackage, activity.PackageName);
+            activity.StartActivity(intent);
+            return null;
+        }
+        catch (Exception e) when (e is ActivityNotFoundException or Java.Lang.SecurityException or System.Security.SecurityException)
+        {
+        }
+
+        try
+        {
+            activity.StartActivity
+                (
+                 new Intent
+                     (
+                      Settings.ActionApplicationDetailsSettings,
+                      Android.Net.Uri.Parse("package:" + activity.PackageName)
+                     )
+                );
+            return null;
+        }
+        catch (Exception e) when (e is ActivityNotFoundException or Java.Lang.SecurityException or System.Security.SecurityException)
+        {
+            return PortalHostBridgeResult.Unavailable("无法打开通知设置页面。");
+        }
+    }
+
+    // 在主线程请求 Shizuku 授权；实际授权结果始终以 Shizuku 自身返回为准。
+    private static PortalHostBridgeResult? RequestShizukuOnMainThread()
+    {
+        if (MainActivity.ForegroundActivity is null)
+            return PortalHostBridgeResult.Unavailable("当前未在前台主界面，无法请求 Shizuku 授权。");
+        ShizukuClient.RequestIfNeeded(out _);
+        return null;
+    }
+
+    // 在主线程发起本地网络权限确认与系统申请；无前台 Activity 时返回 null 交由调用方降级。
+    private static Task<LocalNetworkDecision?> RequestLocalNetworkOnMainThread()
+    {
+        if (MainActivity.ForegroundActivity is not { } activity)
+            return Task.FromResult<LocalNetworkDecision?>(null);
+        return AwaitLocalNetworkDecisionAsync(LocalNetworkAccess.EnsureAsync(activity));
+    }
+
+    // 等待主线程上拉起的本地网络授权流程结束，并保持回到主线程上下文。
+    private static async Task<LocalNetworkDecision?> AwaitLocalNetworkDecisionAsync
+    (
+        Task<LocalNetworkDecision> decision
+    )
+    {
+        return await decision.ConfigureAwait(true);
+    }
+
+    // 在后台汇总中继阶段、无障碍、悬浮窗、Shizuku、本地网络与通道偏好等状态。
+    private async Task<PortalAutomationStateDto> BuildAutomationStateDtoAsync(CancellationToken ct)
+    {
+        var context = _bridge.HostContext;
+        return await Task.Run
+                   (
+                    () =>
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        var status = CsRelay.Host?.Status();
+                        var phase = status?.Phase ?? RelayRuntimePhase.Stopped;
+                        var relayPhase = phase switch
+                                         {
+                                             RelayRuntimePhase.Starting => "starting",
+                                             RelayRuntimePhase.Running  => "running",
+                                             RelayRuntimePhase.Degraded => "degraded",
+                                             _                          => "stopped"
+                                         };
+                        var probe = ShizukuClient.Probe();
+                        var shizukuState = ShizukuConnection.Decide(probe) switch
+                                           {
+                                               ShizukuConnectState.Granted           => "granted",
+                                               ShizukuConnectState.CanRequest        => "can_request",
+                                               ShizukuConnectState.PermanentlyDenied => "permanently_denied",
+                                               ShizukuConnectState.Unsupported       => "unsupported",
+                                               _                                     => "not_running"
+                                           };
+                        var registered = UiToolsRegistration.IsRegistered(_bridge.Layout.UserDataDir);
+                        var localNetworkState = LocalNetworkAccess.Current(context) switch
+                                                {
+                                                    LocalNetworkDecision.Granted       => "granted",
+                                                    LocalNetworkDecision.NeedsPermission => "needs_permission",
+                                                    LocalNetworkDecision.NotRequired   => "not_required",
+                                                    _                                  => "undeclared"
+                                                };
+                        var overlayGranted = Settings.CanDrawOverlays(context);
+                        var a11yBound = DshAccessibilityService.Instance is not null;
+                        string accessibilityState;
+                        if (a11yBound)
+                        {
+                            accessibilityState = "enabled";
+                        }
+                        else if (status?.AccessibilityGap is { } gap)
+                        {
+                            accessibilityState = gap == AccessibilityGap.NotBound ? "not_bound" : "revoked";
+                        }
+                        else
+                        {
+                            var listed =
+                                (Settings.Secure.GetString
+                                     (context.ContentResolver, Settings.Secure.EnabledAccessibilityServices) ?? "")
+                               .Split(':')
+                               .Any(c => c.StartsWith(context.PackageName + "/", StringComparison.OrdinalIgnoreCase));
+                            accessibilityState = listed ? "not_bound" : "revoked";
+                        }
+
+                        var rawPreference = context.GetSharedPreferences
+                                                (RelaySurfaces.PrefsFile, FileCreationMode.Private)!
+                                           .GetString(RelaySurfaces.PreferenceKey, null);
+                        var surfacePreference = RelaySurfaces.ParsePreference(rawPreference) ==
+                                                SurfacePreference.BackgroundPreferred
+                                                    ? "background_preferred"
+                                                    : "foreground";
+                        return new PortalAutomationStateDto
+                            (
+                             RelayPhase: relayPhase,
+                             RelayRunning: phase is not RelayRuntimePhase.Stopped,
+                             ChannelRunning: status?.ChannelRunning ?? false,
+                             DegradedReason: status?.DegradedReason,
+                             UiToolsRegistered: registered,
+                             HostUiToolsLoaded: _bridge.Runtime.HostUiToolsAtStart,
+                             AccessibilityState: accessibilityState,
+                             OverlayGranted: overlayGranted,
+                             OverlayReadyByA11y: a11yBound,
+                             ShizukuState: shizukuState,
+                             ShizukuVersion: probe.Version,
+                             ShizukuUid: probe.Uid,
+                             LocalNetworkState: localNetworkState,
+                             SurfacePreference: surfacePreference,
+                             AllowedCapabilities: status?.Allowed ?? Array.Empty<string>()
+                            );
+                    },
+                    ct
+                   ).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    ///     获取远程 SSH 状态快照，包含已保存主机、当前连接与本地 SSH 身份信息。
+    /// </summary>
+    public async Task<PortalHostBridgeResult> GetRemoteStateAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return PortalHostBridgeResult.Ok(await BuildRemoteStateDtoAsync(cancellationToken).ConfigureAwait(false));
+    }
+
+    /// <summary>
+    ///     新增或更新远程主机配置，参数非法时返回 400 错误并脱敏异常消息。
+    /// </summary>
+    public async Task<PortalHostBridgeResult> UpsertRemoteHostAsync(PortalRemoteHostUpsertRequest request, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        ArgumentNullException.ThrowIfNull(request);
+
+        try
+        {
+            CsRemoteHosts.Save(_bridge.HostContext, new RemoteHostRequest(request.Id, request.Label, request.Host, request.Port, request.User, request.DshPort));
+        }
+        catch (RemoteProfileException e)
+        {
+            return PortalHostBridgeResult.Error(400, PortalHostBridgeCodes.HOST_BRIDGE_INVALID_FIELD, LogRedactor.Redact(e.Message));
+        }
+
+        return PortalHostBridgeResult.Ok(await BuildRemoteStateDtoAsync(cancellationToken).ConfigureAwait(false));
+    }
+
+    /// <summary>
+    ///     删除指定远程主机；若该主机处于当前连接则先断开连接，主机不存在时返回 404 错误。
+    /// </summary>
+    public async Task<PortalHostBridgeResult> DeleteRemoteHostAsync(string id, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (!CsRemoteHosts.List(_bridge.HostContext).Any(h => h.Id == id))
+        {
+            return PortalHostBridgeResult.Error(404, PortalHostBridgeCodes.HOST_BRIDGE_NOT_FOUND, "未找到指定远程主机。");
+        }
+
+        if (CsRemoteConnection.Status() is { HostId: { } currentHostId } &&
+            string.Equals(currentHostId, id, StringComparison.Ordinal))
+        {
+            _bridge.Agent.DetachRemoteHost();
+            CsRemoteConnection.Clear();
+        }
+
+        CsRemoteHosts.Remove(_bridge.HostContext, id);
+        _bridge.Note("remote.hosts.remove (host bridge)");
+        return PortalHostBridgeResult.Ok(await BuildRemoteStateDtoAsync(cancellationToken).ConfigureAwait(false));
+    }
+
+    /// <summary>
+    ///     连接指定远程主机；首次遇到未知主机密钥时仅在主线程弹窗由用户确认后才信任并重连。
+    /// </summary>
+    public async Task<PortalHostBridgeResult> ConnectRemoteHostAsync(string id, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var profile = CsRemoteHosts.List(_bridge.HostContext).FirstOrDefault(h => h.Id == id);
+        if (profile is null)
+        {
+            return PortalHostBridgeResult.Error(404, PortalHostBridgeCodes.HOST_BRIDGE_NOT_FOUND, "未找到指定远程主机。");
+        }
+
+        CsRemoteConnection.Clear();
+
+        if (LocalNetworkPolicy.IsPrivateHost(profile.Host)
+            && LocalNetworkAccess.Current(_bridge.HostContext) == LocalNetworkDecision.NeedsPermission)
+        {
+            var decisionTask = await RunOnMainThreadAsync(
+                () => MainActivity.ForegroundActivity is { } activity
+                    ? LocalNetworkAccess.EnsureAsync(activity, profile.Host)
+                    : Task.FromResult(LocalNetworkDecision.NeedsPermission),
+                cancellationToken).ConfigureAwait(false);
+            await decisionTask.ConfigureAwait(false);
+        }
+
+        var attempt = await Task.Run(
+            () => CsRemoteConnection.Connector().ConnectAsync(profile),
+            cancellationToken).ConfigureAwait(false);
+        CsRemoteConnection.Set(profile, attempt);
+        CsRemoteHosts.Presented(profile, attempt);
+        _bridge.Note($"remote connect (host bridge): state={attempt.State} code={attempt.Code}");
+
+        if (attempt is { Code: RemoteCodes.HostKeyUnknown, Fingerprint: { } fp })
+        {
+            var confirmTask = await RunOnMainThreadAsync(
+                () => ConfirmRemoteHostKeyOnMainThreadAsync(profile, fp, attempt.KeyType),
+                cancellationToken).ConfigureAwait(false);
+            var confirmed = await confirmTask.ConfigureAwait(false);
+            if (confirmed)
+            {
+                // 只有用户在原生确认框点击信任后才固定该主机公钥，随后在后台重连。
+                try
+                {
+                    var trusted = await Task.Run(
+                        () => CsRemoteHosts.Trust(_bridge.HostContext, profile.Id, fp),
+                        cancellationToken).ConfigureAwait(false);
+                    if (trusted.FirstOrDefault(candidate => candidate.Id == profile.Id) is { } pinnedProfile)
+                    {
+                        _bridge.Note("remote.trust (host bridge): pinned the key the connection was shown");
+                        CsRemoteConnection.Clear();
+                        var reconnectAttempt = await Task.Run(
+                            () => CsRemoteConnection.Connector().ConnectAsync(pinnedProfile),
+                            cancellationToken).ConfigureAwait(false);
+                        CsRemoteConnection.Set(pinnedProfile, reconnectAttempt);
+                        CsRemoteHosts.Presented(pinnedProfile, reconnectAttempt);
+                        _bridge.Note(
+                            $"remote reconnect after trust (host bridge): state={reconnectAttempt.State} code={reconnectAttempt.Code}");
+                    }
+                }
+                catch (RemoteProfileException e)
+                {
+                    return PortalHostBridgeResult.Error(
+                        400,
+                        PortalHostBridgeCodes.HOST_BRIDGE_INVALID_FIELD,
+                        LogRedactor.Redact(e.Message));
+                }
+            }
+            else
+            {
+                _bridge.Note("remote.trust (host bridge): user did not confirm the host key");
+            }
+        }
+
+        return PortalHostBridgeResult.Ok(await BuildRemoteStateDtoAsync(cancellationToken).ConfigureAwait(false));
+    }
+
+    /// <summary>
+    ///     断开当前远程 SSH 连接并清理连接状态。
+    /// </summary>
+    public async Task<PortalHostBridgeResult> DisconnectRemoteHostAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        _bridge.Agent.DetachRemoteHost();
+        CsRemoteConnection.Clear();
+        return PortalHostBridgeResult.Ok(await BuildRemoteStateDtoAsync(cancellationToken).ConfigureAwait(false));
+    }
+
+    // 在主线程弹出原生主机公钥确认框：复用远程页面同一套标题、说明与确认按钮文案。
+    // 只有用户点击确认按钮才返回 true，取消、关闭弹窗或没有前台界面一律返回 false，绝不自动信任。
+    private static Task<bool> ConfirmRemoteHostKeyOnMainThreadAsync(
+        RemoteHostProfile profile,
+        string fingerprint,
+        string? keyType)
+    {
+        if (MainActivity.ForegroundActivity is not { } activity)
+        {
+            return Task.FromResult(false);
+        }
+
+        var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        try
+        {
+            var builder = new MaterialAlertDialogBuilder(activity);
+            builder.SetIcon(ResourceConstant.Drawable.ic_key);
+            builder.SetTitle(ResourceConstant.String.remote_trust_title);
+            builder.SetMessage(Rows.Fmt(
+                activity,
+                ResourceConstant.String.remote_trust_message,
+                $"{profile.User}@{profile.Host}:{profile.Port}",
+                keyType ?? "?",
+                fingerprint));
+            builder.SetPositiveButton(ResourceConstant.String.remote_trust_yes, (_, _) => completion.TrySetResult(true));
+            builder.SetNegativeButton(Android.Resource.String.Cancel, (_, _) => completion.TrySetResult(false));
+            var dialog = builder.Create();
+            if (dialog is null)
+            {
+                completion.TrySetResult(false);
+                return completion.Task;
+            }
+
+            dialog.SetOnDismissListener(new RemoteTrustDialogDismissListener(() => completion.TrySetResult(false)));
+            dialog.Show();
+        }
+        catch (Exception)
+        {
+            // 弹窗创建或显示失败时按未确认处理，绝不自动固定未知主机公钥。
+            completion.TrySetResult(false);
+        }
+
+        return completion.Task;
+    }
+
+    // 原生主机公钥确认框关闭监听：未点击确认而关闭时一律按未确认处理。
+    private sealed class RemoteTrustDialogDismissListener(Action onDismiss) : Java.Lang.Object, IDialogInterfaceOnDismissListener
+    {
+        public void OnDismiss(IDialogInterface? dialog)
+        {
+            onDismiss();
+        }
+    }
+
+    private async Task<PortalRemoteStateDto> BuildRemoteStateDtoAsync(CancellationToken cancellationToken)
+    {
+        return await Task.Run(
+            () =>
+            {
+                string? keyError = null;
+                try
+                {
+                    AndroidSshKeySource.Ensure();
+                }
+                catch (Exception e)
+                {
+                    keyError = LogRedactor.Redact($"{e.GetType().Name}: {e.Message}");
+                }
+
+                var identity = SshIdentity.Probe(new AndroidSshKeySource());
+
+                var hosts = CsRemoteHosts.List(_bridge.HostContext)
+                   .Select(h =>
+                    {
+                        var fp = h.PinnedFingerprint;
+                        var preview = string.IsNullOrWhiteSpace(fp)
+                            ? null
+                            : fp.Length > 12
+                                ? fp[..12] + "…"
+                                : "…";
+                        return new PortalRemoteHostDto(
+                            Id: h.Id,
+                            Label: h.Label,
+                            Host: h.Host,
+                            Port: h.Port,
+                            User: h.User,
+                            DshPort: h.DshPort,
+                            HasPinnedFingerprint: !string.IsNullOrWhiteSpace(fp),
+                            PinnedFingerprintPreview: preview);
+                    })
+                   .ToList();
+
+                var st = CsRemoteConnection.Status();
+                PortalRemoteConnectionDto? connection = null;
+                if (st is not null)
+                {
+                    var exposeUnknown = st.Code == RemoteCodes.HostKeyUnknown;
+                    connection = new PortalRemoteConnectionDto(
+                        State: st.State,
+                        Code: st.Code,
+                        Message: st.Message is null ? null : LogRedactor.Redact(st.Message),
+                        HostId: st.HostId,
+                        Label: st.Label,
+                        LocalPort: st.LocalPort,
+                        DshPort: st.DshPort,
+                        HasLaunchToken: st.HasLaunchToken,
+                        UnknownFingerprint: exposeUnknown ? st.Fingerprint : null,
+                        UnknownKeyType: exposeUnknown ? st.KeyType : null);
+                }
+
+                return new PortalRemoteStateDto(
+                    PublicKeyLine: identity.PublicKeyLine,
+                    KeyFingerprint: identity.Fingerprint,
+                    HardwareBacked: identity.HardwareBacked,
+                    SelfTestVerified: identity.SelfTestVerified,
+                    KeyError: keyError ?? (identity.Error is null ? null : LogRedactor.Redact(identity.Error)),
+                    Hosts: hosts,
+                    Connection: connection);
+            },
+            cancellationToken).ConfigureAwait(false);
     }
 }
