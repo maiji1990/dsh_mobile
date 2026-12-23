@@ -217,7 +217,7 @@ namespace DshMobile.App.Chats
             if (_recovery.IsLocked)
             {
                 _failed = (host, key);
-                Status("已达到本代次自动恢复上限，请到「设置」中重新加载对话、改用浏览器，或在运行控制中管理与停止服务。");
+                Status("已达到本代次自动恢复上限，请到「设置」中重新加载对话，或在运行控制中管理与停止服务。");
                 return;
             }
             _failed = null;
@@ -243,10 +243,10 @@ namespace DshMobile.App.Chats
                 if (ex.GetType().Name.Contains("MissingWebView", StringComparison.Ordinal) ||
                     ex is Android.Util.AndroidRuntimeException or Android.Views.InflateException)
                     Failed(host, key, PortalFailureKind.EngineMissing,
-                        "当前设备缺少可用网页渲染引擎，请在设置中改用浏览器或管理服务。");
+                        "当前设备缺少可用网页渲染引擎，请在「设置」中切回原生模式或管理服务。");
                 else
                     Failed(host, key, PortalFailureKind.LoadError,
-                        "无法加载官方对话，请在设置中重新加载或使用浏览器。");
+                        "无法加载官方对话，请在「设置」中重新加载对话或管理服务。");
             }
         }
 
@@ -257,8 +257,8 @@ namespace DshMobile.App.Chats
             DestroySurface("failure");
             DropPrepared();
             Status(outcome.LockGeneration
-                ? message + " 请到「设置」中重新加载对话、改用浏览器，或在运行控制中管理与停止服务。"
-                : message + " 请稍后重试，或到「设置」中重新加载对话、改用浏览器。");
+                ? message + " 请到「设置」中重新加载对话，或在运行控制中管理与停止服务。"
+                : message + " 请稍后重试，或到「设置」中重新加载对话。");
         }
 
         private void DropPrepared()
@@ -481,12 +481,12 @@ namespace DshMobile.App.Chats
                 Page.PostDelayed(() =>
                 {
                     if (Current && !_committed)
-                        Fail(PortalFailureKind.BlankTimeout, "网页连续白屏超时，请重试或到设置中重新加载、改用浏览器。");
+                        Fail(PortalFailureKind.BlankTimeout, "网页连续白屏超时，请到「设置」中重新加载对话或停止服务。");
                 }, 12000);
                 Page.PostDelayed(() =>
                 {
                     if (Current && !_landed)
-                        Fail(PortalFailureKind.LoadError, "网页加载超时。请检查服务，或改用浏览器。");
+                        Fail(PortalFailureKind.LoadError, "网页加载超时。请检查服务或在「设置」中重新加载对话。");
                 }, 25000);
             }
 
@@ -601,7 +601,7 @@ namespace DshMobile.App.Chats
                     if (request?.IsForMainFrame != true) return;
                     if (error?.StatusCode is 401 or 403)
                         scope.Fail(PortalFailureKind.AuthFailed,
-                            "网页认证已失效，请在设置中重新加载对话、改用浏览器或停止服务。");
+                            "网页认证已失效，请在「设置」中重新加载对话或停止服务。");
                     else
                         scope.Fail(PortalFailureKind.LoadError, "网页认证或加载失败，请重新打开。");
                 }
@@ -610,7 +610,7 @@ namespace DshMobile.App.Chats
                 {
                     scope._rendererGone = true;
                     scope.Fail(PortalFailureKind.RendererGone,
-                        "网页进程已退出。未提交的草稿未恢复，请重试或在设置中改用浏览器。");
+                        "网页进程已退出。未提交的草稿未恢复，请在「设置」中重新加载对话。");
                     return true;
                 }
             }

@@ -169,4 +169,111 @@ public sealed partial class BridgeHost
         }).ConfigureAwait(false);
         return result;
     }
+
+    /// <summary>
+    ///     仅在应用内切换官方 WebUI 对话模式（不检查、不拉起外部浏览器）；
+    ///     确认并启动本机 DSH 完整 Web 配置后提交偏好，随后由界面直接切到应用内「对话」页签加载。
+    /// </summary>
+    public async Task<string> SwitchInlineWebUiAsync(bool enable)
+    {
+        var result = "WEBUI_BUSY";
+        await RunExclusive("webui", async () =>
+        {
+            var before = UiPrefs.ReadWebUiPreferences(_context);
+            if (enable == (before.Requested == WebUiMode.Browser)) { result = "WEBUI_STALE"; return; }
+            var prior = Runtime.Host;
+            var wasRunning = Runtime.HostOwnsProcesses;
+            var running = !wasRunning ? null : Runtime.HostTrimmedWebAtStart switch
+            {
+                true => WebUiProfile.Trimmed,
+                false => prior?.WebPrimary == true ? WebUiProfile.Full : WebUiProfile.Compatible,
+                _ => (WebUiProfile?)null
+            };
+            if (wasRunning && running is null) { result = "WEBUI_STOP_REQUIRED"; return; }
+            bool draft;
+            lock (_draftGate) draft = _drafts.Count != 0;
+            var guard = new WebUiSwitchGuard(draft, Governance.Leases.HasActiveLease || !Agent.IsAgentIdleForIdleStop,
+                Runtime.Terminals.Count > 0, IsLocalWebUiPortalBusy(), CsRelay.GuestFacing, wasRunning,
+                Runtime.HostState == DshHostState.Ready);
+            result = guard.Check(enable, running, true);
+            if (result != "OK") { Report(false, result, null); return; }
+
+            if (!enable)
+            {
+                RevokeLocalWebUiPortal();
+                result = UiPrefs.CommitBrowser(_context, false) ? "OK" : "WEBUI_SAVE_FAILED";
+                Report(result == "OK", result, null);
+                return;
+            }
+
+            var machine = new WebUiSwitch(before, new WebUiChoice(before.Requested), running);
+            result = machine.Request(new WebUiChoice(WebUiMode.Browser), false);
+            if (result != "OK") return;
+            void Move(WebUiStep step, WebUiSignal signal)
+            {
+                if (machine.Advance(machine.Generation, step, signal) != "OK")
+                    throw new InvalidOperationException("WEBUI_STALE");
+            }
+            Move(WebUiStep.Confirm, WebUiSignal.Confirmed);
+            result = "WEBUI_SWITCH_FAILED";
+            var stopped = false;
+            using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(3));
+            var ct = deadline.Token;
+            try
+            {
+                RevokeLocalWebUiPortal();
+                Move(WebUiStep.Revoke, WebUiSignal.Revoked);
+                if (machine.Step == WebUiStep.Stop)
+                {
+                    var stop = await Runtime.StopAsync(ct).ConfigureAwait(false);
+                    if (!stop.Ok) { result = stop.Code; return; }
+                    stopped = true;
+                    Move(WebUiStep.Stop, WebUiSignal.Stopped);
+                }
+                Volatile.Write(ref _openingBrowser, 1);
+                if (machine.Step == WebUiStep.Start)
+                {
+                    await Network.EnsureReadyAsync(TimeSpan.FromMilliseconds(1500), ct).ConfigureAwait(false);
+                    var start = await Runtime.StartAsync(DshProfile.Web, ct).ConfigureAwait(false);
+                    if (!start.Ok) { result = start.Code; return; }
+                    Move(WebUiStep.Start, WebUiSignal.Started);
+                }
+
+                var host = Runtime.Host;
+                if (host is not { WebPrimary: true }) return;
+                var until = Environment.TickCount64 + 15000;
+                while (!CanOpenLocalWebUiPortal && Environment.TickCount64 < until && host.State == DshHostState.Ready)
+                    await Task.Delay(100, ct).ConfigureAwait(false);
+                if (!CanOpenLocalWebUiPortal) { result = host.Web.Error ?? "WEBUI_UNAVAILABLE"; return; }
+                if (!UiPrefs.CommitBrowser(_context, true)) { result = "WEBUI_SAVE_FAILED"; return; }
+                Volatile.Write(ref _userStopped, 0);
+                result = "OK";
+            }
+            catch (Exception ex)
+            {
+                result = ex is TimeoutException or OperationCanceledException ? "WEBUI_TIMEOUT" : "WEBUI_SWITCH_FAILED";
+            }
+            finally
+            {
+                Volatile.Write(ref _openingBrowser, 0);
+                if (result != "OK")
+                {
+                    RevokeLocalWebUiPortal();
+                    try
+                    {
+                        if (stopped || !wasRunning)
+                        {
+                            var clean = !Runtime.HostOwnsProcesses ||
+                                (await Runtime.StopAsync(CancellationToken.None).ConfigureAwait(false)).Ok;
+                            if (!clean || stopped && !(await Runtime.StartAsync(DshProfile.Web, CancellationToken.None)
+                                    .ConfigureAwait(false)).Ok) result = "WEBUI_RECOVERY_FAILED";
+                        }
+                    }
+                    catch (Exception) { result = "WEBUI_RECOVERY_FAILED"; }
+                }
+                Report(result == "OK", result, null);
+            }
+        }).ConfigureAwait(false);
+        return result;
+    }
 }

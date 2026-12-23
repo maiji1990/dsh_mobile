@@ -613,6 +613,8 @@
     <string name="web_inline_browser_warning">先保存对话草稿。切换到外部浏览器会关闭应用内页面。请仅使用可信浏览器，关闭标签页后再返回应用内对话。</string>
     <string name="web_inline_mode">官方 WebUI 对话（试用）</string>
     <string name="web_inline_mode_sub">在对话标签页自动载入本机官方页面，设备操作仍需单独授权。</string>
+    <string name="web_inline_confirm">先保存草稿并结束任务。从原生模式切换会重启 DSH。官方页面将直接在应用内「对话」页签中打开并负责聊天和审批，启动时使用工作区写入模式。缺少沙箱时部分命令可能被拒绝。设备操作仍由应用逐次审批，会话授权和限时托管暂停生效。网页任务状态未知，自动停机暂停。</string>
+    <string name="web_inline_off">退出官方 WebUI 对话？</string>
     <string name="web_primary_sub">在官方页面聊天和审批。设备操作仍需单独授权。</string>
     <string name="sandbox_probe">检查命令沙箱</string>
     <string name="web_touch">插件与对话手机适配</string>

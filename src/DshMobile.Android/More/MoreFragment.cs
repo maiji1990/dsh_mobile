@@ -56,13 +56,11 @@ public sealed class MoreFragment : Fragment, ITabRoot, HostQuickControlBottomShe
     private View _rowRemote = null!;
     private View _rowRuntime = null!;
     private View _rowUpdates = null!;
-    private View _openWebUiDivider = null!;
-    private View _rowOpenWebUi = null!;
-    private View _rowWebUiCompat = null!;
-    private MaterialSwitch _webUiCompatSwitch = null!;
+#if DSH_PORTAL_LAB
     private MaterialSwitch _browserSwitch = null!;
     private View _browserRow = null!;
     private bool _syncingBrowser;
+#endif
     private NestedScrollView _scroll = null!;
     private TextView _statusDetail = null!;
     private ImageView _statusDot = null!;
@@ -70,9 +68,6 @@ public sealed class MoreFragment : Fragment, ITabRoot, HostQuickControlBottomShe
     private View _summaryStrip = null!;
     private Toast? _toast;
     private MaterialToolbar _toolbar = null!;
-
-    /// <summary>程序化同步兼容模式开关时抑制 CheckedChange，避免误触发二次确认弹窗。</summary>
-    private bool _syncingWebUiCompatSwitch;
 
     private int _versionTaps;
     private MaterialSwitch _warmupSwitch = null!;
@@ -146,16 +141,6 @@ public sealed class MoreFragment : Fragment, ITabRoot, HostQuickControlBottomShe
              null, () => Open(typeof(PluginsActivity))
             );
 
-        // 完整 WebUI 兼容模式：开关状态与 UiPrefs 同步，用户拨动时统一走安全确认与重启流程。
-        _rowWebUiCompat = view.FindViewById(ResourceConstant.Id.more_row_webui_compat)!;
-        _webUiCompatSwitch = Rows.BindSwitchRow
-            (
-             _rowWebUiCompat, ResourceConstant.Drawable.ic_open_in_new,
-             GetString(ResourceConstant.String.more_webui_compat),
-             GetString(ResourceConstant.String.more_webui_compat_sub), UiPrefs.FullWebUiCompatEnabled(ctx),
-             OnWebUiCompatSwitchChanged
-            );
-
         Rows.BindSwitchRow(view.FindViewById(ResourceConstant.Id.more_row_web_touch)!,
             ResourceConstant.Drawable.ic_extension, GetString(ResourceConstant.String.web_touch),
             GetString(ResourceConstant.String.web_touch_sub), UiPrefs.WebTouch(ctx),
@@ -163,26 +148,16 @@ public sealed class MoreFragment : Fragment, ITabRoot, HostQuickControlBottomShe
         Rows.BindNavRow(view.FindViewById(ResourceConstant.Id.more_row_sandbox_probe)!,
             ResourceConstant.Drawable.ic_storage, GetString(ResourceConstant.String.sandbox_probe),
             GetString(ResourceConstant.String.sandbox_probe_sub), CheckSandbox);
-        _browserRow = view.FindViewById(ResourceConstant.Id.more_row_webui_primary)!;
 #if DSH_PORTAL_LAB
         Rows.BindNavRow(view.FindViewById(ResourceConstant.Id.more_row_chat_reload)!,
             ResourceConstant.Drawable.ic_refresh, GetString(ResourceConstant.String.web_inline_reload),
             GetString(ResourceConstant.String.web_inline_reload_sub), ConfirmReload);
+        _browserRow = view.FindViewById(ResourceConstant.Id.more_row_webui_primary)!;
+        _browserRow.Visibility = ViewStates.Visible;
         _browserSwitch = Rows.BindSwitchRow(_browserRow, ResourceConstant.Drawable.ic_open_in_new,
             GetString(ResourceConstant.String.web_inline_mode), GetString(ResourceConstant.String.web_inline_mode_sub),
-            _bridge.BrowserSelected, ConfirmBrowser);
-#else
-        _browserSwitch = Rows.BindSwitchRow(_browserRow, ResourceConstant.Drawable.ic_open_in_new,
-            GetString(ResourceConstant.String.web_primary), GetString(ResourceConstant.String.web_primary_sub),
-            _bridge.BrowserSelected, ConfirmBrowser);
+            _bridge.BrowserSelected, ConfirmInlineWebUi);
 #endif
-        _rowOpenWebUi = view.FindViewById(ResourceConstant.Id.more_row_open_webui)!;
-        Rows.BindNavRow
-            (
-             _rowOpenWebUi, ResourceConstant.Drawable.ic_open_in_new, GetString(ResourceConstant.String.more_open_webui),
-             null, OpenLocalWebUi
-            );
-        _openWebUiDivider = view.FindViewById(ResourceConstant.Id.more_open_webui_divider)!;
 
         _rowAutomation = view.FindViewById(ResourceConstant.Id.more_row_automation)!;
         Rows.BindNavRow
@@ -295,7 +270,6 @@ public sealed class MoreFragment : Fragment, ITabRoot, HostQuickControlBottomShe
         if (IsAdded && View is not null)
         {
             _warmupSwitch.Checked = UiPrefs.EagerWarmupEnabled(RequireContext());
-            SyncWebUiCompatSwitch();
             Render();
         }
     }
@@ -498,95 +472,29 @@ public sealed class MoreFragment : Fragment, ITabRoot, HostQuickControlBottomShe
     }
 
     /// <summary>
-    /// 渲染完整 WebUI 兼容模式开关与「打开完整 WebUI」快捷入口：
-    /// 宿主忙碌时禁用开关防重入；入口行与分隔线仅在兼容模式已开启且宿主就绪时同步显示。
+    /// 渲染软件内官方 WebUI 对话开关与重载入口（设置中不提供外部浏览器打开 WebUI 的入口）。
     /// </summary>
     private void RenderWebUiCompatSection(bool busy)
     {
-        SyncWebUiCompatSwitch();
-        var browser = _bridge.BrowserSelected;
+#if DSH_PORTAL_LAB
+        var inlineWebEnabled = _bridge.BrowserSelected;
         _syncingBrowser = true;
-        try { _browserSwitch.Checked = browser; }
+        try { _browserSwitch.Checked = inlineWebEnabled; }
         finally { _syncingBrowser = false; }
         _browserSwitch.Enabled = !busy;
         Rows.SetRowEnabled(_browserRow, !busy);
-        _webUiCompatSwitch.Enabled = !busy && !browser;
-        Rows.SetRowEnabled(_rowWebUiCompat, !busy && !browser);
 
         var canOpen = _bridge.CanOpenLocalWebUiPortal;
-#if DSH_PORTAL_LAB
         if (View?.FindViewById(ResourceConstant.Id.more_row_chat_reload) is { } reload)
         {
-            reload.Visibility = browser ? ViewStates.Visible : ViewStates.Gone;
-            Rows.SetRowEnabled(reload, browser && canOpen && !busy);
+            reload.Visibility = inlineWebEnabled ? ViewStates.Visible : ViewStates.Gone;
+            Rows.SetRowEnabled(reload, inlineWebEnabled && canOpen && !busy);
         }
 #endif
-        var visibility = canOpen ? ViewStates.Visible : ViewStates.Gone;
-        _rowOpenWebUi.Visibility = visibility;
-        _openWebUiDivider.Visibility = visibility;
-        Rows.SetRowEnabled(_rowOpenWebUi, canOpen && !busy);
     }
 
-    /// <summary>
-    /// 用户手动拨动兼容模式开关：先恢复真实偏好对应的视觉状态，再走安全二次确认；
-    /// 取消确认不会留下「假开启」，确认后才由回调同步并重启 DSH。
-    /// </summary>
-    private void OnWebUiCompatSwitchChanged(bool enabled)
-    {
-        if (_syncingWebUiCompatSwitch)
-        {
-            return;
-        }
-
-        var ctx = RequireContext();
-        var actualEnabled = UiPrefs.FullWebUiCompatEnabled(ctx);
-        if (actualEnabled == enabled)
-        {
-            return;
-        }
-
-        if (_bridge.IsBusy)
-        {
-            SyncWebUiCompatSwitch();
-            return;
-        }
-
-        PluginBrowserDialogs.ConfirmToggleFullWebUiCompat(
-            ctx,
-            View,
-            _bridge,
-            enabled,
-            restartHostAsync: async () => await _bridge.RunRestartForPluginsAsync(CancellationToken.None),
-            onPreferenceChanged: () =>
-            {
-                SyncWebUiCompatSwitch();
-                ScheduleRender();
-            });
-
-        // 确认框取消或等待确认期间，开关视觉必须回到真实偏好；确认后再由回调同步。
-        SyncWebUiCompatSwitch();
-    }
-
-    /// <summary>静默同步开关到持久化偏好，避免代码同步 Checked 时再次触发确认弹窗。</summary>
-    private void SyncWebUiCompatSwitch()
-    {
-        if (_webUiCompatSwitch is null)
-        {
-            return;
-        }
-
-        _syncingWebUiCompatSwitch = true;
-        try
-        {
-            _webUiCompatSwitch.Checked = UiPrefs.FullWebUiCompatEnabled(RequireContext());
-        }
-        finally
-        {
-            _syncingWebUiCompatSwitch = false;
-        }
-    }
-
-    private void ConfirmBrowser(bool enable)
+#if DSH_PORTAL_LAB
+    private void ConfirmInlineWebUi(bool enable)
     {
         if (_syncingBrowser || !IsAdded || _browserSwitch is null) return;
         RenderWebUiCompatSection(_bridge.IsBusy);
@@ -597,47 +505,30 @@ public sealed class MoreFragment : Fragment, ITabRoot, HostQuickControlBottomShe
             return;
         }
         var ctx = RequireContext();
-        if (enable && !CustomTabsPortalLauncher.HasBrowser(ctx))
-        {
-            Toast(GetString(ResourceConstant.String.plugins_browser_not_found));
-            return;
-        }
         new MaterialAlertDialogBuilder(ctx)
-            .SetTitle(enable ? ResourceConstant.String.web_primary_on : ResourceConstant.String.web_primary_off)!
-            .SetMessage(enable ? ResourceConstant.String.web_primary_confirm : ResourceConstant.String.web_primary_exit)!
+            .SetTitle(enable ? ResourceConstant.String.web_primary_on : ResourceConstant.String.web_inline_off)!
+            .SetMessage(enable ? ResourceConstant.String.web_inline_confirm : ResourceConstant.String.web_primary_exit)!
             .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })
             .SetPositiveButton(enable ? ResourceConstant.String.web_primary_start : ResourceConstant.String.web_primary_restore,
-                (_, _) => _ = ApplyBrowserAsync(enable))
+                (_, _) => _ = ApplyInlineWebUiAsync(enable))
             .Show();
     }
 
-    private async Task ApplyBrowserAsync(bool enable)
+    private async Task ApplyInlineWebUiAsync(bool enable)
     {
         if (!IsAdded || Activity is not { } owner || _bridge.IsBusy) return;
-        var provider = !enable || CustomTabsPortalLauncher.HasBrowser(owner);
-        Task<bool> Launch(Uri uri)
-        {
-            var done = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            owner.RunOnUiThread(() =>
-            {
-                try
-                {
-                    done.TrySetResult(IsAdded && Activity == owner && !owner.IsFinishing && !owner.IsDestroyed &&
-                        CustomTabsPortalLauncher.Launch(owner, View, uri));
-                }
-                catch (Exception) { done.TrySetResult(false); }
-            });
-            return done.Task;
-        }
-        var code = await Task.Run(() => _bridge.SwitchBrowserAsync(enable, provider, Launch));
+        var code = await Task.Run(() => _bridge.SwitchInlineWebUiAsync(enable));
         if (!IsAdded || Activity != owner) return;
         ScheduleRender();
-        if (code == "OK" && enable) return;
+        if (code == "OK" && enable)
+        {
+            if (owner is MainActivity shell) shell.OpenOfficialChat();
+            return;
+        }
         var text = code switch
         {
             "OK" => ResourceConstant.String.web_primary_saved,
             "WEBUI_RELAY_ACTIVE" => ResourceConstant.String.web_primary_relay,
-            "WEBUI_NO_BROWSER" => ResourceConstant.String.plugins_browser_not_found,
             "WEBUI_STOP_REQUIRED" => ResourceConstant.String.web_primary_stop_first,
             "WEBUI_BUSY" => ResourceConstant.String.web_primary_blocked,
             "WEB_TOKEN_TIMEOUT" => ResourceConstant.String.plugins_webui_token_timeout,
@@ -646,7 +537,6 @@ public sealed class MoreFragment : Fragment, ITabRoot, HostQuickControlBottomShe
         Toast(GetString(text));
     }
 
-#if DSH_PORTAL_LAB
     private void ConfirmReload()
     {
         if (Activity is not MainActivity shell || !_bridge.BrowserSelected || _bridge.IsBusy) return;
@@ -663,11 +553,6 @@ public sealed class MoreFragment : Fragment, ITabRoot, HostQuickControlBottomShe
             }).Show();
     }
 #endif
-
-    private void OpenLocalWebUi()
-    {
-        PluginBrowserDialogs.ConfirmAndOpenLocalWebUi(RequireContext(), View, _bridge);
-    }
 
     private void RenderInboxEntry(InboxUiState inbox)
     {
