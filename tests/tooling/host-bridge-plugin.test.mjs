@@ -77,7 +77,7 @@ function setupHarness({ hostname = '127.0.0.1', isTop = true, fetchImpl } = {}) 
     Button: (p) => h('button', { type: 'button', className: p.className || 'hb-btn', disabled: p.disabled, onClick: p.onClick }, p.children),
     Switch: (p) => h('label', { className: 'hb-switch' }, h('span', null, p.label), h('input', { type: 'checkbox', role: 'switch', checked: !!p.checked, disabled: p.disabled, onChange: (e) => p.onChange(Boolean(e.target.checked)) })),
     SegmentedControl: (p) => h('div', { className: 'hb-seg', role: 'radiogroup' }, (p.options || []).map((o) => h('button', { key: o.value, type: 'button', role: 'radio', 'aria-checked': p.value === o.value, disabled: p.disabled, onClick: () => p.onChange(o.value) }, o.label))),
-    Tag: (p) => h('span', { className: p.className || 'hb-tag' }, p.children)
+    Tag: (p) => h('span', { className: p.className || 'hb-tag', 'data-tone': p.tone || 'outline' }, p.children)
   };
   let loaded = null;
   const window = { location: { hostname }, top: null, __ModuleLoader__: { load: (def) => { loaded = def; } } };
@@ -138,12 +138,19 @@ test('用例 2：设置页完整交互、白名单偏好保存与全部原生入
   await act(h, view, () => view.click('执行只读沙箱探测'), beforeProbe + 1, '沙箱探测');
   assert.equal(h.calls.at(-1).url, '/__dshmobile/host/sandbox-probe'); assert.equal(h.calls.at(-1).method, 'POST'); assert.deepEqual(h.calls.at(-1).body, {});
   assert.match(view.textContent(), /已完成只读探测/);
+  h.setFetch(async (url, init) => url.endsWith('/sandbox-probe') ? okJson({ code: 'SANDBOX_UNAVAILABLE', bubblewrap: 'missing', landlock: 'unsupported' }) : defaultFetch(url, init));
+  const beforeUnavailable = h.calls.length;
+  await act(h, view, () => view.click('执行只读沙箱探测'), beforeUnavailable + 1, '沙箱不可用胶囊色调');
+  const unavailableTag = view.findAll((n) => n.type === 'span' && view.textOf(n).trim() === 'SANDBOX_UNAVAILABLE')[0];
+  assert.ok(unavailableTag, '应渲染 SANDBOX_UNAVAILABLE 胶囊');
+  assert.equal(unavailableTag.props['data-tone'], 'danger', 'SANDBOX_UNAVAILABLE 不得误判为 success 绿色');
+  h.setFetch(defaultFetch);
   for (const [label, target] of NATIVE_TARGETS) {
     const before = h.calls.length;
     await act(h, view, () => view.click(label), before + 1, `打开 ${target}`);
     assert.equal(h.calls.at(-1).url, '/__dshmobile/host/open-native'); assert.equal(h.calls.at(-1).method, 'POST'); assert.deepEqual(h.calls.at(-1).body, { target });
   }
-  assert.equal(h.calls.length, 16); h.assertRequestsValid(); view.unmount(); dispose(); h.disposeAll();
+  assert.equal(h.calls.length, 17); h.assertRequestsValid(); view.unmount(); dispose(); h.disposeAll();
 });
 
 test('用例 3：工作区动作按钮分别请求导入与原生命令接口', async () => {

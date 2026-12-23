@@ -93,7 +93,7 @@ window.__ModuleLoader__.load({
     const sandboxInfo = (code) => {
       if (code == null || code === '' || code === 'not_probed') return { label: '未探测', tone: 'neutral' };
       const raw = String(code);
-      const bad = /fail|error|deny|blocked|missing|unsupported|timeout|失败|不可用/i.test(raw);
+      const bad = /unavailable|fail|error|deny|blocked|missing|unsupported|timeout|失败|不可用/i.test(raw);
       const good = !bad && /ok|pass|ready|success|available|full|正常|可用|通过/i.test(raw);
       return { label: raw, tone: bad ? 'danger' : good ? 'success' : 'info' };
     };

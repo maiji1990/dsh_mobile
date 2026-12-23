@@ -17,7 +17,7 @@ public sealed class HostBridgePluginTests : IDisposable
     [
         ("package.json", 563, "95E130B0E87026EB33E39B8E969C19F8774949011180F87170F7917CD8220904"),
         ("index.js", 116, "41F8C669B20426449A9DE33E5D8B9E0C868FEECFA178A4CF5A3EDC84A51512ED"),
-        ("client.js", 18681, "15F2350B9E13998C688282A9690A4DF6317A9803066B9B34C320037F814BE04D")
+        ("client.js", 18693, "174BD737EC4E7B002FB6D0069E967374ACF50BF466824D9830B280BCB95CB5ED")
     ];
 
     private readonly RuntimeLayout _layout = new(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")), null, "lib");

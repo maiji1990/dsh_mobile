@@ -82,8 +82,8 @@
 - [x] **HB-08**：新增 C# 测试 `tests/DshMobile.Runtime.Tests/HostBridgePluginTests.cs` 与 Node 测试 `tests/tooling/host-bridge-plugin.test.mjs`（验证插件安装幂等/冲突拒绝/错哈希降级、两个官方插槽注册、状态读写、错误隔离与多次装卸零泄漏）。
 
 ### P4 · 宿主全量验证与 Android 17 真机端到端验收
-- [ ] **HB-09**：宿主全量测试（Core / Runtime / Application / Agent / guest / tooling）+ 常规与隔离包编译 + 零业务 WebView 门禁 `7/7` 全绿。
-- [ ] **HB-10**：打包最新 `webcheck` 覆盖安装到真机 `4bf97d61`，实测：
+- [x] **HB-09**：宿主全量测试（Core / Runtime / Application / Agent / guest / tooling）+ 常规与隔离包编译 + 零业务 WebView 门禁 `7/7` 全绿。
+- [x] **HB-10**：打包最新 `webcheck` 覆盖安装到真机 `4bf97d61`，实测：
   - DSH 官方设置页出现「应用与手机」分区，风格与官方一致；
   - 在 DSH 设置页内修改偏好开关可真实落盘到 C# `UiPrefs` 并生效，执行命令沙箱探测返回真实结果，点击原生管理入口可拉起对应 Android 页面且不崩不掉会话；
   - DSH 右侧栏工作区文件树出现 Android 扩展按钮且可调用 C# 宿主动作；
