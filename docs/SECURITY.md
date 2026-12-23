@@ -1,6 +1,6 @@
 # 安全基线（SECURITY）
 
-> [ADR-0050](ADR/0050-official-webui-android-host.md) W01 只引入纯 C# 模式契约和旧偏好安全读取。允许持久化的选择字段仅有本机请求模式和上次成功模式。目标地址、凭据、票据、草稿、历史、页面代次及运行实况均不得进入模式偏好。损坏值回原生，远程不覆盖本机选择。旧开关不是内嵌授权。现行零业务 WebView 门禁仍生效。
+> [ADR-0050](ADR/0050-official-webui-android-host.md) W01 只引入纯 C# 模式契约和旧偏好安全读取。允许持久化的选择字段仅有本机请求模式和上次成功模式。目标地址、凭据、票据、草稿、历史、页面代次及运行实况均不得进入模式偏好。损坏值回原生，远程不覆盖本机选择。旧开关不是内嵌授权。按 [ADR-0055](ADR/0055-native-webview-first-and-plugin-settings-hub.md)，受限原生 `WebView` 已转正为常规 Debug 与 Release 的唯一主界面容器，由 `NoBusinessWebViewGateTests`（已迁至 `tests/DshMobile.Runtime.Tests/Quality/`）永久门禁锁定：全仓仅 `src/DshMobile.Android/Portal/PortalSurface.cs` 一处工厂构造原生 `Android.Webkit.WebView`，布局 XML 禁止声明 `<WebView>`；永久禁止 JS 桥与脚本注入；锁死全部 8 项安全开关；宿主控制仅走已认证同源回环白名单 `/__dshmobile/host/*`（27 条路由，绝不转发上游 Node）；不向 Cordis / MCP 注册任何宿主控制工具；继续禁止远程内嵌与任意外部网页（外链经原生确认框交由系统浏览器）。
 
 完整威胁模型与控制表见方案第 12 节。本文件列出**已在代码中落实**与**每个 PR 必须遵守**的规则。
 
@@ -9,7 +9,13 @@
 - 不提交密钥、Keystore、Token、测试私钥（`.gitignore` 已排除 `*.keystore` / `*.jks` / `*.p12`）。
 - 日志不得记录密码、Token、Cookie、SSH 私钥、完整屏幕内容；运行时日志只记录操作 / 错误码 / 耗时，DSH 输出经 `LogRedactor` 脱敏。
 - 新增对 Agent 暴露的设备能力必须走 `ui_*` 与 Relay 的档位 / 上限 / 逐次与本会话审批（ADR-0008），并说明权限等级（R0–R4）。
-- 常规构建禁止引入任何业务 `WebView`（`NoBusinessWebViewGateTests` 永久门禁）。[ADR-0051](ADR/0051-webui-diagnostic-scope.md) 仅隔离 Debug 诊断包可显式编入一个本机工厂。禁止远程内嵌和任意网址，外链须二次确认。远程浏览器在证明存储隔离前停止签票，保留 SSH。Web 主模式固定工作区写入，旧兼容切换须重启。
+- [ADR-0055](ADR/0055-native-webview-first-and-plugin-settings-hub.md) 永久 WebView 门禁（`NoBusinessWebViewGateTests` 已迁至 `tests/DshMobile.Runtime.Tests/Quality/`）：
+  - 常规 Debug 与 Release 均只允许 `src/DshMobile.Android/Portal/PortalSurface.cs` 唯一工厂构造原生 `Android.Webkit.WebView`，布局 XML 禁止声明 `<WebView>`；
+  - 源码与 Release APK 永久禁止 `AddJavascriptInterface` / `addJavascriptInterface` 与 `EvaluateJavascript` / `evaluateJavascript`；
+  - 强制锁死 8 项安全开关：`AllowFileAccess = false`、`AllowContentAccess = false`、`AllowFileAccessFromFileURLs = false`、`AllowUniversalAccessFromFileURLs = false`、`MixedContentMode = NeverAllow`、`JavaScriptCanOpenWindowsAutomatically = false`、`SetAcceptThirdPartyCookies(false)`、`SetWebContentsDebuggingEnabled(false)`（Release 严禁调试开启）；
+  - 宿主控制唯一通道为 `LoopbackPortalProxy` 直接拦截的已认证同源回环白名单 `/__dshmobile/host/*`（27 条路由，Cookie + Host + Origin + `Sec-Fetch-Site` + 代次校验 + `16 KiB` 上限 + 严禁未知字段，绝不转发上游 Node）；
+  - 绝不向 Cordis / MCP 注册任何宿主控制工具，`ui_*` 保持唯一设备工具命名空间；继续禁止远程内嵌与任意外部网页（外链经原生确认框交由系统浏览器）。
+- 远程浏览器在证明存储隔离前停止签票，保留 SSH。Web 主模式固定工作区写入，旧兼容切换须重启。
 - Root / ADB 只在 `optional.developer` 中存在，默认关闭，Agent 默认无权使用。
 
 ## 已落实
@@ -24,8 +30,8 @@
 | DSH 探测只接受白名单 profile 名，运行 APK 内固定脚本（argv 逐 token 引号）；不发起模型调用 | `DshProbe`、`DshProfiles.All`、`src/DshMobile.Runtime/Guest/Assets/dsh-probe.mjs` |
 | 不打包 DSHBox 的手机操控插件（mobile-pilot 等）与任何 DSHBox 插件，避免出现第二套自动化工具；APK 资产只有登记的 4 个上游文件 | `src/DshMobile.Android/Assets/README.md`、`UpstreamPinnedValuesTests` |
 | DSH launch token 只在 `DshHost` / `RemoteSshSession` 内存，状态只暴露有无 token；DSH 日志经 `LogRedactor` 脱敏 | `DshLaunchToken`、`LogRedactor` |
-| 原生对话零业务 `WebView`（PR-09 已删除 `DshWebActivity` / `CSharpWebUiController` / `WebUiPolicy` / `DshOriginPolicy`）；外部 `http(s)` 链接经 `MaterialAlertDialogBuilder` 二次确认后交由系统浏览器（`Intent.ActionView` + `CategoryBrowsable`） | `NoBusinessWebViewGateTests`、`ChatMarkdownBinder` |
-| 客户端传输层仅连接 `127.0.0.1` / `localhost` 回环基地址（`ValidateLoopbackBaseUri`），token 代次由 `DshTokenRevisionTracker` 仅在内存追踪且绝不写日志 | `DshHost`、`DshRemoteConnection`、`DshTokenRevisionTracker` |
+| 受限原生 `WebView`（ADR-0055）：Debug 与 Release 均只允许 `PortalSurface` 唯一工厂构造原生 `Android.Webkit.WebView`，布局 XML 禁止 `<WebView>`；永久禁止 `AddJavascriptInterface` / `EvaluateJavascript`；锁死 8 项安全开关（含 `SetWebContentsDebuggingEnabled(false)`）；宿主控制仅走已认证同源回环白名单 `/__dshmobile/host/*`（27 条路由，绝不转发上游 Node），不向 Cordis / MCP 注册宿主工具；外部 `http(s)` 链接经原生 `MaterialAlertDialogBuilder` 二次确认后交由系统浏览器（`Intent.ActionView` + `CategoryBrowsable`） | `NoBusinessWebViewGateTests.RestrictedPortal_IsTheOnlyWebViewFactory`、`src/DshMobile.Android/Portal/PortalSurface.cs`、`PortalFiles.cs`、`LoopbackPortalProxy`、`PortalHostBridgeRouter` |
+| 客户端传输层仅连接 `127.0.0.1` / `localhost` 回环基地址（`ValidateLoopbackBaseUri`），token 代次由 `DshTokenRevisionTracker` 仅在内存追踪且绝不写日志（`DshMobile.Agent` / `DshRemoteConnection` 已按 ADR-0055 R4 裁撤） | `DshHost`、`LoopbackPortalProxy`、`PortalHostBridgeRouter`、`DshTokenRevisionTracker` |
 | 工作区文件：拒绝绝对路径 / `..` / NUL；任何路径分量是符号链接（含悬空链接）即拒绝，链接只列出不跟随（guest 链接在宿主侧会指向宿主路径） | `src/DshMobile.Core/Files/WorkspaceFileSystem.cs` |
 | 工作区文件：`.dsh/`（DSH_HOME，含 `.credentials.yaml`）只列出，不可预览 / 导出 / 写入（真机验证） | 同上 |
 | 工作区导入：不覆盖已有文件；先写临时文件再改名，失败不留半成品；文件名净化为单一路径分量 | 同上 |
@@ -39,7 +45,7 @@
 | Relay 注册上游全部 39 项能力（ADR-0008），每次调用仍过未修改的闸门：档位上限、逐次 / 本会话审批、系统态、执行配额；`sys.shell` 上限 ASK_ONLY、默认 DENIED，改系统的动词还需逐条开关（本 App 不提供该界面） | `DshMobile.Runtime.Automation.Relay`（`RelayCapabilityListing`、`RelayGate`） |
 | Relay 所需权限与组件由 App 清单声明（PR-10 前来自 Relay 库清单合并，删除后逐项比对保留）；每一项（运行时权限、通知监听、录屏、Shizuku）都由用户在系统 / Shizuku 界面授予，App 不代为授予 | `src/DshMobile.Android/AndroidManifest.xml` |
 | Shizuku 只由用户在 Shizuku 自己的授权框里允许；App 只发起请求（请求码 41），不启动 Shizuku、不重复弹框、被永久拒绝时如实提示 | `ShizukuClient` / `ShizukuConnection` |
-| 无障碍服务只由用户在系统设置中开启，App 只提供跳转 | `AutomationActivity` |
+| 经 `AndroidPortalHostBridge`（DSH 插件「应用与手机」→ 系统设置 Intent 直达）跳转；无障碍 / 悬浮窗 / Shizuku / 通知权限仍全部由用户在系统界面亲手授予，App 不代授（`AutomationActivity` 已裁撤） | `AndroidPortalHostBridge` |
 | 每次 Relay 调用经通知栏审批（允许一次 / 本次会话允许 / 拒绝）；receiver 不导出、PendingIntent 不可变；通知被关时失败关闭（`E_GATE_NO_FOREGROUND`），无自动放行 | `RelayApprovalNotifications`、`ApprovalNotifications` |
 | 审批回答只认卡片自己的 128 位一次性令牌（guest 与 App 同 UID，能 `am broadcast`）：常数时间比较、用一次作废、取消即吊销 | `ApprovalTokens`（`RelayApprovalParityTests`） |
 | 「允许」只能在本 App 的确认页上按下（`RelayApprovalConfirmActivity`：不导出、`FLAG_SECURE`、过滤被遮挡的触摸）；确认页在前台时 Relay 拒绝一切写操作（`selfWindowVisible` → `E_TASK_SUSPENDED_BY_HOST`），Agent 点不到；卡片与确认页显示目标与参数 | ADR-0008 |
@@ -72,7 +78,7 @@
 ## 待实现（按里程碑）
 
 - M2：Runtime 层**签名**清单校验——验证器与只读发现已实现（ADR-0022，见上表），**尚未内置发布公钥、未接 UI**，离线导入仍只校验固定哈希；回滚 UI；PRoot 不是安全隔离，guest 内代码按不可信处理。
-- M3：原生对话通道已落实回环地址强校验（`ValidateLoopbackBaseUri`）、`IDshTokenSource` 内存令牌与外链系统浏览器二次确认，业务 `WebView` 栈已于 PR-09 移除并启用 `NoBusinessWebViewGateTests` 门禁。
+- M3：原生对话通道已落实回环地址强校验（`ValidateLoopbackBaseUri`）、`IDshTokenSource` 内存令牌与外链系统浏览器二次确认；受限原生 `WebView` 已由 [ADR-0055](ADR/0055-native-webview-first-and-plugin-settings-hub.md) 转正为常规 Debug 与 Release 唯一主界面容器，并继续由 `NoBusinessWebViewGateTests`（`tests/DshMobile.Runtime.Tests/Quality/`）门禁锁定全部安全开关与唯一工厂 / 禁 JS 桥 / 禁布局 `<WebView>` 约束。
 - M5：R0–R4 审批、审计日志、单写者设备租约。
 - 手机操控写操作（ADR-0008）：确认页的保护依赖无障碍后端的 `selfWindowVisible`；C# 接管执行层时必须原样保留，并把
   「确认页在前台时写操作被拒」「伪造广播被丢弃」列入真机验收。批准 shell 类能力等于交出 shell 身份的能力，卡片须显示命令。

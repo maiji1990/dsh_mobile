@@ -10,7 +10,6 @@ using Android.Util;
 using Android.Views;
 using Android.Widget;
 using DshMobile.App.Bridge;
-using DshMobile.App.Chats;
 using DshMobile.App.LocalNetwork;
 using DshMobile.Application.LocalNetwork;
 using DshMobile.App.Network;

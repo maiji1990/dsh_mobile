@@ -48,11 +48,8 @@ public sealed class DiffReviewActivity : DshActivity
     private RecyclerView _list = null!;
     private TextView _notice = null!;
     private IMenuItem? _openItem;
-    private bool _openedEditor;
-    private bool _opening;
     private LinearProgressIndicator _progress = null!;
 
-    private WorkspaceProvider? _provider;
     private string _workspaceRelative = "";
     private bool _wrap;
     private IMenuItem? _wrapItem;
@@ -121,6 +118,7 @@ public sealed class DiffReviewActivity : DshActivity
 
         _wrapItem = Toolbar.Menu?.FindItem(ResourceConstant.Id.diff_menu_wrap);
         _openItem = Toolbar.Menu?.FindItem(ResourceConstant.Id.diff_menu_open);
+        _openItem?.SetVisible(false);
         _wrapItem?.SetChecked(_wrap);
         Toolbar.MenuItemClick += (_, e) => OnMenu(e.Item?.ItemId ?? 0);
 
@@ -136,17 +134,6 @@ public sealed class DiffReviewActivity : DshActivity
         outState.PutBoolean(StateWrap, _wrap);
     }
 
-    protected override void OnResume()
-    {
-        base.OnResume();
-        // 从编辑器返回：可能刚保存了修改，重新拉取一次真实 Diff（不伪造结果）。
-        if (_openedEditor)
-        {
-            _openedEditor = false;
-            _ = LoadAsync();
-        }
-    }
-
     private void OnMenu(int itemId)
     {
         if (itemId == ResourceConstant.Id.diff_menu_wrap)
@@ -154,10 +141,6 @@ public sealed class DiffReviewActivity : DshActivity
             _wrap = !_wrap;
             _wrapItem?.SetChecked(_wrap);
             ApplyWrap();
-        }
-        else if (itemId == ResourceConstant.Id.diff_menu_open)
-        {
-            OpenTargetFile();
         }
     }
 
@@ -339,7 +322,6 @@ public sealed class DiffReviewActivity : DshActivity
             _notice.Visibility = ViewStates.Gone;
         }
 
-        _openItem?.SetEnabled(true);
     }
 
     private void ShowMessage(string message)
@@ -351,89 +333,6 @@ public sealed class DiffReviewActivity : DshActivity
         _empty.Visibility = ViewStates.Visible;
         // 无 Diff / 二进制 / 空内容时也让纸面卡包裹提示文本，不保留整屏空白。
         ApplyCardHeight(true);
-    }
-
-    /// <summary>「打开/编辑文件」：严格经工作区安全路径校验（含 .dsh/ 保护、符号链接拒绝）后跳转编辑器。</summary>
-    private void OpenTargetFile()
-    {
-        if (_opening || string.IsNullOrEmpty(_workspaceRelative)) return;
-        _opening = true;
-        _ = OpenTargetFileAsync();
-    }
-
-    private async Task OpenTargetFileAsync()
-    {
-        try
-        {
-            string norm;
-            try
-            {
-                norm = WorkspaceFileSystem.NormalizeRelative(_workspaceRelative);
-            }
-            catch (WorkspaceException ex)
-            {
-                ShowNotice($"{ex.Code}: {ex.Message}");
-                return;
-            }
-
-            if (norm.Length == 0 || WorkspaceFileSystem.IsProtected(norm))
-            {
-                ShowNotice(GetString(ResourceConstant.String.files_protected));
-                return;
-            }
-
-            if (!EnsureProvider())
-            {
-                ShowNotice(GetString(ResourceConstant.String.files_no_workspace));
-                return;
-            }
-
-            // StatAsync 复用 WorkspaceFileSystem 的路径逃逸 / 符号链接 / .dsh 保护门禁；
-            // WorkspaceEditorActivity 打开时还会再次 Stat + OpenRead，绝不绕过安全校验。
-            var entry = await _provider!.StatAsync(norm, CancellationToken.None).ConfigureAwait(true);
-            if (entry.Kind != WorkspaceEntryKind.File ||
-                !_provider.CapabilitiesOf(entry).HasFlag(FileCapabilities.Read))
-            {
-                ShowNotice(GetString(ResourceConstant.String.git_diff_open_not_file));
-                return;
-            }
-
-            _openedEditor = true;
-            StartActivity(WorkspaceEditorActivity.CreateIntent(this, entry.RelativePath, false));
-        }
-        catch (WorkspaceException ex)
-        {
-            ShowNotice($"{ex.Code}: {ex.Message}");
-        }
-        catch (Exception ex) when (ex is IOException or Java.Lang.Exception)
-        {
-            ShowNotice($"{ex.GetType().Name}: {ex.Message}");
-        }
-        finally
-        {
-            _opening = false;
-        }
-    }
-
-    private bool EnsureProvider()
-    {
-        if (_provider is not null) return true;
-        var files = FilesDir!.AbsolutePath;
-        var workspace = Path.Combine(files, "user-data");
-        if (!Directory.Exists(workspace)) return false;
-        _provider = new WorkspaceProvider
-            (
-             new WorkspaceFileSystem(workspace),
-             Path.Combine(files, "dshmobile-files-trash")
-            );
-        return true;
-    }
-
-    private void ShowNotice(string message)
-    {
-        _notice.Text = message;
-        _notice.Visibility = ViewStates.Visible;
-        Log.Info("DshMobile", "diff review open: " + message);
     }
 
     /// <summary>统一的工作区安全前置校验：空路径、越界与 <c>.dsh/</c> 保护一律拒绝。</summary>

@@ -50,7 +50,7 @@ Set-StrictMode -Version Latest
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $androidProject = Join-Path $repoRoot "src\DshMobile.Android"
-$agentTestsProject = Join-Path $repoRoot "tests\DshMobile.Agent.Tests"
+$agentTestsProject = Join-Path $repoRoot "tests\DshMobile.Runtime.Tests"
 
 # 构建日志只显示参数名，绝不输出密码值。
 function Get-LogSafeBuildArguments {

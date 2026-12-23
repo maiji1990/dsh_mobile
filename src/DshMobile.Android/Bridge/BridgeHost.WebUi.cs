@@ -73,7 +73,7 @@ public sealed partial class BridgeHost
             if (wasRunning && running is null) { result = "WEBUI_STOP_REQUIRED"; return; }
             bool draft;
             lock (_draftGate) draft = _drafts.Count != 0;
-            var guard = new WebUiSwitchGuard(draft, Governance.Leases.HasActiveLease || !Agent.IsAgentIdleForIdleStop,
+            var guard = new WebUiSwitchGuard(draft, Governance.Leases.HasActiveLease,
                 Runtime.Terminals.Count > 0, IsLocalWebUiPortalBusy(), CsRelay.GuestFacing, wasRunning,
                 Runtime.HostState == DshHostState.Ready);
             result = guard.Check(enable, running, provider);
@@ -192,7 +192,7 @@ public sealed partial class BridgeHost
             if (wasRunning && running is null) { result = "WEBUI_STOP_REQUIRED"; return; }
             bool draft;
             lock (_draftGate) draft = _drafts.Count != 0;
-            var guard = new WebUiSwitchGuard(draft, Governance.Leases.HasActiveLease || !Agent.IsAgentIdleForIdleStop,
+            var guard = new WebUiSwitchGuard(draft, Governance.Leases.HasActiveLease,
                 Runtime.Terminals.Count > 0, IsLocalWebUiPortalBusy(), CsRelay.GuestFacing, wasRunning,
                 Runtime.HostState == DshHostState.Ready);
             result = guard.Check(enable, running, true);

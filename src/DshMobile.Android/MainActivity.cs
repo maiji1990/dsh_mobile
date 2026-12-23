@@ -17,7 +17,6 @@ using AndroidX.Activity;
 using AndroidX.AppCompat.App;
 using AndroidX.Core.View;
 using DshMobile.App.Bridge;
-using DshMobile.App.Chats;
 using DshMobile.App.Files;
 using DshMobile.App.LocalNetwork;
 using DshMobile.App.Network;
@@ -49,10 +48,6 @@ namespace DshMobile.App;
     )]
 public sealed partial class MainActivity : AppCompatActivity
 {
-    public const string ExtraNavTab = "main.extra.nav_tab";
-    public const string ExtraWorkspacePath = "main.extra.workspace_path";
-    public const string ExtraOpenGitDiff = "main.extra.open_git_diff";
-
     private const int RequestWorkspaceImport = 81;
     private const int RequestWorkspaceExport = 82;
 
@@ -78,12 +73,6 @@ public sealed partial class MainActivity : AppCompatActivity
             ? activity
             : null;
 
-    /// <summary>当前不再启用宽屏聊天双栏，保留该属性供尚未迁移的调用方读取。</summary>
-    public bool IsWideChatsDualPane => false;
-
-    /// <summary>兼容尚未迁移的旧调用方。</summary>
-    public bool IsWideLayout => false;
-
     /// <summary>当前是否处于受限门户沉浸就绪态，用于返回手势与覆盖层显隐判断。</summary>
     private bool IsImmersiveWebChromeActive => _bridge.BrowserSelected && _immersiveWebReady;
 
@@ -103,13 +92,6 @@ public sealed partial class MainActivity : AppCompatActivity
         _portalStatusWaiting = waiting;
         _launchOverlay.Visibility = immersiveReady ? ViewStates.Gone : ViewStates.Visible;
         RenderLaunchOverlay();
-    }
-
-    /// <summary>构造从原生聊天等页面直达工作区文件预览或 Git Diff 的 Intent（兼容旧签名）。</summary>
-    public static Intent CreateWorkspaceIntent(Context context, string relativePath, bool openGitDiff)
-    {
-        _ = openGitDiff;
-        return DiffReviewActivity.CreateWorkspaceIntent(context, relativePath);
     }
 
     protected override void OnCreate(Bundle? savedInstanceState)
@@ -452,16 +434,6 @@ public sealed partial class MainActivity : AppCompatActivity
         return true;
     }
 
-    /// <summary>兼容旧双栏调用方：当前不再创建嵌入式详情页。</summary>
-    public void OpenChatInDetailPane(string sessionId, bool isRemote, string? focusEventId)
-    {
-    }
-
-    /// <summary>兼容旧双栏调用方：当前不存在需要按会话移除的详情页。</summary>
-    public void CloseDetailChatIfMatches(string? sessionId)
-    {
-    }
-
     private void ShowToastOnUi(string text)
     {
         if (IsFinishing || IsDestroyed) return;
@@ -528,25 +500,5 @@ public sealed partial class MainActivity : AppCompatActivity
             owner.OnBackPressedDispatcher.OnBackPressed();
             Enabled = true;
         }
-    }
-}
-
-/// <summary>保留给尚未迁移旧页签的最小兼容接口，不再触发实际页签承载。</summary>
-public interface ITabRoot
-{
-    /// <summary>处理页签内部返回（例如返回上级目录）；返回 false 时交给宿主处理。</summary>
-    bool OnBack()
-    {
-        return false;
-    }
-
-    /// <summary>页签入口被再次点击时触发（例如回到顶部或刷新）。</summary>
-    void OnReselected()
-    {
-    }
-
-    /// <summary>窄屏或宽屏切换时同步子页顶栏返回箭头与首页悬浮工作区条。</summary>
-    void OnShellWidthChanged(bool wide)
-    {
     }
 }

@@ -20,15 +20,18 @@ export const W19_GATE_CODES = Object.freeze({
   RETENTION_BOUNDARY_MISSING: 'RETENTION_BOUNDARY_MISSING'
 });
 
-// 永久或当前必须保留的能力关键文件清单（与仓库真实路径保持一致）
+// ADR-0055 架构下永久保留的核心边界文件清单（与仓库真实路径保持一致）
 export const RETENTION_BOUNDARIES = Object.freeze({
-  nativeAgentClient: Object.freeze([
-    'src/DshMobile.Agent/DshMobile.Agent.csproj',
-    'src/DshMobile.Agent/Presentation/ChatViewModel.cs'
+  restrictedWebViewPortal: Object.freeze([
+    'src/DshMobile.Android/Portal/PortalSurface.cs',
+    'src/DshMobile.Android/Portal/PortalFiles.cs',
+    'src/DshMobile.Runtime/Hosting/PortalHostBridge.cs',
+    'src/DshMobile.Runtime/Plugins/HostBridge/client.js'
   ]),
   workspaceFiles: Object.freeze([
-    'src/DshMobile.Android/Files/FilesFragment.cs',
-    'src/DshMobile.Core/Files/WorkspaceFileSystem.cs'
+    'src/DshMobile.Core/Files/WorkspaceFileSystem.cs',
+    'src/DshMobile.Android/Files/DocumentPicker.cs',
+    'src/DshMobile.Android/Files/DiffReviewActivity.cs'
   ]),
   terminal: Object.freeze([
     'src/DshMobile.Android/Terminal/TerminalActivity.cs',
@@ -36,7 +39,7 @@ export const RETENTION_BOUNDARIES = Object.freeze({
     'src/DshMobile.Native/NativePty.cs'
   ]),
   sshRemote: Object.freeze([
-    'src/DshMobile.Android/Remote/RemoteActivity.cs',
+    'src/DshMobile.Android/Remote/AndroidSshKeySource.cs',
     'src/DshMobile.Android/Remote/CsRemoteConnection.cs',
     'src/DshMobile.Runtime/Remote/RemoteSshConnector.cs'
   ]),
@@ -46,11 +49,11 @@ export const RETENTION_BOUNDARIES = Object.freeze({
     'src/DshMobile.Runtime/Automation/Relay/RelayGate.cs'
   ]),
   runtimeAndRecovery: Object.freeze([
-    'src/DshMobile.Android/More/MoreFragment.cs',
     'src/DshMobile.Android/MainActivity.cs',
+    'src/DshMobile.Android/MainActivity.Launch.cs',
     'src/DshMobile.Android/Bridge/BridgeHost.cs',
-    'src/DshMobile.Application/Runtime/RuntimeCoordinator.cs',
-    'src/DshMobile.Android/Notifications/AgentRequestNotifications.cs'
+    'src/DshMobile.Android/Bridge/AndroidPortalHostBridge.cs',
+    'src/DshMobile.Application/Runtime/RuntimeCoordinator.cs'
   ]),
   historicalFixture: Object.freeze([
     'tests/fixtures/webui/mobile-panel.html'
@@ -79,7 +82,10 @@ const FORBIDDEN_DELETION_PATTERNS = Object.freeze([
   'morefragment',
   'runtimecoordinator',
   'fullwebuicompatkey',
-  'mobile-panel.html'
+  'mobile-panel.html',
+  'portalsurface',
+  'portalhostbridge',
+  'androidportalhostbridge'
 ]);
 
 // 将路径统一为小写正斜杠形式，便于匹配保护关键字

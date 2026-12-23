@@ -7,7 +7,6 @@ using Android.Graphics;
 using Android.Views;
 using Google.Android.Material.Color;
 using Google.Android.Material.Dialog;
-using Google.Android.Material.MaterialSwitch;
 using Java.Lang;
 using Object = Java.Lang.Object;
 using String = Java.Lang.String;
@@ -16,7 +15,7 @@ using String = Java.Lang.String;
 
 namespace DshMobile.App.Ui;
 
-/// <summary>设置行、状态徽标与统计小卡（<c>view_setting_*_row.xml</c> / <c>view_metric_tile.xml</c>）绑定与无状态主题/格式化工具。</summary>
+/// <summary>设置行与状态徽标（<c>view_setting_*_row.xml</c>）绑定与无状态主题/格式化工具。</summary>
 public static class Rows
 {
     public enum BadgeTone
@@ -95,37 +94,6 @@ public static class Rows
         BindActionRow(rowView, iconRes, title, subtitle, onClick);
         var badgeView = rowView.FindViewById<TextView>(ResourceConstant.Id.row_trailing_badge);
         if (badgeView is not null) SetBadge(badgeView, badge, badgeTone);
-    }
-
-    public static MaterialSwitch BindSwitchRow
-    (
-        View rowView,
-        int iconRes,
-        string title,
-        string? subtitle,
-        bool isChecked,
-        Action<bool> onChanged
-    )
-    {
-        BindActionRow(rowView, iconRes, title, subtitle, null);
-        var toggle = rowView.FindViewById<MaterialSwitch>(ResourceConstant.Id.row_switch)!;
-        toggle.ContentDescription = title;
-        toggle.Checked = isChecked;
-        toggle.CheckedChange += (_, e) => onChanged(e.IsChecked);
-        rowView.Clickable = true;
-        rowView.Focusable = true;
-        rowView.Click += (_, _) =>
-        {
-            if (toggle.Enabled) toggle.Toggle();
-        };
-        return toggle;
-    }
-
-    public static void BindMetricTile(View tileView, int iconRes, string label, string value)
-    {
-        tileView.FindViewById<ImageView>(ResourceConstant.Id.metric_icon)!.SetImageResource(iconRes);
-        tileView.FindViewById<TextView>(ResourceConstant.Id.metric_label)!.Text = label;
-        tileView.FindViewById<TextView>(ResourceConstant.Id.metric_value)!.Text = value;
     }
 
     public static void SetRowSubtitle(View rowView, string? subtitle)

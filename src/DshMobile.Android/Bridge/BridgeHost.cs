@@ -3,8 +3,6 @@
 using _Microsoft.Android.Resource.Designer;
 using Android.Content;
 using Android.OS;
-using DshMobile.Agent.Protocol;
-using DshMobile.Agent.Rendering;
 using DshMobile.App.Automation.Relay;
 using DshMobile.App.Files;
 using DshMobile.App.Governance;
@@ -32,7 +30,6 @@ using DshMobile.Runtime.Updates;
 using Microsoft.Extensions.DependencyInjection;
 using System.Diagnostics;
 using System.Globalization;
-using System.Text.Json;
 using Environment = System.Environment;
 using Log = Android.Util.Log;
 using OperationCanceledException = System.OperationCanceledException;
@@ -132,16 +129,11 @@ public sealed partial class BridgeHost : IDisposable, IDiagnosticsLog
         UpdateInstaller = _services.GetRequiredService<UpdateCoordinator>();
         Governance = new SystemGovernanceMonitor(_context, Append);
         Runtime.Terminals.Changed += TrackTerminalWork;
-        Agent = new AgentConnectionScope
-            (
-             _context, Runtime, Layout, Append, RunRestartForPluginsAsync, Governance.Leases,
-             () => RequestedMode == WebUiMode.Browser
-            );
         // 生产宿主默认启用受控裁剪：只禁用浏览器前端插件行，保留全部后端控制器与 ui_* 工具（ADR-0033）；
         // 当用户显式开启「完整 WebUI 兼容模式」时（ADR-0034），按需动态切换为非精简模式并在下次启动/重启时生效。
         runtimeOptions.HostOptions = new DshMobile.Runtime.Hosting.DshHostOptions(
             TrimmedWeb: true,
-            Agent.PerformStartupHandshakeAsync,
+            ProtocolHandshakeAsync: null,
             ShouldUseTrimmedWeb)
             {
                 GuestNetworkProvider = () => Network.Environment,
@@ -194,9 +186,6 @@ public sealed partial class BridgeHost : IDisposable, IDiagnosticsLog
 
     /// <summary>ADR-0049：Android PackageInstaller 安装器，同时以 <see cref="IAppPackageInstaller" /> 注册到 DI。</summary>
     public AndroidAppPackageInstaller AppInstaller { get; }
-
-    /// <summary>Application-scoped native agent connection &amp; ChatViewModel (PR-04, ADR-0033).</summary>
-    public AgentConnectionScope Agent { get; }
 
     /// <summary>Android 系统治理与进程预算桥接（PR-08: N-08-02 / N-08-03 / N-08-04）。</summary>
     public SystemGovernanceMonitor Governance { get; }
@@ -304,7 +293,6 @@ public sealed partial class BridgeHost : IDisposable, IDiagnosticsLog
         CloseDiagnosticPortal();
         _localPortalProxy.Dispose();
         Governance.Dispose();
-        Agent.Dispose();
         _services.Dispose();
         _http.Dispose();
         _networkMonitor.Dispose();
@@ -370,7 +358,6 @@ public sealed partial class BridgeHost : IDisposable, IDiagnosticsLog
     /// <summary>同步前后台状态到后台通知通道与 <see cref="SystemGovernanceMonitor" /> 空闲优雅停机循环（N-06-04 / N-08-02）。</summary>
     public void OnAppBackgroundChanged(bool inBackground)
     {
-        Agent.RequestNotifications.SetAppInBackground(inBackground);
         Governance.SetAppInBackground(inBackground);
         CancellationTokenSource? oldCts;
         CancellationTokenSource? newCts = null;
@@ -416,7 +403,7 @@ public sealed partial class BridgeHost : IDisposable, IDiagnosticsLog
     }
 
     private bool WorkIdle() => IdleStopPolicy.WorkIdle(
-        Runtime.Host?.WebPrimary == true ? null : Agent.IsAgentIdleForIdleStop,
+        null,
         IsLocalWebUiPortalBusy(), Runtime.Terminals.Count);
 
     private async Task IdleStopMonitorLoopAsync(CancellationToken ct)
@@ -862,17 +849,6 @@ public sealed partial class BridgeHost : IDisposable, IDiagnosticsLog
                  foreach (var line in await Runtime.DescribeHostAsync(CancellationToken.None).ConfigureAwait(false))
                      Append(line);
 
-                 var md = MarkdownParser.InspectSummary
-                     ("# DSH\n\n| A | B |\n| - | - |\n| 1 | 2 |\n\n```sh\necho ok\n```");
-                 var rpcJson = JsonSerializer.Serialize
-                     (
-                      new ProtocolHandshakeProbe("client-request", "diag", "session/list"),
-                      AgentProtocolJsonContext.Default.ProtocolHandshakeProbe
-                     );
-                 Append
-                     (
-                      $"agent smoke: md(h={md.Headings},code={md.CodeBlocks},tbl={md.Tables}) rpcBytes={rpcJson.Length}"
-                     );
                  // Each command in its own PRoot, independent of the host.
                  foreach (var (key, r) in await Runtime.RunGuestDiagnosticsAsync(CancellationToken.None).ConfigureAwait
                                               (false))

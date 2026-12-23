@@ -8,12 +8,9 @@ using Android.Provider;
 using Android.Util;
 using DshMobile.App.Automation;
 using DshMobile.App.Automation.Relay;
-using DshMobile.App.Credentials;
 using DshMobile.App.Files;
 using DshMobile.App.LocalNetwork;
-using DshMobile.App.Network;
 using DshMobile.App.Remote;
-using DshMobile.App.RuntimeUi;
 using DshMobile.App.Terminal;
 using DshMobile.App.Ui;
 using DshMobile.Application.LocalNetwork;
@@ -178,23 +175,20 @@ internal sealed class AndroidPortalHostBridge(BridgeHost bridge) : IPortalHostBr
     {
         switch (target)
         {
-            case "runtime":
-                return LaunchNativeActivity(typeof(RuntimeActivity), target, null);
-            case "updates":
-                return LaunchNativeActivity
-                    (typeof(RuntimeActivity), target, intent => intent.PutExtra(RuntimeActivity.ExtraFocusUpdates, true));
-            case "automation":
-                return LaunchNativeActivity(typeof(AutomationActivity), target, null);
-            case "remote":
-                return LaunchNativeActivity(typeof(RemoteActivity), target, null);
-            case "network":
-                return LaunchNativeActivity(typeof(NetworkSettingsActivity), target, null);
             case "terminal":
                 return LaunchNativeActivity(typeof(TerminalActivity), target, null);
+            case "runtime":
+            case "updates":
+            case "automation":
+            case "remote":
+            case "network":
             case "credentials":
-                return LaunchNativeActivity(typeof(CredentialsActivity), target, null);
             case "workspace_files":
-                return PortalHostBridgeResult.Unavailable("原生工作区页已在极简架构中移除，请在右侧栏使用 SAF 导入/导出或文件差异操作。");
+                return PortalHostBridgeResult.Error
+                    (
+                     410, "NATIVE_SCREEN_RETIRED",
+                     "该原生配置页已退场，请在当前「应用与手机」插件内操作。"
+                    );
             case "reload_chat":
                 if (MainActivity.ForegroundActivity is { } chatActivity && chatActivity.TriggerOfficialChatReloadFromBridge())
                     return PortalHostBridgeResult.Ok(new { target });
@@ -359,7 +353,7 @@ internal sealed class AndroidPortalHostBridge(BridgeHost bridge) : IPortalHostBr
     }
 
     // 打开原生工作区文件页；相对路径可选，非法或受保护路径直接返回稳定错误。
-    private async Task<PortalHostBridgeResult> OpenNativeFilesAsync(string? relativePath, CancellationToken ct)
+    private static async Task<PortalHostBridgeResult> OpenNativeFilesAsync(string? relativePath, CancellationToken ct)
     {
         string? normalized = null;
         if (!string.IsNullOrWhiteSpace(relativePath))
@@ -377,19 +371,27 @@ internal sealed class AndroidPortalHostBridge(BridgeHost bridge) : IPortalHostBr
         }
         return await RunOnMainThreadAsync
             (
-             () => PortalHostBridgeResult.Unavailable("原生工作区页已在极简架构中移除，请在右侧栏使用 SAF 导入/导出或文件差异操作。"),
+             () => PortalHostBridgeResult.Error
+                 (
+                  410, "NATIVE_SCREEN_RETIRED",
+                  "该原生配置页已退场，请在当前「应用与手机」插件右侧栏使用「从手机导入」或「导出文件」。"
+                 ),
              ct
             ).ConfigureAwait(false);
     }
 
-    // 打开原生差异审查页；未指定文件时要求前台主界面直接切到 Git 变更视图。
+    // 打开原生差异审查页；未指定文件时返回已退场错误。
     private async Task<PortalHostBridgeResult> OpenNativeDiffAsync(string? relativePath, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(relativePath))
         {
             return await RunOnMainThreadAsync
                 (
-                 () => PortalHostBridgeResult.Unavailable("原生工作区页已在极简架构中移除，请在右侧栏使用 SAF 导入/导出或文件差异操作。"),
+                 () => PortalHostBridgeResult.Error
+                     (
+                      410, "NATIVE_SCREEN_RETIRED",
+                      "该原生配置页已退场，请在当前「应用与手机」插件右侧栏使用「从手机导入」或「导出文件」。"
+                     ),
                  ct
                 ).ConfigureAwait(false);
         }
@@ -1294,7 +1296,6 @@ internal sealed class AndroidPortalHostBridge(BridgeHost bridge) : IPortalHostBr
         if (CsRemoteConnection.Status() is { HostId: { } currentHostId } &&
             string.Equals(currentHostId, id, StringComparison.Ordinal))
         {
-            _bridge.Agent.DetachRemoteHost();
             CsRemoteConnection.Clear();
         }
 
@@ -1386,7 +1387,6 @@ internal sealed class AndroidPortalHostBridge(BridgeHost bridge) : IPortalHostBr
     public async Task<PortalHostBridgeResult> DisconnectRemoteHostAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        _bridge.Agent.DetachRemoteHost();
         CsRemoteConnection.Clear();
         return PortalHostBridgeResult.Ok(await BuildRemoteStateDtoAsync(cancellationToken).ConfigureAwait(false));
     }

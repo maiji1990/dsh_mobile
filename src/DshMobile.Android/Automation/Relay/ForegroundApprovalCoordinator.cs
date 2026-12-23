@@ -331,7 +331,7 @@ internal static class ForegroundApprovalCoordinator
     /// <summary>手机操控页自己的顶部审批槽在场时，原位弹窗必须让出舞台。</summary>
     private static bool IsPageCardStage(Activity activity)
     {
-        return activity is AutomationActivity || CsRelay.PageCardShown;
+        return CsRelay.PageCardShown;
     }
 
     private static void TriggerForegroundChanged()
