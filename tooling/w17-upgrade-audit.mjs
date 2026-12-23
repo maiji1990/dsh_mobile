@@ -271,9 +271,43 @@ export function buildRepoUpgradeComparison({ buildLockText, assetsLockText, free
   }));
 
   // 保留资产锁中两个固定发布资产（Web UI 层与 Debian 运行层）的完整信息
-  const webUiLayerAsset = assetsLock.find((asset) => asset.file === '0.3.0-rc.1.tar.zst') ?? null;
+  // Web UI 层优先按构建锁 DSH_VERSION 精确匹配，未命中时回退到任意 .tar.zst
+  const expectedWebUiFile =
+    typeof buildLock.DSH_VERSION === 'string' && buildLock.DSH_VERSION.length > 0
+      ? `${buildLock.DSH_VERSION}.tar.zst`
+      : null;
+  const webUiLayerAsset =
+    (expectedWebUiFile
+      ? assetsLock.find((asset) => asset.file === expectedWebUiFile)
+      : undefined) ??
+    assetsLock.find((asset) => asset.file.endsWith('.tar.zst')) ??
+    null;
+
+  // 运行层 Zip 优先按 BUNDLE_NAME/BUNDLE_VERSION 精确匹配，未命中时回退到任意运行时 zip
+  const expectedRuntimeZipFile =
+    typeof buildLock.BUNDLE_NAME === 'string' &&
+    buildLock.BUNDLE_NAME.length > 0 &&
+    typeof buildLock.BUNDLE_VERSION === 'string' &&
+    buildLock.BUNDLE_VERSION.length > 0
+      ? `${buildLock.BUNDLE_NAME}-${buildLock.BUNDLE_VERSION}.zip`
+      : null;
+  const matchesBundleVersionZip = (asset) => {
+    if (!asset.file.endsWith('.zip')) return false;
+    if (expectedRuntimeZipFile && asset.file === expectedRuntimeZipFile) return true;
+    if (typeof buildLock.BUNDLE_VERSION !== 'string' || buildLock.BUNDLE_VERSION.length === 0) {
+      return false;
+    }
+    return (
+      asset.file.startsWith('dshmobile-runtime-') &&
+      asset.file.endsWith(`-${buildLock.BUNDLE_VERSION}.zip`)
+    );
+  };
   const runtimeZipAsset =
-    assetsLock.find((asset) => asset.file === 'dshmobile-runtime-debian-arm64-0.2.3.zip') ?? null;
+    assetsLock.find(matchesBundleVersionZip) ??
+    assetsLock.find(
+      (asset) => asset.file.startsWith('dshmobile-runtime-') && asset.file.endsWith('.zip')
+    ) ??
+    null;
 
   // 从审计对象构造候选与上一版本信息；签名与来源提交直接映射审计字段
   const previous = {

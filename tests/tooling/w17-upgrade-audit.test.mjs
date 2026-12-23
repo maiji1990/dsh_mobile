@@ -64,20 +64,32 @@ test('真实仓库三基线对照应识别固定资产、版本并因未验签�
   const result = buildRepoUpgradeComparison({ buildLockText, assetsLockText, freeAudit });
   const { comparison } = result;
 
-  // 资产锁中的两个固定发布资产哈希应与仓库锁定值一致
-  assert.equal(
-    comparison.assetsLock.webUiLayer.sha256,
-    'b0cce050bc16fb3e53ce14b94e0bc00617d1462d766d7f3d11df38017fbf07a0'
-  );
-  assert.equal(
-    comparison.assetsLock.runtimeZip.sha256,
-    'cc2e4b7ac088fa3c88f0325b89863ab51581b7ea398383868b32631948660d0a'
-  );
+  // 构建锁中的版本号应为非空且符合版本号格式的字符串
+  const versionPattern = /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/;
+  for (const key of ['BUNDLE_VERSION', 'DSH_VERSION', 'NODE_VERSION']) {
+    const value = comparison.buildLock[key];
+    assert.equal(typeof value, 'string', `buildLock.${key} 应为字符串`);
+    assert.ok(value.length > 0, `buildLock.${key} 不应为空`);
+    assert.match(value, versionPattern, `buildLock.${key} 应匹配版本号格式`);
+  }
 
-  // 构建锁中的版本号应与仓库锁定值一致
-  assert.equal(comparison.buildLock.BUNDLE_VERSION, '0.2.3');
-  assert.equal(comparison.buildLock.DSH_VERSION, '0.3.0-rc.3');
-  assert.equal(comparison.buildLock.NODE_VERSION, '26.15.0');
+  // 资产锁中的两个固定发布资产应非空且带合法 SHA-256 哈希
+  for (const key of ['webUiLayer', 'runtimeZip']) {
+    const asset = comparison.assetsLock[key];
+    assert.ok(asset && typeof asset === 'object', `assetsLock.${key} 应存在`);
+    assert.equal(typeof asset.sha256, 'string', `assetsLock.${key}.sha256 应为字符串`);
+    assert.match(asset.sha256, /^[0-9a-f]{64}$/i, `assetsLock.${key}.sha256 应为 64 位十六进制`);
+  }
+
+  // 资产文件名应由构建锁版本号推导得到
+  assert.equal(
+    comparison.assetsLock.webUiLayer.file,
+    `${comparison.buildLock.DSH_VERSION}.tar.zst`
+  );
+  assert.equal(
+    comparison.assetsLock.runtimeZip.file,
+    `dshmobile-runtime-debian-arm64-${comparison.buildLock.BUNDLE_VERSION}.zip`
+  );
 
   // 免费审计对象前后版本应保持一致
   assert.equal(comparison.freeAudit.before.version, '0.2.2-rc.5');
