@@ -211,4 +211,136 @@ public sealed class SafeAreaImePolicyTests
         Assert.False(SafeAreaImePolicy.ShouldExitOnSecondBack(nowElapsedMs: 4999, lastBackHintElapsedMs: 5000));
         Assert.False(SafeAreaImePolicy.ShouldExitOnSecondBack(nowElapsedMs: 5100, lastBackHintElapsedMs: 5000, windowMs: 0));
     }
+
+    [Fact]
+    public void EvaluateTwoStateShell_SwitchesOverlayAndPreservesSingleLayerIme()
+    {
+        // 启动覆盖层态（门户未就绪）：显示覆盖层，门户仍保持挂载，不重建宿主。
+        var overlayPortrait = SafeAreaImePolicy.EvaluateTwoStateShell(
+            portalImmersiveReady: false,
+            barLeft: 0, barTop: 90, barRight: 0, barBottom: 132,
+            imeBottom: 909, imeVisible: true);
+        Assert.Equal(TwoStateShellView.LaunchOverlay, overlayPortrait.ActiveView);
+        Assert.True(overlayPortrait.OverlayVisible);
+        Assert.True(overlayPortrait.PortalVisible);
+        Assert.False(overlayPortrait.RequiresHostRecreation);
+        Assert.Equal(0, overlayPortrait.Insets.PageLayerImeCompensation);
+        Assert.Equal(909, overlayPortrait.Insets.ContentBottom);
+        Assert.Equal(0, overlayPortrait.Insets.RootBottom);
+
+        // 全屏门户态（门户就绪）：隐藏覆盖层，门户可见，横屏 IME 同样保持单层避让。
+        var portalLandscape = SafeAreaImePolicy.EvaluateTwoStateShell(
+            portalImmersiveReady: true,
+            barLeft: 0, barTop: 0, barRight: 0, barBottom: 0,
+            imeBottom: 717, imeVisible: true);
+        Assert.Equal(TwoStateShellView.FullscreenPortal, portalLandscape.ActiveView);
+        Assert.False(portalLandscape.OverlayVisible);
+        Assert.True(portalLandscape.PortalVisible);
+        Assert.False(portalLandscape.RequiresHostRecreation);
+        Assert.Equal(0, portalLandscape.Insets.PageLayerImeCompensation);
+        Assert.Equal(717, portalLandscape.Insets.ContentBottom);
+        Assert.Equal(0, portalLandscape.Insets.RootBottom);
+
+        // 收起键盘后内容区底部留白归零，底栏回到根布局，且不重建宿主。
+        var portalIdle = SafeAreaImePolicy.EvaluateTwoStateShell(
+            portalImmersiveReady: true,
+            barLeft: 0, barTop: 90, barRight: 0, barBottom: 132,
+            imeBottom: 909, imeVisible: false);
+        Assert.Equal(TwoStateShellView.FullscreenPortal, portalIdle.ActiveView);
+        Assert.True(portalIdle.PortalVisible);
+        Assert.False(portalIdle.RequiresHostRecreation);
+        Assert.Equal(0, portalIdle.Insets.ContentBottom);
+        Assert.Equal(132, portalIdle.Insets.RootBottom);
+        Assert.Equal(0, portalIdle.Insets.PageLayerImeCompensation);
+    }
+
+    [Fact]
+    public void DecideTwoStateBack_PrioritizesPortalHistoryThenDoubleBackThenLogs()
+    {
+        // 1) 门户可回退历史永远优先，即便处于 2 秒双击确认窗内也不误退出。
+        Assert.Equal(
+            TwoStateBackAction.PortalHistoryBack,
+            SafeAreaImePolicy.DecideTwoStateBack(
+                portalCanGoBack: true,
+                portalImmersiveActive: true,
+                launchLogsExpanded: true,
+                nowElapsedMs: 6100,
+                lastBackHintElapsedMs: 5000));
+
+        // 2) 沉浸全屏首按提示；2000ms 内（含边界）二次返回退回桌面；超时或时钟回拨重新提示。
+        Assert.Equal(
+            TwoStateBackAction.DoubleBackPrompt,
+            SafeAreaImePolicy.DecideTwoStateBack(
+                portalCanGoBack: false,
+                portalImmersiveActive: true,
+                launchLogsExpanded: false,
+                nowElapsedMs: 5000,
+                lastBackHintElapsedMs: 0));
+        Assert.Equal(
+            TwoStateBackAction.DoubleBackExitToHome,
+            SafeAreaImePolicy.DecideTwoStateBack(
+                portalCanGoBack: false,
+                portalImmersiveActive: true,
+                launchLogsExpanded: false,
+                nowElapsedMs: 7000,
+                lastBackHintElapsedMs: 5000));
+        Assert.Equal(
+            TwoStateBackAction.DoubleBackPrompt,
+            SafeAreaImePolicy.DecideTwoStateBack(
+                portalCanGoBack: false,
+                portalImmersiveActive: true,
+                launchLogsExpanded: false,
+                nowElapsedMs: 7001,
+                lastBackHintElapsedMs: 5000));
+        Assert.Equal(
+            TwoStateBackAction.DoubleBackPrompt,
+            SafeAreaImePolicy.DecideTwoStateBack(
+                portalCanGoBack: false,
+                portalImmersiveActive: true,
+                launchLogsExpanded: false,
+                nowElapsedMs: 4999,
+                lastBackHintElapsedMs: 5000));
+
+        // 3) 启动覆盖层展开日志时先收起日志，收起后才交还系统返回。
+        Assert.Equal(
+            TwoStateBackAction.CollapseLaunchLogs,
+            SafeAreaImePolicy.DecideTwoStateBack(
+                portalCanGoBack: false,
+                portalImmersiveActive: false,
+                launchLogsExpanded: true,
+                nowElapsedMs: 5000,
+                lastBackHintElapsedMs: 0));
+        Assert.Equal(
+            TwoStateBackAction.SystemBack,
+            SafeAreaImePolicy.DecideTwoStateBack(
+                portalCanGoBack: false,
+                portalImmersiveActive: false,
+                launchLogsExpanded: false,
+                nowElapsedMs: 5000,
+                lastBackHintElapsedMs: 0));
+    }
+
+    [Fact]
+    public void DecideTwoStateBack_LaunchLogsCollapsed_ReturnsSystemBackAndPlatformConsumesImeFallsBackToPageLayer()
+    {
+        // 非沉浸态下双击窗口不生效，收起日志后直接交还系统返回。
+        Assert.Equal(
+            TwoStateBackAction.SystemBack,
+            SafeAreaImePolicy.DecideTwoStateBack(
+                portalCanGoBack: false,
+                portalImmersiveActive: false,
+                launchLogsExpanded: false,
+                nowElapsedMs: 5500,
+                lastBackHintElapsedMs: 5000));
+
+        // 页面层接管 IME 时，双态壳同样沿用单层归责，不叠加内容底部避让。
+        var pageOwned = SafeAreaImePolicy.EvaluateTwoStateShell(
+            portalImmersiveReady: true,
+            barLeft: 0, barTop: 90, barRight: 0, barBottom: 132,
+            imeBottom: 909, imeVisible: true, hostConsumesIme: false);
+        Assert.Equal(0, pageOwned.Insets.ContentBottom);
+        Assert.Equal(132, pageOwned.Insets.RootBottom);
+        Assert.Equal(909, pageOwned.Insets.PageLayerImeCompensation);
+        Assert.False(pageOwned.RequiresHostRecreation);
+    }
 }

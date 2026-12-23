@@ -34,9 +34,9 @@
 - [x] **R2-02**：更新 `HostBridgePlugin.cs` 资源钉值与历史升级链（保留对旧已安装版本的原地原子升级），同步更新 `HostBridgePluginTests.cs` 与 `tests/tooling/host-bridge-plugin.test.mjs` 完整测试五大配置模块交互与错误隔离。
 
 ### R3 · 极简原生外壳重构（只保留下载 + 启动 + 装前镜像 + 应急终端）
-- [ ] **R3-01**：新增/重构原生启动与下载界面布局（`activity_main.xml` 与启动覆盖层）：移除底部三栏导航与宽屏侧轨，仅保留双态切换——**原生「启动与下载页」**（运行层状态/在线下载与进度/本地导入/回滚/一键启动 DSH/故障日志折叠卡/装前「镜像与代理」极简 BottomSheet/角落「应急终端」按钮）↔ **全屏受限原生 WebView**。
-- [ ] **R3-02**：确保 `MainActivity` 独立承接 SAF 文件导入导出、外链确认、SSH 指纹确认弹窗与启动/下载/恢复生命周期，不依赖任何原生业务 Fragment（`FilesFragment`/`MoreFragment`/`ChatsFragment`）。
-- [ ] **R3-03**：更新 `SafeAreaImePolicy` 与对应单测，确保启动页与全屏 WebView 的安全区、IME 单层避让、两层手势返回全绿。
+- [x] **R3-01**：新增/重构原生启动与下载界面布局（`activity_main.xml` 与启动覆盖层）：移除底部三栏导航与宽屏侧轨，仅保留双态切换——**原生「启动与下载页」**（运行层状态/在线下载与进度/本地导入/回滚/一键启动 DSH/故障日志折叠卡/装前「镜像与代理」极简 BottomSheet/角落「应急终端」按钮）↔ **全屏受限原生 WebView**。
+- [x] **R3-02**：确保 `MainActivity` 独立承接 SAF 文件导入导出、外链确认、SSH 指纹确认弹窗与启动/下载/恢复生命周期，不依赖任何原生业务 Fragment（`FilesFragment`/`MoreFragment`/`ChatsFragment`）。
+- [x] **R3-03**：更新 `SafeAreaImePolicy` 与对应单测，确保启动页与全屏 WebView 的安全区、IME 单层避让、两层手势返回全绿。
 
 ### R4 · 裁撤冗余原生业务层、更新文档与正式 Release 真机验收
 - [ ] **R4-01**：安全清理已无消费者的原生 UI 与 `DshMobile.Agent`（按真实引用盘点：`Chats/`、`Chat/`、`Plugins/`、`Credentials/`、`More/`、`FilesFragment`、`WorkspaceEditorActivity`、`NetworkSettingsActivity`、`AutomationActivity`、`RemoteActivity`、`CustomTabsPortalLauncher` 等，确保 `Relay`/`Runtime`/`Application`/`Core`/`TerminalActivity` 零受损）。

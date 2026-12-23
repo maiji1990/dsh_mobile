@@ -133,27 +133,35 @@ public sealed partial class NoBusinessWebViewGateTests
         var repo = RepoLocator.FindRepoRoot();
         var androidRoot = Path.Combine(repo, "src", "DshMobile.Android");
         var layout = File.ReadAllText(Path.Combine(androidRoot, "Resources", "layout", "portal_panel.xml"));
+        var activityMainLayout = File.ReadAllText(Path.Combine(androidRoot, "Resources", "layout", "activity_main.xml"));
+        var launchOverlayLayout = File.ReadAllText(Path.Combine(androidRoot, "Resources", "layout", "view_launch_overlay.xml"));
         var surface = File.ReadAllText(Path.Combine(androidRoot, "Portal", "PortalSurface.cs"));
-        var chats = File.ReadAllText(Path.Combine(androidRoot, "Chats", "ChatsFragment.cs"));
+        var mainActivity = File.ReadAllText(Path.Combine(androidRoot, "MainActivity.cs"));
         var project = File.ReadAllText(Path.Combine(androidRoot, "DshMobile.Android.csproj"));
 
         Assert.DoesNotContain("portal_panel_close", layout);
         Assert.DoesNotContain("MaterialButton", layout);
         Assert.DoesNotContain("<WebView", layout, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("<android.webkit.WebView", layout, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("<WebView", activityMainLayout, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("<android.webkit.WebView", activityMainLayout, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("<WebView", launchOverlayLayout, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("<android.webkit.WebView", launchOverlayLayout, StringComparison.OrdinalIgnoreCase);
 
         Assert.DoesNotContain("ConfirmDiagnostic", surface);
         Assert.DoesNotContain("ConfirmClose", surface);
         Assert.DoesNotContain("RunStartAsync", surface);
         Assert.DoesNotContain("CustomTabsPortalLauncher", surface);
-        Assert.Contains("if (RenderChatRoot(web)) return;", chats);
+        Assert.Contains("InitPortalHost(_portalHost, savedInstanceState);", mainActivity);
+        Assert.Contains("if (HandleDocument(requestCode, (Result)resultCode, data)) return;", mainActivity);
+        Assert.Contains("if (owner.OnPortalBack())", mainActivity);
 
         // 生命周期关键分支必须保留，确保自动入口不会启动服务或打开外部浏览器。
         Assert.Contains("if (RetainSurface()) return true;", surface);
         Assert.Contains("ReferenceEquals(bridge.Runtime.Host, _host)", surface);
         Assert.Contains("_host.Web.PageState(_key, _landed)", surface);
         Assert.Contains("_host.Web.Key == _key && _owner._bridge.CanOpenLocalWebUiPortal", surface);
-        Assert.Contains("!IsResumed || IsHidden", surface);
+        Assert.Contains("!_portalStarted || !_portalResumed", surface);
         Assert.Contains("!_bridge.CanOpenLocalWebUiPortal", surface);
         Assert.Contains("if (_failed == (host, key)) return;", surface);
         Assert.Contains("root.AddView(Page, 0, new FrameLayout.LayoutParams(-1, -1))", surface);
@@ -485,8 +493,8 @@ public sealed partial class NoBusinessWebViewGateTests
                           (
                            "Lio/github/maiji1990/dshmobile/MainActivity;",
                            "PortalSnapshotProvider",
-                           "ChatsFragment+Surface",
-                           "ChatsFragment_Surface",
+                           "MainActivity+Surface",
+                           "MainActivity_Surface",
                            "Landroid/webkit/MimeTypeMap;",
                            "Landroid/webkit/WebView;",
                            "Landroid/webkit/WebViewClient;",
@@ -619,8 +627,7 @@ public sealed partial class NoBusinessWebViewGateTests
             Assert.False(ValidRestrictedPortal(portalSource + "\n" + unsafeSetting, portalLayout), unsafeSetting);
             Assert.NotEmpty(FindPortalSourceViolations(portalSource + "\n" + unsafeSetting));
         }
-            Assert.NotEmpty(FindSourceViolations("WebView.SetWebContentsDebuggingEnabled(true);"));
-            Assert.NotEmpty(FindSourceViolations("class PortalSnapshotProvider {}"));
+        Assert.NotEmpty(FindSourceViolations("WebView.SetWebContentsDebuggingEnabled(true);"));
 
         // ④ 旧宿主类、废弃依赖与项目配置。
         foreach (var legacy in new[]
@@ -659,7 +666,7 @@ public sealed partial class NoBusinessWebViewGateTests
                      ("classes.dex", BuildMinimalDex
                           (
                            "PortalSnapshotProvider",
-                           "ChatsFragment+Surface",
+                           "MainActivity+Surface",
                            "addJavascriptInterface",
                            "evaluateJavascript",
                            "DshWebActivity",
@@ -852,8 +859,8 @@ public sealed partial class NoBusinessWebViewGateTests
         var text = value.TrimEnd('\r', '\n');
 
         // 受限门户唯一代理类（PortalSurface 的编译产物）允许出现在 dex 中。
-        if (text.Contains("ChatsFragment_Surface", StringComparison.Ordinal) ||
-            text.Contains("ChatsFragment+Surface", StringComparison.Ordinal))
+        if (text.Contains("MainActivity_Surface", StringComparison.Ordinal) ||
+            text.Contains("MainActivity+Surface", StringComparison.Ordinal))
             return true;
 
         // 标准 Android 平台 webkit 绑定命名空间。

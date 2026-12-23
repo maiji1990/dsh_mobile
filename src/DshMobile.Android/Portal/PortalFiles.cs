@@ -13,9 +13,9 @@ using AUri = Android.Net.Uri;
 using AView = Android.Webkit.WebView;
 using Path = System.IO.Path;
 
-namespace DshMobile.App.Chats;
+namespace DshMobile.App;
 
-// Do not pass the original provider URI to the renderer. Serve only validated, bounded snapshots.
+// 绝不把原始提供方 URI 交给渲染器，仅提供经过校验且大小受限的快照。
 [ContentProvider(["${applicationId}.portal.snapshot"], Exported = false, GrantUriPermissions = false)]
 public sealed class PortalSnapshotProvider : ContentProvider
 {
@@ -76,10 +76,10 @@ public sealed class PortalSnapshotProvider : ContentProvider
     public override int Update(AUri uri, ContentValues? values, string? selection, string[]? args) => 0;
 }
 
-public sealed partial class ChatsFragment
+public sealed partial class MainActivity
 {
     private static int _nextDocument = 9200;
-    private bool HandleDocument(int code, Result result, Intent? data)
+    internal bool HandleDocument(int code, Result result, Intent? data)
     {
         if (_surface == null || code != _surface.DocumentCode || code == 0) return false;
         _ = _surface.FinishDocument(code, result, data);
@@ -96,7 +96,7 @@ public sealed partial class ChatsFragment
         private string? _export;
         private string[] _acceptedTypes = [];
         private bool _copying;
-        private bool ActivePage => Current && _landed && _owner.IsResumed && !_owner.IsHidden &&
+        private bool ActivePage => Current && _landed && _owner._portalStarted && _owner._portalResumed &&
             Allows(Page.Url, PortalRequestKind.Navigate);
 
         private void CancelFiles()
@@ -161,7 +161,7 @@ public sealed partial class ChatsFragment
             _documentDialog = null;
             try { existing?.Dismiss(); } catch (Exception) { }
 
-            var dialog = new MaterialAlertDialogBuilder(_owner.RequireContext()).SetTitle("文件授权")!
+            var dialog = new MaterialAlertDialogBuilder(_owner).SetTitle("文件授权")!
                 .SetMessage(message)!.SetNegativeButton(Android.Resource.String.Cancel, (_, _) => ResetDocument())
                 .SetPositiveButton("选择文件", (_, _) =>
                 {
@@ -219,7 +219,7 @@ public sealed partial class ChatsFragment
             }
             var uri = uris[0];
 
-            var context = _owner.RequireContext();
+            var context = _owner;
             var resolver = context.ContentResolver!;
             var cache = context.CacheDir!.AbsolutePath;
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
@@ -279,8 +279,7 @@ public sealed partial class ChatsFragment
             {
                 if (export != null)
                 {
-                    if (_owner.Activity is { } activity)
-                        Toast.MakeText(activity, "导出未完成。外部存储可能保留空文件或部分内容，请在所选位置检查。", ToastLength.Long)?.Show();
+                    Toast.MakeText(_owner, "导出未完成。外部存储可能保留空文件或部分内容，请在所选位置检查。", ToastLength.Long)?.Show();
                 }
                 else if (Current) _owner.Hint("读取失败，请核对访问权限、图片格式和大小。");
             }
@@ -309,7 +308,7 @@ public sealed partial class ChatsFragment
             try { existing?.Dismiss(); } catch (Exception) { }
 
             AndroidX.AppCompat.App.AlertDialog? created = null;
-            created = new MaterialAlertDialogBuilder(_owner.RequireContext()).SetTitle("在系统浏览器中打开？")!
+            created = new MaterialAlertDialogBuilder(_owner).SetTitle("在系统浏览器中打开？")!
                 .SetMessage(raw)!.SetNegativeButton(Android.Resource.String.Cancel, (_, _) =>
                 {
                     if (ReferenceEquals(_documentDialog, created)) _documentDialog = null;

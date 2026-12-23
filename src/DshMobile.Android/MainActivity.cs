@@ -1,39 +1,40 @@
 #region
 
+using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
 using _Microsoft.Android.Resource.Designer;
 using Android;
+using Android.App;
 using Android.Content;
 using Android.Content.PM;
 using Android.Content.Res;
+using AndroidUri = Android.Net.Uri;
 using Android.Util;
 using Android.Views;
+using Android.Widget;
 using AndroidX.Activity;
 using AndroidX.AppCompat.App;
 using AndroidX.Core.View;
-using DshMobile.Agent.Presentation;
-using DshMobile.App.Chat;
+using DshMobile.App.Bridge;
 using DshMobile.App.Chats;
 using DshMobile.App.Files;
-using DshMobile.App.Inbox;
 using DshMobile.App.LocalNetwork;
-using DshMobile.App.More;
+using DshMobile.App.Network;
 using DshMobile.App.Ui;
+using DshMobile.Application.Runtime;
+using DshMobile.Application.Ui;
+using DshMobile.Core.Files;
 using DshMobile.Core.Ui;
-using Google.Android.Material.BottomNavigation;
-using Google.Android.Material.Button;
-using Google.Android.Material.Navigation;
-using Google.Android.Material.NavigationRail;
-using ActivityFlags = Android.Content.ActivityFlags;
-using Fragment = AndroidX.Fragment.App.Fragment;
+using Google.Android.Material.Dialog;
 
 #endregion
 
 namespace DshMobile.App;
 
 /// <summary>
-///     App shell (ADR-0021 + N-06-02 / N-06-03 + PR-09 N-09-01):
-///     会话、工作区与更多三栏采用 Material 3 底栏或 600dp 侧边 NavigationRailView，默认进入原生会话列表；
-///     顶部展示跨会话待办收件箱横幅并在 <c>nav_chats</c> 实时显示待办角标，支持从聊天工具卡直达工作区预览/Diff。
+///     应用主界面：无底栏双态极简宿主，在极简启动下载覆盖层与受限门户宿主之间切换。
+///     覆盖层的具体渲染逻辑由下一轮新增的分部文件承接，本轮仅保留分部钩子与宿主生命周期。
 /// </summary>
 [Activity
     (
@@ -41,440 +42,226 @@ namespace DshMobile.App;
         MainLauncher = true,
         Exported = true,
         LaunchMode = LaunchMode.SingleTop,
-        // Width changes update the navigation layout without recreating the current tab.
+        // 宽度变化时仅重新应用系统栏内边距，不重建当前页面。
         ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize | ConfigChanges.ScreenLayout
                              | ConfigChanges.SmallestScreenSize | ConfigChanges.Keyboard | ConfigChanges.KeyboardHidden,
         WindowSoftInputMode = SoftInput.AdjustResize
     )]
-public sealed class MainActivity : AppCompatActivity
+public sealed partial class MainActivity : AppCompatActivity
 {
     public const string ExtraNavTab = "main.extra.nav_tab";
     public const string ExtraWorkspacePath = "main.extra.workspace_path";
     public const string ExtraOpenGitDiff = "main.extra.open_git_diff";
 
-    private const string TabKey = "navigation.tab.tag";
+    private const int RequestWorkspaceImport = 81;
+    private const int RequestWorkspaceExport = 82;
 
-    /// <summary>Material 3 window size class "medium": from here on the rail replaces the bottom bar.</summary>
-    private const int RailMinWidthDp = 600;
-
-    /// <summary>UI-S6：宽屏双栏左侧会话列表的目标宽度。</summary>
-    private const float ChatListPaneWidthDp = 340f;
-
-    /// <summary>UI-S6：嵌入右栏的 <see cref="ChatFragment" /> 固定 tag，保证宽窄切换时无重复实例。</summary>
-    private const string DetailChatTag = "main.chat.detail";
-
-    private static readonly (int Id, string Tag)[] Tabs =
-    [
-        (ResourceConstant.Id.nav_chats, "chats"),
-        (ResourceConstant.Id.nav_files, "files"),
-        (ResourceConstant.Id.nav_more, "more")
-    ];
-
-    private BottomNavigationView _bar = null!;
-    private View _barDivider = null!;
-    private View _detailDivider = null!;
-    private View _detailEmpty = null!;
-    private View _detailPane = null!;
-    private string? _detailSessionId;
-    private bool _imeVisible;
-    private View _inboxBanner = null!;
-    private TextView _inboxBannerText = null!;
-    private int _inboxRenderPosted;
-
-    private bool _networkColdStart = true;
-    private NavigationRailView _rail = null!;
-    private View _railDivider = null!;
-    private View _root = null!;
-
-    /// <summary>程序化同步底部导航栏与侧轨选中态时抑制递归的 ItemSelected 回调。</summary>
-    private bool _switchingTabs;
-
-    private int _tab = ResourceConstant.Id.nav_chats;
-    private FrameLayout _tabContent = null!;
-
-    /// <summary>Polish-P3：窄屏隐藏底部 3-Tab，子页据此显示返回首页箭头；宽屏保留侧轨双栏。</summary>
-    public bool IsWideLayout { get; private set; }
-
-    /// <summary>UI-S6：当前是否处于「宽屏 + 会话页签」的列表-详情双栏模式。</summary>
-    public bool IsWideChatsDualPane => IsWideLayout && !_webOwner && _tab == ResourceConstant.Id.nav_chats;
-    private bool _webOwner;
-    private bool _immersiveWebReady;
-    private long _lastBackExitHintElapsedMs;
-    private bool _listening;
-
-    /// <summary>当前是否处于「DSH 正常运行且官方界面就绪」的沉浸式全屏状态。</summary>
-    private bool IsImmersiveWebChromeActive => _webOwner && _tab == ResourceConstant.Id.nav_chats && _immersiveWebReady;
-
-    /// <summary>由对话页同步官方界面就绪状态，控制 DSH 正常运行时自动隐藏底部三栏、异常或停机时立即恢复。</summary>
-    internal void SetImmersiveWebReady(bool ready)
-    {
-        if (_immersiveWebReady == ready) return;
-        _immersiveWebReady = ready;
-        UpdateNavigationChromeVisibility();
-    }
     private static WeakReference<MainActivity>? _foregroundActivity;
 
+    private View _root = null!;
+    private View _shellContent = null!;
+    private FrameLayout _portalHost = null!;
+    private View _launchOverlay = null!;
+
+    private bool _immersiveWebReady;
+    private bool _networkColdStart = true;
+    private bool _ownerActive;
+    private bool _portalStatusWaiting;
+    private int _renderPosted;
+    private long _lastBackExitHintElapsedMs;
+    private string? _pendingWorkspaceExportRelativePath;
+
+    /// <summary>最近一个处于前台且仍可交互的主界面实例，供宿主桥接定位当前页面。</summary>
     internal static MainActivity? ForegroundActivity =>
         _foregroundActivity is { } reference && reference.TryGetTarget(out var activity) &&
         !activity.IsFinishing && !activity.IsDestroyed
             ? activity
             : null;
 
-    /// <summary>构造从原生聊天等页面直达工作区文件预览或 Git Diff 的 Intent（N-06-02）。</summary>
+    /// <summary>当前不再启用宽屏聊天双栏，保留该属性供尚未迁移的调用方读取。</summary>
+    public bool IsWideChatsDualPane => false;
+
+    /// <summary>兼容尚未迁移的旧调用方。</summary>
+    public bool IsWideLayout => false;
+
+    /// <summary>当前是否处于受限门户沉浸就绪态，用于返回手势与覆盖层显隐判断。</summary>
+    private bool IsImmersiveWebChromeActive => _bridge.BrowserSelected && _immersiveWebReady;
+
+    /// <summary>同步受限门户是否已具备沉浸式就绪态，并刷新覆盖层显隐。</summary>
+    internal void SetImmersiveWebReady(bool ready)
+    {
+        _immersiveWebReady = ready;
+        if (_launchOverlay is not null)
+            _launchOverlay.Visibility = ready ? ViewStates.Gone : ViewStates.Visible;
+        RenderLaunchOverlay();
+    }
+
+    /// <summary>门户状态变化时更新等待态标记与覆盖层显隐，并触发覆盖层重绘。</summary>
+    partial void OnPortalStateChanged(bool immersiveReady, string? statusMessage, bool waiting)
+    {
+        _ = statusMessage;
+        _portalStatusWaiting = waiting;
+        _launchOverlay.Visibility = immersiveReady ? ViewStates.Gone : ViewStates.Visible;
+        RenderLaunchOverlay();
+    }
+
+    /// <summary>构造从原生聊天等页面直达工作区文件预览或 Git Diff 的 Intent（兼容旧签名）。</summary>
     public static Intent CreateWorkspaceIntent(Context context, string relativePath, bool openGitDiff)
     {
-        return new Intent(context, typeof(MainActivity))
-              .AddFlags(ActivityFlags.ClearTop | ActivityFlags.SingleTop)
-              .PutExtra(ExtraNavTab, ResourceConstant.Id.nav_files)
-              .PutExtra(ExtraWorkspacePath, relativePath)
-              .PutExtra(ExtraOpenGitDiff, openGitDiff);
-    }
-
-    /// <summary>
-    ///     Polish-P3：公开的轻量导航入口。首页设置图标切到 MoreFragment、底部工作区胶囊切到 FilesFragment，
-    ///     以及返回键/深链都走这里，保持底部占位导航与可见侧轨的选中态一致。
-    /// </summary>
-    public void OpenTab(int navId)
-    {
-        var target = Tabs.Any(t => t.Id == navId) ? navId : ResourceConstant.Id.nav_chats;
-        if (_tab != target) Show(target);
-        SelectNav(target);
-    }
-
-    internal FilesFragment? EnsureFilesTabVisible(string? relativePath = null, bool preferDiff = false)
-    {
-        OpenTab(ResourceConstant.Id.nav_files);
-        var files = SupportFragmentManager.FindFragmentByTag("files") as FilesFragment;
-        if (files is not null && !string.IsNullOrWhiteSpace(relativePath))
-            files.OpenWorkspaceTarget(relativePath, preferDiff);
-        return files;
-    }
-
-    internal void OpenOfficialChat(bool reload = false)
-    {
-        if (SupportFragmentManager.IsStateSaved || IsFinishing || IsDestroyed) return;
-        if (reload) ReleaseOfficialChat();
-        if (_tab != ResourceConstant.Id.nav_chats) OpenTab(ResourceConstant.Id.nav_chats);
-        if (Current() is ChatsFragment chats) chats.EnsureChatVisible();
-    }
-
-    internal void ReleaseOfficialChat() =>
-        (SupportFragmentManager.FindFragmentByTag("chats") as ChatsFragment)?.ReleaseChat();
-
-    /// <summary>宿主桥接触发官方对话重载确认弹窗；用户确认后才重载，取消则不改变当前会话。</summary>
-    internal bool TriggerOfficialChatReloadFromBridge()
-    {
-        if (SupportFragmentManager.IsStateSaved || IsFinishing || IsDestroyed) return false;
-        var bridge = DshMobileApplication.Current.Bridge;
-        if (!bridge.BrowserSelected || bridge.IsBusy || !bridge.CanOpenLocalWebUiPortal) return false;
-        new Google.Android.Material.Dialog.MaterialAlertDialogBuilder(this)
-            .SetTitle(ResourceConstant.String.web_inline_reload)!
-            .SetMessage(ResourceConstant.String.web_inline_reload_warning)!
-            .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })
-            .SetPositiveButton(ResourceConstant.String.web_inline_reload, (_, _) =>
-            {
-                var current = DshMobileApplication.Current.Bridge;
-                if (SupportFragmentManager.IsStateSaved || IsFinishing || IsDestroyed) return;
-                if (!current.BrowserSelected || current.IsBusy || !current.CanOpenLocalWebUiPortal) return;
-                OpenOfficialChat(reload: true);
-            }).Show();
-        return true;
-    }
-
-    /// <summary>同步两个导航控件的选中态；底部栏在窄屏仅作为不可见状态载体，不参与布局高度。</summary>
-    private void SelectNav(int id)
-    {
-        _switchingTabs = true;
-        try
-        {
-            foreach (var nav in new NavigationBarView[] { _bar, _rail })
-                if (nav.SelectedItemId != id)
-                    nav.SelectedItemId = id;
-        }
-        finally
-        {
-            _switchingTabs = false;
-        }
-    }
-
-    /// <summary>
-    ///     UI-S6：在右栏加载或切换会话。已有同类（本地/远程）聊天实例时直接复用并跳转，
-    ///     否则在固定的 <see cref="DetailChatTag" /> 上替换为新实例，避免重复 Fragment。
-    /// </summary>
-    public void OpenChatInDetailPane(string sessionId, bool isRemote, string? focusEventId)
-    {
-        if (!IsWideChatsDualPane) return;
-
-        if (SupportFragmentManager.FindFragmentByTag(DetailChatTag) is ChatFragment existing
-         && existing.IsRemote == isRemote)
-        {
-            _detailSessionId = sessionId;
-            existing.NavigateToSession(sessionId, focusEventId);
-            _detailEmpty.Visibility = ViewStates.Gone;
-            return;
-        }
-
-        _detailSessionId = sessionId;
-        var args = new Bundle();
-        args.PutString(ChatActivity.ExtraSessionId, sessionId);
-        if (!string.IsNullOrWhiteSpace(focusEventId)) args.PutString(ChatActivity.ExtraFocusEventId, focusEventId);
-        if (isRemote) args.PutBoolean(ChatActivity.ExtraIsRemote, true);
-        args.PutBoolean(ChatActivity.ExtraEmbeddedInPane, true);
-
-        var fragment = new ChatFragment { Arguments = args };
-        SupportFragmentManager
-           .BeginTransaction()
-           .Replace(ResourceConstant.Id.main_detail_container, fragment, DetailChatTag)
-           .SetReorderingAllowed(true)
-           .Commit();
-        _detailEmpty.Visibility = ViewStates.Gone;
-    }
-
-    /// <summary>当右栏正展示的会话被归档或删除时自动移除嵌入式详情，避免右栏悬空展示已移除会话。</summary>
-    public void CloseDetailChatIfMatches(string? sessionId)
-    {
-        if (string.IsNullOrWhiteSpace(sessionId)
-         || string.Equals(_detailSessionId, sessionId, StringComparison.Ordinal))
-            RemoveDetailChat();
+        _ = openGitDiff;
+        return DiffReviewActivity.CreateWorkspaceIntent(context, relativePath);
     }
 
     protected override void OnCreate(Bundle? savedInstanceState)
     {
-        var savedTab = SavedTab(savedInstanceState);
-        // Previous versions saved a numeric tab ID and can contain the removed terminal tab in FragmentManager state.
-        base.OnCreate(savedTab.HasValue ? savedInstanceState : null);
+        base.OnCreate(null);
         Edges.Enable(Window!);
         SetContentView(ResourceConstant.Layout.activity_main);
-        _bar = FindViewById<BottomNavigationView>(ResourceConstant.Id.bottom_nav)!;
-        _barDivider = FindViewById(ResourceConstant.Id.bottom_nav_divider)!;
-        _rail = FindViewById<NavigationRailView>(ResourceConstant.Id.nav_rail)!;
-        _railDivider = FindViewById(ResourceConstant.Id.nav_rail_divider)!;
-        _inboxBanner = FindViewById(ResourceConstant.Id.main_inbox_banner)!;
-        _inboxBannerText = FindViewById<TextView>(ResourceConstant.Id.main_inbox_banner_text)!;
-        _tabContent = FindViewById<FrameLayout>(ResourceConstant.Id.tab_content)!;
-        _detailPane = FindViewById(ResourceConstant.Id.main_detail_pane)!;
-        _detailDivider = FindViewById(ResourceConstant.Id.main_detail_divider)!;
-        _detailEmpty = FindViewById(ResourceConstant.Id.main_detail_empty)!;
-        var inboxBtn = FindViewById<MaterialButton>(ResourceConstant.Id.main_inbox_banner_btn)!;
-        _inboxBanner.Click += (_, _) => OpenInboxSheet();
-        inboxBtn.Click += (_, _) => OpenInboxSheet();
-        var content = FindViewById(ResourceConstant.Id.tab_content)!;
+
         _root = FindViewById(ResourceConstant.Id.screen_root)!;
+        _shellContent = FindViewById(ResourceConstant.Id.main_shell_content)!;
+        _portalHost = FindViewById<FrameLayout>(ResourceConstant.Id.portal_host)!;
+        _launchOverlay = FindViewById(ResourceConstant.Id.launch_overlay)!;
+
+        // 先初始化门户宿主，确保桥接字段与门户状态在后续钩子执行前已就绪。
+        InitPortalHost(_portalHost, savedInstanceState);
+
         ViewCompat.SetOnApplyWindowInsetsListener
             (
              _root, new Edges.Listener
-                 ((v, insets) =>
+                 ((view, insets) =>
                   {
                       var bars = insets.GetInsets
                           (WindowInsetsCompat.Type.SystemBars() | WindowInsetsCompat.Type.DisplayCutout())!;
                       var ime = Edges.ImeVisible(insets);
-                      _imeVisible = ime;
-                      // 统一由 SafeAreaImePolicy 计算单层避让：键盘弹起时根布局不叠加底栏、tab_content 承担 max(底栏, IME)，
-                      // 避免停靠键盘双扣，也避免悬浮键盘（imeBottom < bars.Bottom 或为 0）时内容区跌入导航栏/手势条区域。
+                      // 统一由 SafeAreaImePolicy 计算单层避让，门户宿主承担输入法区域，壳内容区只保留底部安全高度。
                       var layout = SafeAreaImePolicy.ComputeShellInsets
                           (bars.Left, bars.Top, bars.Right, bars.Bottom, insets.GetInsets(WindowInsetsCompat.Type.Ime())!.Bottom, ime, hostConsumesIme: true);
-                      v.SetPadding(layout.RootLeft, layout.RootTop, layout.RootRight, layout.RootBottom);
-                      UpdateNavigationChromeVisibility();
-                      content.SetPadding(0, 0, 0, layout.ContentBottom);
+                      view.SetPadding(layout.RootLeft, layout.RootTop, layout.RootRight, layout.RootBottom);
+                      _shellContent.SetPadding(0, 0, 0, layout.ContentBottom);
                       return insets;
                   }
                  )
             );
 
-        _tab = savedTab ?? ResourceConstant.Id.nav_chats;
-        foreach (var nav in new NavigationBarView[] { _bar, _rail })
-        {
-            nav.ItemSelected += (_, e) =>
-            {
-                e.Handled = true;
-                if (_switchingTabs) return;
-                Show(e.Item.ItemId);
-            };
-            nav.ItemReselected += (_, e) => (Current() as ITabRoot)?.OnReselected();
-        }
-
-        _webOwner = DshMobileApplication.Current.Bridge.BrowserSelected;
-        ApplyWidth(Resources!.Configuration!);
-        Show(_tab);
-        SelectNav(_tab);
-        if (savedInstanceState is null) ApplyNavigationIntent(Intent);
-
+        InitLaunchOverlay();
         OnBackPressedDispatcher.AddCallback(this, new BackCallback(this));
 
-        // The foreground-service notification is only visible with this permission (Android 13+). The user answers the
-        // system dialog; the service runs either way, so a denial is not an error.
+        // 前台服务通知在 Android 13+ 需要该权限才可见；无论用户是否授权，服务都会继续运行。
         if (savedInstanceState is null && OperatingSystem.IsAndroidVersionAtLeast(33)
                                        && CheckSelfPermission
                                               (Manifest.Permission.PostNotifications) != Permission.Granted)
             RequestPermissions([Manifest.Permission.PostNotifications], 1);
     }
 
-    protected override void OnNewIntent(Intent? intent)
-    {
-        base.OnNewIntent(intent);
-        if (intent is not null)
-        {
-            Intent = intent;
-            ApplyNavigationIntent(intent);
-        }
-    }
-
     protected override void OnStart()
     {
         base.OnStart();
-        // ADR-0040: probe after the first frame only; force on the process' first OnStart, TTL afterwards.
-        var bridge = DshMobileApplication.Current.Bridge;
+        _portalStarted = true;
+        _ownerActive = true;
+
+        // 网络探测仅在首帧后进行；进程首次前台强制探测，之后按节流间隔静默探测。
         var coldStart = _networkColdStart;
         _networkColdStart = false;
-        _ = bridge.RefreshNetworkAsync(coldStart, coldStart ? "cold-start" : "foreground");
-        bridge.Changed += OnOwnerChanged;
-        UpdateOwner();
-        // ADR-0029: 回到前台时按节流间隔静默检查签名通道清单（仅只读拉取清单，不下载不安装）。
+        _ = _bridge.RefreshNetworkAsync(coldStart, coldStart ? "cold-start" : "foreground");
+        _bridge.Changed += OnMainBridgeChanged;
+
+        // 回到前台时按节流间隔静默检查签名通道清单，仅只读拉取清单，不下载不安装。
         if (UiPrefs.ShouldAutoCheckUpdates(this, DateTimeOffset.UtcNow))
         {
             var channel = UiPrefs.UpdateChannel(this);
-            _ = DshMobileApplication.Current.Bridge.RunAutoUpdateCheckAsync
+            _ = _bridge.RunAutoUpdateCheckAsync
                 (
                  channel,
                  () => UiPrefs.SetLastAutoCheckUtcMs(this, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds())
                 );
         }
 
-        // ADR-0031: 到前台时按用户开关与电源约束静默预热 DSH，让点击「启动 DSH」落在已就绪或接近就绪的宿主上。
+        // 到前台时按用户开关与电源约束静默预热 DSH，让启动操作落在已就绪或接近就绪的宿主上。
         _ = TryEagerWarmupAsync();
+        OnLaunchStart();
     }
 
     protected override void OnResume()
     {
         base.OnResume();
+        _portalResumed = true;
         _foregroundActivity = new WeakReference<MainActivity>(this);
+        UpdatePortalVisibility(false);
+        EnsureChatVisible();
+        RenderLaunchOverlay();
     }
 
     protected override void OnPause()
     {
+        _portalResumed = false;
+        UpdatePortalVisibility(true);
         if (_foregroundActivity is { } reference && reference.TryGetTarget(out var current) &&
             ReferenceEquals(current, this))
             _foregroundActivity = null;
         base.OnPause();
     }
 
-    private void OnOwnerChanged(object? sender, EventArgs args)
-    {
-        if (_webOwner != DshMobileApplication.Current.Bridge.BrowserSelected)
-            RunOnUiThread(() =>
-            {
-                if (!IsDestroyed && !IsFinishing && _ownerActive) UpdateOwner();
-            });
-    }
-
-    private bool _ownerActive;
-    private void UpdateOwner()
-    {
-        _ownerActive = true;
-        var bridge = DshMobileApplication.Current.Bridge;
-        var changed = _webOwner != bridge.BrowserSelected;
-        _webOwner = bridge.BrowserSelected;
-        if (!_webOwner) _immersiveWebReady = false;
-        ListenToNative(!_webOwner);
-        if (changed) ApplyChatPanes();
-        UpdateNavigationChromeVisibility();
-        RenderInbox(bridge.Agent.Inbox.State);
-    }
-
-    private void ListenToNative(bool enabled)
-    {
-        if (_listening == enabled) return;
-        _listening = enabled;
-        var agent = DshMobileApplication.Current.Bridge.Agent;
-        if (enabled)
-        {
-            agent.Inbox.StateChanged += OnInboxStateChanged;
-            agent.Sessions.SessionArchivedOrRemoved += OnSessionArchivedOrRemoved;
-        }
-        else
-        {
-            agent.Inbox.StateChanged -= OnInboxStateChanged;
-            agent.Sessions.SessionArchivedOrRemoved -= OnSessionArchivedOrRemoved;
-        }
-    }
-
     protected override void OnStop()
     {
+        _portalStarted = false;
         _ownerActive = false;
-        DshMobileApplication.Current.Bridge.Changed -= OnOwnerChanged;
-        ListenToNative(false);
+        _bridge.Changed -= OnMainBridgeChanged;
+        UpdatePortalVisibility(true);
         base.OnStop();
     }
 
-    private void OnSessionArchivedOrRemoved(string sessionId)
+    protected override void OnDestroy()
     {
-        RunOnUiThread(() => CloseDetailChatIfMatches(sessionId));
+        OnPortalDestroy();
+        base.OnDestroy();
     }
 
-    private void OnInboxStateChanged(InboxUiState state)
+    protected override void OnSaveInstanceState(Bundle outState)
     {
-        if (Interlocked.Exchange(ref _inboxRenderPosted, 1) == 0)
-            RunOnUiThread
-                (() =>
-                 {
-                     Volatile.Write(ref _inboxRenderPosted, 0);
-                     RenderInbox(DshMobileApplication.Current.Bridge.Agent.Inbox.State);
-                 }
-                );
+        SavePortalState(outState);
+        base.OnSaveInstanceState(outState);
     }
 
-    private void RenderInbox(InboxUiState state)
+    public override void OnLowMemory()
     {
-        if (!_webOwner && state.TotalCount > 0)
-        {
-            _inboxBanner.Visibility = ViewStates.Visible;
-            _inboxBannerText.Text = Rows.Fmt
-                (
-                 this, ResourceConstant.String.inbox_banner_fmt, state.TotalCount, state.ApprovalCount,
-                 state.QuestionCount
-                );
-        }
-        else
-        {
-            _inboxBanner.Visibility = ViewStates.Gone;
-        }
-
-        foreach (var nav in new NavigationBarView[] { _bar, _rail })
-            if (!_webOwner && state.TotalCount > 0)
-            {
-                var badge = nav.GetOrCreateBadge(ResourceConstant.Id.nav_chats);
-                badge.SetVisible(true);
-                badge.Number = state.TotalCount;
-            }
-            else
-            {
-                nav.RemoveBadge(ResourceConstant.Id.nav_chats);
-            }
+        OnPortalLowMemory();
+        base.OnLowMemory();
     }
 
-    private void OpenInboxSheet()
+    public override void OnConfigurationChanged(Configuration newConfig)
     {
-        if (SupportFragmentManager.FindFragmentByTag(InboxBottomSheet.SheetTag) is null)
-            new InboxBottomSheet().Show(SupportFragmentManager, InboxBottomSheet.SheetTag);
+        base.OnConfigurationChanged(newConfig);
+        ViewCompat.RequestApplyInsets(_root);
     }
 
-    private void ApplyNavigationIntent(Intent? intent)
+    /// <summary>局域网权限请求结果在此转发，具体门禁位于本地网络访问控制。</summary>
+    public override void OnRequestPermissionsResult(int requestCode, string[] permissions, Permission[] grantResults)
     {
-        if (intent is null) return;
-        var targetTab = intent.GetIntExtra(ExtraNavTab, 0);
-        if (Tabs.Any(t => t.Id == targetTab)) OpenTab(targetTab);
-        var workspacePath = intent.GetStringExtra(ExtraWorkspacePath);
-        if (!string.IsNullOrWhiteSpace(workspacePath) &&
-            SupportFragmentManager.FindFragmentByTag("files") is FilesFragment files)
-        {
-            var openDiff = intent.GetBooleanExtra(ExtraOpenGitDiff, false);
-            files.OpenWorkspaceTarget(workspacePath, openDiff);
-        }
+        base.OnRequestPermissionsResult(requestCode, permissions, grantResults);
+        LocalNetworkAccess.OnRequestResult(requestCode, grantResults);
+    }
+
+    /// <summary>合并短时间内重复的桥接状态通知，并在界面线程刷新覆盖层与对话可见性。</summary>
+    private void OnMainBridgeChanged(object? sender, EventArgs args)
+    {
+        if (IsFinishing || IsDestroyed) return;
+        if (Interlocked.Exchange(ref _renderPosted, 1) != 0) return;
+        RunOnUiThread
+            (() =>
+             {
+                 Volatile.Write(ref _renderPosted, 0);
+                 if (IsDestroyed || IsFinishing || !_ownerActive) return;
+                 OnLaunchBridgeChanged();
+                 RenderLaunchOverlay();
+                 if (_bridge.BrowserSelected) EnsureChatVisible();
+             }
+            );
     }
 
     /// <summary>
-    ///     5A：预热只做一次决策（开关 / 用户已停止 / 忙 / 运行层未就绪 / 低电量 / 省电 / 温控），失败只写操作日志。
-    ///     静默预热不经过局域网权限门禁（该门禁只在手动启动/远程页触发），因此不会弹出打断用户的系统对话框。
+    ///     到前台时只做一次预热决策（开关 / 用户已停止 / 忙 / 运行层未就绪 / 低电量 / 省电 / 温控），失败只写操作日志。
+    ///     静默预热不经过局域网权限门禁（该门禁只在手动启动或远程页触发），因此不会弹出打断用户的系统对话框。
     /// </summary>
     private async Task TryEagerWarmupAsync()
     {
@@ -483,8 +270,7 @@ public sealed class MainActivity : AppCompatActivity
         var (lowBattery, powerSave) = UiPrefs.WarmupPower(this);
         try
         {
-            await DshMobileApplication.Current.Bridge.TryWarmupAsync(enabled, lowBattery, powerSave).ConfigureAwait
-                (false);
+            await _bridge.TryWarmupAsync(enabled, lowBattery, powerSave).ConfigureAwait(false);
         }
         catch (Exception e)
         {
@@ -492,191 +278,231 @@ public sealed class MainActivity : AppCompatActivity
         }
     }
 
-    public override void OnConfigurationChanged(Configuration newConfig)
+    /// <summary>由宿主桥接触发独立 SAF 工作区导入，不依赖已移除的页签界面。</summary>
+    internal bool TriggerWorkspaceImportFromBridge()
     {
-        base.OnConfigurationChanged(newConfig);
-        ApplyWidth(newConfig);
-    }
-
-    /// <summary>ADR-0032: the LAN permission request is answered here; the gate lives in <see cref="LocalNetworkAccess" />.</summary>
-    public override void OnRequestPermissionsResult(int requestCode, string[] permissions, Permission[] grantResults)
-    {
-        base.OnRequestPermissionsResult(requestCode, permissions, grantResults);
-        LocalNetworkAccess.OnRequestResult(requestCode, grantResults);
-    }
-
-    /// <summary>按窗口宽度切换稳固底部导航栏（窄屏）与左侧导航轨（宽屏），并重新应用系统栏内边距。</summary>
-    private void ApplyWidth(Configuration config)
-    {
-        IsWideLayout = config.ScreenWidthDp >= RailMinWidthDp;
-        UpdateNavigationChromeVisibility();
-        SelectNav(_tab);
-        ApplyChatPanes();
-        NotifyShellWidth();
-        ViewCompat.RequestApplyInsets(_root);
-    }
-
-    private void UpdateNavigationChromeVisibility()
-    {
-        var chrome = SafeAreaImePolicy.ComputeNavigationChromeVisibility(
-            IsWideLayout, _imeVisible, IsImmersiveWebChromeActive);
-        var bottomState = chrome.ShowBottomBar ? ViewStates.Visible : ViewStates.Gone;
-        var railState = chrome.ShowSideRail ? ViewStates.Visible : ViewStates.Gone;
-        _bar.Visibility = bottomState;
-        _barDivider.Visibility = bottomState;
-        _rail.Visibility = railState;
-        _railDivider.Visibility = railState;
-    }
-
-    /// <summary>Polish-P3：把宽窄变化广播给已存在的页签，让子页顶栏返回箭头与会话页悬浮工作区条即时切换。</summary>
-    private void NotifyShellWidth()
-    {
-        foreach (var (_, tag) in Tabs)
-            if (SupportFragmentManager.FindFragmentByTag(tag) is ITabRoot root)
-                root.OnShellWidthChanged(IsWideLayout);
-    }
-
-    /// <summary>
-    ///     UI-S6：只在宽屏 + 会话页签启用双栏；离开双栏（窄屏或切到文件/更多）即移除右栏聊天实例，
-    ///     防止同一个会话同时驻留在嵌入式 ChatFragment 与单栏 ChatActivity 中。
-    /// </summary>
-    private void ApplyChatPanes()
-    {
-        var dual = IsWideChatsDualPane;
-        if (!dual) RemoveDetailChat();
-
-        var lp = (LinearLayout.LayoutParams)_tabContent.LayoutParameters!;
-        var width = dual ? Rows.Dp(this, ChatListPaneWidthDp) : 0;
-        var weight = dual ? 0f : 1f;
-        if (lp.Width != width || Math.Abs(lp.Weight - weight) > 0.001f)
+        if (IsFinishing || IsDestroyed || SupportFragmentManager.IsStateSaved) return false;
+        if (_bridge is null || !Directory.Exists(_bridge.Layout.UserDataDir)) return false;
+        try
         {
-            lp.Width = width;
-            lp.Weight = weight;
-            _tabContent.LayoutParameters = lp;
+#pragma warning disable CS0618
+            StartActivityForResult(DocumentPicker.OpenIntent(["*/*"], true), RequestWorkspaceImport);
+#pragma warning restore CS0618
+            return true;
         }
-
-        _detailDivider.Visibility = dual ? ViewStates.Visible : ViewStates.Gone;
-        _detailPane.Visibility = dual ? ViewStates.Visible : ViewStates.Gone;
-        UpdateDetailEmptyState();
-    }
-
-    private void UpdateDetailEmptyState()
-    {
-        _detailEmpty.Visibility = SupportFragmentManager.FindFragmentByTag(DetailChatTag) is null
-                                      ? ViewStates.Visible
-                                      : ViewStates.Gone;
-    }
-
-    private void RemoveDetailChat()
-    {
-        _detailSessionId = null;
-        if (SupportFragmentManager.FindFragmentByTag(DetailChatTag) is not { } detail)
+        catch (ActivityNotFoundException)
         {
-            _detailEmpty.Visibility = ViewStates.Visible;
+            ShowToastOnUi("系统文件选择器不可用。");
+            return false;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>由宿主桥接触发独立 SAF 工作区导出，仅允许受保护校验通过且真实存在的相对路径。</summary>
+    internal bool TriggerWorkspaceExportFromBridge(string relativePath)
+    {
+        if (IsFinishing || IsDestroyed || SupportFragmentManager.IsStateSaved) return false;
+        if (_bridge is null) return false;
+        try
+        {
+            var normalized = WorkspaceFileSystem.NormalizeRelative(relativePath);
+            if (string.IsNullOrWhiteSpace(normalized) || WorkspaceFileSystem.IsProtected(normalized)) return false;
+            var fileSystem = new WorkspaceFileSystem(_bridge.Layout.UserDataDir);
+            var fullPath = fileSystem.Resolve(normalized);
+            if (!File.Exists(fullPath)) return false;
+            _pendingWorkspaceExportRelativePath = normalized;
+#pragma warning disable CS0618
+            StartActivityForResult
+                (DocumentPicker.CreateIntent(Path.GetFileName(normalized)), RequestWorkspaceExport);
+#pragma warning restore CS0618
+            return true;
+        }
+        catch
+        {
+            _pendingWorkspaceExportRelativePath = null;
+            return false;
+        }
+    }
+
+    protected override void OnActivityResult(int requestCode, Result resultCode, Intent? data)
+    {
+        base.OnActivityResult(requestCode, resultCode, data);
+        if (HandleDocument(requestCode, (Result)resultCode, data)) return;
+        if (HostQuickControlSupport.HandleActivityResult(_bridge, requestCode, (Result)resultCode, data)) return;
+        if (requestCode is RequestWorkspaceImport or RequestWorkspaceExport)
+            _ = HandleWorkspaceSafResultAsync(requestCode, (Result)resultCode, data);
+    }
+
+    private async Task HandleWorkspaceSafResultAsync(int requestCode, Result resultCode, Intent? data)
+    {
+        if (requestCode == RequestWorkspaceExport && resultCode != Result.Ok)
+            _pendingWorkspaceExportRelativePath = null;
+        if (resultCode != Result.Ok) return;
+        if (_bridge is null) return;
+
+        if (requestCode == RequestWorkspaceImport)
+        {
+            try
+            {
+                var uris = DocumentPicker.ResultUris(data);
+                if (uris.Length == 0) return;
+                await Task.Run
+                    (async () =>
+                     {
+                         var files = new WorkspaceFileSystem(_bridge.Layout.UserDataDir);
+                         foreach (var uri in uris)
+                         {
+                             var name = DocumentPicker.DisplayName(ContentResolver!, uri);
+                             await using var input = ContentResolver!.OpenInputStream(uri) ??
+                                                      throw new IOException("无法读取所选文档");
+                             await files.ImportAsync("", name, input).ConfigureAwait(false);
+                         }
+                     }
+                    ).ConfigureAwait(false);
+                ShowToastOnUi(GetString(ResourceConstant.String.launch_saf_imported));
+            }
+            catch (WorkspaceException e)
+            {
+                Log.Warn("DshMobile", "workspace import rejected: " + e.Message);
+                ShowToastOnUi(GetString(ResourceConstant.String.launch_saf_failed));
+            }
+            catch (IOException e)
+            {
+                Log.Warn("DshMobile", "workspace import io failed: " + e.Message);
+                ShowToastOnUi(GetString(ResourceConstant.String.launch_saf_failed));
+            }
+            catch (Java.Lang.Exception e)
+            {
+                Log.Warn("DshMobile", "workspace import java failed: " + e.Message);
+                ShowToastOnUi(GetString(ResourceConstant.String.launch_saf_failed));
+            }
+
             return;
         }
 
-        SupportFragmentManager.BeginTransaction().Remove(detail).CommitNowAllowingStateLoss();
-        _detailEmpty.Visibility = ViewStates.Visible;
+        if (requestCode != RequestWorkspaceExport) return;
+        var uri = data?.Data;
+        if (uri is null) return;
+        var relative = _pendingWorkspaceExportRelativePath;
+        _pendingWorkspaceExportRelativePath = null;
+        if (string.IsNullOrWhiteSpace(relative)) return;
+        try
+        {
+            await Task.Run
+                (async () =>
+                 {
+                     var files = new WorkspaceFileSystem(_bridge.Layout.UserDataDir);
+                     await using var input = files.OpenRead(relative!);
+                     await using var output = ContentResolver!.OpenOutputStream(uri, "wt") ??
+                                              throw new IOException("无法打开导出目标");
+                     await input.CopyToAsync(output).ConfigureAwait(false);
+                     await output.FlushAsync().ConfigureAwait(false);
+                 }
+                ).ConfigureAwait(false);
+            ShowToastOnUi(GetString(ResourceConstant.String.launch_saf_exported));
+        }
+        catch (WorkspaceException e)
+        {
+            Log.Warn("DshMobile", "workspace export rejected: " + e.Message);
+            ShowToastOnUi(GetString(ResourceConstant.String.launch_saf_failed));
+        }
+        catch (IOException e)
+        {
+            Log.Warn("DshMobile", "workspace export io failed: " + e.Message);
+            ShowToastOnUi(GetString(ResourceConstant.String.launch_saf_failed));
+        }
+        catch (Java.Lang.Exception e)
+        {
+            Log.Warn("DshMobile", "workspace export java failed: " + e.Message);
+            ShowToastOnUi(GetString(ResourceConstant.String.launch_saf_failed));
+        }
     }
 
-    /// <summary>返回键优先关闭右栏详情，再交给页签自身处理，最后才退出应用。</summary>
-    private bool CloseDetailPane()
+    /// <summary>兼容旧调用方：打开官方对话入口，不再创建任何页签界面。</summary>
+    internal void OpenOfficialChat(bool reload = false)
     {
-        if (SupportFragmentManager.FindFragmentByTag(DetailChatTag) is null) return false;
-        RemoveDetailChat();
+        if (SupportFragmentManager.IsStateSaved || IsFinishing || IsDestroyed) return;
+        if (reload) ReleaseOfficialChat();
+        EnsureChatVisible();
+    }
+
+    /// <summary>兼容旧调用方：官方对话实例由受限门户统一持有。</summary>
+    internal void ReleaseOfficialChat() => ReleaseChat("chats");
+
+    /// <summary>宿主桥接触发官方对话重载确认弹窗；用户确认后才重载，取消则不改变当前会话。</summary>
+    internal bool TriggerOfficialChatReloadFromBridge()
+    {
+        if (SupportFragmentManager.IsStateSaved || IsFinishing || IsDestroyed) return false;
+        if (!_bridge.BrowserSelected || _bridge.IsBusy || !_bridge.CanOpenLocalWebUiPortal) return false;
+        new MaterialAlertDialogBuilder(this)
+            .SetTitle(ResourceConstant.String.web_inline_reload)!
+            .SetMessage(ResourceConstant.String.web_inline_reload_warning)!
+            .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })
+            .SetPositiveButton
+                (ResourceConstant.String.web_inline_reload, (_, _) =>
+                 {
+                     if (SupportFragmentManager.IsStateSaved || IsFinishing || IsDestroyed) return;
+                     if (!_bridge.BrowserSelected || _bridge.IsBusy || !_bridge.CanOpenLocalWebUiPortal) return;
+                     OpenOfficialChat(true);
+                 }
+                ).Show();
         return true;
     }
 
-    protected override void OnSaveInstanceState(Bundle outState)
+    /// <summary>兼容旧双栏调用方：当前不再创建嵌入式详情页。</summary>
+    public void OpenChatInDetailPane(string sessionId, bool isRemote, string? focusEventId)
     {
-        base.OnSaveInstanceState(outState);
-        outState.PutString(TabKey, Tabs.First(tab => tab.Id == _tab).Tag);
     }
 
-    protected override void OnRestoreInstanceState(Bundle savedInstanceState)
+    /// <summary>兼容旧双栏调用方：当前不存在需要按会话移除的详情页。</summary>
+    public void CloseDetailChatIfMatches(string? sessionId)
     {
-        if (SavedTab(savedInstanceState).HasValue) base.OnRestoreInstanceState(savedInstanceState);
     }
 
-    private static int? SavedTab(Bundle? state)
+    private void ShowToastOnUi(string text)
     {
-        var tag = state?.GetString(TabKey);
-        return Tabs.Where(tab => tab.Tag == tag).Select(tab => (int?)tab.Id).FirstOrDefault();
+        if (IsFinishing || IsDestroyed) return;
+        RunOnUiThread
+            (() =>
+             {
+                 if (IsFinishing || IsDestroyed) return;
+                 Toast.MakeText(this, text, ToastLength.Short)?.Show();
+             }
+            );
     }
 
-    private void Show(int id)
-    {
-        var fm = SupportFragmentManager;
-        var tx = fm.BeginTransaction();
-        if (fm.FindFragmentByTag("home") is { } removedHome)
-            // 升级覆盖安装保留状态时若残留旧 "home" 栈标签，统一安全清理避免异常。
-            tx.Remove(removedHome);
-        foreach (var (tabId, tag) in Tabs)
-        {
-            var f = fm.FindFragmentByTag(tag);
-            if (tabId == id)
-            {
-                if (f is null)
-                    tx.Add(ResourceConstant.Id.tab_content, Create(tabId), tag);
-                else
-                    tx.Show(f);
-            }
-            else if (f is not null && !f.IsHidden)
-            {
-                tx.Hide(f);
-            }
-        }
+    /// <summary>启动下载覆盖层的视图与事件初始化钩子，具体实现由下一轮的覆盖层分部文件提供。</summary>
+    partial void InitLaunchOverlay();
 
-        tx.SetReorderingAllowed(true);
-        tx.CommitNow();
-        _tab = id;
-        ApplyChatPanes();
-        UpdateNavigationChromeVisibility();
-        // 保持不可见的底部状态载体与可见侧轨同步到同一页签。
-        SelectNav(id);
-        (fm.FindFragmentByTag(Tabs.First(t => t.Id == id).Tag) as ITabRoot)?.OnShellWidthChanged(IsWideLayout);
-    }
+    /// <summary>前台启动时的覆盖层钩子，具体实现由下一轮的覆盖层分部文件提供。</summary>
+    partial void OnLaunchStart();
 
-    private static Fragment Create(int id)
-    {
-        return id switch
-               {
-                   _ when id == ResourceConstant.Id.nav_files => new FilesFragment(),
-                   _ when id == ResourceConstant.Id.nav_more  => new MoreFragment(),
-                   _                                          => new ChatsFragment()
-               };
-    }
+    /// <summary>桥接状态变化后的覆盖层钩子，具体实现由下一轮的覆盖层分部文件提供。</summary>
+    partial void OnLaunchBridgeChanged();
 
-    private Fragment? Current()
-    {
-        return SupportFragmentManager.FindFragmentByTag(Tabs.First(t => t.Id == _tab).Tag);
-    }
+    /// <summary>覆盖层返回键处理钩子；将 handled 置为 true 表示已收起日志等覆盖层内容。</summary>
+    partial void HandleLaunchOverlayBack(ref bool handled);
 
-    /// <summary>Back: the tab's own back first (a folder up), then back to Chats, then out of the app.</summary>
+    /// <summary>重绘启动下载覆盖层的钩子，具体实现由下一轮的覆盖层分部文件提供。</summary>
+    partial void RenderLaunchOverlay();
+
+    /// <summary>
+    ///     返回键分层处理：先让受限门户消费返回，其次沉浸态双击返回桌面，再收起日志，最后交给系统默认返回。
+    /// </summary>
     private sealed class BackCallback(MainActivity owner) : OnBackPressedCallback(true)
     {
         public override void HandleOnBackPressed()
         {
-            if (owner.IsWideLayout && owner._tab == ResourceConstant.Id.nav_chats && owner.CloseDetailPane())
+            if (owner.OnPortalBack())
             {
                 owner._lastBackExitHintElapsedMs = 0;
-                return;
-            }
-            if ((owner.Current() as ITabRoot)?.OnBack() == true)
-            {
-                owner._lastBackExitHintElapsedMs = 0;
-                return;
-            }
-            if (owner._tab != ResourceConstant.Id.nav_chats)
-            {
-                owner._lastBackExitHintElapsedMs = 0;
-                // Polish-P3：窄屏子页返回首页同样走 OpenTab，保证底部状态载体与侧轨同步且无残影。
-                owner.OpenTab(ResourceConstant.Id.nav_chats);
                 return;
             }
 
-            // 沉浸式 DSH 主对话页无浮层可退时，启用「再按一次返回桌面」防边缘侧滑误退；
+            // 沉浸式主界面无浮层可退时，启用「再按一次返回桌面」防边缘侧滑误退；
             // 二次确认通过 MoveTaskToBack 移至后台，保留运行中的 DSH 与页面实例。
             if (owner.IsImmersiveWebChromeActive)
             {
@@ -693,6 +519,11 @@ public sealed class MainActivity : AppCompatActivity
                 return;
             }
 
+            owner._lastBackExitHintElapsedMs = 0;
+            var handled = false;
+            owner.HandleLaunchOverlayBack(ref handled);
+            if (handled) return;
+
             Enabled = false;
             owner.OnBackPressedDispatcher.OnBackPressed();
             Enabled = true;
@@ -700,21 +531,21 @@ public sealed class MainActivity : AppCompatActivity
     }
 }
 
-/// <summary>A tab fragment's hooks into the shell.</summary>
+/// <summary>保留给尚未迁移旧页签的最小兼容接口，不再触发实际页签承载。</summary>
 public interface ITabRoot
 {
-    /// <summary>Handles back inside the tab (e.g. a folder up); false lets the shell handle it.</summary>
+    /// <summary>处理页签内部返回（例如返回上级目录）；返回 false 时交给宿主处理。</summary>
     bool OnBack()
     {
         return false;
     }
 
-    /// <summary>The tab's item was tapped again (scroll to top, refresh, …).</summary>
+    /// <summary>页签入口被再次点击时触发（例如回到顶部或刷新）。</summary>
     void OnReselected()
     {
     }
 
-    /// <summary>Polish-P3：窄屏 / 宽屏切换时同步子页顶栏返回箭头与首页悬浮工作区条。</summary>
+    /// <summary>窄屏或宽屏切换时同步子页顶栏返回箭头与首页悬浮工作区条。</summary>
     void OnShellWidthChanged(bool wide)
     {
     }

@@ -1134,4 +1134,22 @@
     <string name="sheet_auto_perm_notify_on">已开启：后台或未允许悬浮窗时可展示审批通知</string>
     <string name="sheet_auto_perm_notify_off">未开启：请点此前往系统通知设置允许通知</string>
     <string name="sheet_auto_open_full_btn">打开完整手机操控设置</string>
+
+    <!-- R3：极简原生外壳的启动覆盖层、装前镜像与代理 BottomSheet 及 SAF 提示 -->
+    <string name="launch_terminal_btn">应急终端</string>
+    <string name="launch_mirror_proxy_btn">镜像与代理</string>
+    <string name="launch_tools_title">装前配置与本地运维</string>
+    <string name="launch_logs_title">运行日志</string>
+    <string name="launch_logs_show">展开日志</string>
+    <string name="launch_logs_hide">收起日志</string>
+    <string name="launch_logs_copy">复制日志</string>
+    <string name="launch_logs_empty">暂无运行日志</string>
+    <string name="launch_web_loading_title">正在连接本机 DSH…</string>
+    <string name="launch_web_loading_detail">正在准备官方对话界面，通常只需几秒。</string>
+    <string name="launch_reload_chat">重新加载对话</string>
+    <string name="launch_network_sheet_title">镜像与代理</string>
+    <string name="launch_network_sheet_sub">安装前选择下载源或配置代理；改动会自动保存并用于后续下载。</string>
+    <string name="launch_saf_imported">已选择本地文件，开始校验与导入</string>
+    <string name="launch_saf_exported">已导出到所选位置</string>
+    <string name="launch_saf_failed">文件选择未成功，请重试</string>
 </resources>

@@ -24,7 +24,7 @@ public enum HostShellWidthClass
 /// <param name="RootTop">根布局上内边距。</param>
 /// <param name="RootRight">根布局右内边距。</param>
 /// <param name="RootBottom">根布局下内边距。</param>
-/// <param name="ContentBottom">内容容器（tab_content）下内边距。</param>
+/// <param name="ContentBottom">内容区（main_shell_content）下内边距。</param>
 /// <param name="PageLayerImeCompensation">页面层需要的 IME 补偿；单层避让下必须为 0。</param>
 /// <param name="TotalBottomReserve">底部总避让高度（RootBottom + ContentBottom），用于视口高度核算。</param>
 /// <param name="HideBottomBar">是否临时收起底部导航栏。</param>
@@ -41,9 +41,51 @@ public sealed record HostShellWidthTransition
     (HostShellWidthClass WidthClass, bool IsWideRail, bool EnablesNativeDualPane, bool AllowsWebResponsiveCss, bool RequiresHostRecreation);
 
 /// <summary>宿主底部导航栏与宽屏侧轨的显隐决策。</summary>
-/// <param name="ShowBottomBar">是否显示窄屏底部导航栏（对话 / 工作区 / 设置）。</param>
+/// <param name="ShowBottomBar">是否显示窄屏底部导航栏。</param>
 /// <param name="ShowSideRail">是否显示宽屏左侧导航轨。</param>
 public sealed record HostNavigationChromeVisibility(bool ShowBottomBar, bool ShowSideRail);
+
+/// <summary>极简双态壳当前激活的视图。</summary>
+public enum TwoStateShellView
+{
+    /// <summary>启动覆盖层：运行层未就绪时显示启动、导入与诊断界面。</summary>
+    LaunchOverlay,
+
+    /// <summary>全屏门户：DSH 就绪后整屏呈现官方对话界面。</summary>
+    FullscreenPortal
+}
+
+/// <summary>极简双态壳的系统返回键动作决策。</summary>
+public enum TwoStateBackAction
+{
+    /// <summary>交由门户执行 WebView 历史后退。</summary>
+    PortalHistoryBack,
+
+    /// <summary>提示用户再按一次返回以退回桌面。</summary>
+    DoubleBackPrompt,
+
+    /// <summary>双击确认已成立，退回桌面。</summary>
+    DoubleBackExitToHome,
+
+    /// <summary>收起启动覆盖层中展开的日志面板。</summary>
+    CollapseLaunchLogs,
+
+    /// <summary>交还系统默认返回处理。</summary>
+    SystemBack
+}
+
+/// <summary>极简双态壳的布局决策结果。</summary>
+/// <param name="ActiveView">当前激活的视图。</param>
+/// <param name="OverlayVisible">启动覆盖层是否可见。</param>
+/// <param name="PortalVisible">门户宿主是否可见；保持挂载测量以消除切态白屏。</param>
+/// <param name="Insets">宿主外壳安全区与 IME 避让结果。</param>
+/// <param name="RequiresHostRecreation">是否要求重建宿主 Activity；双态切换恒为 false。</param>
+public sealed record TwoStateShellLayout(
+    TwoStateShellView ActiveView,
+    bool OverlayVisible,
+    bool PortalVisible,
+    HostShellInsets Insets,
+    bool RequiresHostRecreation);
 
 /// <summary>宿主安全区、IME 单层避让与宽度断点的纯托管策略（可脱离 Android 单测）。</summary>
 public static class SafeAreaImePolicy
@@ -130,9 +172,9 @@ public static class SafeAreaImePolicy
     }
 
     /// <summary>
-    ///     计算宿主底部三栏导航与宽屏侧轨的显隐状态：
+    ///     计算宿主底部导航栏与宽屏侧轨的显隐状态：
     ///     当处于对话页签且本机 DSH 官方界面已正常运行并就绪呈现时进入沉浸模式，隐藏原生底栏与侧轨；
-    ///     一旦 DSH 停止、启动中、故障恢复或切入原生工作区/设置页，则立即恢复原生导航兜底。
+    ///     一旦 DSH 停止、启动中或故障恢复，则立即恢复原生导航兜底。
     /// </summary>
     public static HostNavigationChromeVisibility ComputeNavigationChromeVisibility(
         bool isWideLayout,
@@ -159,5 +201,63 @@ public static class SafeAreaImePolicy
         if (lastBackHintElapsedMs <= 0 || windowMs <= 0) return false;
         var delta = nowElapsedMs - lastBackHintElapsedMs;
         return delta >= 0 && delta <= windowMs;
+    }
+
+    /// <summary>
+    ///     评估极简双态壳（启动覆盖层 / 全屏门户）的布局与可见性决策：
+    ///     复用 <see cref="ComputeShellInsets" /> 保证系统栏与键盘仅单层避让；
+    ///     门户宿主始终保持挂载测量以消除切态白屏，且双态切换不重建宿主 Activity。
+    /// </summary>
+    /// <param name="portalImmersiveReady">门户是否已就绪且可进入沉浸全屏态。</param>
+    /// <param name="barLeft">系统栏/刘海左侧安全区（px）。</param>
+    /// <param name="barTop">系统栏/刘海顶部安全区（px）。</param>
+    /// <param name="barRight">系统栏/刘海右侧安全区（px）。</param>
+    /// <param name="barBottom">系统栏/手势条底部安全区（px）。</param>
+    /// <param name="imeBottom">输入法底部高度（px）。</param>
+    /// <param name="imeVisible">输入法是否可见。</param>
+    /// <param name="hostConsumesIme">宿主是否接管 IME 避让；为 false 时由页面层自行补偿。</param>
+    public static TwoStateShellLayout EvaluateTwoStateShell(
+        bool portalImmersiveReady,
+        int barLeft,
+        int barTop,
+        int barRight,
+        int barBottom,
+        int imeBottom,
+        bool imeVisible,
+        bool hostConsumesIme = true)
+    {
+        var insets = ComputeShellInsets(barLeft, barTop, barRight, barBottom, imeBottom, imeVisible, hostConsumesIme);
+        var activeView = portalImmersiveReady ? TwoStateShellView.FullscreenPortal : TwoStateShellView.LaunchOverlay;
+        var overlayVisible = !portalImmersiveReady;
+        return new TwoStateShellLayout(activeView, overlayVisible, true, insets, false);
+    }
+
+    /// <summary>
+    ///     决定极简双态壳的系统返回键动作，优先级依次为：
+    ///     门户可回退历史 → 沉浸全屏双击退出（首次提示、确认窗内二次退回桌面）→ 收起启动日志 → 交还系统返回。
+    /// </summary>
+    /// <param name="portalCanGoBack">门户 WebView 是否还能执行历史后退。</param>
+    /// <param name="portalImmersiveActive">当前是否处于门户沉浸全屏态。</param>
+    /// <param name="launchLogsExpanded">启动覆盖层日志面板是否已展开。</param>
+    /// <param name="nowElapsedMs">当前单调时钟（毫秒）。</param>
+    /// <param name="lastBackHintElapsedMs">上一次返回提示时的单调时钟（毫秒）；0 表示尚未提示。</param>
+    /// <param name="windowMs">双击退出的确认时间窗（毫秒），默认 2000ms。</param>
+    public static TwoStateBackAction DecideTwoStateBack(
+        bool portalCanGoBack,
+        bool portalImmersiveActive,
+        bool launchLogsExpanded,
+        long nowElapsedMs,
+        long lastBackHintElapsedMs,
+        long windowMs = DoubleBackExitWindowMs)
+    {
+        if (portalCanGoBack) return TwoStateBackAction.PortalHistoryBack;
+        if (portalImmersiveActive)
+        {
+            return ShouldExitOnSecondBack(nowElapsedMs, lastBackHintElapsedMs, windowMs)
+                ? TwoStateBackAction.DoubleBackExitToHome
+                : TwoStateBackAction.DoubleBackPrompt;
+        }
+        if (launchLogsExpanded) return TwoStateBackAction.CollapseLaunchLogs;
+        return TwoStateBackAction.SystemBack;
     }
 }

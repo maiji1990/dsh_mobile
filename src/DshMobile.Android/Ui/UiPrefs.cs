@@ -348,13 +348,13 @@ public static class UiPrefs
 
     private const string BrowserOwner = "webui_confirmed_browser";
 
-    // A single atomic commit records only a successfully redeemed choice. The original boolean
-    // remains the rollback target, including when the operating system kills a pending switch.
+    // 单次原子提交记录用户显式选择：启用浏览器时写入 "browser"，显式退回原生时写入 "native"，
+    // 避免干净安装默认进入浏览器的行为在用户显式退出后失效；旧布尔键保持为回退目标。
     public static bool CommitBrowser(Context context, bool enabled)
     {
         using var edit = context.GetSharedPreferences(File, FileCreationMode.Private)!.Edit()!;
         if (enabled) edit.PutString(BrowserOwner, WebUiPreferences.Key(WebUiMode.Browser));
-        else edit.Remove(BrowserOwner);
+        else edit.PutString(BrowserOwner, WebUiPreferences.Key(WebUiMode.Native));
         return edit.Commit();
     }
 
@@ -362,31 +362,57 @@ public static class UiPrefs
     {
         var prefs = context.GetSharedPreferences(File, FileCreationMode.Private)!;
 
-        // 两个键各自独立容错：一个键类型不符时只把该键按缺失处理，不连带丢弃另一个合法键。
+        var hasBrowserOwner = prefs.Contains(BrowserOwner);
+        var hasLegacyFull = prefs.Contains(FullWebUiCompatKey);
+
+        // 两个键各自独立容错：一个键类型不符时只把该键按损坏处理，不连带丢弃另一个合法键。
         string? browser = null;
-        try
+        var browserOwnerValid = false;
+        if (hasBrowserOwner)
         {
-            var value = prefs.GetString(BrowserOwner, null);
-            // 类型不符（如写入 int/bool）会抛 ClassCastException，按缺失兜底；非 "browser" 的未知字符串同样按缺失处理。
-            if (value == "browser") browser = value;
-        }
-        catch (Java.Lang.ClassCastException)
-        {
-            browser = null;
+            try
+            {
+                var value = prefs.GetString(BrowserOwner, null);
+                // 合法值仅接受 "browser" 或 "native"；类型不符或未知字符串均按损坏处理。
+                if (value == WebUiPreferences.Key(WebUiMode.Browser) ||
+                    value == WebUiPreferences.Key(WebUiMode.Native))
+                {
+                    browser = value;
+                    browserOwnerValid = true;
+                }
+            }
+            catch (Java.Lang.ClassCastException)
+            {
+                browser = null;
+            }
         }
 
         bool legacyFull = false;
-        try
+        if (hasLegacyFull)
         {
-            // 类型不符（如写入 string/int）会抛 ClassCastException，按关闭兜底。
-            legacyFull = prefs.GetBoolean(FullWebUiCompatKey, false);
-        }
-        catch (Java.Lang.ClassCastException)
-        {
-            legacyFull = false;
+            try
+            {
+                // 类型不符（如写入 string/int）会抛 ClassCastException，按关闭兜底。
+                legacyFull = prefs.GetBoolean(FullWebUiCompatKey, false);
+            }
+            catch (Java.Lang.ClassCastException)
+            {
+                legacyFull = false;
+            }
         }
 
-        return WebUiPreferences.Restore(legacyFull, browser, browser);
+        // 1. 存在合法归属键（"browser" / "native"）：按显式归属恢复。
+        if (browserOwnerValid) return WebUiPreferences.Restore(legacyFull, browser, browser);
+
+        // 2. 旧版兼容开关已显式保存：保持 true -> Compatible、false -> Native 的旧语义。
+        if (hasLegacyFull) return WebUiPreferences.Restore(legacyFull, null, null);
+
+        // 4. 归属键存在但值/类型损坏且旧键不存在：回退到 Native，不崩溃。
+        if (hasBrowserOwner) return WebUiPreferences.Restore(false, null, null);
+
+        // 3. 两个键均不存在（干净安装默认，ADR-0055）：默认进入 WebUiMode.Browser。
+        return WebUiPreferences.Restore
+            (false, WebUiPreferences.Key(WebUiMode.Browser), WebUiPreferences.Key(WebUiMode.Browser));
     }
 
     public static void SetFullWebUiCompatEnabled(Context context, bool enabled)

@@ -69,16 +69,16 @@ namespace DshMobile.App.Bridge
     }
 }
 
-namespace DshMobile.App.Chats
+namespace DshMobile.App
 {
-    public sealed partial class ChatsFragment
+    public sealed partial class MainActivity
     {
         private const string RecycledNotice = "对话页面已回收，未提交的草稿未恢复。";
 
+        private BridgeHost _bridge = null!;
         private Surface? _surface;
         private readonly PortalRecoveryTracker _recovery = new();
         private FrameLayout? _chatRoot;
-        private View? _nativeChats;
         private View _status = null!;
         private TextView _message = null!;
         private View _wait = null!;
@@ -88,69 +88,75 @@ namespace DshMobile.App.Chats
         private bool _firstFrame;
         private bool _queued;
         private bool _paused;
+        private bool _portalStarted;
+        private bool _portalResumed;
+        private string? _portalDiagnosticMessage;
 
-        private View CreateChatRoot(LayoutInflater inflater, ViewGroup? container, Bundle? saved)
+        internal void InitPortalHost(FrameLayout portalHost, Bundle? savedState)
         {
-            var root = (FrameLayout)inflater.Inflate(ResourceConstant.Layout.portal_panel, container, false)!;
-            _chatRoot = root;
+            _bridge = DshMobileApplication.Current.Bridge;
+            _chatRoot = portalHost;
             _firstFrame = false;
-            // Only speculative engine creation waits for the first draw. A ready page never waits on it.
-            root.PostOnAnimation(new Java.Lang.Runnable(() => root.Post(() =>
+            // 仅预测性引擎创建等待首帧绘制；已就绪页面绝不等待首帧。
+            portalHost.PostOnAnimation(new Java.Lang.Runnable(() => portalHost.Post(() =>
             {
-                if (!ReferenceEquals(_chatRoot, root) || !root.IsAttachedToWindow) return;
-                _firstFrame = root.IsLaidOut;
+                if (!ReferenceEquals(_chatRoot, portalHost) || !portalHost.IsAttachedToWindow) return;
+                _firstFrame = portalHost.IsLaidOut;
                 EnsureChatVisible();
             })));
-            _status = root.FindViewById(ResourceConstant.Id.portal_status)!;
-            _message = root.FindViewById<TextView>(ResourceConstant.Id.portal_message)!;
-            _wait = root.FindViewById(ResourceConstant.Id.portal_wait)!;
-            if (saved?.GetBoolean("portalWasOpen") == true)
+            _status = portalHost.FindViewById(ResourceConstant.Id.portal_status)!;
+            _message = portalHost.FindViewById<TextView>(ResourceConstant.Id.portal_message)!;
+            _wait = portalHost.FindViewById(ResourceConstant.Id.portal_wait)!;
+            if (savedState?.GetBoolean("portalWasOpen") == true)
             {
                 Hint(RecycledNotice);
                 _recovery.MarkRecycled();
             }
-            if (!_bridge.BrowserSelected) RenderChatRoot(false);
-            return root;
+            if (!_bridge.BrowserSelected) EnsurePortalState(false);
         }
 
         private void Hint(string text)
         {
-            if (Context is { } context) Toast.MakeText(context, text, ToastLength.Long)?.Show();
+            Toast.MakeText(this, text, ToastLength.Long)?.Show();
         }
 
         private void SyncImmersiveChrome(bool ready)
         {
-            (Activity as MainActivity)?.SetImmersiveWebReady(ready);
+            SetPortalOverlayState(ready, ready ? null : _portalDiagnosticMessage, false);
         }
+
+        /// <summary>同步受限门户的沉浸式就绪态与启动/恢复覆盖层提示；具体覆盖层渲染由该 partial 钩子衔接。</summary>
+        internal void SetPortalOverlayState(bool immersiveReady, string? statusMessage, bool waiting)
+        {
+            SetImmersiveWebReady(immersiveReady);
+            _portalDiagnosticMessage = statusMessage;
+            OnPortalStateChanged(immersiveReady, statusMessage, waiting);
+        }
+
+        partial void OnPortalStateChanged(bool immersiveReady, string? statusMessage, bool waiting);
 
         private void Status(string text, bool waiting = false)
         {
-            SyncImmersiveChrome(false);
             if (_recovery.RecycledDraftNoticePending && !text.Contains(RecycledNotice, StringComparison.Ordinal))
                 text += RecycledNotice;
+            _portalDiagnosticMessage = text;
             _status.Visibility = ViewStates.Visible;
             _wait.Visibility = waiting ? ViewStates.Visible : ViewStates.Gone;
             if (_message.Text != text) _message.Text = text;
+            SetPortalOverlayState(false, text, waiting);
         }
 
-        // Native lists and their adapters are not needed until the user actually selects native mode.
-        private bool RenderChatRoot(bool web)
+        /// <summary>仅保留原生模式切换的最小解耦：原生模式只释放门户并隐藏门户状态层。</summary>
+        internal bool EnsurePortalState(bool web)
         {
-            if (_chatRoot is not { } root) return true;
+            if (_chatRoot is null) return false;
             if (!web)
             {
-                SyncImmersiveChrome(false);
+                SetPortalOverlayState(false, null, false);
                 ReleaseChat("mode");
                 _status.Visibility = ViewStates.Gone;
-                if (_nativeChats == null)
-                {
-                    _nativeChats = CreateNativeChats(LayoutInflater.From(RequireContext())!, root);
-                    root.AddView(_nativeChats);
-                }
-                _nativeChats.Visibility = ViewStates.Visible;
                 return false;
             }
-            if (_nativeChats != null) _nativeChats.Visibility = ViewStates.Gone;
             if (RetainSurface()) return true;
             EnsureChatVisible();
             return true;
@@ -158,15 +164,16 @@ namespace DshMobile.App.Chats
 
         internal void EnsureChatVisible()
         {
-            if (_queued || _surface != null || !_started || !IsResumed || IsHidden ||
+            if (_queued || _surface != null || !_portalStarted || !_portalResumed || _paused ||
                 _chatRoot is not { } root || !_bridge.BrowserSelected) return;
-            // Coalesce status changes and leave the current layout transaction before allocating the engine.
+            // 合并状态变化，并在分配引擎之前离开当前布局事务。
             _queued = true;
             root.Post(() =>
             {
                 if (!ReferenceEquals(root, _chatRoot)) return;
                 _queued = false;
-                if (_surface != null || !_started || !IsResumed || IsHidden || !_bridge.BrowserSelected) return;
+                if (_surface != null || !_portalStarted || !_portalResumed || _paused ||
+                    !_bridge.BrowserSelected) return;
                 Connect(root);
             });
         }
@@ -188,15 +195,15 @@ namespace DshMobile.App.Chats
                 else if (_bridge.IsWarmingUp || phase is HomePhase.Starting or HomePhase.WaitingForDsh)
                 {
                     Status("正在连接本机 DSH…", true);
-                    // Prepare one blank engine during a real startup. No ticket, URL or network request yet.
+                    // 真实启动期间预创建一个空白引擎，此时尚无票据、URL 或网络请求。
                     if (_firstFrame && !_prepareAttempted && _bridge.Runtime.HostOwnsProcesses)
                     {
                         _prepareAttempted = true;
                         try
                         {
                             if (!_bridge.CanPrepareBlankEngine()) return;
-                            // Let Android measure and attach the empty engine behind the status layer.
-                            _prepared = Surface.Create(RequireContext());
+                            // 让 Android 在状态层后方完成空引擎的测量与挂载。
+                            _prepared = Surface.Create(this);
                             _prepared.ImportantForAccessibility = ImportantForAccessibility.NoHideDescendants;
                             root.AddView(_prepared, 0, new FrameLayout.LayoutParams(-1, -1));
                         }
@@ -218,7 +225,7 @@ namespace DshMobile.App.Chats
                 return;
             }
             var key = host.Web.Key;
-            if (_failed == (host, key)) return; // No retry loop on renderer or authentication failure.
+            if (_failed == (host, key)) return; // 渲染器或认证失败后不再进入重试循环。
             _recovery.BeginNavigation(key);
             if (_recovery.IsLocked)
             {
@@ -305,61 +312,52 @@ namespace DshMobile.App.Chats
             old?.Close(reason);
         }
 
-        private void UpdateDiagnosticVisibility(bool hidden)
+        /// <summary>由宿主生命周期同步门户的暂停/恢复态；未启动、未恢复或显式暂停时统一按暂停处理。</summary>
+        internal void UpdatePortalVisibility(bool paused)
         {
-            if (hidden) DropPrepared();
+            var shouldPause = paused || !_portalStarted || !_portalResumed;
+            if (shouldPause) DropPrepared();
             if (_surface is not { } page) return;
-            if (RetainSurface() && hidden != _paused)
+            if (RetainSurface() && shouldPause != _paused)
             {
-                _paused = hidden;
-                if (hidden) page.Page.OnPause();
+                _paused = shouldPause;
+                if (shouldPause) page.Page.OnPause();
                 else page.Page.OnResume();
             }
         }
 
-        public override void OnResume()
-        {
-            base.OnResume();
-            UpdateDiagnosticVisibility(IsHidden);
-            EnsureChatVisible();
-        }
-
-        public override void OnPause()
-        {
-            UpdateDiagnosticVisibility(true);
-            base.OnPause();
-        }
-
-        public override void OnSaveInstanceState(Bundle outState)
+        /// <summary>保存门户是否曾打开的最小布尔状态，不保存票据、表单或网页历史。</summary>
+        internal void SavePortalState(Bundle outState)
         {
             if (_surface != null) outState.PutBoolean("portalWasOpen", true);
-            base.OnSaveInstanceState(outState);
         }
 
-        public override void OnDestroyView()
+        /// <summary>宿主销毁时释放门户实例与引用，避免复用旧视图。</summary>
+        internal void OnPortalDestroy()
         {
             ReleaseChat("view");
             _queued = false;
             _chatRoot = null;
-            _nativeChats = null;
             _status = _message = null!;
             _wait = null!;
-            base.OnDestroyView();
+            _portalStarted = false;
+            _portalResumed = false;
+            _paused = false;
         }
 
-        public override void OnLowMemory()
+        internal void OnPortalLowMemory()
         {
             DropPrepared();
-            if (_surface != null && IsHidden)
+            if (_surface != null && (!_portalStarted || !_portalResumed || _paused))
             {
                 _recovery.MarkRecycled();
                 DestroySurface("memory");
             }
-            base.OnLowMemory();
         }
 
-        public bool OnBack()
+        internal bool OnPortalBack()
         {
+            if (!_portalStarted || !_portalResumed || _paused) return false;
             if (_surface is not { } page) return false;
             var history = page.Page.CopyBackForwardList();
             var previousUrl = history is { CurrentIndex: > 0 }
@@ -373,14 +371,14 @@ namespace DshMobile.App.Chats
             return true;
         }
 
-        private sealed partial class Surface(ChatsFragment owner, DshHost host, LoopbackPortalProxy proxy, WebGeneration key)
+        private sealed partial class Surface(MainActivity owner, DshHost host, LoopbackPortalProxy proxy, WebGeneration key)
         {
             private static long _sequence;
             private readonly long _id = Interlocked.Increment(ref _sequence);
             private readonly DshHost _host = host;
             private bool _held;
             private readonly HashSet<string> _signals = [];
-            private readonly ChatsFragment _owner = owner;
+            private readonly MainActivity _owner = owner;
             private readonly LoopbackPortalProxy _proxy = proxy;
             private readonly WebGeneration _key = key;
             private readonly CancellationTokenSource _lifetime = new();
@@ -449,7 +447,7 @@ namespace DshMobile.App.Chats
                     #pragma warning restore CS0618, CA1422
                     settings.MixedContentMode = MixedContentHandling.NeverAllow;
                     settings.JavaScriptCanOpenWindowsAutomatically = false;
-                    settings.SetSupportMultipleWindows(true); // intercept target=_blank and reject
+                    settings.SetSupportMultipleWindows(true); // 拦截 target=_blank 新窗口请求并拒绝
                     settings.SetGeolocationEnabled(false);
                     settings.SafeBrowsingEnabled = true;
                     settings.MediaPlaybackRequiresUserGesture = true;
@@ -469,7 +467,7 @@ namespace DshMobile.App.Chats
                 _port = ticket.Port;
                 _ticket = ticket.AbsoluteUri;
                 if (!Allows(_ticket, PortalRequestKind.Launch)) throw new InvalidOperationException();
-                Page = _owner._prepared ?? Create(_owner.RequireContext());
+                Page = _owner._prepared ?? Create(_owner);
                 _owner._prepared = null;
                 Page.SetWebViewClient(new Client(this));
                 Page.SetWebChromeClient(new Chrome(this));
@@ -585,7 +583,7 @@ namespace DshMobile.App.Chats
                     scope._committed = true;
                     scope._owner._recovery.MarkCommitted();
                     scope._owner._status.Visibility = ViewStates.Gone;
-                    scope._owner.SyncImmersiveChrome(scope.IsImmersiveReady);
+                    scope._owner.SetPortalOverlayState(scope.IsImmersiveReady, null, false);
                     scope.Mark("commit");
                 }
 
@@ -596,7 +594,7 @@ namespace DshMobile.App.Chats
                     scope._ticket = null;
                     scope._landed = true;
                     scope._owner._status.Visibility = ViewStates.Gone;
-                    scope._owner.SyncImmersiveChrome(scope.IsImmersiveReady);
+                    scope._owner.SetPortalOverlayState(scope.IsImmersiveReady, null, false);
                     scope.Mark("document");
                     view?.ClearHistory();
                 }
@@ -634,9 +632,9 @@ namespace DshMobile.App.Chats
                 private int _fieldChanges;
                 public override bool OnConsoleMessage(ConsoleMessage? message)
                 {
-                    // Never emit console text, URLs, account data or script arguments.
+                    // 绝不输出控制台文本、URL、账号数据或脚本参数。
                     var text = message?.Message() ?? "";
-                    // Untrusted diagnostic hints only. No signal can authorize or drive an action.
+                    // 仅作为不可信诊断提示，任何信号都无权授权或驱动操作。
                     if (text is "dshmobile:field-clipped" or "dshmobile:field-visible" && _fieldChanges < 32)
                     {
                         _fieldChanges++;

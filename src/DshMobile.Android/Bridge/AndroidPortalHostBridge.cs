@@ -194,10 +194,7 @@ internal sealed class AndroidPortalHostBridge(BridgeHost bridge) : IPortalHostBr
             case "credentials":
                 return LaunchNativeActivity(typeof(CredentialsActivity), target, null);
             case "workspace_files":
-                if (MainActivity.ForegroundActivity is not { } filesActivity)
-                    return PortalHostBridgeResult.Unavailable("当前未在前台主界面，无法切换到工作区页面。");
-                filesActivity.EnsureFilesTabVisible();
-                return PortalHostBridgeResult.Ok(new { target });
+                return PortalHostBridgeResult.Unavailable("原生工作区页已在极简架构中移除，请在右侧栏使用 SAF 导入/导出或文件差异操作。");
             case "reload_chat":
                 if (MainActivity.ForegroundActivity is { } chatActivity && chatActivity.TriggerOfficialChatReloadFromBridge())
                     return PortalHostBridgeResult.Ok(new { target });
@@ -330,9 +327,8 @@ internal sealed class AndroidPortalHostBridge(BridgeHost bridge) : IPortalHostBr
              {
                  if (MainActivity.ForegroundActivity is not { } activity)
                      return PortalHostBridgeResult.Unavailable("当前未在前台主界面，无法打开文件导入。");
-                 var files = activity.EnsureFilesTabVisible();
-                 return files is null || !files.TriggerImportFromBridge()
-                     ? PortalHostBridgeResult.Unavailable("工作区文件页尚未就绪，请稍后重试。")
+                 return !activity.TriggerWorkspaceImportFromBridge()
+                     ? PortalHostBridgeResult.Unavailable("工作区文件导入暂时不可用，请稍后重试。")
                      : PortalHostBridgeResult.Ok(new { started = true });
              },
              cancellationToken
@@ -381,13 +377,7 @@ internal sealed class AndroidPortalHostBridge(BridgeHost bridge) : IPortalHostBr
         }
         return await RunOnMainThreadAsync
             (
-             () =>
-             {
-                 if (MainActivity.ForegroundActivity is not { } activity)
-                     return PortalHostBridgeResult.Unavailable("当前未在前台主界面，无法切换到工作区页面。");
-                 activity.EnsureFilesTabVisible(normalized, preferDiff: false);
-                 return PortalHostBridgeResult.Ok(new { action = "open_native_files", relativePath = normalized });
-             },
+             () => PortalHostBridgeResult.Unavailable("原生工作区页已在极简架构中移除，请在右侧栏使用 SAF 导入/导出或文件差异操作。"),
              ct
             ).ConfigureAwait(false);
     }
@@ -399,16 +389,7 @@ internal sealed class AndroidPortalHostBridge(BridgeHost bridge) : IPortalHostBr
         {
             return await RunOnMainThreadAsync
                 (
-                 () =>
-                 {
-                     if (MainActivity.ForegroundActivity is not { } activity)
-                         return PortalHostBridgeResult.Unavailable("当前未在前台主界面，无法打开 Git 变更。");
-                     var files = activity.EnsureFilesTabVisible();
-                     if (files is null)
-                         return PortalHostBridgeResult.Unavailable("工作区文件页尚未就绪，请稍后重试。");
-                     files.OpenGitChangesFromBridge();
-                     return PortalHostBridgeResult.Ok(new { action = "open_native_diff" });
-                 },
+                 () => PortalHostBridgeResult.Unavailable("原生工作区页已在极简架构中移除，请在右侧栏使用 SAF 导入/导出或文件差异操作。"),
                  ct
                 ).ConfigureAwait(false);
         }
@@ -503,10 +484,9 @@ internal sealed class AndroidPortalHostBridge(BridgeHost bridge) : IPortalHostBr
              {
                  if (MainActivity.ForegroundActivity is not { } activity)
                      return PortalHostBridgeResult.Unavailable("当前未在前台主界面，无法打开文件导出。");
-                 var files = activity.EnsureFilesTabVisible();
-                 if (files is null || !files.TriggerExportFromBridge(normalized))
-                     return PortalHostBridgeResult.Unavailable("工作区文件页尚未就绪，请稍后重试。");
-                 return PortalHostBridgeResult.Ok(new { started = true, relativePath = normalized });
+                 return !activity.TriggerWorkspaceExportFromBridge(normalized)
+                     ? PortalHostBridgeResult.Unavailable("工作区文件导出暂时不可用，请稍后重试。")
+                     : PortalHostBridgeResult.Ok(new { started = true, relativePath = normalized });
              },
              ct
             ).ConfigureAwait(false);
