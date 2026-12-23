@@ -30,8 +30,8 @@
 - [x] **R1-03**：在 `tests/DshMobile.Runtime.Tests/PortalHostBridgeTests.cs` 补全全部新路由的契约测试、负例安全校验（非法 URL/越权 target/跨源/超 16 KiB/零上游转发/零敏感凭据泄露）。
 
 ### R2 · DSH 插件「应用与手机」全功能配置中心（`dshmobile-host-bridge`）
-- [ ] **R2-01**：升级 `src/DshMobile.Runtime/Plugins/HostBridge/client.js`：采用官方 `SegmentedControl` / 卡片分组呈现 **外观与体验 / 运行与更新 / 网络与镜像 / 权限与自动化 / 远程 SSH** 五大模块，支持表单校验、加载态、延迟胶囊、一键跳转系统授权与 SSH 公钥复制；右侧栏保留「从手机导入」与「导出文件」SAF 快捷按钮；继续保持两层手势返回与 20 轮装卸零泄漏。
-- [ ] **R2-02**：更新 `HostBridgePlugin.cs` 资源钉值与历史升级链（保留对旧已安装版本的原地原子升级），同步更新 `HostBridgePluginTests.cs` 与 `tests/tooling/host-bridge-plugin.test.mjs` 完整测试五大配置模块交互与错误隔离。
+- [x] **R2-01**：升级 `src/DshMobile.Runtime/Plugins/HostBridge/client.js`：采用官方 `SegmentedControl` / 卡片分组呈现 **外观与体验 / 运行与更新 / 网络与镜像 / 权限与自动化 / 远程 SSH** 五大模块，支持表单校验、加载态、延迟胶囊、一键跳转系统授权与 SSH 公钥复制；右侧栏保留「从手机导入」与「导出文件」SAF 快捷按钮；继续保持两层手势返回与 20 轮装卸零泄漏。
+- [x] **R2-02**：更新 `HostBridgePlugin.cs` 资源钉值与历史升级链（保留对旧已安装版本的原地原子升级），同步更新 `HostBridgePluginTests.cs` 与 `tests/tooling/host-bridge-plugin.test.mjs` 完整测试五大配置模块交互与错误隔离。
 
 ### R3 · 极简原生外壳重构（只保留下载 + 启动 + 装前镜像 + 应急终端）
 - [ ] **R3-01**：新增/重构原生启动与下载界面布局（`activity_main.xml` 与启动覆盖层）：移除底部三栏导航与宽屏侧轨，仅保留双态切换——**原生「启动与下载页」**（运行层状态/在线下载与进度/本地导入/回滚/一键启动 DSH/故障日志折叠卡/装前「镜像与代理」极简 BottomSheet/角落「应急终端」按钮）↔ **全屏受限原生 WebView**。
