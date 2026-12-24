@@ -346,4 +346,11 @@ public static class SafeAreaImePolicy
         if (launchLogsExpanded) return TwoStateBackAction.CollapseLaunchLogs;
         return TwoStateBackAction.SystemBack;
     }
+
+    /// <summary>
+    ///     判定当前是否应挂载并进入全屏受限门户：仅当浏览器模式已启用、门户已就绪且用户本轮显式要求进入时返回 true；
+    ///     仅后台预热就绪而用户未点击进入，或服务已停止/门户不可用时均停留在原生启动页。
+    /// </summary>
+    public static bool ShouldAttachFullscreenPortal(bool browserSelected, bool portalReady, bool userRequestedEnter)
+        => browserSelected && portalReady && userRequestedEnter;
 }

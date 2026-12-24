@@ -15,6 +15,7 @@ using DshMobile.App.Terminal;
 using DshMobile.App.Ui;
 using DshMobile.Application.LocalNetwork;
 using DshMobile.Application.Network;
+using DshMobile.Application.Ui;
 using DshMobile.Core.Contracts;
 using DshMobile.Core.Files;
 using DshMobile.Core.Network;
@@ -197,7 +198,7 @@ internal sealed class AndroidPortalHostBridge(BridgeHost bridge) : IPortalHostBr
                     );
             case "reload_chat":
                 if (MainActivity.ForegroundActivity is { } chatActivity && chatActivity.TriggerOfficialChatReloadFromBridge())
-                    return PortalHostBridgeResult.Ok(new { target });
+                    return PortalHostBridgeResult.Ok(new PortalOpenNativeResult(target));
                 return PortalHostBridgeResult.Unavailable("当前对话页面不可重载，请确认服务已就绪。");
             default:
                 return PortalHostBridgeResult.Error
@@ -214,7 +215,7 @@ internal sealed class AndroidPortalHostBridge(BridgeHost bridge) : IPortalHostBr
         if (foreground is null) intent.AddFlags(ActivityFlags.NewTask);
         configure?.Invoke(intent);
         context.StartActivity(intent);
-        return PortalHostBridgeResult.Ok(new { target });
+        return PortalHostBridgeResult.Ok(new PortalOpenNativeResult(target));
     }
 
     /// <summary>读取工作区文件数与 Git 变更数等脱敏摘要。</summary>
@@ -329,7 +330,7 @@ internal sealed class AndroidPortalHostBridge(BridgeHost bridge) : IPortalHostBr
                      return PortalHostBridgeResult.Unavailable("当前未在前台主界面，无法打开文件导入。");
                  return !activity.TriggerWorkspaceImportFromBridge()
                      ? PortalHostBridgeResult.Unavailable("工作区文件导入暂时不可用，请稍后重试。")
-                     : PortalHostBridgeResult.Ok(new { started = true });
+                     : PortalHostBridgeResult.Ok(new PortalStartedResult(true));
              },
              cancellationToken
             ).ConfigureAwait(false);
@@ -445,7 +446,7 @@ internal sealed class AndroidPortalHostBridge(BridgeHost bridge) : IPortalHostBr
                  var intent = DiffReviewActivity.CreateWorkspaceIntent(context, normalized);
                  if (foreground is null) intent.AddFlags(ActivityFlags.NewTask);
                  context.StartActivity(intent);
-                 return PortalHostBridgeResult.Ok(new { action = "open_native_diff", relativePath = normalized });
+                 return PortalHostBridgeResult.Ok(new PortalWorkspaceActionResult("open_native_diff", normalized));
              },
              ct
             ).ConfigureAwait(false);
@@ -494,7 +495,7 @@ internal sealed class AndroidPortalHostBridge(BridgeHost bridge) : IPortalHostBr
                      return PortalHostBridgeResult.Unavailable("当前未在前台主界面，无法打开文件导出。");
                  return !activity.TriggerWorkspaceExportFromBridge(normalized)
                      ? PortalHostBridgeResult.Unavailable("工作区文件导出暂时不可用，请稍后重试。")
-                     : PortalHostBridgeResult.Ok(new { started = true, relativePath = normalized });
+                     : PortalHostBridgeResult.Ok(new PortalStartedResult(true, RelativePath: normalized));
              },
              ct
             ).ConfigureAwait(false);
@@ -588,57 +589,75 @@ internal sealed class AndroidPortalHostBridge(BridgeHost bridge) : IPortalHostBr
         return PortalHostBridgeResult.Ok(info);
     }
 
-    /// <summary>重启运行层：宿主在运行时重启宿主，停机状态则重新启动。</summary>
+    /// <summary>重启运行层：宿主在运行时后台重启宿主，停机状态则后台重新启动，并立即返回重启中状态。</summary>
     public async Task<PortalHostBridgeResult> RestartRuntimeAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (_bridge.IsBusy) return PortalHostBridgeResult.Unavailable("宿主正在执行其他操作，请稍后重试。");
-        if (_bridge.Runtime.HostOwnsProcesses)
-        {
-            var result = await _bridge.RunRestartForPluginsAsync(cancellationToken).ConfigureAwait(false);
-            if (!result.Ok)
-            {
-                return PortalHostBridgeResult.Error
-                    (
-                     503, PortalHostBridgeCodes.HOST_BRIDGE_UNAVAILABLE,
-                     LogRedactor.Redact($"{result.Code}: {result.Message}")
-                    );
-            }
-        }
-        else
-        {
-            await _bridge.RunStartAsync().ConfigureAwait(false);
-            if (_bridge.LastOutcome is { Ok: false } outcome)
-            {
-                return PortalHostBridgeResult.Error
-                    (
-                     503, PortalHostBridgeCodes.HOST_BRIDGE_UNAVAILABLE,
-                     LogRedactor.Redact($"{outcome.Code}: {outcome.Message}")
-                    );
-            }
-        }
-
+        // 通知前台窗口保持重启后重连门户的意愿。
+        MainActivity.ForegroundActivity?.SetUserRequestedEnterPortalFromBridge(true);
         var info = await BuildRuntimeInfoAsync(cancellationToken).ConfigureAwait(false);
-        return PortalHostBridgeResult.Ok(info);
+        // 返回前启动独立后台任务，延迟等待 HTTP 200 JSON 完全写完冲刷给前端后再执行重启。
+        _ = Task.Run
+        (
+         async () =>
+         {
+             try
+             {
+                 await Task.Delay(150, CancellationToken.None).ConfigureAwait(false);
+                 if (_bridge.Runtime.HostOwnsProcesses)
+                 {
+                     await _bridge.RunRestartForPluginsAsync(CancellationToken.None).ConfigureAwait(false);
+                 }
+                 else
+                 {
+                     await _bridge.RunStartAsync().ConfigureAwait(false);
+                 }
+             }
+             catch (System.OperationCanceledException)
+             {
+                 // 后台重启任务被取消时静默结束，避免未观察异常。
+             }
+             catch (Exception)
+             {
+                 // 后台重启任务常规异常静默结束，由 BridgeHost 记录状态。
+             }
+         },
+         CancellationToken.None
+        );
+        return PortalHostBridgeResult.Ok(info with { DshState = "restarting", IsBusy = true, CurrentOperation = "restart" });
     }
 
-    /// <summary>停止运行层；停止失败时如实返回错误，不伪造成功。</summary>
+    /// <summary>停止运行层：立即返回停止中状态，并在后台执行实际停止。</summary>
     public async Task<PortalHostBridgeResult> StopRuntimeAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (_bridge.IsBusy) return PortalHostBridgeResult.Unavailable("宿主正在执行其他操作，请稍后重试。");
-        await _bridge.RunStopAsync().ConfigureAwait(false);
-        if (_bridge.LastOutcome is { Ok: false } outcome)
+        if (_bridge.IsBusy && !string.Equals(_bridge.CurrentOperation, HomeStatus.StartOperation, StringComparison.Ordinal))
         {
-            return PortalHostBridgeResult.Error
-                (
-                 503, PortalHostBridgeCodes.HOST_BRIDGE_UNAVAILABLE,
-                 LogRedactor.Redact($"{outcome.Code}: {outcome.Message}")
-                );
+            return PortalHostBridgeResult.Unavailable("宿主正在执行其他操作，请稍后重试。");
         }
 
         var info = await BuildRuntimeInfoAsync(cancellationToken).ConfigureAwait(false);
-        return PortalHostBridgeResult.Ok(info);
+        // 返回前启动独立后台任务，延迟等待 HTTP 200 JSON 完全写出并冲刷后再执行停止。
+        _ = Task.Run
+        (
+         async () =>
+         {
+             try
+             {
+                 await Task.Delay(150, CancellationToken.None).ConfigureAwait(false);
+                 // 必须等 HTTP 200 JSON 完整写出并冲刷后再通知前台回收门户和停机，避免提前释放 LoopbackPortalProxy 自断响应。
+                 MainActivity.ForegroundActivity?.SetUserRequestedEnterPortalFromBridge(false);
+                 await _bridge.RunStopAsync().ConfigureAwait(false);
+             }
+             catch (Exception)
+             {
+                 // 后台停止任务常规异常静默结束，防止崩溃。
+             }
+         },
+         CancellationToken.None
+        );
+        return PortalHostBridgeResult.Ok(info with { DshState = "stopping", IsBusy = true, CurrentOperation = HomeStatus.StopOperation });
     }
 
     /// <summary>应用更新：在当前通道已有检查结果的前提下，于主线程弹出原生确认弹窗。</summary>
@@ -677,7 +696,7 @@ internal sealed class AndroidPortalHostBridge(BridgeHost bridge) : IPortalHostBr
                      if (MainActivity.ForegroundActivity is not { } activity)
                          return PortalHostBridgeResult.Unavailable("当前未在前台主界面，无法打开更新确认弹窗。");
                      UpdateUi.ShowConfirmAppUpdateDialog(activity, _bridge, appArtifact);
-                     return PortalHostBridgeResult.Ok(new { started = true, kind = "app" });
+                     return PortalHostBridgeResult.Ok(new PortalStartedResult(true, Kind: "app"));
                  },
                  cancellationToken
                 ).ConfigureAwait(false);
@@ -696,7 +715,7 @@ internal sealed class AndroidPortalHostBridge(BridgeHost bridge) : IPortalHostBr
                  if (MainActivity.ForegroundActivity is not { } activity)
                      return PortalHostBridgeResult.Unavailable("当前未在前台主界面，无法打开更新确认弹窗。");
                  UpdateUi.ShowConfirmInstallDialog(activity, _bridge, plan);
-                 return PortalHostBridgeResult.Ok(new { started = true, kind = "layers" });
+                 return PortalHostBridgeResult.Ok(new PortalStartedResult(true, Kind: "layers"));
              },
              cancellationToken
             ).ConfigureAwait(false);

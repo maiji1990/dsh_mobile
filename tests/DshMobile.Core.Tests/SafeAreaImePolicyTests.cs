@@ -502,4 +502,28 @@ public sealed class SafeAreaImePolicyTests
         Assert.Equal(128, SafeAreaImePolicy.ToCssPx(129, 1f));
         Assert.Equal(128, SafeAreaImePolicy.ToCssPx(20000, 1f));
     }
+
+    [Fact]
+    public void ShouldAttachFullscreenPortal_RequiresExplicitUserEnterReadyPortalAndBrowserMode()
+    {
+        // 后台预热已就绪但用户本轮未点击进入：停留在原生启动页，不自动挂载全屏门户。
+        Assert.False
+            (SafeAreaImePolicy.ShouldAttachFullscreenPortal(browserSelected: true, portalReady: true, userRequestedEnter: false));
+
+        // 浏览器模式、门户已就绪且用户本轮显式点击进入：允许挂载并进入全屏受限门户。
+        Assert.True
+            (SafeAreaImePolicy.ShouldAttachFullscreenPortal(browserSelected: true, portalReady: true, userRequestedEnter: true));
+
+        // 服务已停止或门户不可用：即便用户点击进入也停留在原生启动页。
+        Assert.False
+            (SafeAreaImePolicy.ShouldAttachFullscreenPortal(browserSelected: true, portalReady: false, userRequestedEnter: true));
+        Assert.False
+            (SafeAreaImePolicy.ShouldAttachFullscreenPortal(browserSelected: true, portalReady: false, userRequestedEnter: false));
+
+        // 原生模式（未启用浏览器模式）：无论门户是否就绪、用户是否点击均不进入全屏门户。
+        Assert.False
+            (SafeAreaImePolicy.ShouldAttachFullscreenPortal(browserSelected: false, portalReady: true, userRequestedEnter: true));
+        Assert.False
+            (SafeAreaImePolicy.ShouldAttachFullscreenPortal(browserSelected: false, portalReady: true, userRequestedEnter: false));
+    }
 }

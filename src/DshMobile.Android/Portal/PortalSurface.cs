@@ -165,7 +165,7 @@ namespace DshMobile.App
         internal void EnsureChatVisible()
         {
             if (_queued || _surface != null || !_portalStarted || !_portalResumed || _paused ||
-                _chatRoot is not { } root || !_bridge.BrowserSelected) return;
+                _chatRoot is not { } root || !_bridge.BrowserSelected || !ShouldAttachPortal()) return;
             // 合并状态变化，并在分配引擎之前离开当前布局事务。
             _queued = true;
             root.Post(() =>
@@ -173,7 +173,7 @@ namespace DshMobile.App
                 if (!ReferenceEquals(root, _chatRoot)) return;
                 _queued = false;
                 if (_surface != null || !_portalStarted || !_portalResumed || _paused ||
-                    !_bridge.BrowserSelected) return;
+                    !_bridge.BrowserSelected || !ShouldAttachPortal()) return;
                 Connect(root);
             });
         }

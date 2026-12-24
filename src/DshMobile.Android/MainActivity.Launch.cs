@@ -395,10 +395,13 @@ public sealed partial class MainActivity
 
         try
         {
+            // 用户主动点击启动：标记本轮显式进入意愿，启动就绪后自动平滑进入受限门户。
+            _userRequestedEnterPortal = true;
             await _bridge.RunStartAsync().ConfigureAwait(true);
         }
         catch
         {
+            _userRequestedEnterPortal = false;
             ShowSafToast(ResourceConstant.String.launch_saf_failed);
         }
     }
@@ -408,7 +411,8 @@ public sealed partial class MainActivity
             && _bridge.Progress?.Step == UpdatePhases.Downloading;
 
     private static bool CanStop(HomeStatus status)
-        => status.Phase is HomePhase.Starting or HomePhase.WaitingForDsh or HomePhase.Ready;
+        => status.Phase is HomePhase.Starting or HomePhase.WaitingForDsh or HomePhase.Ready
+            || status.Secondary == HomeAction.Stop;
 
     private void RenderCancelOrStopButton(HomeStatus status)
     {
@@ -417,6 +421,14 @@ public sealed partial class MainActivity
             _cancelOrStopBtn.Visibility = ViewStates.Visible;
             _cancelOrStopBtn.Enabled = true;
             _cancelOrStopBtn.Text = GetString(ResourceConstant.String.update_cancel);
+            return;
+        }
+
+        if (_stoppingInProgress)
+        {
+            _cancelOrStopBtn.Visibility = ViewStates.Visible;
+            _cancelOrStopBtn.Enabled = false;
+            _cancelOrStopBtn.Text = "正在停止…";
             return;
         }
 
@@ -441,8 +453,34 @@ public sealed partial class MainActivity
             return;
         }
 
-        if (CanStop(status))
-            _ = _bridge.RunStopAsync();
+        if (!CanStop(status) || _stoppingInProgress) return;
+
+        // 点击停止：立即取消进入门户意愿并锁定按钮提示，随后异步执行可取消启动的停机流程。
+        _userRequestedEnterPortal = false;
+        _stoppingInProgress = true;
+        RenderLaunchOverlay();
+        _ = RunStopFlowAsync();
+    }
+
+    private async Task RunStopFlowAsync()
+    {
+        try
+        {
+            await _bridge.RunStopAsync().ConfigureAwait(true);
+        }
+        catch
+        {
+            // 停机异常由 BridgeHost 记录并上报，界面在 finally 中恢复按钮与门户挂载状态。
+        }
+        finally
+        {
+            _stoppingInProgress = false;
+            if (!IsFinishing && !IsDestroyed)
+            {
+                SyncPortalAttachment();
+                RenderLaunchOverlay();
+            }
+        }
     }
 
     private void RenderTools(HomeStatus status)

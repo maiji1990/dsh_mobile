@@ -76,6 +76,13 @@ public sealed partial class BridgeHost : IDisposable, IDiagnosticsLog
     /// <summary>5B：启动请求单飞汇流；后台预热进行中时，用户点击启动会附着复用同一次启动而不是被吞掉。</summary>
     private readonly SingleFlightStartCoordinator<RuntimeStartResult> _startFlights = new();
 
+    /// <summary>启动控制门：保护当前启动的取消令牌与任务句柄，供停机时取消并等待启动退出。</summary>
+    private readonly Lock _startControlGate = new();
+
+    private CancellationTokenSource? _startCts;
+    private Task<RuntimeStartResult>? _activeStartTask;
+    private int _stopRequested;
+
     private int _autoCheckRunning;
 
     private int _busy;
@@ -94,6 +101,8 @@ public sealed partial class BridgeHost : IDisposable, IDiagnosticsLog
     public BridgeHost(Context context)
     {
         _context = context.ApplicationContext ?? context;
+        // 恢复用户显式停机偏好：进程重启后在用户显式启动前仍停留在原生启动页。
+        _userStopped = UiPrefs.IsUserStoppedExplicit(_context) ? 1 : 0;
         Layout = new RuntimeLayout
             (
              _context.FilesDir!.AbsolutePath, _context.CacheDir?.AbsolutePath,
@@ -672,7 +681,7 @@ public sealed partial class BridgeHost : IDisposable, IDiagnosticsLog
 
     /// <summary>
     ///     启动 DSH。5B：同一时刻只执行一次启动；后台预热进行中时用户点击启动会附着到同一次启动并等待结果
-    ///     （不吞点击、不并发起第二个 DSH）。显式用户启动会在成功后清除“用户已停止”锁存；静默预热不触碰它。
+    ///     （不吞点击、不并发起第二个 DSH）。显式用户启动会先清除“用户已停止”锁存与持久化标记；静默预热不触碰它。
     /// </summary>
     /// <summary>ADR-0040: probe (force on cold start, TTL otherwise) without blocking the caller.</summary>
     public Task RefreshNetworkAsync(bool force, string trigger)
@@ -683,6 +692,14 @@ public sealed partial class BridgeHost : IDisposable, IDiagnosticsLog
     public async Task RunStartAsync(bool silent = false)
     {
         var userInitiated = !silent;
+        if (userInitiated)
+        {
+            // 显式用户启动立即解除“已停止”锁存并同步落盘，允许后续预热与门户进入。
+            Volatile.Write(ref _userStopped, 0);
+            Volatile.Write(ref _stopRequested, 0);
+            UiPrefs.SetUserStoppedExplicit(_context, false);
+        }
+
         // 仅用于观测（docs/STARTUP_PERF.md）：开启详细诊断时把启动性能记录写入 Logcat；
         // 应用内操作日志与所有既有消息保持不变。
         var trace = UiPrefs.StartupTraceEnabled
@@ -691,28 +708,74 @@ public sealed partial class BridgeHost : IDisposable, IDiagnosticsLog
                         : StartupTrace.Disabled;
         var clicked = trace.Mark();
 
-        var flight = _startFlights.Start(ct => StartExclusiveAsync(trace, clicked, ct));
+        var candidateCts = new CancellationTokenSource();
+        var flight = _startFlights.Start(ct => StartExclusiveAsync(trace, clicked, ct), candidateCts.Token);
+        if (flight.IsOwner)
+        {
+            var cancelImmediately = false;
+            lock (_startControlGate)
+            {
+                _startCts = candidateCts;
+                _activeStartTask = flight.Task;
+                // 若停机请求恰好在登记前到达，则立即取消这次启动，避免其继续占用互斥锁。
+                cancelImmediately = Volatile.Read(ref _stopRequested) != 0;
+            }
+
+            if (cancelImmediately)
+            {
+                try
+                {
+                    candidateCts.Cancel();
+                }
+                catch (ObjectDisposedException)
+                {
+                    // 启动刚结束并已释放令牌，忽略。
+                }
+            }
+        }
+        else
+        {
+            // 附着到已有启动时不需要独立的取消令牌，立即释放。
+            candidateCts.Dispose();
+        }
+
         RuntimeStartResult result;
         try
         {
-            result = await flight.Task.ConfigureAwait(false);
+            try
+            {
+                result = await flight.Task.ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                result = new RuntimeStartResult
+                    (false, RuntimeErrorCodes.InvalidTransition, "start was canceled", Runtime.State.Current);
+            }
+            catch (Exception e)
+            {
+                result = new RuntimeStartResult
+                    (false, "EXCEPTION", $"{e.GetType().Name}: {e.Message}", Runtime.State.Current);
+            }
         }
-        catch (OperationCanceledException)
+        finally
         {
-            result = new RuntimeStartResult
-                (false, RuntimeErrorCodes.InvalidTransition, "start was canceled", Runtime.State.Current);
-        }
-        catch (Exception e)
-        {
-            result = new RuntimeStartResult
-                (false, "EXCEPTION", $"{e.GetType().Name}: {e.Message}", Runtime.State.Current);
+            if (flight.IsOwner)
+            {
+                // 仅当登记项仍指向本次启动时才清理，防止误清后续启动的状态；候选令牌由本次启动负责释放。
+                lock (_startControlGate)
+                {
+                    if (ReferenceEquals(_startCts, candidateCts)) _startCts = null;
+                    if (ReferenceEquals(_activeStartTask, flight.Task)) _activeStartTask = null;
+                }
+
+                candidateCts.Dispose();
+            }
         }
 
         if (!userInitiated)
             // 静默预热失败只写操作日志（由 StartExclusiveAsync 完成），不弹错误卡片、不写 LastOutcome。
             return;
 
-        if (result.Ok) Volatile.Write(ref _userStopped, 0);
         // 用户显式等待的结果必须上报（包括“附着到预热后失败”的情况），不能静默丢弃。
         Volatile.Write
             (
@@ -776,27 +839,67 @@ public sealed partial class BridgeHost : IDisposable, IDiagnosticsLog
         }
     }
 
-    public Task RunStopAsync()
+    public async Task RunStopAsync()
     {
-        return RunExclusive
-            (
-             "stop", async () =>
-             {
-                 RevokeLocalWebUiPortal();
-                 var r = await Runtime.StopAsync(CancellationToken.None).ConfigureAwait(false);
-                 Report(r.Ok, r.Code, r.Message);
-                 if (r.Ok)
-                     // ADR-0031: an explicit stop also suppresses the eager warmup for the rest of this app session.
-                     Volatile.Write(ref _userStopped, 1);
+        // 显式停机立即置位并持久化，阻止新的后台预热与自动进入门户。
+        Volatile.Write(ref _stopRequested, 1);
+        Volatile.Write(ref _userStopped, 1);
+        UiPrefs.SetUserStoppedExplicit(_context, true);
+        RevokeLocalWebUiPortal();
+        Changed?.Invoke(this, EventArgs.Empty);
 
-                 Append
-                     (
-                      r.Ok
-                          ? $"stop: ok ({r.Snapshot.State})"
-                          : $"stop FAILED {r.Code}: {r.Message} (state={r.Snapshot.State})"
-                     );
-             }
-            );
+        CancellationTokenSource? startCts;
+        Task<RuntimeStartResult>? activeStart;
+        lock (_startControlGate)
+        {
+            startCts = _startCts;
+            activeStart = _activeStartTask;
+        }
+
+        try
+        {
+            startCts?.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+            // 启动刚结束并已释放令牌，忽略。
+        }
+
+        if (activeStart is { IsCompleted: false })
+        {
+            // 在 _busy 互斥锁外等待启动体退出并释放互斥锁；取消、超时与启动失败均属预期。
+            try
+            {
+                await activeStart.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+            }
+            catch (Exception)
+            {
+            }
+        }
+
+        try
+        {
+            await RunExclusive
+                (
+                 "stop", async () =>
+                 {
+                     RevokeLocalWebUiPortal();
+                     var r = await Runtime.StopAsync(CancellationToken.None).ConfigureAwait(false);
+                     Report(r.Ok, r.Code, r.Message);
+                     Append
+                         (
+                          r.Ok
+                              ? $"stop: ok ({r.Snapshot.State})"
+                              : $"stop FAILED {r.Code}: {r.Message} (state={r.Snapshot.State})"
+                         );
+                 }
+                ).ConfigureAwait(false);
+        }
+        finally
+        {
+            // 即使极端情况下独占执行被跳过也复位停机请求，避免后续显式启动被阻止。
+            Volatile.Write(ref _stopRequested, 0);
+        }
     }
 
     /// <summary>PR-07（N-07-02）：在操作互斥锁内重启 DSH 宿主，使已保存的插件安装/卸载/启停变更生效。</summary>
@@ -811,6 +914,13 @@ public sealed partial class BridgeHost : IDisposable, IDiagnosticsLog
                  var r = await Runtime.RestartWebHostAsync(ct).ConfigureAwait(false);
                  result = r;
                  Report(r.Ok, r.Code, r.Message);
+                 if (r.Ok)
+                 {
+                     // 成功重启后 DSH 已在运行，清除“已停止”锁存与持久化标记。
+                     Volatile.Write(ref _userStopped, 0);
+                     UiPrefs.SetUserStoppedExplicit(_context, false);
+                 }
+
                  var s = r.Snapshot;
                  Append
                      (

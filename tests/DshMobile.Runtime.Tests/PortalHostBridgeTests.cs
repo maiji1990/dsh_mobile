@@ -412,7 +412,9 @@ public sealed class PortalHostBridgeTests
         {
             Record(nameof(OpenNativeAsync), target);
             ThrowIfConfigured();
-            return Task.FromResult(PortalHostBridgeResult.Ok(new { target }));
+            return Task.FromResult(
+                PortalHostBridgeResult.Ok(
+                    BuildJsonObject(writer => writer.WriteString("target", target))));
         }
 
         public Task<PortalHostBridgeResult> GetWorkspaceSummaryAsync(CancellationToken cancellationToken)
@@ -426,7 +428,9 @@ public sealed class PortalHostBridgeTests
         {
             Record(nameof(ImportWorkspaceFileAsync), null);
             ThrowIfConfigured();
-            return Task.FromResult(PortalHostBridgeResult.Ok(new { imported = true }));
+            return Task.FromResult(
+                PortalHostBridgeResult.Ok(
+                    BuildJsonObject(writer => writer.WriteBoolean("imported", true))));
         }
 
         public Task<PortalHostBridgeResult> RunWorkspaceActionAsync(
@@ -436,7 +440,13 @@ public sealed class PortalHostBridgeTests
         {
             Record(nameof(RunWorkspaceActionAsync), $"{action}:{relativePath ?? string.Empty}");
             ThrowIfConfigured();
-            return Task.FromResult(PortalHostBridgeResult.Ok(new { action, relativePath }));
+            return Task.FromResult(
+                PortalHostBridgeResult.Ok(
+                    BuildJsonObject(writer =>
+                    {
+                        writer.WriteString("action", action);
+                        writer.WriteString("relativePath", relativePath);
+                    })));
         }
 
         public Task<PortalHostBridgeResult> GetRuntimeInfoAsync(CancellationToken cancellationToken)
@@ -466,11 +476,11 @@ public sealed class PortalHostBridgeTests
             LastRuntimeChannelPatch = patch;
             return Task.FromResult(
                 PortalHostBridgeResult.Ok(
-                    new
+                    BuildJsonObject(writer =>
                     {
-                        channel = patch.Channel,
-                        autoCheckUpdates = patch.AutoCheckUpdates,
-                    }));
+                        writer.WriteString("channel", patch.Channel);
+                        WriteNullableBoolean(writer, "autoCheckUpdates", patch.AutoCheckUpdates);
+                    })));
         }
 
         public Task<PortalHostBridgeResult> CheckRuntimeUpdateAsync(
@@ -480,21 +490,31 @@ public sealed class PortalHostBridgeTests
             Record(nameof(CheckRuntimeUpdateAsync), request.Channel ?? "<null>");
             ThrowIfConfigured();
             LastRuntimeCheckUpdateRequest = request;
-            return Task.FromResult(PortalHostBridgeResult.Ok(new { ok = true, channel = request.Channel }));
+            return Task.FromResult(
+                PortalHostBridgeResult.Ok(
+                    BuildJsonObject(writer =>
+                    {
+                        writer.WriteBoolean("ok", true);
+                        writer.WriteString("channel", request.Channel);
+                    })));
         }
 
         public Task<PortalHostBridgeResult> RestartRuntimeAsync(CancellationToken cancellationToken)
         {
             Record(nameof(RestartRuntimeAsync), null);
             ThrowIfConfigured();
-            return Task.FromResult(PortalHostBridgeResult.Ok(new { ok = true }));
+            return Task.FromResult(
+                PortalHostBridgeResult.Ok(
+                    BuildJsonObject(writer => writer.WriteBoolean("ok", true))));
         }
 
         public Task<PortalHostBridgeResult> StopRuntimeAsync(CancellationToken cancellationToken)
         {
             Record(nameof(StopRuntimeAsync), null);
             ThrowIfConfigured();
-            return Task.FromResult(PortalHostBridgeResult.Ok(new { ok = true }));
+            return Task.FromResult(
+                PortalHostBridgeResult.Ok(
+                    BuildJsonObject(writer => writer.WriteBoolean("ok", true))));
         }
 
         public Task<PortalHostBridgeResult> ApplyRuntimeUpdateAsync(
@@ -504,7 +524,13 @@ public sealed class PortalHostBridgeTests
             Record(nameof(ApplyRuntimeUpdateAsync), request.Kind ?? "<null>");
             ThrowIfConfigured();
             LastRuntimeApplyUpdateRequest = request;
-            return Task.FromResult(PortalHostBridgeResult.Ok(new { ok = true, kind = request.Kind }));
+            return Task.FromResult(
+                PortalHostBridgeResult.Ok(
+                    BuildJsonObject(writer =>
+                    {
+                        writer.WriteBoolean("ok", true);
+                        writer.WriteString("kind", request.Kind);
+                    })));
         }
 
         public Task<PortalHostBridgeResult> GetNetworkStateAsync(CancellationToken cancellationToken)
@@ -518,7 +544,9 @@ public sealed class PortalHostBridgeTests
         {
             Record(nameof(ProbeNetworkAsync), null);
             ThrowIfConfigured();
-            return Task.FromResult(PortalHostBridgeResult.Ok(new { ok = true }));
+            return Task.FromResult(
+                PortalHostBridgeResult.Ok(
+                    BuildJsonObject(writer => writer.WriteBoolean("ok", true))));
         }
 
         public Task<PortalHostBridgeResult> UpdateNetworkConfigAsync(
@@ -539,18 +567,18 @@ public sealed class PortalHostBridgeTests
             LastNetworkConfigPatch = patch;
             return Task.FromResult(
                 PortalHostBridgeResult.Ok(
-                    new
+                    BuildJsonObject(writer =>
                     {
-                        ok = true,
-                        autoProbe = patch.AutoProbe,
-                        proxyEnabled = patch.ProxyEnabled,
-                        proxyUrl = patch.ProxyUrl,
-                        hasProxyUrl = patch.HasProxyUrl,
-                        pinnedKind = patch.PinnedKind,
-                        pinnedId = patch.PinnedId,
-                        endpointId = patch.EndpointId,
-                        endpointEnabled = patch.EndpointEnabled,
-                    }));
+                        writer.WriteBoolean("ok", true);
+                        WriteNullableBoolean(writer, "autoProbe", patch.AutoProbe);
+                        WriteNullableBoolean(writer, "proxyEnabled", patch.ProxyEnabled);
+                        writer.WriteString("proxyUrl", patch.ProxyUrl);
+                        writer.WriteBoolean("hasProxyUrl", patch.HasProxyUrl);
+                        writer.WriteString("pinnedKind", patch.PinnedKind);
+                        writer.WriteString("pinnedId", patch.PinnedId);
+                        writer.WriteString("endpointId", patch.EndpointId);
+                        WriteNullableBoolean(writer, "endpointEnabled", patch.EndpointEnabled);
+                    })));
         }
 
         public Task<PortalHostBridgeResult> UpsertNetworkSourceAsync(
@@ -560,7 +588,13 @@ public sealed class PortalHostBridgeTests
             Record(nameof(UpsertNetworkSourceAsync), $"{request.Kind}:{request.Id ?? "<new>"}");
             ThrowIfConfigured();
             LastNetworkSourceUpsertRequest = request;
-            return Task.FromResult(PortalHostBridgeResult.Ok(new { ok = true, id = request.Id ?? "generated" }));
+            return Task.FromResult(
+                PortalHostBridgeResult.Ok(
+                    BuildJsonObject(writer =>
+                    {
+                        writer.WriteBoolean("ok", true);
+                        writer.WriteString("id", request.Id ?? "generated");
+                    })));
         }
 
         public Task<PortalHostBridgeResult> DeleteNetworkSourceAsync(
@@ -570,7 +604,13 @@ public sealed class PortalHostBridgeTests
             Record(nameof(DeleteNetworkSourceAsync), id);
             ThrowIfConfigured();
             LastDeletedNetworkSourceId = id;
-            return Task.FromResult(PortalHostBridgeResult.Ok(new { ok = true, id }));
+            return Task.FromResult(
+                PortalHostBridgeResult.Ok(
+                    BuildJsonObject(writer =>
+                    {
+                        writer.WriteBoolean("ok", true);
+                        writer.WriteString("id", id);
+                    })));
         }
 
         public Task<PortalHostBridgeResult> GetAutomationStateAsync(CancellationToken cancellationToken)
@@ -589,7 +629,9 @@ public sealed class PortalHostBridgeTests
                 + $"surfacePreference={patch.SurfacePreference ?? "<null>"}";
             Record(nameof(UpdateAutomationPolicyAsync), detail);
             ThrowIfConfigured();
-            return Task.FromResult(PortalHostBridgeResult.Ok(new { ok = true }));
+            return Task.FromResult(
+                PortalHostBridgeResult.Ok(
+                    BuildJsonObject(writer => writer.WriteBoolean("ok", true))));
         }
 
         public Task<PortalHostBridgeResult> RequestAutomationPermissionAsync(
@@ -598,7 +640,13 @@ public sealed class PortalHostBridgeTests
         {
             Record(nameof(RequestAutomationPermissionAsync), permission);
             ThrowIfConfigured();
-            return Task.FromResult(PortalHostBridgeResult.Ok(new { ok = true, permission }));
+            return Task.FromResult(
+                PortalHostBridgeResult.Ok(
+                    BuildJsonObject(writer =>
+                    {
+                        writer.WriteBoolean("ok", true);
+                        writer.WriteString("permission", permission);
+                    })));
         }
 
         public Task<PortalHostBridgeResult> GetRemoteStateAsync(CancellationToken cancellationToken)
@@ -614,7 +662,13 @@ public sealed class PortalHostBridgeTests
         {
             Record(nameof(UpsertRemoteHostAsync), $"{request.Host}:{request.Port}:{request.User}:{request.DshPort}");
             ThrowIfConfigured();
-            return Task.FromResult(PortalHostBridgeResult.Ok(new { ok = true, id = request.Id ?? "generated" }));
+            return Task.FromResult(
+                PortalHostBridgeResult.Ok(
+                    BuildJsonObject(writer =>
+                    {
+                        writer.WriteBoolean("ok", true);
+                        writer.WriteString("id", request.Id ?? "generated");
+                    })));
         }
 
         public Task<PortalHostBridgeResult> DeleteRemoteHostAsync(
@@ -623,7 +677,13 @@ public sealed class PortalHostBridgeTests
         {
             Record(nameof(DeleteRemoteHostAsync), id);
             ThrowIfConfigured();
-            return Task.FromResult(PortalHostBridgeResult.Ok(new { ok = true, id }));
+            return Task.FromResult(
+                PortalHostBridgeResult.Ok(
+                    BuildJsonObject(writer =>
+                    {
+                        writer.WriteBoolean("ok", true);
+                        writer.WriteString("id", id);
+                    })));
         }
 
         public Task<PortalHostBridgeResult> ConnectRemoteHostAsync(
@@ -632,14 +692,48 @@ public sealed class PortalHostBridgeTests
         {
             Record(nameof(ConnectRemoteHostAsync), id);
             ThrowIfConfigured();
-            return Task.FromResult(PortalHostBridgeResult.Ok(new { ok = true, id }));
+            return Task.FromResult(
+                PortalHostBridgeResult.Ok(
+                    BuildJsonObject(writer =>
+                    {
+                        writer.WriteBoolean("ok", true);
+                        writer.WriteString("id", id);
+                    })));
         }
 
         public Task<PortalHostBridgeResult> DisconnectRemoteHostAsync(CancellationToken cancellationToken)
         {
             Record(nameof(DisconnectRemoteHostAsync), null);
             ThrowIfConfigured();
-            return Task.FromResult(PortalHostBridgeResult.Ok(new { ok = true }));
+            return Task.FromResult(
+                PortalHostBridgeResult.Ok(
+                    BuildJsonObject(writer => writer.WriteBoolean("ok", true))));
+        }
+
+        private static JsonElement BuildJsonObject(Action<Utf8JsonWriter> write)
+        {
+            using MemoryStream stream = new();
+            using (Utf8JsonWriter writer = new(stream))
+            {
+                writer.WriteStartObject();
+                write(writer);
+                writer.WriteEndObject();
+            }
+
+            using JsonDocument document = JsonDocument.Parse(stream.ToArray());
+            return document.RootElement.Clone();
+        }
+
+        private static void WriteNullableBoolean(Utf8JsonWriter writer, string propertyName, bool? value)
+        {
+            if (value is { } boolValue)
+            {
+                writer.WriteBoolean(propertyName, boolValue);
+            }
+            else
+            {
+                writer.WriteNull(propertyName);
+            }
         }
 
         private static PortalWorkspaceSummary CreateWorkspaceSummary()
@@ -745,6 +839,54 @@ public sealed class PortalHostBridgeTests
         }
 
         public sealed record CallRecord(string Name, string? Argument);
+    }
+
+    /// <summary>
+    /// 返回未登记匿名类型载荷的宿主桥接处理器桩：用于验证源生成序列化拒绝未登记类型后，
+    /// 代理回退为完整的 500 JSON 响应而非零字节断连。
+    /// </summary>
+    private sealed class UnregisteredPayloadHostBridgeHandler : IPortalHostBridgeHandler
+    {
+        public Task<PortalHostBridgeResult> GetStateAsync(CancellationToken cancellationToken)
+        {
+            // 匿名类型未登记在 PortalHostBridgeJsonContext 中，序列化时将抛出 NotSupportedException。
+            return Task.FromResult(PortalHostBridgeResult.Ok(new { unexpected = true }));
+        }
+
+        public Task<PortalHostBridgeResult> UpdatePrefsAsync(
+            PortalHostBridgePrefsPatch patch,
+            CancellationToken cancellationToken)
+        {
+            return Task.FromResult(PortalHostBridgeResult.Unavailable());
+        }
+
+        public Task<PortalHostBridgeResult> ProbeSandboxAsync(CancellationToken cancellationToken)
+        {
+            return Task.FromResult(PortalHostBridgeResult.Unavailable());
+        }
+
+        public Task<PortalHostBridgeResult> OpenNativeAsync(string target, CancellationToken cancellationToken)
+        {
+            return Task.FromResult(PortalHostBridgeResult.Unavailable());
+        }
+
+        public Task<PortalHostBridgeResult> GetWorkspaceSummaryAsync(CancellationToken cancellationToken)
+        {
+            return Task.FromResult(PortalHostBridgeResult.Unavailable());
+        }
+
+        public Task<PortalHostBridgeResult> ImportWorkspaceFileAsync(CancellationToken cancellationToken)
+        {
+            return Task.FromResult(PortalHostBridgeResult.Unavailable());
+        }
+
+        public Task<PortalHostBridgeResult> RunWorkspaceActionAsync(
+            string action,
+            string? relativePath,
+            CancellationToken cancellationToken)
+        {
+            return Task.FromResult(PortalHostBridgeResult.Unavailable());
+        }
     }
 
     /// <summary>
@@ -2706,6 +2848,49 @@ public sealed class PortalHostBridgeTests
         string pingBody = await pingResponse.Content.ReadAsStringAsync();
         Assert.Contains("\"upstream\":true", pingBody, StringComparison.Ordinal);
         Assert.Contains("GET /api/ping", harness.Upstream.Requests);
+        Assert.Equal(0, CountHostBridgeUpstreamRequests(harness));
+    }
+
+    [Fact]
+    public async Task HostBridge_UnregisteredPayloadOrSerializerFailure_Returns500JsonInsteadOfZeroByteClose()
+    {
+        UnregisteredPayloadHostBridgeHandler handler = new();
+        await using ProxyHarness harness = new(restricted: true, hostBridge: handler);
+        string portalCookie = await harness.AuthenticateAsync();
+        Assert.NotEmpty(portalCookie);
+
+        using HttpRequestMessage request = harness.CreateAuthorizedRequest(
+            HttpMethod.Get,
+            PortalHostBridgeRouter.StatePath,
+            includeOrigin: false);
+
+        HttpResponseMessage response;
+        try
+        {
+            response = await harness.Client.SendAsync(request);
+        }
+        catch (HttpRequestException exception)
+        {
+            Assert.Fail($"序列化失败时代理不应零字节断连或抛出 HttpRequestException：{exception.Message}");
+            throw;
+        }
+
+        using (response)
+        {
+            Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+            Assert.True(
+                response.Content.Headers.ContentLength > 0,
+                "序列化失败后的 500 响应必须包含非空 JSON 正文，禁止零字节关闭连接。");
+            AssertHeaderContains(response, "Cache-Control", "no-store");
+
+            string responseText = await response.Content.ReadAsStringAsync();
+            using JsonDocument document = JsonDocument.Parse(responseText);
+            JsonElement root = document.RootElement;
+            Assert.Equal(500, root.GetProperty("statusCode").GetInt32());
+            Assert.Equal(PortalHostBridgeCodes.HOST_BRIDGE_INTERNAL_ERROR, root.GetProperty("code").GetString());
+            Assert.False(root.TryGetProperty("StatusCode", out _));
+        }
+
         Assert.Equal(0, CountHostBridgeUpstreamRequests(harness));
     }
 

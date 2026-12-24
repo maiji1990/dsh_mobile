@@ -62,6 +62,8 @@ public sealed partial class MainActivity : AppCompatActivity
     private bool _networkColdStart = true;
     private bool _ownerActive;
     private bool _portalStatusWaiting;
+    private bool _stoppingInProgress;
+    private bool _userRequestedEnterPortal;
     private int _renderPosted;
     private long _lastBackExitHintElapsedMs;
     private string? _pendingWorkspaceExportRelativePath;
@@ -90,6 +92,61 @@ public sealed partial class MainActivity : AppCompatActivity
             _launchOverlay.Visibility = ready ? ViewStates.Gone : ViewStates.Visible;
         RenderLaunchOverlay();
         if (_root is not null) ViewCompat.RequestApplyInsets(_root);
+    }
+
+    /// <summary>
+    ///     由宿主桥接触发切换用户本轮显式进入门户的意愿：线程安全地切到界面线程更新，
+    ///     取消进入时立即同步门户挂载，避免后台预热就绪后未经用户点击就打开受限门户。
+    /// </summary>
+    internal void SetUserRequestedEnterPortalFromBridge(bool requested)
+    {
+        if (IsFinishing || IsDestroyed) return;
+        if (Android.OS.Looper.MyLooper() == Android.OS.Looper.MainLooper)
+        {
+            ApplyUserRequestedEnterPortal(requested);
+            return;
+        }
+
+        RunOnUiThread
+            (() =>
+             {
+                 if (IsFinishing || IsDestroyed) return;
+                 ApplyUserRequestedEnterPortal(requested);
+             }
+            );
+    }
+
+    private void ApplyUserRequestedEnterPortal(bool requested)
+    {
+        _userRequestedEnterPortal = requested;
+        if (!requested) SyncPortalAttachment();
+    }
+
+    /// <summary>当前是否同时满足浏览器模式、门户就绪与用户显式进入三项条件。</summary>
+    private bool ShouldAttachPortal()
+        => SafeAreaImePolicy.ShouldAttachFullscreenPortal
+            (_bridge.BrowserSelected, _bridge.CanOpenLocalWebUiPortal, _userRequestedEnterPortal);
+
+    /// <summary>
+    ///     按两态策略同步受限门户的挂载状态：满足进入条件时确保对话可见；
+    ///     否则释放旧门户并退回启动覆盖层，防止服务停止或未点击进入时残留门户实例。
+    /// </summary>
+    private void SyncPortalAttachment()
+    {
+        if (ShouldAttachPortal())
+        {
+            EnsureChatVisible();
+            return;
+        }
+
+        if (!_bridge.CanOpenLocalWebUiPortal && !_bridge.IsBusy &&
+            _bridge.Status.Phase is not (HomePhase.Starting or HomePhase.WaitingForDsh))
+            _userRequestedEnterPortal = false;
+
+        if (_surface != null)
+            ReleaseChat("stopped");
+        else if (_immersiveWebReady)
+            SetImmersiveWebReady(false);
     }
 
     /// <summary>门户状态变化时更新等待态标记与覆盖层显隐，并触发覆盖层重绘。</summary>
@@ -205,7 +262,7 @@ public sealed partial class MainActivity : AppCompatActivity
         _portalResumed = true;
         _foregroundActivity = new WeakReference<MainActivity>(this);
         UpdatePortalVisibility(false);
-        EnsureChatVisible();
+        SyncPortalAttachment();
         RenderLaunchOverlay();
     }
 
@@ -272,7 +329,7 @@ public sealed partial class MainActivity : AppCompatActivity
                  if (IsDestroyed || IsFinishing || !_ownerActive) return;
                  OnLaunchBridgeChanged();
                  RenderLaunchOverlay();
-                 if (_bridge.BrowserSelected) EnsureChatVisible();
+                 SyncPortalAttachment();
              }
             );
     }
@@ -443,6 +500,7 @@ public sealed partial class MainActivity : AppCompatActivity
     internal void OpenOfficialChat(bool reload = false)
     {
         if (SupportFragmentManager.IsStateSaved || IsFinishing || IsDestroyed) return;
+        _userRequestedEnterPortal = true;
         if (reload) ReleaseOfficialChat();
         EnsureChatVisible();
     }

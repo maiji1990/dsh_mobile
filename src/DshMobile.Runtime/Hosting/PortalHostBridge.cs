@@ -1,5 +1,6 @@
 #region
 
+using System.Buffers;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -448,6 +449,33 @@ public sealed record PortalRemoteHostUpsertRequest
     int DshPort
 );
 
+/// <summary>打开白名单原生界面成功结果：仅包含页面所需的目标标识。</summary>
+public sealed record PortalOpenNativeResult
+(
+    [property: JsonPropertyName("target")]
+    string Target
+);
+
+/// <summary>工作区白名单动作成功结果：包含动作名与可选的规范化工作区相对路径。</summary>
+public sealed record PortalWorkspaceActionResult
+(
+    [property: JsonPropertyName("action")]
+    string Action,
+    [property: JsonPropertyName("relativePath")]
+    string? RelativePath = null
+);
+
+/// <summary>宿主已触发原生流程的成功结果：包含启动标记、可选相对路径与可选更新类型。</summary>
+public sealed record PortalStartedResult
+(
+    [property: JsonPropertyName("started")]
+    bool Started,
+    [property: JsonPropertyName("relativePath")]
+    string? RelativePath = null,
+    [property: JsonPropertyName("kind")]
+    string? Kind = null
+);
+
 /// <summary>
 ///     宿主桥接统一结果信封：包含 HTTP 状态码、稳定错误码、可选提示文本与可选数据。
 ///     序列化时采用 camelCase，并省略值为 <c>null</c> 的 <c>message</c> 与 <c>data</c>。
@@ -466,13 +494,6 @@ public sealed record PortalHostBridgeResult
 {
     /// <summary>统一响应内容类型：JSON 使用 UTF-8 编码，不允许页面按其他类型嗅探。</summary>
     public const string JsonContentType = "application/json; charset=utf-8";
-
-    // 统一序列化选项：输出驼峰字段名并省略空值，保证页面层只看到稳定结构。
-    private static readonly JsonSerializerOptions SerializerOptions = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
-    };
 
     /// <summary>构造成功结果：HTTP 200 与 <see cref="PortalHostBridgeCodes.HOST_BRIDGE_OK" />。</summary>
     public static PortalHostBridgeResult Ok(object? data = null, string? message = null)
@@ -496,7 +517,30 @@ public sealed record PortalHostBridgeResult
     public static byte[] SerializeResponse(PortalHostBridgeResult result)
     {
         ArgumentNullException.ThrowIfNull(result);
-        return JsonSerializer.SerializeToUtf8Bytes(result, SerializerOptions);
+
+        // 使用源生成序列化上下文显式写出外层信封，彻底移除反射序列化回退。
+        var buffer = new ArrayBufferWriter<byte>();
+        using (var writer = new Utf8JsonWriter(buffer))
+        {
+            writer.WriteStartObject();
+            writer.WriteNumber("statusCode", result.StatusCode);
+            writer.WriteString("code", result.Code);
+            if (result.Message is not null) writer.WriteString("message", result.Message);
+            if (result.Data is { } data)
+            {
+                // 仅从源生成上下文查找 DTO 元数据；未登记类型直接失败，绝不悄悄回退反射。
+                var dataTypeInfo = PortalHostBridgeJsonContext.Default.GetTypeInfo(data.GetType());
+                if (dataTypeInfo is null)
+                    throw new NotSupportedException(
+                        $"Unregistered PortalHostBridge DTO type: {data.GetType().FullName}");
+                writer.WritePropertyName("data");
+                JsonSerializer.Serialize(writer, data, dataTypeInfo);
+            }
+
+            writer.WriteEndObject();
+        }
+
+        return buffer.WrittenSpan.ToArray();
     }
 
     /// <summary>将结果信封序列化为 UTF-8 编码的 camelCase JSON 文本。</summary>
@@ -511,6 +555,43 @@ public sealed record PortalHostBridgeResult
         return SerializeResponse(result);
     }
 }
+
+/// <summary>
+///     宿主桥接 DTO 的源生成序列化上下文：覆盖全部响应 DTO、集合类型与请求补丁，
+///     输出 camelCase 字段名并省略值为 <c>null</c> 的可选字段。
+/// </summary>
+[JsonSourceGenerationOptions(
+    PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
+    DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
+[JsonSerializable(typeof(PortalHostBridgeResult))]
+[JsonSerializable(typeof(PortalOpenNativeResult))]
+[JsonSerializable(typeof(PortalWorkspaceActionResult))]
+[JsonSerializable(typeof(PortalStartedResult))]
+[JsonSerializable(typeof(PortalWorkspaceSummary))]
+[JsonSerializable(typeof(PortalSandboxProbeResult))]
+[JsonSerializable(typeof(PortalHostBridgeSnapshot))]
+[JsonSerializable(typeof(PortalHostBridgePrefsPatch))]
+[JsonSerializable(typeof(PortalRuntimeInfo))]
+[JsonSerializable(typeof(PortalRuntimeLogsResult))]
+[JsonSerializable(typeof(PortalRuntimeChannelPatch))]
+[JsonSerializable(typeof(PortalRuntimeCheckUpdateRequest))]
+[JsonSerializable(typeof(PortalRuntimeApplyUpdateRequest))]
+[JsonSerializable(typeof(PortalNetworkSourceDto))]
+[JsonSerializable(typeof(PortalNetworkProxyDto))]
+[JsonSerializable(typeof(PortalNetworkStateDto))]
+[JsonSerializable(typeof(PortalNetworkConfigPatch))]
+[JsonSerializable(typeof(PortalNetworkSourceUpsertRequest))]
+[JsonSerializable(typeof(PortalAutomationStateDto))]
+[JsonSerializable(typeof(PortalAutomationPolicyPatch))]
+[JsonSerializable(typeof(PortalRemoteHostDto))]
+[JsonSerializable(typeof(PortalRemoteConnectionDto))]
+[JsonSerializable(typeof(PortalRemoteStateDto))]
+[JsonSerializable(typeof(PortalRemoteHostUpsertRequest))]
+[JsonSerializable(typeof(IReadOnlyList<string>))]
+[JsonSerializable(typeof(IReadOnlyList<PortalNetworkSourceDto>))]
+[JsonSerializable(typeof(IReadOnlyList<PortalRemoteHostDto>))]
+[JsonSerializable(typeof(JsonElement))]
+internal sealed partial class PortalHostBridgeJsonContext : JsonSerializerContext;
 
 /// <summary>
 ///     宿主桥接处理器接口（ADR-0054）：由 Android 宿主实现，仅通过 <see cref="PortalHostBridgeRouter" />

@@ -50,6 +50,9 @@ public static class UiPrefs
 
     private const string EagerWarmupKey = "eager_warmup";
 
+    /// <summary>用户显式停止过 DSH 的持久化标记：进程重启后仍停留在原生启动页，直到用户显式启动或进入。</summary>
+    private const string UserStoppedExplicitKey = "dsh_user_stopped_explicit";
+
     private const string WebInventoryDismissedKey = "web_profile_inventory_dismissed";
 
     private const string LanAskedKey = "lan_permission_asked";
@@ -255,6 +258,30 @@ public static class UiPrefs
     {
         var editor = context.GetSharedPreferences(File, FileCreationMode.Private)!.Edit()!;
         editor.PutBoolean(EagerWarmupKey, enabled);
+        editor.Apply();
+    }
+
+    /// <summary>
+    ///     读取「用户是否显式停止过 DSH」的持久化偏好；键类型损坏时按 <see langword="false" /> 兜底，不阻断冷启动。
+    /// </summary>
+    public static bool IsUserStoppedExplicit(Context context)
+    {
+        try
+        {
+            return context.GetSharedPreferences(File, FileCreationMode.Private)!
+                          .GetBoolean(UserStoppedExplicitKey, false);
+        }
+        catch (Java.Lang.ClassCastException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>写入「用户是否显式停止过 DSH」的持久化偏好。</summary>
+    public static void SetUserStoppedExplicit(Context context, bool stopped)
+    {
+        var editor = context.GetSharedPreferences(File, FileCreationMode.Private)!.Edit()!;
+        editor.PutBoolean(UserStoppedExplicitKey, stopped);
         editor.Apply();
     }
 

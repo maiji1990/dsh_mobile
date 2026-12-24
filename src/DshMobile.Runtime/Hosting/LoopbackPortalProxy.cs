@@ -30,6 +30,10 @@ public sealed class LoopbackPortalProxy : IDisposable
     private const string TicketRejectedBody = "一次性访问票据已失效或已使用，请返回应用重新打开。";
     private const string UnauthorizedBody = "代理会话无效或已过期，请返回应用重新打开。";
 
+    // 宿主桥接序列化失败时使用的静态预编码 UTF-8 响应体，确保不发生二次序列化失败。
+    private static readonly byte[] HostBridgeSerializationFallbackBody = Encoding.UTF8.GetBytes
+        ("{\"statusCode\":500,\"code\":\"HOST_BRIDGE_INTERNAL_ERROR\",\"message\":\"宿主桥接内部错误。\"}");
+
     private static readonly TimeSpan TicketLifetime = TimeSpan.FromSeconds(60);
 
     /// <summary>
@@ -1083,27 +1087,44 @@ public sealed class LoopbackPortalProxy : IDisposable
 
     /// <summary>
     ///     写出宿主桥接 JSON 响应；固定安全响应头，且不透出上游 Cookie、启动令牌或异常信息。
+    ///     序列化失败时记录脱敏日志并回退到静态 500 响应，绝不零字节关闭连接。
     /// </summary>
-    private static async Task WriteHostBridgeResponseAsync
+    private async Task WriteHostBridgeResponseAsync
     (
         NetworkStream client,
         PortalHostBridgeResult result,
         CancellationToken ct
     )
     {
-        var bytes = PortalHostBridgeResult.SerializeResponse(result);
-        var reason = result.StatusCode switch
+        byte[] bytes;
+        var statusCode = result.StatusCode;
+        try
+        {
+            bytes = PortalHostBridgeResult.SerializeResponse(result);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            // 只记录异常类型名，绝不记录响应正文、凭据或堆栈。
+            _log?.Invoke($"portal: host bridge serialization failed ({e.GetType().Name})");
+            bytes = HostBridgeSerializationFallbackBody;
+            statusCode = 500;
+        }
+
+        var reason = statusCode switch
         {
             200 => "OK",
             400 => "Bad Request",
             404 => "Not Found",
             405 => "Method Not Allowed",
+            410 => "Gone",
             413 => "Content Too Large",
             500 => "Internal Server Error",
+            502 => "Bad Gateway",
+            503 => "Service Unavailable",
             _ => "Error"
         };
         var builder = new StringBuilder();
-        builder.Append(FormattableString.Invariant($"HTTP/1.1 {result.StatusCode} {reason}\r\n"));
+        builder.Append(FormattableString.Invariant($"HTTP/1.1 {statusCode} {reason}\r\n"));
         builder.Append("Content-Type: application/json; charset=utf-8\r\n");
         builder.Append(FormattableString.Invariant($"Content-Length: {bytes.Length}\r\n"));
         builder.Append("Cache-Control: no-store\r\n");
