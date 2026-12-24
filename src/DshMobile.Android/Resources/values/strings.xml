@@ -1152,4 +1152,9 @@
     <string name="launch_saf_imported">已选择本地文件，开始校验与导入</string>
     <string name="launch_saf_exported">已导出到所选位置</string>
     <string name="launch_saf_failed">文件选择未成功，请重试</string>
+    <string name="launch_channel_label">下载通道</string>
+    <string name="launch_channel_stable">稳定</string>
+    <string name="launch_channel_preview">预览</string>
+    <string name="launch_channel_switched_stable">已切换至稳定通道</string>
+    <string name="launch_channel_switched_preview">已切换至预览通道</string>
 </resources>

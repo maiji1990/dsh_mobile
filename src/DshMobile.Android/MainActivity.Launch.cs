@@ -38,6 +38,9 @@ public sealed partial class MainActivity
     private TextView _progressText = null!;
     private MaterialButton _primaryBtn = null!;
     private MaterialButton _cancelOrStopBtn = null!;
+    private MaterialButtonToggleGroup _channelGroup = null!;
+    private MaterialButton _channelStableBtn = null!;
+    private MaterialButton _channelPreviewBtn = null!;
     private MaterialButton _networkBtn = null!;
     private MaterialButton _importRuntimeBtn = null!;
     private MaterialButton _importDshBtn = null!;
@@ -76,6 +79,9 @@ public sealed partial class MainActivity
         _progressText = FindViewById<TextView>(ResourceConstant.Id.launch_progress_text)!;
         _primaryBtn = FindViewById<MaterialButton>(ResourceConstant.Id.launch_btn_primary)!;
         _cancelOrStopBtn = FindViewById<MaterialButton>(ResourceConstant.Id.launch_btn_cancel_or_stop)!;
+        _channelGroup = FindViewById<MaterialButtonToggleGroup>(ResourceConstant.Id.launch_channel_group)!;
+        _channelStableBtn = FindViewById<MaterialButton>(ResourceConstant.Id.launch_btn_channel_stable)!;
+        _channelPreviewBtn = FindViewById<MaterialButton>(ResourceConstant.Id.launch_btn_channel_preview)!;
         _networkBtn = FindViewById<MaterialButton>(ResourceConstant.Id.launch_btn_network)!;
         _importRuntimeBtn = FindViewById<MaterialButton>(ResourceConstant.Id.launch_btn_import_runtime)!;
         _importDshBtn = FindViewById<MaterialButton>(ResourceConstant.Id.launch_btn_import_dsh)!;
@@ -107,6 +113,8 @@ public sealed partial class MainActivity
         _copyLogsBtn.Click += (_, _) => CopyRedactedLogs();
         _primaryBtn.Click += (_, _) => HandlePrimaryClick();
         _cancelOrStopBtn.Click += (_, _) => HandleCancelOrStopClick();
+        _channelStableBtn.Click += (_, _) => HandleChannelSelected(ReleaseChannels.Stable);
+        _channelPreviewBtn.Click += (_, _) => HandleChannelSelected(ReleaseChannels.Preview);
     }
 
     partial void ApplyLaunchOverlayInsets(int contentTop, int contentBottom)
@@ -489,10 +497,52 @@ public sealed partial class MainActivity
             || status.Operation == HomeStatus.UpdateInstallOperation;
         _importRuntimeBtn.Enabled = !importsBlocked;
         _importDshBtn.Enabled = !importsBlocked;
+        _channelGroup.Enabled = !importsBlocked;
+        _channelStableBtn.Enabled = !importsBlocked;
+        _channelPreviewBtn.Enabled = !importsBlocked;
+        SyncChannelSelection();
 
         _rollbackBtn.Visibility = _facts?.RuntimeInstalled == true
             ? ViewStates.Visible
             : ViewStates.Gone;
+    }
+
+    /// <summary>处理用户在装前下载通道切换组上的勾选：忙碌时回退，否则持久化并刷新界面。</summary>
+    private void HandleChannelSelected(string selectedChannel)
+    {
+        if (IsBusy(_bridge.Status) || _bridge.IsBusy)
+        {
+            SyncChannelSelection();
+            return;
+        }
+
+        if (selectedChannel == UiPrefs.UpdateChannel(this))
+        {
+            SyncChannelSelection();
+            return;
+        }
+
+        UiPrefs.SetUpdateChannel(this, selectedChannel);
+        RenderLaunchOverlay();
+        Toast.MakeText
+            (
+             this,
+             selectedChannel == ReleaseChannels.Preview
+                 ? ResourceConstant.String.launch_channel_switched_preview
+                 : ResourceConstant.String.launch_channel_switched_stable,
+             ToastLength.Short
+            )?.Show();
+    }
+
+    /// <summary>将通道切换组的选中态同步为当前生效通道（Check 不触发按钮 Click，不会重复回调）。</summary>
+    private void SyncChannelSelection()
+    {
+        var channel = UiPrefs.UpdateChannel(this);
+        var targetId = channel == ReleaseChannels.Preview
+            ? ResourceConstant.Id.launch_btn_channel_preview
+            : ResourceConstant.Id.launch_btn_channel_stable;
+        if (_channelGroup.CheckedButtonId != targetId)
+            _channelGroup.Check(targetId);
     }
 
     private void RunImportWithStopPrompt(int requestCode, Func<Intent> createIntent)

@@ -1,10 +1,12 @@
 #region
 
 using Android.Content;
+using Android.Content.PM;
 using Android.OS;
 using AndroidX.AppCompat.App;
 using DshMobile.App.Terminal;
 using DshMobile.Application.Runtime;
+using DshMobile.Runtime.Updates;
 
 #endregion
 
@@ -205,12 +207,52 @@ public static class UiPrefs
         editor.Apply();
     }
 
-    /// <summary>The release channel the user follows (vNext PR-06): <c>stable</c> (default) or <c>preview</c>.</summary>
+    /// <summary>
+    ///     用户跟随的发布通道（vNext PR-06）：显式保存的 <c>stable</c> / <c>preview</c> 优先；
+    ///     未保存或取值非法时按当前应用版本号自动推导（预览/候选版本走 <c>preview</c>，正式版本走 <c>stable</c>）。
+    /// </summary>
     public static string UpdateChannel(Context context)
     {
-        return context.GetSharedPreferences(File, FileCreationMode.Private)!.GetString(ChannelKey, null) is "preview"
-                   ? "preview"
-                   : "stable";
+        string? stored = null;
+        try
+        {
+            stored = context.GetSharedPreferences(File, FileCreationMode.Private)!.GetString(ChannelKey, null);
+        }
+        catch (Java.Lang.ClassCastException)
+        {
+            // 偏好值被写成非字符串类型时视为未保存，回退到按版本号推导。
+            stored = null;
+        }
+
+        return ReleaseEndpoints.ResolveEffectiveChannel(stored, TryReadAppVersionName(context));
+    }
+
+    /// <summary>
+    ///     安全读取当前应用 <c>VersionName</c>：Android 13（API 33）及以上使用新的标志位重载，低版本走旧重载；
+    ///     任何常见异常都回退为 <c>null</c>，由调用方按正式版本处理。
+    /// </summary>
+    private static string? TryReadAppVersionName(Context context)
+    {
+        try
+        {
+            var packageManager = context.PackageManager;
+            var packageName = context.PackageName;
+            if (packageManager is null || string.IsNullOrWhiteSpace(packageName))
+                return null;
+
+            var info = OperatingSystem.IsAndroidVersionAtLeast(33)
+                           ? packageManager.GetPackageInfo(packageName, PackageManager.PackageInfoFlags.Of(0L))
+                           : packageManager.GetPackageInfo(packageName, 0);
+            return info?.VersionName;
+        }
+        catch (PackageManager.NameNotFoundException)
+        {
+            return null;
+        }
+        catch (Exception e) when (e is Java.Lang.Exception or IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
     }
 
     public static void SetUpdateChannel(Context context, string channel)

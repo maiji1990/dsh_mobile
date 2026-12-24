@@ -19,6 +19,33 @@ public static class ReleaseEndpoints
         return channel is ReleaseChannels.Stable or ReleaseChannels.Preview;
     }
 
+    /// <summary>
+    ///     按应用显示版本推导默认更新通道：版本号包含 <c>-preview.</c> 或 <c>-rc.</c>（忽略大小写）时返回
+    ///     <c>preview</c>，其余情况（含空白、null）返回 <c>stable</c>。
+    /// </summary>
+    public static string ResolveDefaultChannel(string? appDisplayVersion)
+    {
+        if (!string.IsNullOrWhiteSpace(appDisplayVersion)
+            && (appDisplayVersion.Contains("-preview.", StringComparison.OrdinalIgnoreCase)
+                || appDisplayVersion.Contains("-rc.", StringComparison.OrdinalIgnoreCase)))
+            return ReleaseChannels.Preview;
+        return ReleaseChannels.Stable;
+    }
+
+    /// <summary>
+    ///     解析最终生效的更新通道：用户显式保存的 <c>preview</c> / <c>stable</c>（忽略首尾空白）优先；
+    ///     缺失、空白或未知取值时回退到 <see cref="ResolveDefaultChannel" /> 按应用显示版本自动推导。
+    /// </summary>
+    public static string ResolveEffectiveChannel(string? storedChannel, string? appDisplayVersion)
+    {
+        var trimmed = storedChannel?.Trim();
+        if (string.Equals(trimmed, ReleaseChannels.Preview, StringComparison.Ordinal))
+            return ReleaseChannels.Preview;
+        if (string.Equals(trimmed, ReleaseChannels.Stable, StringComparison.Ordinal))
+            return ReleaseChannels.Stable;
+        return ResolveDefaultChannel(appDisplayVersion);
+    }
+
     /// <summary>The release tag that carries a channel's manifest: <c>channel-stable</c> / <c>channel-preview</c>.</summary>
     private static string ChannelTag(string channel)
     {
