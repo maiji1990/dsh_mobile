@@ -1,4 +1,4 @@
 # Pinned assets from this repository's immutable versioned Releases. Never use floating latest.
 # Format: file SHA256 url
-0.3.0-rc.3.tar.zst 6fa603dea047373df9fec6f6f9e646868f5761ad0f1921c12cfbf716fce1e825 https://github.com/maiji1990/dsh_mobile/releases/download/dsh-0.3.0-rc.3/0.3.0-rc.3.tar.zst
+0.3.0-rc.5.tar.zst 18b64165169df35639d56d3843cf2b3606da175577de52815b4867c591ffdb0d https://github.com/maiji1990/dsh_mobile/releases/download/dsh-0.3.0-rc.5/0.3.0-rc.5.tar.zst
 dshmobile-runtime-debian-arm64-0.2.4.zip 17c56c6af5149f99a631bbd881c7e8939992e4fdc8c90af4272d277129070b21 https://github.com/maiji1990/dsh_mobile/releases/download/runtime-0.2.4/dshmobile-runtime-debian-arm64-0.2.4.zip

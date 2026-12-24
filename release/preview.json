@@ -12,22 +12,22 @@
     },
     {
       "kind": "dsh",
-      "version": "0.3.0-rc.3",
+      "version": "0.3.0-rc.5",
       "abi": "arm64",
-      "file": "0.3.0-rc.3.tar.zst",
-      "releaseTag": "dsh-0.3.0-rc.3",
+      "file": "0.3.0-rc.5.tar.zst",
+      "releaseTag": "dsh-0.3.0-rc.5",
       "requiresNode": "26.x",
       "sourceRepo": "deepseek-ai/deepseek-harness",
-      "sourceTag": "dsh-v0.3.0-rc.3",
-      "sourceCommit": "181d6850adc0aee018af2e4d66def7f42f23e3be"
+      "sourceTag": "dsh-v0.3.0-rc.5",
+      "sourceCommit": "42235f1263a2e7bd2e07617d27f498dcbb77a261"
     },
     {
       "kind": "app",
-      "version": "0.1.1-preview.8",
+      "version": "0.2.0-preview.1",
       "abi": "universal",
-      "file": "dshmobile-app-universal-0.1.1-preview.8.apk",
-      "releaseTag": "app-0.1.1-preview.8",
-      "versionCode": 10108
+      "file": "dshmobile-app-universal-0.2.0-preview.1.apk",
+      "releaseTag": "app-0.2.0-preview.1",
+      "versionCode": 20001
     }
   ]
 }
