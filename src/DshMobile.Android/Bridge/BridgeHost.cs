@@ -97,6 +97,10 @@ public sealed partial class BridgeHost : IDisposable, IDiagnosticsLog
     private int _userStopped;
 
     private int _warmup;
+    private int _hostBridgeStaged;
+
+    /// <summary>本代 DSH 进程是否已成功挂载 <c>dshmobile-host-bridge</c> 插件（供主壳决定是否交由页面消费顶部安全区）。</summary>
+    public bool HostBridgeStaged => Volatile.Read(ref _hostBridgeStaged) != 0;
 
     public BridgeHost(Context context)
     {
@@ -148,7 +152,14 @@ public sealed partial class BridgeHost : IDisposable, IDiagnosticsLog
                 GuestNetworkProvider = () => Network.Environment,
                 UseWebPrimary = () => RequestedMode == WebUiMode.Browser,
                 UseWebTouch = () => UiPrefs.WebTouch(_context),
-                TouchStatus = status => Append(status)
+                TouchStatus = status => Append(status),
+                HostBridgeStatus = status =>
+                {
+                    var staged = string.Equals(status, "HOST_BRIDGE_STAGED", StringComparison.Ordinal) ? 1 : 0;
+                    var previous = Interlocked.Exchange(ref _hostBridgeStaged, staged);
+                    Append(status);
+                    if (previous != staged) Changed?.Invoke(this, EventArgs.Empty);
+                }
             };
         // An update the previous process did not finish is reported once (its layer was already restored by recovery).
         if (UpdateInstaller.SettleInterrupted() is { } interrupted)
@@ -159,6 +170,7 @@ public sealed partial class BridgeHost : IDisposable, IDiagnosticsLog
         // ADR-0010: the guest-facing C# Relay stops with the sandbox and the ui_* layer is removed.
         Runtime.SandboxStopping += () =>
         {
+            Interlocked.Exchange(ref _hostBridgeStaged, 0);
             if (CsRelay.GuestFacing)
             {
                 var removed = CsRelay.StopGuest(Layout.UserDataDir);

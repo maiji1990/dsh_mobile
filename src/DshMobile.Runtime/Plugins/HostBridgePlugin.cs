@@ -45,19 +45,26 @@ internal static class HostBridgePlugin
     {
         var root = Path.Combine(GuestPluginService.DshRuntimeNodeModulesHostDir(layout), "@deepseek-ai");
         var local = Path.Combine(GuestPluginService.WebProfileNodeModulesHostDir(layout), "@deepseek-ai");
-        bool Match(string module, int length, string digest)
+        bool MatchAny(string module, params (int Length, string Digest)[] candidates)
         {
             // web profile 下存在同名模块覆盖目录或符号链接时一律判定为不兼容。
             var overrideDir = Path.Combine(local, module);
             if (Directory.Exists(overrideDir) || new DirectoryInfo(overrideDir).LinkTarget != null ||
                 new FileInfo(overrideDir).LinkTarget != null) return false;
-            return Matches(Path.Combine(root, module, "lib", "client.js"), length, digest);
+            var filePath = Path.Combine(root, module, "lib", "client.js");
+            foreach (var (length, digest) in candidates)
+                if (Matches(filePath, length, digest))
+                    return true;
+            return false;
         }
-        return Match("dsh-client-ui-settings-shell", 10720, "0eaca76066ddb98bcef399e1fa1f8829cee1d60ae0d714d11af1a54ede433e8b") &&
-               Match("dsh-client-ui-settings-general", 102080, "e3652e85705f34221938b962fbcec64e23ded4f3de0ed25f12156d3f5eb8661e") &&
-               Match("dsh-client-ui-open-in-app", 44093, "f6560387ffe09f02fad9a516fa5dbaa710d1a90edc43650a9ec7002a1fd5a78f") &&
-               Match("dsh-client-ui-sidebar-files", 126907, "41a853471a596dbbe9b7d1f6988fdabb47a95629c4ba4826499ba80ec87a70fd") &&
-               Match("dsh-client-ui-primitives", 1653580, "61ee51dd5af12681961a3c2f7ad7d98596b721c663afb6682c0c3cb281213d2b");
+        return MatchAny("dsh-client-ui-settings-shell", (10720, "0eaca76066ddb98bcef399e1fa1f8829cee1d60ae0d714d11af1a54ede433e8b")) &&
+               MatchAny("dsh-client-ui-settings-general",
+                   // DSH 0.3.0-rc.5 与 0.3.0-rc.3 仅版本号字面量不同，宿主设置挂载契约一致。
+                   (102080, "5d71a7bc3985ff9320ea05a6f8808793251b8326176b79d9a89a24625dd6b968"),
+                   (102080, "e3652e85705f34221938b962fbcec64e23ded4f3de0ed25f12156d3f5eb8661e")) &&
+               MatchAny("dsh-client-ui-open-in-app", (44093, "f6560387ffe09f02fad9a516fa5dbaa710d1a90edc43650a9ec7002a1fd5a78f")) &&
+               MatchAny("dsh-client-ui-sidebar-files", (126907, "41a853471a596dbbe9b7d1f6988fdabb47a95629c4ba4826499ba80ec87a70fd")) &&
+               MatchAny("dsh-client-ui-primitives", (1653580, "61ee51dd5af12681961a3c2f7ad7d98596b721c663afb6682c0c3cb281213d2b"));
     }
 
     public static string? Prepare(RuntimeLayout layout, Action<string>? notify)

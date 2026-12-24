@@ -32,6 +32,183 @@ public sealed class LoopbackPortalProxyTests
         );
 
     [Fact]
+    public async Task RestrictedPortal_OAuthCallback_ForwardsCrossSiteWithoutCookiesPreservesProxyHostAndRedirectsToPlatformAuthorized()
+    {
+        await using var harness = new Harness(restricted: true);
+        using var client = CreateHttpClient();
+        var ticket = harness.Proxy.TryIssueLaunchUri()!;
+        using var redeemed = await client.GetAsync(ticket);
+        Assert.Equal(HttpStatusCode.SeeOther, redeemed.StatusCode);
+
+        const string completionUrl = "https://platform.deepseek.com/dsh/authorized?login_source=web";
+        harness.Upstream.OAuthCallbackResponder = _ =>
+            (302, "Found",
+                [("Location", completionUrl), ("Set-Cookie", "upstream-session=leak; Path=/; HttpOnly")],
+                string.Empty);
+
+        var callbackUri = $"http://127.0.0.1:{ticket.Port}/oauth/callback?code=code_ABC-123&state=state_XYZ_456";
+        using var callbackRequest = new HttpRequestMessage(HttpMethod.Get, callbackUri);
+        callbackRequest.Headers.TryAddWithoutValidation("Sec-Fetch-Site", "cross-site");
+        callbackRequest.Headers.TryAddWithoutValidation("Sec-Fetch-Dest", "document");
+        callbackRequest.Headers.TryAddWithoutValidation("Cookie", "client-cookie=leak");
+        callbackRequest.Headers.TryAddWithoutValidation("Authorization", "Bearer client-leak");
+        callbackRequest.Headers.TryAddWithoutValidation("Referer", "https://platform.deepseek.com/dsh/authorize");
+
+        using var response = await client.SendAsync(callbackRequest);
+        Assert.Equal(HttpStatusCode.Found, response.StatusCode);
+        Assert.Equal(completionUrl, response.Headers.Location?.OriginalString);
+        Assert.False(response.Headers.Contains("Set-Cookie"));
+        Assert.True(response.Headers.CacheControl?.NoStore);
+        Assert.Equal("no-referrer", Header(response, "Referrer-Policy"));
+
+        var upstreamRequest = Assert.Single(harness.Upstream.Requests, r => r.Path == "/oauth/callback");
+        Assert.Equal($"127.0.0.1:{ticket.Port}", upstreamRequest.Headers["Host"]);
+        Assert.False(upstreamRequest.Headers.ContainsKey("Cookie"));
+        Assert.False(upstreamRequest.Headers.ContainsKey("Authorization"));
+        Assert.False(upstreamRequest.Headers.ContainsKey("Referer"));
+    }
+
+    [Fact]
+    public async Task RestrictedPortal_OAuthCallback_HandlesFailureHtmlStatusMappingAndInactiveSessions()
+    {
+        await using var harness = new Harness(restricted: true);
+        using var client = CreateHttpClient();
+        var ticket = harness.Proxy.TryIssueLaunchUri()!;
+
+        // 门户尚未兑换会话前，外部 OAuth 回调一律返回 410 且不触达上游。
+        var callbackUri = $"http://127.0.0.1:{ticket.Port}/oauth/callback?code=c1&state=s1";
+        using (var beforeSession = new HttpRequestMessage(HttpMethod.Get, callbackUri))
+        {
+            beforeSession.Headers.TryAddWithoutValidation("Sec-Fetch-Site", "cross-site");
+            using var response = await client.SendAsync(beforeSession);
+            Assert.Equal(HttpStatusCode.Gone, response.StatusCode);
+        }
+        Assert.Empty(harness.Upstream.Requests);
+
+        // 建立门户会话后再验证 200 HTML 失败页、204/400/410 透传及 401->410 映射。
+        using var redeemed = await client.GetAsync(ticket);
+        Assert.Equal(HttpStatusCode.SeeOther, redeemed.StatusCode);
+
+        const string safeCsp = "default-src 'none'; script-src 'nonce-abcDEF0123_-'; frame-ancestors 'none'";
+        const string failureHtml = "<!doctype html><html><body><p>登录失败</p></body></html>";
+        harness.Upstream.OAuthCallbackResponder = _ =>
+            (200, "OK",
+                [("Content-Type", "text/html; charset=utf-8"), ("Content-Security-Policy", safeCsp), ("Set-Cookie", "leak=1")],
+                failureHtml);
+        using (var htmlRequest = new HttpRequestMessage(HttpMethod.Get, callbackUri))
+        {
+            htmlRequest.Headers.TryAddWithoutValidation("Sec-Fetch-Site", "cross-site");
+            using var response = await client.SendAsync(htmlRequest);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Equal(safeCsp, Header(response, "Content-Security-Policy"));
+            Assert.False(response.Headers.Contains("Set-Cookie"));
+            Assert.Equal(failureHtml, await response.Content.ReadAsStringAsync());
+        }
+
+        foreach (var (upstreamStatus, reason, expectedStatus) in new[]
+        {
+            (204, "No Content", HttpStatusCode.NoContent),
+            (400, "Bad Request", HttpStatusCode.BadRequest),
+            (410, "Gone", HttpStatusCode.Gone),
+            (401, "Unauthorized", HttpStatusCode.Gone),
+            (404, "Not Found", HttpStatusCode.Gone)
+        })
+        {
+            harness.Upstream.OAuthCallbackResponder = _ => (upstreamStatus, reason, [], string.Empty);
+            using var statusRequest = new HttpRequestMessage(HttpMethod.Get, callbackUri);
+            statusRequest.Headers.TryAddWithoutValidation("Sec-Fetch-Site", "cross-site");
+            using var response = await client.SendAsync(statusRequest);
+            Assert.Equal(expectedStatus, response.StatusCode);
+        }
+
+        // 会话吊销后，外部 OAuth 回调再次被拒绝为 410，不转发到上游。
+        var upstreamCountBeforeRevoke = harness.Upstream.Requests.Count;
+        harness.Proxy.RevokeAll();
+        using (var afterRevoke = new HttpRequestMessage(HttpMethod.Get, callbackUri))
+        {
+            afterRevoke.Headers.TryAddWithoutValidation("Sec-Fetch-Site", "cross-site");
+            using var response = await client.SendAsync(afterRevoke);
+            Assert.Equal(HttpStatusCode.Gone, response.StatusCode);
+        }
+        Assert.Equal(upstreamCountBeforeRevoke, harness.Upstream.Requests.Count);
+    }
+
+    [Fact]
+    public async Task RestrictedPortal_OAuthCallback_RejectsInvalidRequestsAndUnsafeUpstreamResponses()
+    {
+        await using var harness = new Harness(restricted: true);
+        using var client = CreateHttpClient();
+        var ticket = harness.Proxy.TryIssueLaunchUri()!;
+        using var redeemed = await client.GetAsync(ticket);
+        Assert.Equal(HttpStatusCode.SeeOther, redeemed.StatusCode);
+        var authority = ticket.GetLeftPart(UriPartial.Authority);
+
+        // 非法入口请求一律 403 拒绝且不触达上游。
+        var badTargets = new[]
+        {
+            "/oauth/callback",
+            "/oauth/callback?code=onlycode",
+            "/oauth/callback?state=onlystate",
+            "/oauth/callback?code=a&state=b&token=secret",
+            "/oauth/callback?code=a&state=b&extra=1",
+            "/oauth/callback?code=a&code=b&state=s",
+            "/oauth%2fcallback?code=a&state=s",
+            "/?code=a&state=s"
+        };
+        foreach (var target in badTargets)
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Get, authority + target);
+            req.Headers.TryAddWithoutValidation("Sec-Fetch-Site", "cross-site");
+            using var res = await client.SendAsync(req);
+            Assert.Equal(HttpStatusCode.Forbidden, res.StatusCode);
+        }
+
+        using (var postReq = new HttpRequestMessage(HttpMethod.Post, authority + "/oauth/callback?code=a&state=b"))
+        {
+            postReq.Headers.TryAddWithoutValidation("Origin", authority);
+            postReq.Headers.TryAddWithoutValidation("Sec-Fetch-Site", "cross-site");
+            using var res = await client.SendAsync(postReq);
+            Assert.Equal(HttpStatusCode.Forbidden, res.StatusCode);
+        }
+
+        using (var iframeReq = new HttpRequestMessage(HttpMethod.Get, authority + "/oauth/callback?code=a&state=b"))
+        {
+            iframeReq.Headers.TryAddWithoutValidation("Sec-Fetch-Site", "cross-site");
+            iframeReq.Headers.TryAddWithoutValidation("Sec-Fetch-Dest", "iframe");
+            using var res = await client.SendAsync(iframeReq);
+            Assert.Equal(HttpStatusCode.Forbidden, res.StatusCode);
+        }
+
+        Assert.DoesNotContain(harness.Upstream.Requests, r => r.Path == "/oauth/callback");
+
+        // 非法上游 302 跳转与非 HTML 200 响应一律 502 拦截。
+        var unsafeLocations = new[]
+        {
+            "https://evil.example/dsh/authorized?login_source=web",
+            "https://platform.deepseek.com/other",
+            "http://platform.deepseek.com/dsh/authorized",
+            "https://platform.deepseek.com/dsh/authorized?token=leak"
+        };
+        foreach (var unsafeLocation in unsafeLocations)
+        {
+            harness.Upstream.OAuthCallbackResponder = _ => (302, "Found", [("Location", unsafeLocation)], string.Empty);
+            using var req = new HttpRequestMessage(HttpMethod.Get, authority + "/oauth/callback?code=a&state=b");
+            req.Headers.TryAddWithoutValidation("Sec-Fetch-Site", "cross-site");
+            using var res = await client.SendAsync(req);
+            Assert.Equal(HttpStatusCode.BadGateway, res.StatusCode);
+            Assert.Null(res.Headers.Location);
+        }
+
+        harness.Upstream.OAuthCallbackResponder = _ => (200, "OK", [("Content-Type", "text/plain")], "not html");
+        using (var plainReq = new HttpRequestMessage(HttpMethod.Get, authority + "/oauth/callback?code=a&state=b"))
+        {
+            plainReq.Headers.TryAddWithoutValidation("Sec-Fetch-Site", "cross-site");
+            using var res = await client.SendAsync(plainReq);
+            Assert.Equal(HttpStatusCode.BadGateway, res.StatusCode);
+        }
+    }
+
+    [Fact]
     public async Task RestrictedLargePluginPreservesChunkBoundariesAndTrailingBytes()
     {
         await using var harness = new Harness(restricted: true);
@@ -1605,6 +1782,8 @@ public sealed class LoopbackPortalProxyTests
     private sealed class FakeUpstream : IAsyncDisposable
     {
         public string LoginLocation { get; set; } = "/";
+        public Func<ParsedRequest, (int StatusCode, string Reason, (string Name, string Value)[] Headers, string Body)?>?
+            OAuthCallbackResponder { get; set; }
         private readonly ConcurrentBag<Task> _clients = [];
         private readonly CancellationTokenSource _cts = new();
 
@@ -1717,6 +1896,21 @@ public sealed class LoopbackPortalProxyTests
                              "See Other",
                              [("Location", LoginLocation), ("Set-Cookie", $"{AuthCookie}; Path=/; HttpOnly")],
                              string.Empty,
+                             _cts.Token
+                            ).ConfigureAwait(false);
+                        return;
+                    }
+
+                    if (request.Path == "/oauth/callback" && OAuthCallbackResponder is { } responder &&
+                        responder(request) is { } oauthReply)
+                    {
+                        await WriteResponseAsync
+                            (
+                             stream,
+                             oauthReply.StatusCode,
+                             oauthReply.Reason,
+                             oauthReply.Headers,
+                             oauthReply.Body,
                              _cts.Token
                             ).ConfigureAwait(false);
                         return;

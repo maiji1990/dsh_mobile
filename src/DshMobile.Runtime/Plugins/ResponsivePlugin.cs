@@ -94,15 +94,27 @@ internal static class ResponsivePlugin
     {
         var root = Path.Combine(GuestPluginService.DshRuntimeNodeModulesHostDir(layout), "@deepseek-ai");
         var local = Path.Combine(GuestPluginService.WebProfileNodeModulesHostDir(layout), "@deepseek-ai");
-        bool Match(string module, int length, string digest) =>
-            !Directory.Exists(Path.Combine(local, module)) &&
-            Matches(Path.Combine(root, module, "lib", "client.js"), length, digest);
-        return Match("dsh-client-ui-conversation", 734837, "6bc8a50d7032c42eca5ba2b16b73777a5cf3624fb1586ee1b98f0df95b623d53") &&
-               Match("dsh-client-ui-sidebar", 45515, "740231709ef256538dc9e9fb83b4a8367b2fc96e4d35c98642925c4f92dae65b") &&
-               Match("dsh-client-ui-plugin-manager", 421131, "9d75c17b7d3f36420020fa755d2a3d8d0d114db11eefaba7ac974dca90bfe56d") &&
-               Match("dsh-client-ui-connectors", 178369, "ff8b65238fa37a03923cbad38b1f33574ee81ec1bf3baec07f645d02b282fc65") &&
-               Match("dsh-client-ui-cordis", 71433, "8a6a24489c98f56969b5106d32e5c13bf4d30e2e4187de2f4d758b189e840122") &&
-               Match("dsh-client-ui-primitives", 1653580, "61ee51dd5af12681961a3c2f7ad7d98596b721c663afb6682c0c3cb281213d2b");
+        bool MatchAny(string module, params (int Length, string Digest)[] candidates)
+        {
+            if (Directory.Exists(Path.Combine(local, module))) return false;
+            var filePath = Path.Combine(root, module, "lib", "client.js");
+            foreach (var (length, digest) in candidates)
+                if (Matches(filePath, length, digest))
+                    return true;
+            return false;
+        }
+        return MatchAny("dsh-client-ui-conversation", (734837, "6bc8a50d7032c42eca5ba2b16b73777a5cf3624fb1586ee1b98f0df95b623d53")) &&
+               MatchAny("dsh-client-ui-sidebar",
+                   // DSH 0.3.0-rc.5 与 0.3.0-rc.3 仅内置构建版本字符串不同，侧栏 DOM 与样式契约一致。
+                   (45515, "209e6e63cace650c4ab34d38e697a8e1a65208d51eed753aa70e0dd28dece6e0"),
+                   (45515, "740231709ef256538dc9e9fb83b4a8367b2fc96e4d35c98642925c4f92dae65b")) &&
+               MatchAny("dsh-client-ui-plugin-manager", (421131, "9d75c17b7d3f36420020fa755d2a3d8d0d114db11eefaba7ac974dca90bfe56d")) &&
+               MatchAny("dsh-client-ui-connectors",
+                   // DSH 0.3.0-rc.5 与 0.3.0-rc.3 仅版本号字面量不同，连接器面板结构一致。
+                   (178369, "f6cd4e79278c74d95c18d721e71e9752c05fb41625bbe7c26938a8caadd45951"),
+                   (178369, "ff8b65238fa37a03923cbad38b1f33574ee81ec1bf3baec07f645d02b282fc65")) &&
+               MatchAny("dsh-client-ui-cordis", (71433, "8a6a24489c98f56969b5106d32e5c13bf4d30e2e4187de2f4d758b189e840122")) &&
+               MatchAny("dsh-client-ui-primitives", (1653580, "61ee51dd5af12681961a3c2f7ad7d98596b721c663afb6682c0c3cb281213d2b"));
     }
 
     public static string? Prepare(RuntimeLayout layout, Action<string>? notify)

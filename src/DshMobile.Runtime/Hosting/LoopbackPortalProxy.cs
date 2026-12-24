@@ -25,10 +25,17 @@ public sealed class LoopbackPortalProxy : IDisposable
     private const int MaxHeadBytes = 64 * 1024;
     private const int MaxReadBufferBytes = MaxHeadBytes + 64 * 1024;
     internal const string LaunchPath = "/__dshmobile/launch";
+    internal const string OAuthCallbackPath = "/oauth/callback";
+    private const int MaxOAuthCallbackTargetLength = 2048;
+    private const int MaxOAuthFailureHtmlBytes = 32 * 1024;
     private const string PortalCookieName = "__dshmobile_portal";
     private const string UpstreamCookiePrefix = "dsh-auth-";
     private const string TicketRejectedBody = "一次性访问票据已失效或已使用，请返回应用重新打开。";
     private const string UnauthorizedBody = "代理会话无效或已过期，请返回应用重新打开。";
+    private const string OAuthCallbackExpiredBody = "登录回调已失效，请返回应用重新发起登录。";
+
+    // 上游 auth_exchange 默认网络超时为 30 秒，此处预留 45 秒窗口覆盖完整交换链路。
+    private static readonly TimeSpan OAuthCallbackUpstreamTimeout = TimeSpan.FromSeconds(45);
 
     // 宿主桥接序列化失败时使用的静态预编码 UTF-8 响应体，确保不发生二次序列化失败。
     private static readonly byte[] HostBridgeSerializationFallbackBody = Encoding.UTF8.GetBytes
@@ -397,10 +404,11 @@ public sealed class LoopbackPortalProxy : IDisposable
         }
 
         var launch = string.Equals(PathOf(request.Target), LaunchPath, StringComparison.Ordinal);
-        if (Restricted && !launch && !AllowedInContainer(request) ||
+        var oauthCallback = IsOAuthCallbackRequest(request);
+        if (Restricted && !launch && !oauthCallback && !AllowedInContainer(request) ||
             !AllowsTarget(request.Method, request.Target, request.TryGet("Origin", out _), IsWebSocketUpgrade(request)) ||
             !ValidFraming(request) || request.TryGet("Upgrade", out _) && !IsWebSocketUpgrade(request) ||
-            !launch && request.TryGet("Sec-Fetch-Site", out var site) && site == "cross-site")
+            !launch && !oauthCallback && request.TryGet("Sec-Fetch-Site", out var site) && site == "cross-site")
         {
             await WriteErrorAsync(client, 403, "Forbidden", "门户拒绝此请求。", false, ct).ConfigureAwait(false);
             return;
@@ -416,6 +424,12 @@ public sealed class LoopbackPortalProxy : IDisposable
             }
 
             await HandleLaunchAsync(client, request, ct).ConfigureAwait(false);
+            return;
+        }
+
+        if (oauthCallback)
+        {
+            await HandleOAuthCallbackAsync(client, request, connection, ct).ConfigureAwait(false);
             return;
         }
 
@@ -603,6 +617,314 @@ public sealed class LoopbackPortalProxy : IDisposable
             _log?.Invoke("portal: upstream redemption timed out");
             return null;
         }
+    }
+
+    // ------------------------------------------------------------------------------------------------
+    // OAuth 跨站回调受控透传（零凭证、保活 Host 匹配上游 callbackOrigin）
+    // ------------------------------------------------------------------------------------------------
+
+    /// <summary>
+    ///     校验 OAuth 回调目标路径与查询参数：仅允许精确的 <c>/oauth/callback</c> 且恰好包含单个非空
+    ///     <c>code</c> 与 <c>state</c>，拒绝路径编码、凭据参数和任何多余查询键。
+    /// </summary>
+    internal static bool IsOAuthCallbackTarget(string target)
+    {
+        if (string.IsNullOrEmpty(target) || target.Length > MaxOAuthCallbackTargetLength) return false;
+        var queryIndex = target.IndexOf('?');
+        if (queryIndex < 0) return false;
+        if (!string.Equals(target[..queryIndex], OAuthCallbackPath, StringComparison.Ordinal)) return false;
+
+        var rawQuery = target[(queryIndex + 1)..];
+        if (rawQuery.Length == 0 || rawQuery.Contains('#')) return false;
+
+        var codeCount = 0;
+        var stateCount = 0;
+        foreach (var pair in rawQuery.Split('&'))
+        {
+            var separator = pair.IndexOf('=');
+            if (separator <= 0) return false;
+            var key = pair[..separator];
+            var value = pair[(separator + 1)..];
+            if (!IsSafeOAuthQueryValue(value)) return false;
+            if (string.Equals(key, "code", StringComparison.Ordinal)) codeCount++;
+            else if (string.Equals(key, "state", StringComparison.Ordinal)) stateCount++;
+            else return false;
+        }
+
+        return codeCount == 1 && stateCount == 1;
+    }
+
+    private static bool IsSafeOAuthQueryValue(string value)
+    {
+        if (value.Length == 0) return false;
+        for (var index = 0; index < value.Length; index++)
+        {
+            var character = value[index];
+            if (character <= 0x20 || character >= 0x7F || character is '#' or '\\') return false;
+            if (character == '%')
+            {
+                if (index + 2 >= value.Length ||
+                    !Uri.IsHexDigit(value[index + 1]) ||
+                    !Uri.IsHexDigit(value[index + 2]))
+                    return false;
+                index += 2;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool IsOAuthCallbackRequest(HttpHead request)
+    {
+        if (!string.Equals(request.Method, "GET", StringComparison.Ordinal)) return false;
+        if (request.TryGet("Upgrade", out _) || IsWebSocketUpgrade(request)) return false;
+        if (request.TryGet("Transfer-Encoding", out _)) return false;
+        if (request.TryGet("Content-Length", out var contentLength) &&
+            !string.Equals(contentLength, "0", StringComparison.Ordinal))
+            return false;
+        if (request.TryGet("Sec-Fetch-Dest", out var fetchDestination) &&
+            !string.Equals(fetchDestination, "document", StringComparison.Ordinal))
+            return false;
+        return IsOAuthCallbackTarget(request.Target);
+    }
+
+    /// <summary>
+    ///     校验上游 OAuth 回调成功后的 302 跳转目标：仅放行官方平台 <c>https://platform.deepseek.com/dsh/authorized</c>
+    ///     且不携带敏感凭据参数的安全外部 HTTPS 地址。
+    /// </summary>
+    internal static bool AllowsOAuthCompletionLocation(string location)
+    {
+        if (string.IsNullOrEmpty(location) || location.Contains(';') || location.Any(char.IsControl)) return false;
+        var dummyGeneration = new WebGeneration(1, 1);
+        if (PortalNavigation.Decide(location, PortalRequestKind.ExternalLink, 1, dummyGeneration, dummyGeneration, null, true)
+            != PortalDecision.ConfirmExternally)
+            return false;
+        if (!Uri.TryCreate(location, UriKind.Absolute, out var completionUri)) return false;
+        return string.Equals(completionUri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) &&
+               completionUri.IsDefaultPort &&
+               string.Equals(completionUri.Host, "platform.deepseek.com", StringComparison.OrdinalIgnoreCase) &&
+               string.Equals(completionUri.AbsolutePath, "/dsh/authorized", StringComparison.Ordinal);
+    }
+
+    private static bool IsSafeOAuthFailureCsp(string value)
+    {
+        const string prefix = "default-src 'none'; script-src 'nonce-";
+        const string suffix = "'; frame-ancestors 'none'";
+        if (!value.StartsWith(prefix, StringComparison.Ordinal) ||
+            !value.EndsWith(suffix, StringComparison.Ordinal))
+            return false;
+        var nonceLength = value.Length - prefix.Length - suffix.Length;
+        if (nonceLength is < 8 or > 128) return false;
+        var nonceSpan = value.AsSpan(prefix.Length, nonceLength);
+        foreach (var character in nonceSpan)
+            if (!(char.IsAsciiLetterOrDigit(character) || character is '-' or '_'))
+                return false;
+        return true;
+    }
+
+    private string BuildOAuthCallbackUpstreamHead(HttpHead request)
+    {
+        // 上游 dsh-deepseek-account 严格校验 req.headers.host === callbackOrigin（代理端口），
+        // 因此此处保留代理 Host，且绝不注入上游 Cookie 或转发任何客户端凭据/来源头。
+        var builder = new StringBuilder();
+        builder.Append(request.StartLine).Append("\r\n");
+        builder.Append(FormattableString.Invariant($"Host: 127.0.0.1:{_proxyPort}\r\n"));
+        foreach (var (name, value) in request.Headers)
+            if (string.Equals(name, "Accept", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(name, "Accept-Language", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(name, "User-Agent", StringComparison.OrdinalIgnoreCase))
+                builder.Append(name).Append(": ").Append(value).Append("\r\n");
+        builder.Append("Connection: close\r\n\r\n");
+        return builder.ToString();
+    }
+
+    private async Task HandleOAuthCallbackAsync
+    (
+        NetworkStream client,
+        HttpHead request,
+        ProxyConnection connection,
+        CancellationToken ct
+    )
+    {
+        int? upstreamPort = null;
+        lock (_gate)
+        {
+            if (Volatile.Read(ref _disposed) == 0 && _isUpstreamEligible() &&
+                _getUpstreamPort() is int activePort &&
+                !string.IsNullOrWhiteSpace(_tokenSource.Token))
+            {
+                var currentGeneration = _generation();
+                var currentTokenRevision = _tokenSource.TokenRevision;
+                // 仅当存在与当前进程/令牌代次匹配的活跃门户会话时才允许接收 OAuth 回调，避免服务停止或从未打开时暴露回调面。
+                foreach (var candidate in _sessions)
+                    if (candidate.Port == activePort &&
+                        candidate.Generation == currentGeneration &&
+                        candidate.TokenRevision == currentTokenRevision)
+                    {
+                        upstreamPort = activePort;
+                        break;
+                    }
+            }
+        }
+
+        if (upstreamPort is null)
+        {
+            await WriteErrorAsync(client, 410, "Gone", OAuthCallbackExpiredBody, false, ct).ConfigureAwait(false);
+            return;
+        }
+
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(OAuthCallbackUpstreamTimeout);
+        var linkedToken = timeout.Token;
+
+        using var upstream = new TcpClient();
+        using var cancelUpstream = linkedToken.Register(static state => ((TcpClient)state!).Dispose(), upstream);
+        try
+        {
+            await upstream.ConnectAsync(IPAddress.Loopback, upstreamPort.Value, linkedToken).ConfigureAwait(false);
+        }
+        catch (Exception e) when (e is SocketException or ObjectDisposedException or OperationCanceledException)
+        {
+            if (ct.IsCancellationRequested) return;
+            _log?.Invoke($"portal: oauth callback upstream connect failed ({e.GetType().Name})");
+            await WriteErrorAsync(client, 502, "Bad Gateway", "上游服务暂时不可用，请稍后重试。", false, ct).ConfigureAwait(false);
+            return;
+        }
+
+        if (!connection.AttachUpstream(upstream)) return;
+
+        upstream.NoDelay = true;
+        await using var upstreamStream = upstream.GetStream();
+        var upstreamHead = BuildOAuthCallbackUpstreamHead(request);
+        await WriteAsciiAsync(upstreamStream, upstreamHead, linkedToken).ConfigureAwait(false);
+
+        var responseReader = new ConnectionReader(upstreamStream);
+        HttpHead response;
+        try
+        {
+            var rawHead = await responseReader.ReadHeadAsync(linkedToken).ConfigureAwait(false);
+            if (rawHead is null)
+            {
+                await WriteErrorAsync(client, 502, "Bad Gateway", "上游响应无效。", false, ct).ConfigureAwait(false);
+                return;
+            }
+
+            var parsed = HttpHead.ParseResponse(Encoding.ASCII.GetString(rawHead));
+            if (parsed is null || !ValidFraming(parsed) || parsed.StatusCode == 101 || parsed.IsInformational)
+            {
+                await WriteErrorAsync(client, 502, "Bad Gateway", "拒绝上游响应。", false, ct).ConfigureAwait(false);
+                return;
+            }
+
+            response = parsed;
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            _log?.Invoke("portal: oauth callback upstream timed out");
+            await WriteErrorAsync(client, 504, "Gateway Timeout", "登录验证超时，请返回应用重试。", false, ct).ConfigureAwait(false);
+            return;
+        }
+
+        if (response.StatusCode == 302)
+        {
+            if (!response.TryGet("Location", out var location) || !AllowsOAuthCompletionLocation(location))
+            {
+                await WriteErrorAsync(client, 502, "Bad Gateway", "拒绝上游响应。", false, ct).ConfigureAwait(false);
+                return;
+            }
+
+            var redirectHead = new StringBuilder();
+            redirectHead.Append("HTTP/1.1 302 Found\r\n");
+            redirectHead.Append("Location: ").Append(location).Append("\r\n");
+            redirectHead.Append("Cache-Control: no-store\r\n");
+            redirectHead.Append("Referrer-Policy: no-referrer\r\n");
+            redirectHead.Append("Content-Length: 0\r\n");
+            redirectHead.Append("Connection: close\r\n\r\n");
+            await WriteAsciiAsync(client, redirectHead.ToString(), ct).ConfigureAwait(false);
+            return;
+        }
+
+        if (response.StatusCode is 204 or 400 or 410)
+        {
+            var reason = response.StatusCode switch
+            {
+                204 => "No Content",
+                400 => "Bad Request",
+                _ => "Gone"
+            };
+            var emptyResponse = FormattableString.Invariant
+                (
+                 $"HTTP/1.1 {response.StatusCode} {reason}\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                );
+            await WriteAsciiAsync(client, emptyResponse, ct).ConfigureAwait(false);
+            return;
+        }
+
+        // 上游已结束本次登录尝试后，旧回调链接会落入普通路由并由上游返回 401/404；统一转为明确的 410 提示。
+        if (response.StatusCode is 401 or 404)
+        {
+            await WriteErrorAsync(client, 410, "Gone", OAuthCallbackExpiredBody, false, ct).ConfigureAwait(false);
+            return;
+        }
+
+        if (response.StatusCode == 200 &&
+            response.TryGet("Content-Type", out var contentType) &&
+            contentType.StartsWith("text/html", StringComparison.OrdinalIgnoreCase) &&
+            !response.TryGet("Content-Encoding", out _))
+        {
+            using var bodyBuffer = new MemoryStream();
+            try
+            {
+                if (response.TryGet("Content-Length", out var lengthText) &&
+                    int.TryParse(lengthText, NumberStyles.None, CultureInfo.InvariantCulture, out var length) &&
+                    length is >= 0 and <= MaxOAuthFailureHtmlBytes)
+                {
+                    if (length > 0)
+                        await responseReader.CopyExactToAsync(bodyBuffer, length, linkedToken).ConfigureAwait(false);
+                }
+                else if (response.TryGet("Transfer-Encoding", out var transferEncoding) &&
+                         transferEncoding.Equals("chunked", StringComparison.OrdinalIgnoreCase))
+                {
+                    await responseReader.CopyChunkedToAsync(bodyBuffer, linkedToken, MaxOAuthFailureHtmlBytes)
+                                        .ConfigureAwait(false);
+                }
+                else
+                {
+                    await WriteErrorAsync(client, 502, "Bad Gateway", "拒绝上游响应。", false, ct).ConfigureAwait(false);
+                    return;
+                }
+            }
+            catch (InvalidDataException)
+            {
+                await WriteErrorAsync(client, 502, "Bad Gateway", "拒绝上游响应。", false, ct).ConfigureAwait(false);
+                return;
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            {
+                await WriteErrorAsync(client, 504, "Gateway Timeout", "登录验证超时，请返回应用重试。", false, ct).ConfigureAwait(false);
+                return;
+            }
+
+            var htmlBytes = bodyBuffer.ToArray();
+            var csp = response.TryGet("Content-Security-Policy", out var upstreamCsp) &&
+                      IsSafeOAuthFailureCsp(upstreamCsp)
+                ? upstreamCsp
+                : "default-src 'none'; frame-ancestors 'none'";
+            var htmlHead = new StringBuilder();
+            htmlHead.Append("HTTP/1.1 200 OK\r\n");
+            htmlHead.Append("Content-Type: text/html; charset=utf-8\r\n");
+            htmlHead.Append(FormattableString.Invariant($"Content-Length: {htmlBytes.Length}\r\n"));
+            htmlHead.Append("Content-Security-Policy: ").Append(csp).Append("\r\n");
+            htmlHead.Append("Cache-Control: no-store\r\n");
+            htmlHead.Append("Referrer-Policy: no-referrer\r\n");
+            htmlHead.Append("X-Content-Type-Options: nosniff\r\n");
+            htmlHead.Append("Connection: close\r\n\r\n");
+            await WriteAsciiAsync(client, htmlHead.ToString(), ct).ConfigureAwait(false);
+            if (htmlBytes.Length > 0) await client.WriteAsync(htmlBytes, ct).ConfigureAwait(false);
+            return;
+        }
+
+        await WriteErrorAsync(client, 502, "Bad Gateway", "拒绝上游响应。", false, ct).ConfigureAwait(false);
     }
 
     // ------------------------------------------------------------------------------------------------

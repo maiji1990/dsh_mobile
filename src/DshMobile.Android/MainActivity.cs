@@ -206,7 +206,9 @@ public sealed partial class MainActivity : AppCompatActivity
                       var activeView = IsImmersiveWebChromeActive
                           ? TwoStateShellView.FullscreenPortal
                           : TwoStateShellView.LaunchOverlay;
-                      var pageConsumesTop = IsImmersiveWebChromeActive;
+                      // 仅当本代 DSH 成功挂载 dshmobile-host-bridge 插件时，才把顶部安全区交给页面单层消费；
+                      // 插件因版本不兼容或冲突未挂载时自动回退由原生根布局兜底避让状态栏，防止按钮顶入状态栏。
+                      var pageConsumesTop = IsImmersiveWebChromeActive && _bridge.HostBridgeStaged;
                       var layout = SafeAreaImePolicy.ComputeTwoStateImmersiveInsets
                           (activeView, pageConsumesTop, bars.Left, bars.Top, bars.Right, bars.Bottom, imeBottom, imeVisible);
                       view.SetPadding(layout.RootLeft, layout.RootTop, layout.RootRight, layout.RootBottom);
@@ -330,6 +332,7 @@ public sealed partial class MainActivity : AppCompatActivity
                  OnLaunchBridgeChanged();
                  RenderLaunchOverlay();
                  SyncPortalAttachment();
+                 if (_root is not null) ViewCompat.RequestApplyInsets(_root);
              }
             );
     }
