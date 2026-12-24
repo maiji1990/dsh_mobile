@@ -1244,9 +1244,11 @@ window.__ModuleLoader__.load({
       const installSafeAreaSync = () => {
         const SAFE_AREA_STYLE_ID = 'dshmobile-safe-area-style';
         const SAFE_AREA_CSS = `
+          :root { --dsh-frame-overlay-top: calc(var(--dshm-safe-top, env(safe-area-inset-top, 0px)) + 20px); }
           html, body { box-sizing: border-box; }
           body { padding-block-start: var(--dshm-safe-top, env(safe-area-inset-top, 0px)); padding-block-end: var(--dshm-safe-bottom, env(safe-area-inset-bottom, 0px)); }
-          [data-shortcut-modal="sidebar"][aria-modal="true"], [data-layout-modal="sidebar"][aria-modal="true"], [role="dialog"][aria-modal="true"]:not([data-shortcut-modal="sidebar"]):not([data-layout-modal="sidebar"]):not([role="dialog"] *) { box-sizing: border-box; padding-block-start: var(--dshm-safe-top, env(safe-area-inset-top, 0px)); padding-block-end: var(--dshm-safe-bottom, env(safe-area-inset-bottom, 0px)); }
+          @media (max-width: 767px) { [data-shortcut-modal="settings"][aria-modal="true"] { box-sizing: border-box; padding-block-start: var(--dshm-safe-top, env(safe-area-inset-top, 0px)); padding-block-end: var(--dshm-safe-bottom, env(safe-area-inset-bottom, 0px)); } }
+          body > [role="dialog"][aria-modal="true"] { box-sizing: border-box; padding-block-start: var(--dshm-safe-top, env(safe-area-inset-top, 0px)); padding-block-end: var(--dshm-safe-bottom, env(safe-area-inset-bottom, 0px)); }
         `;
         const removeSafeAreaStyleNodes = () => {
           const removed = [];

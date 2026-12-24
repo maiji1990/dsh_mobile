@@ -608,7 +608,10 @@ test('用例 11：启动即同步安全区 CSS 变量并响应尺寸/方向/可�
   const safeStyle = styles.find((s) => s.id === 'dshmobile-safe-area-style');
   assert.ok(safeStyle, 'apply 应挂载 dshmobile-safe-area-style 样式');
   assert.ok(safeStyle.textContent.includes('padding-block-start: var(--dshm-safe-top'), '安全区样式应使用 --dshm-safe-top 变量');
-  assert.ok(safeStyle.textContent.includes('[role="dialog"][aria-modal="true"]:not([data-shortcut-modal="sidebar"]):not([data-layout-modal="sidebar"]):not([role="dialog"] *)'), '固定弹窗应保留安全区隔离规则');
+  assert.ok(safeStyle.textContent.includes('--dsh-frame-overlay-top: calc(var(--dshm-safe-top'), '居中弹窗外层容器应通过 --dsh-frame-overlay-top 避让顶部安全区');
+  assert.ok(safeStyle.textContent.includes('[data-shortcut-modal="settings"][aria-modal="true"]'), '窄屏全屏设置面板应保留安全区规则');
+  assert.ok(safeStyle.textContent.includes('body > [role="dialog"][aria-modal="true"]'), 'body 直接子级全屏对话框应保留安全区规则');
+  assert.ok(!safeStyle.textContent.includes('[role="dialog"][aria-modal="true"]:not('), '不得向通用居中弹窗卡片本体施加顶部/底部安全区内边距');
   const firstStateCall = calls.find((c) => c.url === '/__dshmobile/host/state');
   assert.ok(firstStateCall, 'apply 应立即发出 GET /__dshmobile/host/state');
   assert.equal(firstStateCall.method, 'GET');
