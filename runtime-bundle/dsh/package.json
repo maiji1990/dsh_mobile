@@ -1,1 +1,1 @@
-{"name":"dsh-layer","version":"0.3.0-rc.5","dependencies":{"@deepseek-ai/dsh":"0.3.0-rc.5"}}
+{"name":"dsh-layer","version":"0.4.0-alpha.2","dependencies":{"@deepseek-ai/dsh":"0.4.0-alpha.2"}}
