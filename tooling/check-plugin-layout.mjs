@@ -72,6 +72,7 @@ function check(v, markup) {
       verify(bounds('#value').top >= bounds('#key').bottom, 'unstacked fields');
       verify(bounds('#arg').right < bounds('.arg button').left, 'broken arguments');
       verify(el('#value').type === 'password', 'secret');
+      verify(style('#unmanagedConnector').minHeight === '28px', 'changed unrelated connector action');
       verify(bounds('#ownedToggle').width === 36 && bounds('#ownedToggle').height === 20,
         'changed third-party switch');
       if (width <= 600) verify(bounds('#detailToggle').width === v.target &&
@@ -85,7 +86,8 @@ function check(v, markup) {
         block.scrollLeft = block.scrollWidth;
         verify(block.scrollLeft > 0 && block.scrollLeft + block.clientWidth >= block.scrollWidth - 1, selector);
       }
-      for (const selector of ['#refresh','#uninstall','#account','#save','#remove','#source','#close','#ok','#cancel',
+      for (const selector of ['#refresh','#mineAction','#connectorTitle','#connectorAction',
+          '#uninstall','#account','#save','#remove','#source','#close','#ok','#cancel',
           '[data-cordis-approve]','[data-cordis-decline]','[data-cordis-remove]']) {
         const rect = bounds(selector);
         verify(rect.height >= v.target && rect.width >= v.target, 'small ' + selector);

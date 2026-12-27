@@ -139,6 +139,7 @@ const pluginRules = {
     [data-plugin-panel] :is([data-plugin-item-detail], [data-plugin-row-detail], [data-plugin-detail])
       > [data-window-drag] button[type="button"][aria-label]:not([role]),
     [data-plugin-panel] [data-plugin-group] h3 + button,
+    [data-plugin-panel] [data-mine-group] > div > h2 + button[type="button"][aria-label],
     [data-plugin-panel] :is([data-plugin-item-detail], [data-plugin-row-detail], [data-plugin-detail])
       > [data-window-drag] > button[aria-label] {
       box-sizing: border-box;
@@ -254,13 +255,13 @@ const pluginRules = {
     }
   `,
   connectors: `
-    :is([data-connector-page], [data-custom-server-page]) :is(fieldset, legend, label, [role="alert"], li) {
+    :is([data-connector-page], [data-connectors][data-connector-detail], [data-custom-server-page]) :is(fieldset, legend, label, [role="alert"], li) {
       box-sizing: border-box;
       min-inline-size: 0;
       max-inline-size: 100%;
       overflow-wrap: anywhere;
     }
-    :is([data-connector-page], [data-custom-server-page]) :is(input:not([type="checkbox"],[type="radio"]), textarea, select) {
+    :is([data-connector-page], [data-connectors][data-connector-detail], [data-custom-server-page]) :is(input:not([type="checkbox"],[type="radio"]), textarea, select) {
       box-sizing: border-box;
       min-inline-size: 0;
       max-inline-size: 100%;
@@ -269,6 +270,7 @@ const pluginRules = {
       scroll-margin-block: 12px;
     }
     [data-custom-server-page] button:not([role]),
+    [data-connectors][data-connector-detail] button:not([role]),
     [data-connector-page] button:not([role]) {
       min-block-size: 48px;
       min-inline-size: 48px;

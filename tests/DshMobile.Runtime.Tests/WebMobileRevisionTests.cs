@@ -65,13 +65,14 @@ public sealed class WebMobileRevisionTests : IDisposable
     [InlineData("0.3.2")]
     [InlineData("0.4.0")]
     [InlineData("0.4.1")]
+    [InlineData("0.4.2")]
     public void KnownPartialUpgradeIsRepairableButUnknownContentPreventsAnyWrites(string oldVersion)
     {
         Assert.True(ResponsivePlugin.Install(_layout));
         var dir = Path.Combine(GuestPluginService.WebProfileNodeModulesHostDir(_layout), ResponsivePlugin.Package);
         var manifest = Path.Combine(dir, "package.json");
         var current = File.ReadAllText(manifest);
-        var previous = current.Replace("0.4.2", oldVersion, StringComparison.Ordinal);
+        var previous = current.Replace("0.4.3", oldVersion, StringComparison.Ordinal);
         Assert.NotEqual(previous, current);
         File.WriteAllText(manifest, previous);
         var extra = Path.Combine(dir, "user.txt");

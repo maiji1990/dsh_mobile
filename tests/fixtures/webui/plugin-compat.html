@@ -41,6 +41,7 @@
 </section>
 <section data-plugin-panel>
   <div data-plugin-toolbar><button id="refresh">刷新</button></div>
+  <div data-mine-group="local"><div><h2>本地插件</h2><button id="mineAction" type="button" aria-label="添加插件">+</button></div></div>
   <div data-plugin-item><div><div><div><button type="button" class="name" aria-label="插件详情" aria-describedby="desc" id="name">本地插件名称与长标识符-ExampleExtensionNameWithoutAnySpaceOrHyphen123456789</button></div>
   <span id="desc">隔离样本，不连接任何服务</span></div></div></div>
   <div data-plugin-row-detail>
@@ -64,6 +65,11 @@
     <button>操作样本</button>
   </div>
 </div>
+<div data-connector-detail="unrelated"><button id="unmanagedConnector">+</button></div>
+<section data-connectors data-connector-detail="example">
+  <label>连接器名称<input id="connectorTitle"></label>
+  <button id="connectorAction" type="button">检查</button>
+</section>
 <section data-custom-server-page>
   <fieldset><legend>环境变量</legend>
     <div class="line"><span><input aria-label="键" id="key"></span><span><input aria-label="值" id="value" type="password"></span><label><input type="checkbox">敏感</label><button id="remove" aria-label="删除变量">×</button></div>

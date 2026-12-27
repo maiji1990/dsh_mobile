@@ -2,6 +2,7 @@
 
 using DshMobile.Runtime.Bundle;
 using DshMobile.Runtime.Layers;
+using DshMobile.Runtime.Plugins;
 
 #endregion
 
@@ -95,6 +96,14 @@ public sealed class SelfBuiltRuntimeBundleTests(ITestOutputHelper output) : IDis
         Assert.True(d.Ok, $"{d.Code}: {d.Message}");
         Assert.Equal(dshVersion, dshInstaller.InstalledVersion());
         Assert.True(File.Exists(Path.Combine(dshInstaller.DshDir, DshLayerInstaller.BinJs)));
+
+        // A new DSH can install and serve pages while silently losing both mobile overlays.
+        // Check the actual imported bytes and staging path on every runtime-layers verification.
+        var events = new List<string>();
+        Assert.Equal(HostBridgePlugin.Overlay, HostBridgePlugin.Prepare(layout, events.Add));
+        Assert.Equal(ResponsivePlugin.Overlay, ResponsivePlugin.Prepare(layout, events.Add));
+        Assert.Equal(["HOST_BRIDGE_STAGED", "WEB_TOUCH_STAGED"], events);
+        output.WriteLine($"DSH {dshVersion}: {string.Join(", ", events)}");
         output.WriteLine
             (
              $"{Path.GetFileName(zip)}: {string.Join("; ", r.Layers.Select(l => $"{l.Format} ok={l.Ok} {l.Bytes}B"))}, {r.ElapsedMs} ms"
