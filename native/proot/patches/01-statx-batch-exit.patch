@@ -1,0 +1,115 @@
+# ADR-0030 (GPL-2.0-or-later). Keep every statx exit stop and every extension
+# callback. Preserve errno, SIGSYS and upstream emulation. On native success,
+# batch the two path reads and the returned buffer, retry individually on doubt.
+diff --git a/src/tracee/statx.c b/src/tracee/statx.c
+index 3ddc6bb..5daded2 100644
+--- a/src/tracee/statx.c
++++ b/src/tracee/statx.c
+@@ -1,15 +1,51 @@
+ #include <errno.h>          /* E*, */
+ #include <sys/sysmacros.h>  /* major, minor, */
+ 
++#include <string.h>         /* memchr, memset, */
++#include <sys/uio.h>        /* process_vm_readv, struct iovec, */
++
++#include "build.h"
+ #include "tracee/statx.h"
+ #include "tracee/mem.h"
+ 
++#if defined(HAVE_PROCESS_VM)
++/* A successful native statx normally needs three reads before notifying
++ * extensions. Batch their first chunks, bounded as in read_string(). The
++ * tracee still performs statx with its own credentials and seccomp policy. */
++static bool read_native_statx(Tracee *tracee, struct statx_syscall_state *state)
++{
++	enum { CHUNK = 1024 };
++	char guest[CHUNK];
++	word_t src = peek_reg(tracee, ORIGINAL, SYSARG_2);
++	word_t path = peek_reg(tracee, MODIFIED, SYSARG_2);
++	word_t result = peek_reg(tracee, ORIGINAL, SYSARG_5);
++	size_t guest_len = CHUNK - (src & (CHUNK - 1));
++	size_t host_len = CHUNK - (path & (CHUNK - 1));
++	size_t size = sizeof(state->statx_buf);
++	struct iovec local[] = {
++		{ guest, guest_len },
++		{ state->host_path, host_len },
++		{ &state->statx_buf, size },
++	};
++	struct iovec remote[] = {
++		{ (void *) src, guest_len },
++		{ (void *) path, host_len },
++		{ (void *) result, size },
++	};
++
++	/* Empty paths need dirfd/cwd processing. Partial reads, long paths
++	 * and any other uncertainty use the original per-address fallback. */
++	if (!src || !path || !result || (peek_reg(tracee, ORIGINAL, SYSARG_3) & AT_EMPTY_PATH))
++		return false;
++	ssize_t n = process_vm_readv(tracee->pid, local, 3, remote, 3, 0);
++	return n == (ssize_t) (guest_len + host_len + size)
++	    && guest[0] != '\0' && memchr(guest, '\0', guest_len) != NULL
++	    && state->host_path[0] != '\0' && memchr(state->host_path, '\0', host_len) != NULL;
++}
++#endif
++
+ int handle_statx_syscall(Tracee *tracee, bool from_sigsys) {
+-	RegVersion regVersion = from_sigsys ? CURRENT : ORIGINAL;
+-	struct statx_syscall_state state = {};
+-	char guest_path[PATH_MAX] = {};
+-	struct stat stat_buf = {};
+-	bool do_fstat = false;
++	bool kernel_succeeded = false;
+ 
+ 	/* The kernel's answer stands, unless statx() itself is missing:
+ 	 * ENOSYS before Linux 4.11, or EPERM when a seccomp policy
+@@ -22,10 +58,12 @@ int handle_statx_syscall(Tracee *tracee, bool from_sigsys) {
+ 	 * second path translation -- and it would turn EINVAL for
+ 	 * unknown flags or mask bits into a made-up success.  */
+ 	if (!from_sigsys) {
+-		int result = (int) peek_reg(tracee, CURRENT, SYSARG_RESULT);
++		word_t raw = peek_reg(tracee, CURRENT, SYSARG_RESULT);
++		int result = (int) raw;
+ 
+ 		if (result < 0 && result != -ENOSYS && result != -EPERM)
+ 			return result;
++		kernel_succeeded = raw == 0;
+ 	}
+ 
+ 	/* When the kernel performed this statx() successfully, the
+@@ -35,13 +73,26 @@ int handle_statx_syscall(Tracee *tracee, bool from_sigsys) {
+ 	 * below, which requires a fresh translation: permissions that
+ 	 * fake_id0 overrode during the enter stage are restored by
+ 	 * now.  */
+-	bool kernel_succeeded = !from_sigsys && peek_reg(tracee, CURRENT, SYSARG_RESULT) == 0;
++	struct statx_syscall_state state = {};
++	int status;
++#if defined(HAVE_PROCESS_VM)
++	if (kernel_succeeded) {
++		if (read_native_statx(tracee, &state))
++			goto notify;
++		/* The vector read may have populated only part of the state. */
++		memset(&state, 0, sizeof(state));
++	}
++#endif
++	RegVersion regVersion = from_sigsys ? CURRENT : ORIGINAL;
++	char guest_path[PATH_MAX] = {};
++	struct stat stat_buf = {};
++	bool do_fstat = false;
+ 
+ 	/* Read arguments and translate path */
+ 	word_t flags = peek_reg(tracee, regVersion, SYSARG_3);
+ 	bool do_lstat = ((flags & AT_SYMLINK_NOFOLLOW) != 0);
+ 	word_t mask = peek_reg(tracee, regVersion, SYSARG_4);
+-	int status = read_string(tracee, guest_path, peek_reg(tracee, regVersion, SYSARG_2), PATH_MAX);
++	status = read_string(tracee, guest_path, peek_reg(tracee, regVersion, SYSARG_2), PATH_MAX);
+ 	if (status < 0) {
+ 		return status;
+ 	}
+@@ -161,6 +212,7 @@ int handle_statx_syscall(Tracee *tracee, bool from_sigsys) {
+ 		}
+ 	}
+ 
++notify:
+ 	/* Notify extensions */
+ 	status = notify_extensions(tracee, STATX_SYSCALL, (intptr_t) &state, 0);
+ 	if (status < 0) {

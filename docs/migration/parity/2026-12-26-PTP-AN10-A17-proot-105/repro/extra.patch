@@ -1,0 +1,64 @@
+diff --git a/app/PerfActivity.cs b/app/PerfActivity.cs
+--- a/app/PerfActivity.cs
++++ b/app/PerfActivity.cs
+@@ -31,7 +31,7 @@ public sealed class PerfActivity : Activity, IBundledAssets
+     {
+         base.OnCreate(state);
+         Window!.AddFlags(WindowManagerFlags.KeepScreenOn);
+-        status = new TextView(this) {Text="DSH PRoot A/B/C/D/E/F",TextSize=18};
++        status = new TextView(this) {Text="DSH PRoot A/D/G",TextSize=18};
+         status.SetPadding(32,148,20,16);
+         SetContentView(status);
+         path=FilesDir!.AbsolutePath;
+@@ -84,7 +84,7 @@ public sealed class PerfActivity : Activity, IBundledAssets
+             await Exec("/usr/bin/git",["-C","/root/projects/fixture","init","-q"]);
+             await Exec("/usr/bin/git",["-C","/root/projects/fixture","add","."]);
+             using var http=new HttpClient(new SocketsHttpHandler{UseProxy=false,AllowAutoRedirect=false}) { Timeout=TimeSpan.FromSeconds(3) };
+-            string[] blocks=["ABCDEF","ABFCED","BCADFE","CDBEAF","DECFBA","EFDACB","FAEBDC","FAEBDC","EFDACB","DECFBA","CDBEAF","BCADFE","ABFCED"];
++            string[] blocks=["ADG","ADG","DGA","GAD","GDA","AGD","DAG"];
+             Note("block,variant,node_ms,git_ms,first_output_ms,ready_ms,total_ms,stop_ms,auth_http,interruptions");
+             for(int b=0;b<blocks.Length;b++)
+             foreach(char variant in blocks[b])
+@@ -119,8 +119,42 @@ public sealed class PerfActivity : Activity, IBundledAssets
+                 Note(FormattableString.Invariant($"{b},{variant},{node:F2},{git:F2},{marks["dsh.first_output"]:F2},{marks["host.ready"]:F2},{total:F2},{stopped:F2},401,{Volatile.Read(ref interruptions)-initial}"));
+                 await Task.Delay(550);
+             }
++            foreach (char variant in "DG")
++            {
++                System.Environment.SetEnvironmentVariable("LAB_VARIANT",variant.ToString());
++                await Exec("/usr/local/bin/node",["-e","""
++                  const fs=require("node:fs"), assert=require("node:assert/strict");
++                  const dir="/opt/dshapp/runtime/node_modules/@deepseek-ai/dsh";
++                  const file=dir+"/package.json";
++                  const tmp=fs.mkdtempSync("/tmp/dsh-path-");
++                  try {
++                    fs.symlinkSync(file,tmp+"/link");
++                    fs.symlinkSync("loop",tmp+"/loop");
++                    for(let i=0;i<10;i++){
++                      assert(fs.statSync(file).isFile());
++                      assert(fs.statSync(dir+"/").isDirectory());
++                      assert.throws(()=>fs.statSync(file+"/"),{code:"ENOTDIR"});
++                      assert.throws(()=>fs.statSync(file+"/child"),{code:"ENOTDIR"});
++                      assert.throws(()=>fs.statSync(dir+"/dsh-missing-105"),{code:"ENOENT"});
++                      assert.throws(()=>fs.statSync(tmp+"/loop"),{code:"ELOOP"});
++                      assert(fs.lstatSync(tmp+"/link").isSymbolicLink());
++                      assert(fs.statSync(tmp+"/link").isFile());
++                      assert(!fs.existsSync(tmp+"/mutable"));
++                      fs.writeFileSync(tmp+"/mutable","ok");
++                      assert.equal(fs.readFileSync(tmp+"/mutable","utf8"),"ok");
++                      fs.unlinkSync(tmp+"/mutable");
++                    }
++                  } finally {fs.rmSync(tmp,{recursive:true,force:true});}
++                  console.log("path OK");
++                  """],"path OK");
++                Note($"paths {variant} passed");
++            }
++            System.Environment.SetEnvironmentVariable("LAB_VARIANT","D");
++            var help=await cmd.ExecuteAsync("/usr/local/bin/node",[RuntimeConstants.GuestDshBin,"--profile","headless","--help"],new(Timeout:TimeSpan.FromSeconds(50)),ct);
++            Note($"headless help exit={help.ExitCode} profile={help.Output.Contains("dsh --profile headless")} mode={help.Output.Contains("--permission-mode")}");
+             Note("DONE");
+         }
+         catch(Exception ex) { Note("ERROR "+ex.GetType().Name+" "+ex.Message.Split('\n')[0]+" "+ex.StackTrace?.Split('\n')[0]); }
+     }
+ }
++

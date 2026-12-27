@@ -1,0 +1,68 @@
+# ADR-0030 (GPL-2.0-or-later). Diagnostics only.
+# Apply from the PRoot source root of 5.1.107.90 with the original 01 through 04 applied.
+diff --git a/src/syscall/seccomp.c b/src/syscall/seccomp.c
+index 1d83f6e..cf63e96 100644
+--- a/src/syscall/seccomp.c
++++ b/src/syscall/seccomp.c
+@@ -492,17 +492,6 @@ static int merge_filtered_sysnums(TALLOC_CTX *context, FilteredSysnum **sysnums,
+  * all of its future children.  This function returns -errno if an
+  * error occurred, otherwise 0.
+  */
+-static bool kernel_supports_statx(void)
+-{
+-#if defined(__NR_statx)
+-	struct statx stx;
+-	long res = syscall(__NR_statx, AT_FDCWD, ".", AT_SYMLINK_NOFOLLOW, 0, &stx);
+-	return res == 0 || errno != ENOSYS;
+-#else
+-	return false;
+-#endif
+-}
+-
+ int enable_syscall_filtering(const Tracee *tracee)
+ {
+ 	FilteredSysnum *filtered_sysnums = NULL;
+@@ -531,20 +520,6 @@ int enable_syscall_filtering(const Tracee *tracee)
+ 		}
+ 	}
+ 
+-	/* When the host kernel handles statx natively and no extension hooks
+-	 * STATX_SYSCALL, syscall-exit interception is unnecessary overhead. */
+-	if (get_extension((Tracee *) tracee, fake_id0_callback) == NULL
+-	    && get_extension((Tracee *) tracee, link2symlink_callback) == NULL
+-	    && kernel_supports_statx()) {
+-		size_t idx;
+-		for (idx = 0; filtered_sysnums[idx].value != PR_void; idx++) {
+-			if (filtered_sysnums[idx].value == PR_statx) {
+-				filtered_sysnums[idx].flags &= ~FILTER_SYSEXIT;
+-				break;
+-			}
+-		}
+-	}
+-
+ 	/* Opt-in fastpath for non-interactive runtimes (e.g. DSH Node): allow close(2)
+ 	 * directly in the kernel without a ptrace trap. */
+ 	{
+diff --git a/src/tracee/statx.c b/src/tracee/statx.c
+index 9ad1725..c350485 100644
+--- a/src/tracee/statx.c
++++ b/src/tracee/statx.c
+@@ -5,11 +5,13 @@
+ #include "tracee/mem.h"
+ 
+ int handle_statx_syscall(Tracee *tracee, bool from_sigsys) {
+-	if (!from_sigsys
+-	    && (int) peek_reg(tracee, CURRENT, SYSARG_RESULT) != -ENOSYS
+-	    && get_extension(tracee, fake_id0_callback) == NULL
+-	    && get_extension(tracee, link2symlink_callback) == NULL) {
+-		return 0;
++	if (!from_sigsys) {
++		int result = (int) peek_reg(tracee, CURRENT, SYSARG_RESULT);
++		if (result != -ENOSYS && result != -EPERM
++		    && get_extension(tracee, fake_id0_callback) == NULL
++		    && get_extension(tracee, link2symlink_callback) == NULL) {
++			return result;
++		}
+ 	}
+ 
+ 	RegVersion regVersion = from_sigsys ? CURRENT : ORIGINAL;

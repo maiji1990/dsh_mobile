@@ -1,0 +1,13 @@
+check D native ok=True exit=0 native errno fd OK
+check D eperm ok=True exit=0 native errno fd OK policy installed EPERM fallback OK
+check D enosys ok=True exit=0 native errno fd OK policy installed ENOSYS fallback OK
+check H native ok=True exit=0 native errno fd OK
+check H eperm ok=True exit=0 native errno fd OK policy installed EPERM fallback OK
+check H enosys ok=True exit=0 native errno fd OK policy installed ENOSYS fallback OK
+warmup A libproot90.so libproot-loader90.so
+warmup D libproot.so libproot-loader.so
+warmup G libprootAdaptive.so libproot-loader.so
+warmup H libprootBatch.so libproot-loader.so
+paths D passed
+paths H passed
+DONE

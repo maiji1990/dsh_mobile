@@ -1,0 +1,18 @@
+Installing base and Node
+Installing DSH
+block,variant,node_ms,git_ms,first_output_ms,ready_ms,total_ms,stop_ms,auth_http
+warmup A libproot90.so libproot-loader90.so
+0,A,81.85,157.91,2607.88,2795.59,2909.97,805.76,401
+warmup B libprootPlain.so libproot-loader.so
+0,B,101.85,122.77,3429.49,3414.50,3520.85,654.63,401
+warmup C libprootCache.so libproot-loader.so
+0,C,84.31,112.65,3348.82,3579.41,3660.10,977.70,401
+warmup D libproot.so libproot-loader.so
+0,D,84.71,115.06,3427.91,3409.71,3513.60,901.58,401
+1,A,90.88,109.34,2842.09,2802.10,2947.05,589.00,401
+1,B,86.61,109.88,4159.75,4354.29,4443.19,910.84,401
+1,D,84.71,102.87,3239.57,3423.47,3511.78,1013.47,401
+1,C,90.85,108.47,2385.47,2361.00,2494.18,810.11,401
+2,B,77.23,86.12,2720.84,2639.76,2812.10,642.98,401
+2,C,85.59,100.78,2597.55,2784.90,2864.97,3172.05,401
+ERROR OperationCanceledException The operation was canceled.    at System.Threading.CancellationToken.ThrowOperationCanceledException()

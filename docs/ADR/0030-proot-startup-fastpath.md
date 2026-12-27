@@ -1,5 +1,7 @@
 # ADR-0030：自建 PRoot 启动路径定向优化（statx 快退、可选跳过 close 拦截、只读前缀 dentry 缓存）
 
+> 2026-12-26 更新。PRoot 5.1.107.105 取代原 5.1.107.90。新版 01 保留每次 `statx` 的退出处理，在原生调用成功时合并读取路径和结果，不依赖上次调用。删除上游不再需要的 02。03、04 适配 `canonicalize_in`，禁用自定义根目录下的缓存。旧 E7 编号仅供读取历史报告。详见[补丁取舍](../migration/parity/2026-12-26-PTP-AN10-A17-proot-105/README.md)和[新版 01 回退复测](../migration/parity/2026-12-26-PTP-AN10-A17-proot-105/statx.md)。
+
 - 状态：已接受（2026-11-20；项目负责人选定先独立接入 P0-2 后推进 P1）
 - 关联：[ADR-0014](0014-in-repo-proot-build.md)（本仓库自建 PRoot）、[E5 性能汇总](../../artifacts/startup-experiments/E5.summary.md)、
   [2026-11-20 E6 真机报告](../../migration/parity/2026-11-20-PTP-AN10-A17-P0-startup.md)、

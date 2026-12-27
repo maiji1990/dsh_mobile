@@ -1,0 +1,64 @@
+/* Android arm64 PRoot integration probe. Only restrict this disposable guest.
+ * No library startup, no files written. */
+#include <asm/unistd.h>
+#include <linux/stat.h>
+#include <linux/filter.h>
+#include <linux/seccomp.h>
+#include <linux/prctl.h>
+#include <linux/errno.h>
+#include <stddef.h>
+#define AT_FDCWD -100
+#define AT_EMPTY_PATH 0x1000
+static long call(long nr,long a,long b,long c,long d,long e) {
+    register long x8 __asm__("x8")=nr, x0 __asm__("x0")=a, x1 __asm__("x1")=b;
+    register long x2 __asm__("x2")=c, x3 __asm__("x3")=d, x4 __asm__("x4")=e;
+    __asm__ volatile("svc 0":"+r"(x0):"r"(x8),"r"(x1),"r"(x2),"r"(x3),"r"(x4):"memory");
+    return x0;
+}
+#define say(x) call(__NR_write,1,(long)(x),sizeof(x)-1,0,0)
+#define check(x) do{if(!(x))return __LINE__;}while(0)
+static struct statx buf;
+static long probe(int fd, const char *path, long flags, unsigned mask){
+    buf.stx_size=0;
+    return call(__NR_statx,fd,(long)path,flags,mask,(long)&buf);
+}
+static int run(const char *which) {
+    const char *file="/usr/local/bin/node";
+    const long mask=STATX_BASIC_STATS;
+    check(probe(AT_FDCWD,file,0,mask)==0);
+    unsigned long size=buf.stx_size;
+    check(size>1024);
+    check(probe(AT_FDCWD,"/usr/local/bin/dsh-no-such-file",0,mask)==-ENOENT);
+    check(probe(AT_FDCWD,"/usr/local/bin/node/child",0,mask)==-ENOTDIR);
+    check(probe(AT_FDCWD,file,0,0x80000000u)==-EINVAL);
+    check(probe(AT_FDCWD,file,0x40000000,mask)==-EINVAL);
+    int fd=call(__NR_openat,AT_FDCWD,(long)file,0,0,0);
+    check(fd>=0);
+    check(probe(fd,"",AT_EMPTY_PATH,mask)==0 && buf.stx_size==size);
+    say("native errno fd OK\n");
+    if (which && which[0]!='n') {
+        unsigned int err=which[0]=='p'?EPERM:ENOSYS;
+        struct sock_filter filter[]={
+            BPF_STMT(BPF_LD|BPF_W|BPF_ABS,offsetof(struct seccomp_data,nr)),
+            BPF_JUMP(BPF_JMP|BPF_JEQ|BPF_K,__NR_statx,0,1),
+            BPF_STMT(BPF_RET|BPF_K,SECCOMP_RET_ERRNO|err),
+            BPF_STMT(BPF_RET|BPF_K,SECCOMP_RET_ALLOW)
+        };
+        struct sock_fprog prog={sizeof(filter)/sizeof(filter[0]),filter};
+        check(call(__NR_prctl,PR_SET_NO_NEW_PRIVS,1,0,0,0)==0);
+        check(call(__NR_prctl,PR_SET_SECCOMP,SECCOMP_MODE_FILTER,(long)&prog,0,0)==0);
+        say("policy installed\n");
+        check(probe(AT_FDCWD,file,0,mask)==0 && buf.stx_size==size);
+        check(probe(AT_FDCWD,"/usr/local/bin/dsh-no-such-file",0,mask)==-ENOENT);
+        check(probe(fd,"",AT_EMPTY_PATH,mask)==0 && buf.stx_size==size);
+        if(err==EPERM)say("EPERM fallback OK\n");
+        else say("ENOSYS fallback OK\n");
+    }
+    return 0;
+}
+__attribute__((used,noreturn)) void main_probe(long *sp){
+    int code=run(sp[0]>1?(char*)sp[2]:0);
+    call(__NR_exit,code,0,0,0,0);
+    __builtin_unreachable();
+}
+__asm__(".text\n.global _start\n_start:\nmov x0, sp\nb main_probe\n");

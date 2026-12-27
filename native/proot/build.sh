@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# POSIX twin of build.ps1 (ADR-0014): builds PRoot 5.1.107.90 (unbundled loader) + libtalloc + libandroid-shmem from
+# POSIX twin of build.ps1 (ADR-0014): builds PRoot 5.1.107.105 (unbundled loader) + libtalloc + libandroid-shmem from
 # the pinned sources in native/proot/sources.lock with the pinned NDK, for arm64-v8a / x86_64, as drop-ins for the
 # DSHBox jniLibs. Output: artifacts/native/proot/<abi>/{libproot.so,libproot-loader.so,libtalloc.so,libandroid-shmem.so}
 # + artifacts/native/proot/SHA256SUMS. Same flags and checks as build.ps1; keep the two in step.
@@ -100,7 +100,7 @@ for pair in arm64-v8a:aarch64-linux-android x86_64:x86_64-linux-android; do
   arch_def() { printf '%s\n' "$arch_defs" | awk -v n="$1" '$1=="#define" && $2==n { $1=""; $2=""; sub(/^  /,""); print; exit }'; }
   loader_address="$(arch_def LOADER_ADDRESS)"; [[ -n "$loader_address" ]] || die "$abi: LOADER_ADDRESS not defined by arch.h"
   read -r -a loader_arch <<< "$(arch_def LOADER_ARCH_CFLAGS)"
-  cpp=(-D_FILE_OFFSET_BITS=64 -D_GNU_SOURCE -I"$obj" -I. -DARG_MAX=131072 '-DVERSION="5.1.107.90"')
+  cpp=(-D_FILE_OFFSET_BITS=64 -D_GNU_SOURCE -I"$obj" -I. -DARG_MAX=131072 '-DVERSION="5.1.107.105"')
   cflags=(-Wall -Wextra -O2)
 
   # loader: static, freestanding, at LOADER_ADDRESS; no loader32 (DSHBox ships none)
@@ -176,7 +176,7 @@ for pair in arm64-v8a:aarch64-linux-android x86_64:x86_64-linux-android; do
   missing="$("$nm" -D --undefined-only "$out/libproot.so" | awk '{print $NF}' | grep -v '@' | grep -v '^_binary_licenses_' \
     | grep -vxF -f <(printf '%s\n' "$talloc_defs"; tr ',' '\n' <<< "$shmem_want") || true)"
   [[ -z "$missing" ]] || die "$abi/libproot.so: unresolved non-libc imports: $missing"
-  for want in 5.1.107.90 /data/data/com.termux/files/usr/libexec/proot/loader /data/data/com.termux/files/usr/tmp/; do
+  for want in 5.1.107.105 /data/data/com.termux/files/usr/libexec/proot/loader /data/data/com.termux/files/usr/tmp/; do
     grep -qaF "$want" "$out/libproot.so" || die "$abi/libproot.so: missing string '$want'"
   done
   echo "proot [$abi] loader @ $loader_address, NEEDED / exports / 16 KB alignment / RUNPATH ok"

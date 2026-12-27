@@ -366,8 +366,7 @@ public sealed class ProotCommandBuilder(RuntimeLayout layout)
             env["PROOT_RO_CACHE_NONEXIST_PREFIXES"] = ReadonlyNonexistCachePaths;
             // Node 26 compile cache 落在 guest 可写缓存目录，供后续启动复用；仅 dsh 角色设置，guest/终端不需要。
             env["NODE_COMPILE_CACHE"] = $"{RuntimeConstants.GuestCacheDir}/node-compile-cache";
-            // PROOT_NO_CLOSE_INTERCEPT 保持诊断 opt-in、不进生产：跳过 close 拦截会同时放过 shadow_pipe_read_end
-            // 与 netlink 清理路径（ADR-0030 决策 4）。
+            // PRoot 5.1.107.105 上游已从 seccomp 过滤表移除 close，生产与诊断均无需再设开关。
         }
 
         return Merge(env, network);

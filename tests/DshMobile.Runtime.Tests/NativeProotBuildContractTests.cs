@@ -35,6 +35,9 @@ public partial class NativeProotBuildContractTests
     {
         var entries = LockEntries();
         Assert.Equal(["talloc", "libandroid-shmem", "proot"], entries.Select(e => e[0]));
+        var proot = entries.Single(e => e[0] == "proot");
+        Assert.Equal("5.1.107.105", proot[1]);
+        Assert.Equal("d41ccba799f2998b19f13b89cf1bcc756cdd1f264f8d74f41fbf6bcf77990971", proot[3]);
         foreach (var e in entries)
         {
             Assert.Equal(6, e.Length);
@@ -107,8 +110,7 @@ public partial class NativeProotBuildContractTests
         Assert.Equal
             (
              [
-                 "01-statx-fast-exit.patch",
-                 "02-seccomp-optional-skip-close.patch",
+                 "01-statx-batch-exit.patch",
                  "03-canon-ro-prefix-cache.patch",
                  "04-canon-nearest-ancestor.patch"
              ], patches
@@ -120,6 +122,39 @@ public partial class NativeProotBuildContractTests
             Assert.Contains("GPL-2.0-or-later", text, StringComparison.Ordinal);
             Assert.Contains("diff --git ", text, StringComparison.Ordinal);
         }
+    }
+
+    /// <summary>01 仅在原生 statx 成功时合并读取，不能移除退出停顿或跳过上游扩展及错误处理。</summary>
+    [Fact]
+    public void StatxBatchExitPatch_PreservesFallbackAndExtensionNotifications()
+    {
+        var text = File.ReadAllText(Path.Combine(ProotDir, "patches", "01-statx-batch-exit.patch"));
+        var targets = text.Split('\n').Where(line => line.StartsWith("diff --git ", StringComparison.Ordinal));
+        Assert.Equal("diff --git a/src/tracee/statx.c b/src/tracee/statx.c", Assert.Single(targets).TrimEnd());
+        Assert.Contains("if (!from_sigsys)", text, StringComparison.Ordinal);
+        Assert.Contains("result < 0 && result != -ENOSYS && result != -EPERM", text, StringComparison.Ordinal);
+        Assert.Contains("kernel_succeeded = raw == 0", text, StringComparison.Ordinal);
+        Assert.Contains("if (kernel_succeeded)", text, StringComparison.Ordinal);
+        Assert.Contains("AT_EMPTY_PATH", text, StringComparison.Ordinal);
+        Assert.Contains("process_vm_readv(tracee->pid, local, 3, remote, 3, 0)", text, StringComparison.Ordinal);
+        Assert.Contains("n == (ssize_t) (guest_len + host_len + size)", text, StringComparison.Ordinal);
+        Assert.Contains("memset(&state, 0, sizeof(state))", text, StringComparison.Ordinal);
+        Assert.Contains("goto notify;", text, StringComparison.Ordinal);
+        Assert.Contains("notify_extensions(tracee, STATX_SYSCALL", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("get_extension(", text, StringComparison.Ordinal);
+    }
+
+    /// <summary>5.1.107.105 支持 RESOLVE_IN_ROOT，局部根解析和合成的路径信息不能污染全局缓存。</summary>
+    [Fact]
+    public void RoPrefixCachePatch_IsolatesScopedRootsAndChecksActualLstatResults()
+    {
+        var text = File.ReadAllText(Path.Combine(ProotDir, "patches", "03-canon-ro-prefix-cache.patch"));
+
+        Assert.Contains("root == NULL && tracee->glue_type == 0", text, StringComparison.Ordinal);
+        Assert.Contains("access.lstat != NULL && S_ISDIR(statl.st_mode)", text, StringComparison.Ordinal);
+        Assert.Contains("access.lstat != NULL && !S_ISLNK(statl.st_mode)", text, StringComparison.Ordinal);
+        Assert.Contains("missing = errno == ENOENT", text, StringComparison.Ordinal);
+        Assert.Contains("missing && ro_cache_caches_nonexist(", text, StringComparison.Ordinal);
     }
 
     /// <summary>ADR-0030：03 补丁的负缓存默认保持全局语义，并提供仅限严格只读前缀的白名单入口。</summary>
@@ -144,6 +179,8 @@ public partial class NativeProotBuildContractTests
 
         Assert.Contains("while (parent_len > 1)", text, StringComparison.Ordinal);
         Assert.Contains("parent_kind == RO_ENTRY_DIR", text, StringComparison.Ordinal);
+        Assert.Contains("user_len < PATH_MAX && ro_cache_is_clean_absolute(user_path, lookup_len)", text, StringComparison.Ordinal);
+        Assert.Contains("memcpy(guest_path, user_path, user_len + 1)", text, StringComparison.Ordinal);
         Assert.Contains("lookup_len != user_len", text, StringComparison.Ordinal);
         Assert.Contains("return -ENOTDIR;", text, StringComparison.Ordinal);
     }

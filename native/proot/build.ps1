@@ -1,5 +1,5 @@
 #!/usr/bin/env pwsh
-# ADR-0014: builds PRoot 5.1.107.90 (unbundled loader) + libtalloc + libandroid-shmem from the pinned upstream sources
+# ADR-0014: builds PRoot 5.1.107.105 (unbundled loader) + libtalloc + libandroid-shmem from the pinned upstream sources
 # in native/proot/sources.lock with the pinned NDK, for the APK's ABIs, as drop-in replacements for the DSHBox
 # jniLibs (same file names, same NEEDED layout, same exports). Output: artifacts/native/proot/<abi>/
 #   libproot.so (PIE executable)  libproot-loader.so (static)  libtalloc.so  libandroid-shmem.so
@@ -146,7 +146,7 @@ foreach ($abi in $abis.Keys) {
         $loaderAddress = Get-ArchDef 'LOADER_ADDRESS'
         if (-not $loaderAddress) { throw "${abi}: LOADER_ADDRESS not defined by arch.h" }
         $loaderArch = @(); $la = Get-ArchDef 'LOADER_ARCH_CFLAGS'; if ($la) { $loaderArch = $la -split ' ' }
-        $cpp = @('-D_FILE_OFFSET_BITS=64', '-D_GNU_SOURCE', "-I$obj", '-I.', '-DARG_MAX=131072', '-DVERSION="5.1.107.90"')
+        $cpp = @('-D_FILE_OFFSET_BITS=64', '-D_GNU_SOURCE', "-I$obj", '-I.', '-DARG_MAX=131072', '-DVERSION="5.1.107.105"')
         $cflags = @('-Wall', '-Wextra', '-O2')
 
         # loader (static, freestanding, at LOADER_ADDRESS). termux-packages installs it as libexec/proot/loader;
@@ -254,7 +254,7 @@ foreach ($abi in $abis.Keys) {
         Where-Object { $_ -notmatch '@' -and $_ -notmatch '^_binary_licenses_' -and -not $tallocDefs.Contains($_) -and -not $shmemDefs.Contains($_) })
     if ($missing.Count) { throw "${abi}/libproot.so: unresolved non-libc imports: $($missing -join ', ')" }
     $prootText = [System.Text.Encoding]::Latin1.GetString([System.IO.File]::ReadAllBytes((Join-Path $out 'libproot.so')))
-    foreach ($want in '5.1.107.90', '/data/data/com.termux/files/usr/libexec/proot/loader', '/data/data/com.termux/files/usr/tmp/') {
+    foreach ($want in '5.1.107.105', '/data/data/com.termux/files/usr/libexec/proot/loader', '/data/data/com.termux/files/usr/tmp/') {
         if (-not $prootText.Contains($want)) { throw "${abi}/libproot.so: missing string '$want'" }
     }
     Write-Host "proot [$abi] loader @ $loaderAddress, NEEDED / exports / 16 KB alignment / RUNPATH ok"
