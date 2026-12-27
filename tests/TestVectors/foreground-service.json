@@ -1,0 +1,10 @@
+[
+  [["acquire","start"], ["release",""], ["promote","stopSelf"], ["release",""]],
+  [["acquire","start"], ["promote",""], ["release","stop"], ["release",""]],
+  [["acquire","start"], ["release",""], ["release",""], ["promote","stopSelf"]],
+  [["acquire","start"], ["release",""], ["acquire",""], ["promote",""], ["release","stop"]],
+  [["acquire","start"], ["acquire",""], ["promote",""], ["release","stop"]],
+  [["acquire","start"], ["release",""], ["promote","stopSelf"], ["acquire","start"], ["promote",""], ["release","stop"]],
+  [["acquire","start"], ["promote",""], ["acquire","start"], ["release",""], ["promote","stopSelf"]],
+  [["release",""], ["promote","stopSelf"], ["acquire","start"], ["promote",""], ["release","stop"]]
+]
