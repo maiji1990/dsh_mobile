@@ -110,6 +110,7 @@ MainActivity ─▶ BridgeHost ─▶ RuntimeCoordinator ─▶ DshHost ─▶ e
 - **Android SDK**：`platforms;android-37.2`、`build-tools;36.0.0`（Windows 可用管理员 PowerShell 运行 `pwsh tooling/install-android-sdk-components.ps1` 安装）；
 - **Android NDK `27.0.12077973`**；
 - 配置路径：在 `native/local.properties` 写入 `sdk.dir=<Android SDK 路径>`（或 `ndk.dir=<NDK 路径>`，Windows 请使用正斜杠 `/`），或设置环境变量 `ANDROID_HOME` / `ANDROID_NDK_HOME`。
+  两种构建脚本都读取 `source.properties` 的 `Pkg.Revision`。显式指定的 `ndk.dir` 版本不符会报错。若构建机预设的 `ANDROID_NDK_HOME` 指向其他版本，则会查找 `sdk.dir` 或 `ANDROID_HOME` 下的 `ndk/27.0.12077973`。
 
 ### 2. 构建原生层与拉取运行层资产
 

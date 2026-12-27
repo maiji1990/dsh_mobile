@@ -12,15 +12,8 @@ ndk_version=27.0.12077973
 api=24   # termux-packages' target API (parity with the DSHBox binaries)
 # Git Bash / MSYS would rewrite these guest-side absolute paths into Windows paths.
 export MSYS2_ARG_CONV_EXCL='-DPROOT_UNBUNDLE_LOADER=;-D_PATH_TMP='
-prop() {
-  local v=""
-  [[ -f "$repo/native/local.properties" ]] && v="$(sed -n "s/^$1=//p" "$repo/native/local.properties" | head -1)"
-  local bs='\'
-  v="${v//${bs}:/:}"; printf '%s' "${v//${bs}${bs}/${bs}}"
-}
-ndk="$(prop ndk.dir)"; ndk="${ndk:-${ANDROID_NDK_HOME:-}}"
-if [[ -z "$ndk" ]]; then sdk="$(prop sdk.dir)"; sdk="${sdk:-${ANDROID_HOME:-}}"; [[ -n "$sdk" ]] && ndk="$sdk/ndk/$ndk_version"; fi
-[[ -n "$ndk" && -d "$ndk" ]] || { echo "NDK $ndk_version not found (ndk.dir / ANDROID_NDK_HOME / sdk.dir)" >&2; exit 1; }
+ndk="$(bash "$repo/native/resolve-ndk.sh" "$ndk_version")"
+echo "Using verified Android NDK $ndk_version"
 case "$(uname -s)" in Linux) tag=linux-x86_64; exe= ;; Darwin) tag=darwin-x86_64; exe= ;; *) tag=windows-x86_64; exe=.exe ;; esac
 bin="$ndk/toolchains/llvm/prebuilt/$tag/bin"
 clang="$bin/clang$exe"; readelf="$bin/llvm-readelf$exe"; nm="$bin/llvm-nm$exe"; strip="$bin/llvm-strip$exe"
