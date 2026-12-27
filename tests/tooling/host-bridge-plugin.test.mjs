@@ -346,6 +346,53 @@ test('用例 6：手势返回按优先级逐层关闭设置弹窗、右侧边栏
   assert.equal(listeners.size, 0, '卸载后 popstate 监听必须归零');
 });
 
+test('检查失败时撤下旧更新，重新进入分组时按当前层刷新，不复用省略的字段', async () => {
+  const h = setupHarness(), dispose = h.loadClient().apply(h.ctx);
+  const view = h.mountComponent(h.registration('settings.section').component);
+  await h.waitFor(() => view.button('刷新状态').length === 1 && idle(view), '读取状态完成');
+  const click = (label) => act(h, view, () => view.click(label), h.calls.length + 1, label);
+  await click('运行与更新');
+  assert.equal(view.button('安装更新').length, 1);
+  assert.match(view.textContent(), /DSH 0\.3\.1/);
+
+  h.setFetch(async () => fail503('MANIFEST_FETCH_FAILED'));
+  await click('检查更新');
+  assert.match(view.textContent(), /MANIFEST_FETCH_FAILED/);
+  assert.doesNotMatch(view.textContent(), /DSH 0\.3\.1|发现可用更新|已是最新版本/);
+  assert.equal(view.button('安装更新').length, 0);
+  assert.match(view.textContent(), /0\.3\.0-rc\.3/);
+
+  h.setFetch(defaultFetch);
+  await click('检查更新');
+  assert.equal(view.button('安装更新').length, 1);
+  view.click('通用');
+  await tick();
+  h.setFetch(async () => okJson({
+    channel: 'stable', dshVersion: '0.4.0-rc.1', runtimeVersion: '0.2.5', hasUpdate: false
+  }));
+  await click('运行与更新');
+  assert.equal(h.calls.at(-1).url, '/__dshmobile/host/runtime/info');
+  assert.match(view.textContent(), /0\.4\.0-rc\.1/);
+  assert.doesNotMatch(view.textContent(), /DSH 0\.3\.1|发现可用更新/);
+  assert.equal(view.button('安装更新').length, 0);
+  view.unmount();
+  dispose();
+});
+
+test('宿主拒绝过期安装计划后不再提供旧按钮', async () => {
+  const h = setupHarness(), dispose = h.loadClient().apply(h.ctx);
+  const view = h.mountComponent(h.registration('settings.section').component);
+  await h.waitFor(() => view.button('刷新状态').length === 1 && idle(view), '读取状态完成');
+  await act(h, view, () => view.click('运行与更新'), 3, '运行信息');
+  h.setFetch(async () => fail503('请重新检查'));
+  await act(h, view, () => view.click('安装更新'), 4, '安装已拒绝');
+  assert.match(view.textContent(), /请重新检查/);
+  assert.equal(view.button('安装更新').length, 0);
+  assert.doesNotMatch(view.textContent(), /DSH 0\.3\.1|发现可用更新/);
+  view.unmount();
+  dispose();
+});
+
 test('用例 7：运行与更新分组完整交互、二次确认停机与脱敏日志', async () => {
   const h = setupHarness(), dispose = h.loadClient().apply(h.ctx), reg = h.registration('settings.section');
   const view = h.mountComponent(reg.component);

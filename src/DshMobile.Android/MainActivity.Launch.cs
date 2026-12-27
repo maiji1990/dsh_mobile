@@ -363,6 +363,7 @@ public sealed partial class MainActivity
         {
             var channel = UiPrefs.UpdateChannel(this);
             var check = await _bridge.RunUpdateCheckForResultAsync(channel).ConfigureAwait(false);
+            var snapshot = check is { Ok: true } ? _bridge.Updates.ReadCurrent(channel) : null;
             RunOnUiThread(() =>
             {
                 if (IsFinishing || IsDestroyed) return;
@@ -375,10 +376,13 @@ public sealed partial class MainActivity
                     return;
                 }
 
-                if (check is not { Ok: true }) return;
-
-                var plan = UpdatePlanner.Plan(check.Choices);
-                if (!plan.HasWork)
+                if (snapshot is null) return;
+                if (snapshot.Plan is not { } plan)
+                {
+                    ShowToastOnUi(OperationNames.Error(snapshot.Check?.Code ?? "UPDATE_CHECK_FAILED", snapshot.Check?.Message));
+                    return;
+                }
+                if (!plan.HasLayerWork)
                 {
                     var detail = plan.Notes.Count > 0
                         ? string.Join('\n', plan.Notes)
@@ -392,7 +396,7 @@ public sealed partial class MainActivity
                     return;
                 }
 
-                UpdateUi.ShowConfirmInstallDialog(this, _bridge, plan);
+                UpdateUi.ShowConfirmInstallDialog(this, _bridge, snapshot);
             });
         }
         catch

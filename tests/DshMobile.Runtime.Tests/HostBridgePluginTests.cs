@@ -17,7 +17,7 @@ public sealed class HostBridgePluginTests : IDisposable
     [
         ("package.json", 563, "95E130B0E87026EB33E39B8E969C19F8774949011180F87170F7917CD8220904"),
         ("index.js", 116, "41F8C669B20426449A9DE33E5D8B9E0C868FEECFA178A4CF5A3EDC84A51512ED"),
-        ("client.js", 100535, "8DF4490E8CC871ADF79309B0D881551576FBE536DB64D699D3E5CACDC61D2971")
+        ("client.js", 100828, "979B11C9F8252FC27FEBC626A7CE6A4E5E71147D29750AAB06A62D88B163AE88")
     ];
 
     private readonly RuntimeLayout _layout = new(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")), null, "lib");
@@ -306,8 +306,8 @@ public sealed class HostBridgePluginTests : IDisposable
         Assert.True(HostBridgePlugin.Install(_layout));
         var dir = Path.Combine(GuestPluginService.WebProfileNodeModulesHostDir(_layout), HostBridgePlugin.Package);
         var clientPath = Path.Combine(dir, "client.js");
-        Assert.Equal(100535, new FileInfo(clientPath).Length);
-        Assert.Equal("8DF4490E8CC871ADF79309B0D881551576FBE536DB64D699D3E5CACDC61D2971", HashDirectory(dir)["client.js"]);
+        Assert.Equal(100828, new FileInfo(clientPath).Length);
+        Assert.Equal("979B11C9F8252FC27FEBC626A7CE6A4E5E71147D29750AAB06A62D88B163AE88", HashDirectory(dir)["client.js"]);
 
         // 任意未知篡改在无自定义钩子下必须被严格拒绝，不覆盖不删除。
         File.WriteAllText(clientPath, "/* tampered */", Encoding.UTF8);

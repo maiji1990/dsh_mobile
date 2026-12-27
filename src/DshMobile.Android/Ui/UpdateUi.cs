@@ -4,6 +4,7 @@ using _Microsoft.Android.Resource.Designer;
 using Android.Content;
 using DshMobile.App.Bridge;
 using DshMobile.App.Updates;
+using DshMobile.Application.Updates;
 using DshMobile.Runtime.Updates;
 using Google.Android.Material.Dialog;
 
@@ -83,11 +84,12 @@ public static class UpdateUi
         return string.Join(" · ", parts);
     }
 
-    public static void ShowConfirmInstallDialog(Context context, BridgeHost bridge, UpdatePlan plan)
+    public static void ShowConfirmInstallDialog(Context context, BridgeHost bridge, UpdateSnapshot displayed)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(bridge);
-        ArgumentNullException.ThrowIfNull(plan);
+        ArgumentNullException.ThrowIfNull(displayed);
+        if (displayed.Plan is not { HasLayerWork: true } plan) return;
         var summary = DescribeLayerPlan(plan);
         var mib = LayerMiB(plan);
         var running = bridge.Runtime.HostOwnsProcesses;
@@ -105,7 +107,7 @@ public static class UpdateUi
                      )
                 )!
            .SetPositiveButton
-                (ResourceConstant.String.update_confirm_action, (_, _) => _ = bridge.RunUpdateInstallAsync(true))
+                (ResourceConstant.String.update_confirm_action, (_, _) => _ = bridge.RunUpdateInstallAsync(displayed, true))
            .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })
            .Show();
     }
@@ -114,11 +116,12 @@ public static class UpdateUi
     ///     ADR-0049：App 自更新确认框。未授予“安装未知应用”权限时只引导用户前往系统设置，绝不伪装成可安装；
     ///     已授权时展示目标版本、体积与 SHA-256 前缀，确认后才下载并移交系统安装器。
     /// </summary>
-    public static void ShowConfirmAppUpdateDialog(Context context, BridgeHost bridge, ReleaseArtifact appArtifact)
+    public static void ShowConfirmAppUpdateDialog(Context context, BridgeHost bridge, UpdateSnapshot displayed)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(bridge);
-        ArgumentNullException.ThrowIfNull(appArtifact);
+        ArgumentNullException.ThrowIfNull(displayed);
+        if (displayed.Plan?.App is not { } appArtifact) return;
 
         if (!bridge.AppInstaller.CanRequestPackageInstalls())
         {
@@ -151,7 +154,7 @@ public static class UpdateUi
            .SetPositiveButton
                 (
                  ResourceConstant.String.update_app_download_action,
-                 (_, _) => _ = bridge.RunAppUpdateInstallAsync()
+                 (_, _) => _ = bridge.RunAppUpdateInstallAsync(displayed)
                 )
            .SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { })
            .Show();

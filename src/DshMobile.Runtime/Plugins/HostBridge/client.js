@@ -342,17 +342,19 @@ window.__ModuleLoader__.load({
         const [hostForm, setHostForm] = React.useState({ label: '', host: '', port: '22', user: '', dshPort: '3091' });
         const [hostFormError, setHostFormError] = React.useState('');
         const [copyNotice, setCopyNotice] = React.useState('');
-        const loadedRef = React.useRef({ runtime: false, network: false, automation: false, remote: false });
+        const loadedRef = React.useRef({ network: false, automation: false, remote: false });
         const loadingRef = React.useRef({ runtime: false, network: false, automation: false, remote: false });
         const statePatch = (next) => { if (alive.current) setStateModel((prev) => ({ ...prev, ...next })); };
+        // Optional fields are omitted when a newer snapshot has no offer. Never merge an old action back in.
+        const withoutOffer = (info) => info && ({ ...info, hasUpdate: false, updateTarget: null, updateSummary: null });
         const applyRuntimeInfo = (data, fallbackPatch) => {
           if (!alive.current) return;
           if (looksLikeRuntimeInfo(data)) {
-            setRuntime((prev) => ({ ...prev, info: { ...(isObject(prev.info) ? prev.info : {}), ...data }, loading: false, error: '' }));
+            setRuntime({ info: data, loading: false, error: '' });
             return;
           }
           if (!fallbackPatch) return;
-          setRuntime((prev) => ({ ...prev, info: { ...(prev.info || {}), ...fallbackPatch }, loading: false, error: '' }));
+          setRuntime((prev) => ({ ...prev, info: { ...withoutOffer(prev.info), ...fallbackPatch }, loading: false, error: '' }));
         };
         const applyNetworkState = (data, patch) => {
           if (!alive.current) return;
@@ -431,11 +433,11 @@ window.__ModuleLoader__.load({
           applySafeAreaFromSnapshot(data);
           statePatch({ loading: false, state: data, workspace: data.workspace != null ? data.workspace : null, error: '' });
         };
-        const loadRuntime = async (force) => {
-          if (!alive.current) return;
-          if (!force && (loadedRef.current.runtime || loadingRef.current.runtime)) return;
+        const loadRuntime = async () => {
+          if (!alive.current || loadingRef.current.runtime || busy) return;
           loadingRef.current.runtime = true;
-          setRuntime((prev) => ({ ...prev, loading: true, error: '' }));
+          setRuntimeNotice('');
+          setRuntime((prev) => ({ info: withoutOffer(prev.info), loading: true, error: '' }));
           const r = await call('/__dshmobile/host/runtime/info');
           loadingRef.current.runtime = false;
           if (!alive.current) return;
@@ -443,9 +445,8 @@ window.__ModuleLoader__.load({
             setRuntime((prev) => ({ ...prev, loading: false, error: r.message || '读取运行与更新状态失败' }));
             return;
           }
-          loadedRef.current.runtime = true;
           const data = isObject(r.data) ? r.data : {};
-          setRuntime((prev) => ({ info: { ...(isObject(prev.info) ? prev.info : {}), ...data }, loading: false, error: '' }));
+          setRuntime({ info: data, loading: false, error: '' });
         };
         const loadNetwork = async (force) => {
           if (!alive.current) return;
@@ -519,7 +520,11 @@ window.__ModuleLoader__.load({
           const setTabError = (message) => {
             if (!alive.current) return;
             if (tabName === 'general') setStateModel((prev) => ({ ...prev, error: message }));
-            else if (tabName === 'runtime') setRuntime((prev) => ({ ...prev, error: message }));
+            else if (tabName === 'runtime') setRuntime((prev) => ({
+              ...prev, error: message,
+              info: key === 'runtime:check' || key === 'runtime:channel' || (message && key === 'runtime:apply')
+                ? withoutOffer(prev.info) : prev.info
+            }));
             else if (tabName === 'network') setNetwork((prev) => ({ ...prev, error: message }));
             else if (tabName === 'automation') setAutomation((prev) => ({ ...prev, error: message }));
             else if (tabName === 'remote') setRemote((prev) => ({ ...prev, error: message }));
@@ -707,7 +712,7 @@ window.__ModuleLoader__.load({
         const selectTab = (next) => {
           if (next === tab) return;
           if (alive.current) setTab(next);
-          if (next === 'runtime') loadRuntime(false).catch(noop);
+          if (next === 'runtime') loadRuntime().catch(noop);
           else if (next === 'network') loadNetwork(false).catch(noop);
           else if (next === 'automation') loadAutomation(false).catch(noop);
           else if (next === 'remote') loadRemote(false).catch(noop);
@@ -760,7 +765,7 @@ window.__ModuleLoader__.load({
           if (runtime.error) {
             items.push(h('div', { className: 'hb-card hb-row', key: 'runtime-error' },
               h('span', { className: 'hb-error' }, runtime.error),
-              h(Btn, { onClick: () => loadRuntime(true), disabled: !!busy || runtime.loading }, '重试')));
+              h(Btn, { onClick: () => loadRuntime(), disabled: !!busy || runtime.loading }, '重试')));
           }
           if (runtime.loading && !runtime.info) {
             items.push(h('div', { className: 'hb-card hb-row', key: 'runtime-loading' },
@@ -770,7 +775,7 @@ window.__ModuleLoader__.load({
             items.push(h('div', { className: 'hb-card', key: 'runtime-info' },
               h('div', { className: 'hb-row' },
                 h('span', { className: 'hb-title' }, '运行与更新'),
-                h(Btn, { disabled: !!busy || runtime.loading, onClick: () => loadRuntime(true) }, runtime.loading ? '刷新中…' : '刷新运行信息')),
+                h(Btn, { disabled: !!busy || runtime.loading, onClick: () => loadRuntime() }, runtime.loading ? '刷新中…' : '刷新运行信息')),
               h('div', { className: 'hb-row' }, h('span', { className: 'hb-muted' }, '应用版本'), h('span', { className: 'hb-value' }, text(rt.appVersion))),
               h('div', { className: 'hb-row' }, h('span', { className: 'hb-muted' }, 'DSH 状态'), h('span', { className: 'hb-value' }, text(rt.dshState))),
               h('div', { className: 'hb-row' }, h('span', { className: 'hb-muted' }, 'DSH 版本'), h('span', { className: 'hb-value' }, text(rt.dshVersion))),
@@ -785,17 +790,17 @@ window.__ModuleLoader__.load({
               h('div', { className: 'hb-row' }, h('span', { className: 'hb-muted' }, '最近错误码'), h('span', { className: 'hb-value' }, text(rt.lastErrorCode, '无'))),
               h('div', { className: 'hb-row' },
                 h('span', { className: 'hb-muted' }, '更新通道'),
-                h(SegControl, { id: 'dshmobile-update-channel', label: '更新通道', options: CHANNEL_OPTIONS, value: rt.channel || 'stable', disabled: !!busy, onChange: (value) => saveRuntimeChannel('runtime:channel', { channel: value }) })),
-              h(SwitchRow, { label: '自动检查更新', checked: !!rt.autoCheckUpdates, disabled: !!busy, onChange: (next) => saveRuntimeChannel('runtime:autocheck', { autoCheckUpdates: Boolean(next) }) }),
+                h(SegControl, { id: 'dshmobile-update-channel', label: '更新通道', options: CHANNEL_OPTIONS, value: rt.channel || 'stable', disabled: !!busy || runtime.loading, onChange: (value) => saveRuntimeChannel('runtime:channel', { channel: value }) })),
+              h(SwitchRow, { label: '自动检查更新', checked: !!rt.autoCheckUpdates, disabled: !!busy || runtime.loading, onChange: (next) => saveRuntimeChannel('runtime:autocheck', { autoCheckUpdates: Boolean(next) }) }),
               rt.hasUpdate
                 ? h('div', { className: 'hb-row' },
                   h('div', { className: 'hb-col' },
                     h('span', { className: 'hb-title' }, '发现可用更新'),
                     rt.updateSummary ? h('span', { className: 'hb-muted' }, text(rt.updateSummary)) : null),
                   h(Btn, { onClick: applyRuntimeUpdate, disabled: !!busy }, busy === 'runtime:apply' ? '处理中…' : '安装更新'))
-                : h('div', { className: 'hb-row' }, h('span', { className: 'hb-muted' }, rt.updateSummary ? text(rt.updateSummary) : '当前已是最新版本')),
+                : h('div', { className: 'hb-row' }, h('span', { className: 'hb-muted' }, rt.updateSummary ? text(rt.updateSummary) : '请检查当前通道的可用更新。')),
               h('div', { className: 'hb-actions' },
-                h(Btn, { disabled: !!busy, onClick: checkRuntimeUpdate }, busy === 'runtime:check' ? '检查中…' : '检查更新'),
+                h(Btn, { disabled: !!busy || runtime.loading, onClick: checkRuntimeUpdate }, busy === 'runtime:check' ? '检查中…' : '检查更新'),
                 h(Btn, { disabled: !!busy, onClick: restartRuntime }, busy === 'runtime:restart' ? '重启中…' : '重启 DSH'),
                 confirmStop
                   ? h(Btn, { className: 'hb-btn-danger', disabled: !!busy, onClick: stopRuntime }, busy === 'runtime:stop' ? '停止中…' : '确认停止 DSH')
