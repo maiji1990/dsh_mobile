@@ -2,12 +2,47 @@ using System.Security.Cryptography;
 
 namespace DshMobile.Runtime.Hosting;
 
-/// <summary>Only the two reviewed public rc.3 files. No upstream response or profile data is retained.</summary>
+/// <summary>Only reviewed public bootstrap files. No upstream response or profile data is retained.</summary>
 internal sealed record PortalBootAsset(string Mime, string ETag, byte[] Bytes)
 {
+    private const string Entry03 = "/assets/index-DhwETCdw.js";
+    private const string Entry04 = "/assets/index-BhM5BQUM.js";
+    private static readonly System.Buffers.SearchValues<char> LowerHex = System.Buffers.SearchValues.Create("0123456789abcdef");
+
+    internal static string? EntryModule(ReadOnlySpan<char> tag) => tag switch
+    {
+        "<script type=\"module\" crossorigin src=\"." + Entry03 + "\"></script>" or
+        "<script type=\"module\" src=\"." + Entry03 + "\"></script>" => Entry03,
+        "<script type=\"module\" crossorigin src=\"." + Entry04 + "\"></script>" or
+        "<script type=\"module\" src=\"." + Entry04 + "\"></script>" => Entry04,
+        _ => null
+    };
+
+    // Both dsh-client-modules versions inject this one parser-blocking script.
+    // The server HTML-escapes the separator and generates a 12-hex cache revision.
+    internal static bool IsModuleLoader(ReadOnlySpan<char> tag)
+    {
+        const string prefix = "<script src=\"plugins/??@deepseek-ai/dsh-client-modules/client.js&amp;rev=";
+        const string suffix = "\"></script>";
+        return tag.Length == prefix.Length + 12 + suffix.Length &&
+               tag.StartsWith(prefix, StringComparison.Ordinal) && tag.EndsWith(suffix, StringComparison.Ordinal) &&
+               !tag.Slice(prefix.Length, 12).ContainsAnyExcept(LowerHex);
+    }
+
+    internal static async Task<string> ScriptPolicyAsync(RuntimeLayout? layout, byte[] html, CancellationToken ct)
+    {
+        if (layout == null) return "";
+        var policy = PortalNavigation.BootScripts(html, out var module);
+        if (module == null || policy.Length == 0) return "";
+        var verified = await ReadAsync(layout, module, ct).ConfigureAwait(false);
+        return verified == null ? "" : policy;
+    }
+
     private static (int Length, string Mime, string Digest)? Pin(string target) => target switch
     {
-        "/assets/index-DhwETCdw.js" => (459556, "text/javascript",
+        Entry04 => (460942, "text/javascript",
+            "2855205142c538b2ec5ba7c41ae7c828717f49bb4f2fc0c34949d2d42736bb54"),
+        Entry03 => (459556, "text/javascript",
             "fa5e7c3de1ce21db37cc95ab88214e12127ddd3f1a25dec898c1fa81a58df504"),
         "/assets/index-B-Ft6Qw2.css" => (4242, "text/css",
             "bdf73ffc09c29ee67b8d09fd5b9fd683d082e2d0de55962ec0c237eaa39ec746"),

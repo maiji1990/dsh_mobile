@@ -1,0 +1,8 @@
+HOST_BRIDGE_STAGED
+portal-lab stage=navigate elapsed_ms=176 width=0 height=0 page_id=1
+portal-lab stage=layout elapsed_ms=225 width=1080 height=2340 page_id=1
+portal-lab event=csp-other
+portal-lab stage=commit elapsed_ms=712 width=1080 height=2340 page_id=1
+portal-lab socket upgraded
+portal-lab stage=document elapsed_ms=2285 width=1080 height=2340 page_id=1
+portal-lab stage=layout elapsed_ms=51021 width=1080 height=1431 page_id=1

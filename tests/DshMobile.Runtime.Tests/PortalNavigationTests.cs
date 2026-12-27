@@ -9,16 +9,32 @@ public sealed class PortalNavigationTests
     [Fact]
     public void OnlyKnownBootDocumentsCanEvaluateCordisExpressions()
     {
-        const string head = "<script type=\"module\" src=\"./assets/index-DhwETCdw.js\"></script>";
+        static string Policy(string html) =>
+            PortalNavigation.BootScripts(System.Text.Encoding.UTF8.GetBytes(html), out _);
+
         const string boot = "<script>globalThis[\"__DSH_BOOT__\"] = {};</script>";
-        Assert.Empty(PortalNavigation.BootScripts(System.Text.Encoding.UTF8.GetBytes(boot)));
-        Assert.Empty(PortalNavigation.BootScripts(System.Text.Encoding.UTF8.GetBytes(head)));
-        var policy = PortalNavigation.BootScripts(System.Text.Encoding.UTF8.GetBytes(head + boot));
-        Assert.Contains("'unsafe-eval'", policy);
-        Assert.Contains("'sha256-", policy);
-        Assert.DoesNotContain("unsafe-inline", policy);
-        Assert.DoesNotContain("DSH_BOOT", policy);
-        Assert.NotEqual(policy, PortalNavigation.BootScripts(System.Text.Encoding.UTF8.GetBytes(head + boot.Replace("{}", "[]"))));
+        foreach (var row in Repo.Vectors("webui-boot.json").GetProperty("cases").EnumerateArray())
+        {
+            var head = row.GetProperty("tag").GetString()!;
+            var expected = row.GetProperty("allow").GetBoolean();
+            Assert.Empty(Policy(head));
+            var policy = Policy(head + boot);
+            if (!expected)
+            {
+                Assert.Empty(policy);
+                continue;
+            }
+
+            Assert.Contains("'unsafe-eval'", policy);
+            Assert.Contains("'sha256-", policy);
+            Assert.DoesNotContain("unsafe-inline", policy);
+            Assert.DoesNotContain("DSH_BOOT", policy);
+            Assert.NotEqual(policy, Policy(head + boot.Replace("{}", "[]")));
+            Assert.Empty(Policy(head + "globalThis[\"__DSH_BOOT__\"]<script>0</script>"));
+            Assert.Empty(Policy(head + boot.Replace("<script>", "<script>// ")));
+            Assert.Empty(Policy(head + boot + "<script>unfinished"));
+            Assert.Empty(Policy(head + boot + string.Concat(Enumerable.Repeat("<script>1</script>", 160))));
+        }
     }
 
     [Fact]
