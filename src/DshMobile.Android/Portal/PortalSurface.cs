@@ -45,7 +45,7 @@ namespace DshMobile.App.Bridge
                     authenticated: id => host?.ReportPortal(id, false))
                     {
                         Restricted = true, AcquireUpload = AcquireUploadLease,
-                        DiagnosticAssets = accelerate ? Layout : null,
+                        BootLayout = Layout, DiagnosticAssets = accelerate ? Layout : null,
                         DiagnosticTiming = (kind, ms) => Android.Util.Log.Info("DshMobile",
                             $"portal-lab transfer={kind} elapsed_ms={ms}"),
                         HostBridge = CreatePortalHostBridge()

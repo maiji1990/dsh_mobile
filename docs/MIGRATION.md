@@ -4,6 +4,8 @@
 状态取值：`未开始` / `接口已定义` / `影子比对中`（旧实现决策、C# 只读比对）/ `C# 默认（待删旧）` / `已完成（旧依赖已删）`。
 “已验证”只写有证据的：`向量`（`tests/TestVectors` 新旧双跑）/ `单测` / `真机`（附日志位置）。
 
+2026-12-27 · [DSH 0.4.0-rc.1 WebUI 兼容性](migration/parity/2026-12-27-dsh-040-rc1.md)。校验宿主设置与触控插件各自完整的客户端集合，保留 0.3.0-rc.5、rc.3。更新响应式插件 0.4.3 及布局向量。修复入口脚本变更导致的白屏。ARM64 候选层已导入，Android 17 隔离包通过对话页草稿输入、宿主设置、重启后双插件验证。未复测真实模型和 MCP，未发布设备更新。
+
 2026-12-27 · [ADR-0057 追加解锁前台验收](migration/parity/2026-12-27-M2007J1SC-A17-chroot-webui/README.md)。同一台 M2007J1SC、同一个隔离包和 Debian、同一个原生受限 WebView 入口。修正 HTTP 先于首个令牌时丢失点击、停机后残留页面暂停状态、短暂探测失败时误销毁已认证页面。新增 [portal-entry 向量](../tests/TestVectors/portal-entry.json)。正式首屏 10 对全部通过，从点击到可编辑的中位数为 PRoot .105 的 9.75 秒和 chroot 的 7.63 秒。已有测试会话时另外 4 对全部通过。真实模型 4 对共 24 轮正式短对话、`read`、`grep` 均匹配预期。试跑中两边 `bash` 均受命令沙箱限制，未放宽权限。默认仍为 PRoot。系统 su、其他内核及 16 KiB 页设备尚待验证。
 
 2026-12-27 · [ADR-0057](ADR/0057-native-chroot-backend.md) 首次增加实验性 [chroot 本机运行后端](CHROOT.md)，默认 PRoot。[小米 M2007J1SC 真机报告](migration/parity/2026-12-27-M2007J1SC-A17-chroot/README.md)记录 Android 17 上临时 adbd Root 配对、同一 Debian 和工作区、降权、命令与子进程回收、WebUI 登录、受限 WebView 文档与 WebSocket、配对结束后的已有会话和新命令、两轮共 24 组同机交错对照。收到认证首页 HTML 的中位数为 chroot 3.24 秒、PRoot .105 12.99 秒，冷起短命令存在额外开销。DSH 正常运行期间，两个后端的 Node 均通过 DNS 和 TLS 1.3 证书检查，Android 宿主连接超时，未发送模型请求。系统拒绝启动前台服务时返回 `RUNTIME_FOREGROUND_UNAVAILABLE`。该次锁屏测试未覆盖可见画面和触控，系统 su、其他 ROM 与 16 KB 页设备未实测。

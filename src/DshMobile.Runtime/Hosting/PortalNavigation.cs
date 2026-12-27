@@ -39,26 +39,47 @@ public static class PortalNavigation
         "blob:"
     ];
 
-    // Only the reviewed rc.3 boot module uses Cordis dynamic expressions. Inline scripts
-    // vary per profile. Bind their CSP digests to this authenticated response, never log them.
-    internal static string BootScripts(byte[] html)
+    // The exact module comes from an authenticated root document. The proxy also verifies
+    // the installed module bytes before using this policy. Inline data varies by profile.
+    internal static string BootScripts(byte[] html, out string? module)
     {
         var text = System.Text.Encoding.UTF8.GetString(html).ReplaceLineEndings("\n");
-        if (!text.Contains("src=\"./assets/index-DhwETCdw.js\"", StringComparison.Ordinal) ||
-            !text.Contains("globalThis[\"__DSH_BOOT__\"]", StringComparison.Ordinal)) return "";
+        module = null;
         var policy = new System.Text.StringBuilder(" 'unsafe-eval'");
         var offset = 0;
-        while ((offset = text.IndexOf("<script>", offset, StringComparison.Ordinal)) >= 0)
+        var boot = false;
+        var loader = false;
+        // Accept only the script forms emitted by the supported entry pages. A module name
+        // inside a comment, an inline script or a second module tag must not unlock eval.
+        while (offset < text.Length)
         {
-            offset += 8;
-            var end = text.IndexOf("</script>", offset, StringComparison.Ordinal);
-            if (end < 0 || policy.Length > 8192) return "";
-            var bytes = System.Text.Encoding.UTF8.GetBytes(text[offset..end]);
+            var start = text.IndexOf("<script", offset, StringComparison.OrdinalIgnoreCase);
+            if (start < 0) break;
+            if (text.AsSpan(offset, start - offset).Contains("<!--", StringComparison.Ordinal)) return "";
+            var end = text.IndexOf("</script>", start, StringComparison.Ordinal);
+            if (end < 0) return "";
+            offset = end + "</script>".Length;
+            var tag = text.AsSpan(start, offset - start);
+            if (!tag.StartsWith("<script>", StringComparison.Ordinal))
+            {
+                if (!loader && PortalBootAsset.IsModuleLoader(tag))
+                {
+                    loader = true;
+                    continue;
+                }
+                if (module != null || (module = PortalBootAsset.EntryModule(tag)) == null) return "";
+                continue;
+            }
+
+            var script = text[(start + "<script>".Length)..end];
+            if (script.Contains("<script", StringComparison.OrdinalIgnoreCase)) return "";
+            if (script.StartsWith("globalThis[\"__DSH_BOOT__\"] = ", StringComparison.Ordinal)) boot = true;
+            var bytes = System.Text.Encoding.UTF8.GetBytes(script);
             policy.Append(" 'sha256-").Append(Convert.ToBase64String(System.Security.Cryptography.SHA256.HashData(bytes)))
-                .Append("'");
-            offset = end + 9;
+                .Append('\'');
+            if (policy.Length > 8192) return "";
         }
-        return policy.ToString();
+        return boot && module != null ? policy.ToString() : "";
     }
 
     public static PortalDecision Decide(string raw, PortalRequestKind kind, int port, WebGeneration bound,

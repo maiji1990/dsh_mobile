@@ -190,3 +190,7 @@
 - 新增 `upstream-update-proposals.yml` 按官方 nodejs.org SHA256 与 deepseek-harness tag + npm 包版本提出独立 PR；Node 26 是升级目标，而非已验证的当前运行版本。升级时追加此登记记录并审核后再合并。见 `docs/RELEASE_AUTOMATION.md`。
 
 2026-12-21　[内嵌诊断契约核对](migration/parity/2026-12-21-webui-consolidated.md)采用 `runtime-bundle/runtime-build.lock` 所列的 DSH 0.3.0-rc.3。核对官方权限预设、响应式模块、导出路径和图片类型。未复制上游源码、改变版本或引入新的 APK 依赖。
+
+2026-12-27　[DSH 0.4.0-rc.1 移动端兼容性对照](migration/parity/2026-12-27-dsh-040-rc1.md)。核对官方 npm 十个客户端模块、宿主插槽、连接器 DOM 和两个版本的首页脚本。按官方文件路径、长度及 SHA-256 校验入口，未知版本保持受限策略。响应式插件 0.4.3 保留旧版升级路径。运行层版本由独立上游提案锁定。
+
+2026-12-27　[PRoot 5.1.107.106 兼容性评估](migration/parity/2026-12-27-M2007J1SC-A17-proot/README.md)。仅在两套 DSH 运行层的对照实验中测试 [termux/proot v5.1.107.106](https://github.com/termux/proot/tree/v5.1.107.106)。实验补丁及 GPL-2.0-or-later 上游上下文保存在对照记录的 repro 目录，不参加生产构建。

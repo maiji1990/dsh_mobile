@@ -10,14 +10,15 @@ internal static class ResponsivePlugin
     internal const string Overlay = "/root/projects/.dsh/profiles/web/node_modules/" + Package + "/enable.yml";
     private static readonly Dictionary<string, string> Pins = new()
     {
-        ["package.json"] = "57B2B07AAEA4AB81233E3E7BA062F7197E8282FEFA21782D286DF5098C7B8B22",
+        ["package.json"] = "8D6FC215DE066DDA545F5421733B8C8445EB77C75F5A6FF5814A1249E2EF3BE8",
         ["index.js"] = "633C73EA8BAB25A6B1823AA69A456DC90EE0DDD11E3D7E099264ED042096799A",
-        ["client.js"] = "B932E0C4513CDC5894529D9BF33171F60BA2618EAD581BE3178CE32AFA237EDF"
+        ["client.js"] = "DD22A037EA85C8BADFE6D6FD2BB57AF4BA49C14292EEDEACA8238997C9CD03CE"
     };
 
     private static bool Previous(string name, string file) => name switch
     {
-        "package.json" => Matches(file, 358, "73D5370CED015DC9BDADB52162F37702474FE7104550A8E126D19325FBCBAB9A") ||
+        "package.json" => Matches(file, 358, "57B2B07AAEA4AB81233E3E7BA062F7197E8282FEFA21782D286DF5098C7B8B22") ||
+                          Matches(file, 358, "73D5370CED015DC9BDADB52162F37702474FE7104550A8E126D19325FBCBAB9A") ||
                           Matches(file, 358, "7A28C89383105DD33CBC52F3FD87708E70A0BBBA6760867F67D07D3B1EAEEEF3") ||
                           Matches(file, 358, "0CF0330ED307D7ABC24B5896DC35B5A3ADFCB826F13511BE214768FE2BC68194") ||
                           Matches(file, 358, "35BBC609A6918FFF7CC87F9585F5BAB32432A68A819DB7DF918C6F285D6AB792") ||
@@ -26,7 +27,9 @@ internal static class ResponsivePlugin
                           Matches(file, 358, "C5A4B96833E1333437FB81AEAD2C87B2A42F03981FE7445A8F382079AB4517B1") ||
                           Matches(file, 358, "BA970E30769B51D49F801DAB16D6A8F08C92D6AD716CA84D9FD68E55B5DC8F10") ||
                           Matches(file, 358, "2BFC9758205D3DF9BBB502780C7249832C0D6165C2F1178B317569DA0797E291"),
-        "client.js" => Matches(file, 1179, "67CC69F9648DDB8F24D4E808F939C284A6E9AFCB2E5BA639F95234011125E7C7") ||
+        "client.js" => Matches(file, 20139, "B932E0C4513CDC5894529D9BF33171F60BA2618EAD581BE3178CE32AFA237EDF") ||
+                       Matches(file, 20138, "34A9B9056053D3BA9F569485681018E889975C72FB79AE00BECB0613657F2D85") ||
+                       Matches(file, 1179, "67CC69F9648DDB8F24D4E808F939C284A6E9AFCB2E5BA639F95234011125E7C7") ||
                        Matches(file, 5001, "31002E7AE7215BF327F77738FBF9F05D6441F010864B240FF5B954885B35DD02") ||
                        Matches(file, 4966, "C22DC4328946AA8401DDA850850E814DEDC6B6DC7C6D6B353E6701F50F65831A") ||
                        Matches(file, 5835, "B69F65DA7848F4E93BC42A2C7F56A8B08FB338DA08AEA0B60F62086D8A474764") ||
@@ -90,32 +93,7 @@ internal static class ResponsivePlugin
         return Encoding.UTF8.GetBytes(code.Replace(marker, "const verifiedFreeModels = true;", StringComparison.Ordinal));
     }
 
-    private static bool Compatible(RuntimeLayout layout)
-    {
-        var root = Path.Combine(GuestPluginService.DshRuntimeNodeModulesHostDir(layout), "@deepseek-ai");
-        var local = Path.Combine(GuestPluginService.WebProfileNodeModulesHostDir(layout), "@deepseek-ai");
-        bool MatchAny(string module, params (int Length, string Digest)[] candidates)
-        {
-            if (Directory.Exists(Path.Combine(local, module))) return false;
-            var filePath = Path.Combine(root, module, "lib", "client.js");
-            foreach (var (length, digest) in candidates)
-                if (Matches(filePath, length, digest))
-                    return true;
-            return false;
-        }
-        return MatchAny("dsh-client-ui-conversation", (734837, "6bc8a50d7032c42eca5ba2b16b73777a5cf3624fb1586ee1b98f0df95b623d53")) &&
-               MatchAny("dsh-client-ui-sidebar",
-                   // DSH 0.3.0-rc.5 与 0.3.0-rc.3 仅内置构建版本字符串不同，侧栏 DOM 与样式契约一致。
-                   (45515, "209e6e63cace650c4ab34d38e697a8e1a65208d51eed753aa70e0dd28dece6e0"),
-                   (45515, "740231709ef256538dc9e9fb83b4a8367b2fc96e4d35c98642925c4f92dae65b")) &&
-               MatchAny("dsh-client-ui-plugin-manager", (421131, "9d75c17b7d3f36420020fa755d2a3d8d0d114db11eefaba7ac974dca90bfe56d")) &&
-               MatchAny("dsh-client-ui-connectors",
-                   // DSH 0.3.0-rc.5 与 0.3.0-rc.3 仅版本号字面量不同，连接器面板结构一致。
-                   (178369, "f6cd4e79278c74d95c18d721e71e9752c05fb41625bbe7c26938a8caadd45951"),
-                   (178369, "ff8b65238fa37a03923cbad38b1f33574ee81ec1bf3baec07f645d02b282fc65")) &&
-               MatchAny("dsh-client-ui-cordis", (71433, "8a6a24489c98f56969b5106d32e5c13bf4d30e2e4187de2f4d758b189e840122")) &&
-               MatchAny("dsh-client-ui-primitives", (1653580, "61ee51dd5af12681961a3c2f7ad7d98596b721c663afb6682c0c3cb281213d2b"));
-    }
+    private static bool Compatible(RuntimeLayout layout) => DshWebClientPins.Responsive(layout);
 
     public static string? Prepare(RuntimeLayout layout, Action<string>? notify)
     {

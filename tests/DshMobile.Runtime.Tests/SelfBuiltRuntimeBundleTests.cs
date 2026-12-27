@@ -1,7 +1,9 @@
 #region
 
 using DshMobile.Runtime.Bundle;
+using DshMobile.Runtime.Hosting;
 using DshMobile.Runtime.Layers;
+using DshMobile.Runtime.Plugins;
 
 #endregion
 
@@ -95,6 +97,29 @@ public sealed class SelfBuiltRuntimeBundleTests(ITestOutputHelper output) : IDis
         Assert.True(d.Ok, $"{d.Code}: {d.Message}");
         Assert.Equal(dshVersion, dshInstaller.InstalledVersion());
         Assert.True(File.Exists(Path.Combine(dshInstaller.DshDir, DshLayerInstaller.BinJs)));
+
+        // A new DSH can install and serve pages while silently losing both mobile overlays.
+        // Check the actual imported bytes and staging path on every runtime-layers verification.
+        var events = new List<string>();
+        Assert.Equal(HostBridgePlugin.Overlay, HostBridgePlugin.Prepare(layout, events.Add));
+        Assert.Equal(ResponsivePlugin.Overlay, ResponsivePlugin.Prepare(layout, events.Add));
+        Assert.Equal(["HOST_BRIDGE_STAGED", "WEB_TOUCH_STAGED"], events);
+        output.WriteLine($"DSH {dshVersion}: {string.Join(", ", events)}");
+
+        // Use the real entry tag from this npm layer. The server inserts profile data at runtime,
+        // so substitute a fixed, non-sensitive inline payload for this test only.
+        var index = Path.Combine(dshInstaller.DshDir, "node_modules", "@deepseek-ai", "dsh-web-frontend",
+            "dist", "index.html");
+        var html = await File.ReadAllTextAsync(index);
+        const string loader = """<script src="plugins/??@deepseek-ai/dsh-client-modules/client.js&amp;rev=0123456789ab"></script>""";
+        const string boot = """<script>globalThis["__DSH_BOOT__"] = {};</script>""";
+        var document = System.Text.Encoding.UTF8.GetBytes(
+            html.Replace("<head>", "<head>" + loader + boot, StringComparison.Ordinal));
+        var policy = await PortalBootAsset.ScriptPolicyAsync(layout, document, CancellationToken.None);
+        Assert.Contains("'unsafe-eval'", policy);
+        Assert.Contains("'sha256-", policy);
+        Assert.DoesNotContain("unsafe-inline", policy);
+        output.WriteLine($"DSH {dshVersion}: verified boot module and inline CSP hashes");
         output.WriteLine
             (
              $"{Path.GetFileName(zip)}: {string.Join("; ", r.Layers.Select(l => $"{l.Format} ok={l.Ok} {l.Bytes}B"))}, {r.ElapsedMs} ms"
