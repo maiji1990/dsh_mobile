@@ -81,15 +81,20 @@ test('真实仓库三基线对照应识别固定资产、版本并因未验签�
     assert.match(asset.sha256, /^[0-9a-f]{64}$/i, `assetsLock.${key}.sha256 应为 64 位十六进制`);
   }
 
-  // 资产文件名应由构建锁版本号推导得到
-  assert.equal(
-    comparison.assetsLock.webUiLayer.file,
-    `${comparison.buildLock.DSH_VERSION}.tar.zst`
-  );
-  assert.equal(
-    comparison.assetsLock.runtimeZip.file,
-    `dshmobile-runtime-debian-arm64-${comparison.buildLock.BUNDLE_VERSION}.zip`
-  );
+  // 构建候选先入库，双重构建发布后再单独对账资产。下载锁必须与实际预览规格严格一致。
+  const preview = JSON.parse(readRepoFile('release/preview.json'));
+  assert.equal(preview.repository, 'maiji1990/dsh_mobile');
+  for (const [kind, asset] of [['dsh', comparison.assetsLock.webUiLayer], ['runtime', comparison.assetsLock.runtimeZip]]) {
+    const specs = preview.artifacts.filter(item => item.kind === kind);
+    assert.equal(specs.length, 1);
+    const [spec] = specs;
+    assert.match(spec.version, versionPattern);
+    const file = kind === 'dsh' ? `${spec.version}.tar.zst` : `dshmobile-runtime-debian-arm64-${spec.version}.zip`;
+    assert.equal(spec.file, file);
+    assert.equal(spec.releaseTag, `${kind}-${spec.version}`);
+    assert.equal(asset.file, file);
+    assert.equal(asset.url, `https://github.com/${preview.repository}/releases/download/${spec.releaseTag}/${file}`);
+  }
 
   // 免费审计对象前后版本应保持一致
   assert.equal(comparison.freeAudit.before.version, '0.2.2-rc.5');
@@ -102,6 +107,23 @@ test('真实仓库三基线对照应识别固定资产、版本并因未验签�
   assert.ok(result.blockers.includes(W17_AUDIT_CODES.HISTORICAL_RELEASE_PAIR_UNVERIFIED));
   // 设备工具默认采用期望清单，应为唯一且完整
   assert.equal(comparison.deviceTools.uniqueAndComplete, true);
+});
+
+test('构建候选领先已发布资产时仍保留真实下载版本，并维持验签门禁', () => {
+  const assetsLockText = readRepoFile('runtime-bundle/runtime-assets.lock');
+  const buildLockText = readRepoFile('runtime-bundle/runtime-build.lock')
+    .replace(/^DSH_VERSION=.*$/m, 'DSH_VERSION=99.0.0-rc.1')
+    .replace(/^BUNDLE_VERSION=.*$/m, 'BUNDLE_VERSION=99.0.0');
+  const result = buildRepoUpgradeComparison({ buildLockText, assetsLockText, freeAudit: {} });
+  assert.equal(result.comparison.buildLock.DSH_VERSION, '99.0.0-rc.1');
+  assert.equal(result.comparison.buildLock.BUNDLE_VERSION, '99.0.0');
+  const { webUiLayer, runtimeZip } = result.comparison.assetsLock;
+  for (const asset of [webUiLayer, runtimeZip]) {
+    assert.ok(assetsLockText.includes(`${asset.file} ${asset.sha256} ${asset.url}`));
+    assert.doesNotMatch(asset.file, /99\.0\.0/);
+  }
+  assert.equal(result.eligible, false);
+  assert.ok(result.blockers.includes(W17_AUDIT_CODES.SIGNATURE_OR_COMMIT_UNVERIFIED));
 });
 
 // 用例二：全验签、历史发布对已核验、工具齐全且规则匹配时应放行
