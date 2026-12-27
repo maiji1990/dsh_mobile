@@ -87,6 +87,25 @@ public partial class NativeProotBuildContractTests
         Assert.Contains("api=24", sh, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("dshmobile-native")]
+    [InlineData("proot")]
+    public void BothNativeBuilds_UseTheRevisionCheckedToolchain(string component)
+    {
+        var directory = Path.Combine(Repo.Root, "native", component);
+        var pin = Repo.Vectors("native-ndk.json").GetProperty("revision").GetString();
+        var ps = File.ReadAllText(Path.Combine(directory, "build.ps1"));
+        var sh = File.ReadAllText(Path.Combine(directory, "build.sh"));
+
+        Assert.Equal("27.0.12077973", pin);
+        Assert.Contains($"$ndkVersion = '{pin}'", ps);
+        Assert.Contains("native/resolve-ndk.ps1') -Revision $ndkVersion", ps);
+        Assert.Contains($"ndk_version={pin}", sh);
+        Assert.Contains("native/resolve-ndk.sh\" \"$ndk_version\"", sh);
+        Assert.DoesNotContain("$env:ANDROID_NDK_HOME", ps);
+        Assert.DoesNotContain("${ANDROID_NDK_HOME", sh);
+    }
+
     /// <summary>ADR-0014 / ADR-0018: the in-repo PRoot build is the only source of these libraries in the APK.</summary>
     [Fact]
     public void App_PackagesTheInRepoProotBuild()
