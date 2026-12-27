@@ -45,6 +45,18 @@ public static class DshLaunchToken
 {
     private const string Marker = "dsh web: http";
 
+    // dsh-v0.3.0-rc.5 prints the origin followed by one Base64URL launch token. Only
+    // accept the exact listening endpoint probed by this host, never a configured public URL.
+    internal static string? TryParseLocal(string line)
+    {
+        const string prefix = "dsh web: " + RuntimeConstants.DshBaseUrl + "/?token=";
+        line = line.Trim();
+        if (!line.StartsWith(prefix, StringComparison.Ordinal) || line.Length == prefix.Length) return null;
+        foreach (var ch in line.AsSpan(prefix.Length))
+            if (!char.IsAsciiLetterOrDigit(ch) && ch is not '-' and not '_') return null;
+        return line[prefix.Length..];
+    }
+
     public static string? TryParse(string line)
     {
         ArgumentNullException.ThrowIfNull(line);

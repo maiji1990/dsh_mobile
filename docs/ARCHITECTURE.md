@@ -1,5 +1,7 @@
 # 架构概览
 
+[ADR-0056](ADR/0056-droidspaces-local-backend.md) 增加本机 Droidspaces 运行后端。启动页选择经 `RuntimeCoordinator` 在停机状态下切换，冷启动默认 PRoot。两种后端使用同一套本机 Node、DSH、工作区和 WebUI 参数。Droidspaces 模式由 `DshHost` 经固定本机 CLI 在已启动的专用容器内启动普通用户进程。仍由原回环代理、启动令牌和受限 WebView 承载页面。应急 PTY 仅支持 PRoot。
+
 > [ADR-0055](ADR/0055-native-webview-first-and-plugin-settings-hub.md)（R0–R4）起，常规 Debug 与 Release 已正式允许受限原生 `Android.Webkit.WebView`（唯一工厂 `src/DshMobile.Android/Portal/PortalSurface.cs`）作为唯一主界面，默认启用应用内 Web 主模式；不再依赖 `DshPortalLab` 隔离包或外部 Custom Tabs 绕行本机 WebUI。全功能宿主机配置迁入 DSH 插件 `dshmobile-host-bridge`。
 >
 > [ADR-0050](ADR/0050-official-webui-android-host.md) W01 已定义运行配置与页面选择的契约；[ADR-0036](ADR/0036-in-app-custom-tabs-and-loopback-portal-proxy.md) 的回环门户仍作为页面传输底座。

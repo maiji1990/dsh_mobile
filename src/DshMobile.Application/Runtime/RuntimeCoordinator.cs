@@ -106,6 +106,44 @@ public sealed class RuntimeCoordinator : IDisposable
 
     public RuntimeLayout Layout { get; }
 
+    public GuestBackend Backend => Layout.Backends.Current;
+
+    // Replacing a layer leaves the running container bound to the old directory. Finish/recovery
+    // operations still need to settle any transaction that was already in progress.
+    public bool LayerMaintenanceBlocked => Backend == GuestBackend.Droidspaces;
+    public const string SwitchToPRoot = "DROIDSPACES_SWITCH_TO_PROOT";
+    public const string SwitchToPRootHint = "请先停止 DSH 并切回 PRoot，再安装、更新或回滚运行层。维护完成后请重启 Droidspaces 容器以刷新挂载。";
+
+    /// <summary>Native launch page only. Selecting a backend never runs a privileged command.</summary>
+    public async Task<string?> SelectBackendAsync(GuestBackend backend, CancellationToken ct = default)
+    {
+        const string busy = "GUEST_BACKEND_BUSY";
+        if (!Enum.IsDefined(backend)) return "GUEST_BACKEND_INVALID";
+        if (!await _op.WaitAsync(0, ct).ConfigureAwait(false)) return busy;
+        try
+        {
+            if (Backend == backend) return null;
+            if (HostOwnsProcesses || Terminals.Count != 0 ||
+                State.Current.State is RuntimeState.Starting or RuntimeState.Running or RuntimeState.Stopping or
+                    RuntimeState.Staging or RuntimeState.Recovering)
+                return busy;
+            if (backend == GuestBackend.Droidspaces &&
+                await Task.Run(GuestBackendSelection.CheckKernel, ct).ConfigureAwait(false) is { } unsupported)
+                return unsupported;
+            if (!Layout.Backends.TrySelect(backend)) return busy;
+            // A stopped host captures its process launcher and cannot carry tokens into another backend.
+            var previous = _host;
+            _host = null;
+            if (previous is not null) await previous.DisposeAsync().ConfigureAwait(false);
+            _log.Note($"runtime: selected local backend {backend}");
+            return null;
+        }
+        finally
+        {
+            _op.Release();
+        }
+    }
+
     public RuntimeStateMachine State { get; }
 
     /// <summary>
@@ -494,6 +532,7 @@ public sealed class RuntimeCoordinator : IDisposable
         await _op.WaitAsync(ct).ConfigureAwait(false);
         try
         {
+            if (Backend == GuestBackend.Droidspaces) return TerminalOpenResult.Fail("DROIDSPACES_PTY_UNAVAILABLE");
             await EnsureGuestAssetsAsync(ct).ConfigureAwait(false);
 
             // Host-managed rc (coloured prompt + aliases) in the writable guest cache; the read-only runtime layer is
@@ -666,6 +705,7 @@ public sealed class RuntimeCoordinator : IDisposable
         await _op.WaitAsync(ct).ConfigureAwait(false);
         try
         {
+            if (LayerMaintenanceBlocked) return new RuntimeInstallResult(false, SwitchToPRoot, SwitchToPRootHint);
             await SyncAsync(ct).ConfigureAwait(false);
             var before = State.Current.State;
             if (HostOwnsProcesses || !State.TryTransition(RuntimeState.Staging, "import requested"))
@@ -730,6 +770,8 @@ public sealed class RuntimeCoordinator : IDisposable
         await _op.WaitAsync(ct).ConfigureAwait(false);
         try
         {
+            if (LayerMaintenanceBlocked)
+                return new DshLayerResult(false, SwitchToPRoot, SwitchToPRootHint, State.Current.DshVersion, false, 0);
             await SyncAsync(ct).ConfigureAwait(false);
             var installer = new DshLayerInstaller(Layout, _options.HostPathExists);
             if (HostOwnsProcesses ||
@@ -896,6 +938,7 @@ public sealed class RuntimeCoordinator : IDisposable
         await _op.WaitAsync(ct).ConfigureAwait(false);
         try
         {
+            if (LayerMaintenanceBlocked) return new RuntimeInstallResult(false, SwitchToPRoot, SwitchToPRootHint);
             await SyncAsync(ct).ConfigureAwait(false);
             var before = State.Current.State;
             if (HostOwnsProcesses || before is RuntimeState.Running or RuntimeState.Starting or RuntimeState.Stopping)
@@ -977,6 +1020,8 @@ public sealed class RuntimeCoordinator : IDisposable
         await _op.WaitAsync(ct).ConfigureAwait(false);
         try
         {
+            if (LayerMaintenanceBlocked)
+                return new DshLayerResult(false, SwitchToPRoot, SwitchToPRootHint, State.Current.DshVersion, false, 0);
             await SyncAsync(ct).ConfigureAwait(false);
             var installer = new DshLayerInstaller(Layout, _options.HostPathExists);
             if (HostOwnsProcesses ||
@@ -1059,6 +1104,7 @@ public sealed class RuntimeCoordinator : IDisposable
         await _op.WaitAsync(ct).ConfigureAwait(false);
         try
         {
+            if (LayerMaintenanceBlocked) return new RuntimeInstallResult(false, SwitchToPRoot, SwitchToPRootHint);
             await SyncAsync(ct).ConfigureAwait(false);
             if (HostOwnsProcesses ||
                 State.Current.State is RuntimeState.Running or RuntimeState.Starting or RuntimeState.Stopping)

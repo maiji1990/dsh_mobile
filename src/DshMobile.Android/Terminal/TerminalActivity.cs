@@ -109,7 +109,7 @@ public sealed class TerminalActivity : DshActivity
         _output.BellRung += () => _terminal.PerformHapticFeedback(FeedbackConstants.VirtualKey);
 
         Toolbar.InflateMenu(ResourceConstant.Menu.terminal_toolbar);
-        Toolbar.MenuItemClick += (_, e) =>  HandleMenuAsync(e.Item?.ItemId ?? 0);
+        Toolbar.MenuItemClick += async (_, e) => await HandleMenuAsync(e.Item?.ItemId ?? 0);
         FindViewById(ResourceConstant.Id.terminal_session_pill)!.Click += (_, _) => ShowSessionsSheet();
         _statusAction.Click += (_, _) => _ = OpenAsync();
 

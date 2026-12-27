@@ -485,6 +485,7 @@ public sealed partial class BridgeHost : IDisposable, IDiagnosticsLog
     /// </summary>
     public async Task<bool> TryWarmupAsync(bool enabled, bool lowBattery, bool powerSave)
     {
+        if (Runtime.Backend == DshMobile.Runtime.Guest.GuestBackend.Droidspaces) return false;
         var journal = Runtime.State.Current;
         var idle = WarmupPolicy.LayersReady(
             journal is { State: DshMobile.Runtime.RuntimeState.Ready, Harness: HarnessState.Stopped },

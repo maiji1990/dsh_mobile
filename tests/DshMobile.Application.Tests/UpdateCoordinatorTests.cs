@@ -4,6 +4,7 @@ using DshMobile.Application.Runtime;
 using DshMobile.Application.Shadow;
 using DshMobile.Application.Updates;
 using DshMobile.Runtime;
+using DshMobile.Runtime.Guest;
 using DshMobile.Runtime.Hosting;
 using DshMobile.Runtime.Journal;
 using DshMobile.Runtime.Layers;
@@ -132,6 +133,56 @@ public sealed class UpdateCoordinatorTests : IDisposable
     private void AssertUserDataUntouched()
     {
         Assert.Equal("secret", File.ReadAllText(Path.Combine(Layout.UserDataDir, ".dsh", "credentials.yaml")));
+    }
+
+    [Fact]
+    public async Task Droidspaces_RefusesLayerMaintenanceBeforeAnyChange()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var runtime = Coordinator();
+        var check = await Discovery();
+        var file = new VerifiedArtifact(check.Manifest!.Artifacts[0], "unused", "test", _time.GetUtcNow());
+        Assert.Null(await runtime.SelectBackendAsync(GuestBackend.Droidspaces, ct));
+        var before = runtime.State.Current;
+        const string blocked = "DROIDSPACES_SWITCH_TO_PROOT";
+        Assert.Equal(blocked, (await runtime.InstallAsync(new RuntimePackage("unused"), null, ct)).Code);
+        Assert.Equal(blocked, (await runtime.InstallDshFromFileAsync("unused", ct)).Code);
+        Assert.Equal(blocked, (await runtime.InstallDshUpdateAsync(file, ct)).Code);
+        Assert.Equal(blocked, (await runtime.InstallRuntimeUpdateAsync(file, null, ct)).Code);
+        Assert.Equal(blocked, (await runtime.RollbackAsync(ct)).Code);
+        Assert.Equal(before, runtime.State.Current);
+        Assert.Empty(_calls);
+        Assert.Equal("1.0.0", Dsh.InstalledVersion());
+        AssertUserDataUntouched();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Droidspaces_ConfirmedUpdateDoesNotDownloadOrStopTheHost(bool dshOnly)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var runtime = Coordinator();
+        Assert.Null(await runtime.SelectBackendAsync(GuestBackend.Droidspaces, ct));
+        Assert.True((await runtime.StartAsync(DshProfile.Web, ct)).Ok);
+        var (u, server, http, downloader) = Updates(runtime);
+        using (http)
+        using (downloader)
+        using (u)
+        {
+            var check = await Discovery();
+            var result = dshOnly
+                ? await u.InstallDshAsync(check, "preview", true, null, ct)
+                : await u.InstallPlanAsync(check, "preview", true, null, ct);
+            Assert.False(result.Ok);
+            Assert.Equal("DROIDSPACES_SWITCH_TO_PROOT", result.Code);
+            Assert.Contains("切回 PRoot", result.Message);
+            Assert.Contains("重启 Droidspaces", result.Message);
+            Assert.Equal(0, server.Requests);
+            Assert.True(runtime.HostOwnsProcesses);
+            Assert.Equal(["host.start"], _calls);
+            AssertUserDataUntouched();
+        }
     }
 
     [Fact]

@@ -67,6 +67,25 @@ public sealed class ProotGuestProcess(RuntimeLayout layout) : IGuestProcess
         (string command, GuestExecutionOptions options, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(options);
+        using var lease = layout.Backends.Acquire();
+        if (lease.Backend == GuestBackend.Droidspaces)
+        {
+            try
+            {
+                var launcher = new DroidspacesLauncher(layout);
+                var failure = await DroidspacesGuest.CheckAsync(layout, launcher, ct).ConfigureAwait(false);
+                if (failure is not null) return new GuestProcessResult(false, null, "", failure);
+                var guest = new Dictionary<string, string>(Builder.Environment("guest"), StringComparer.Ordinal);
+                if (options.Environment is { } values)
+                    foreach (var (k, v) in values) guest[k] = v;
+                return await RunProcessAsync([ProotCommandBuilder.GuestBash, "-c", command],
+                    DroidspacesGuest.Environment(guest), options, ct, launcher).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or IOException or UnauthorizedAccessException)
+            {
+                return new GuestProcessResult(false, null, "", DroidspacesGuest.Error(ex));
+            }
+        }
         var argv = Builder.GuestCommand(command);
         if (!_policy.IsExecutableLocation(argv[0]))
             return new GuestProcessResult
@@ -89,18 +108,23 @@ public sealed class ProotGuestProcess(RuntimeLayout layout) : IGuestProcess
         IReadOnlyList<string> argv,
         IReadOnlyDictionary<string, string> env,
         GuestExecutionOptions options,
-        CancellationToken ct
+        CancellationToken ct,
+        IDroidspacesLauncher? container = null
     )
     {
-        var psi = new ProcessStartInfo(argv[0])
+        Process StartLocal()
         {
-            UseShellExecute = false,
-            RedirectStandardInput = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true
-        };
-        foreach (var a in argv.Skip(1)) psi.ArgumentList.Add(a);
-        foreach (var (k, v) in env) psi.Environment[k] = v;
+            var psi = new ProcessStartInfo(argv[0])
+            {
+                UseShellExecute = false,
+                RedirectStandardInput = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
+            };
+            foreach (var a in argv.Skip(1)) psi.ArgumentList.Add(a);
+            foreach (var (k, v) in env) psi.Environment[k] = v;
+            return Process.Start(psi) ?? throw new InvalidOperationException("Process.Start returned null");
+        }
 
         var lines = new List<string>();
         var gate = new Lock();
@@ -118,16 +142,19 @@ public sealed class ProotGuestProcess(RuntimeLayout layout) : IGuestProcess
         Process process;
         try
         {
-            process = Process.Start(psi) ?? throw new InvalidOperationException("Process.Start returned null");
+            process = container is null
+                ? StartLocal()
+                : await container.StartAsync(argv, env, "/root", Process.Start, ct).ConfigureAwait(false);
         }
         catch (Exception e) when (e is Win32Exception or InvalidOperationException or IOException)
         {
+            if (container is not null) return new GuestProcessResult(false, null, "", DroidspacesGuest.Error(e));
             return new GuestProcessResult(false, null, "", $"{SpawnFailed}: {e.Message}");
         }
 
         using (process)
         {
-            process.StandardInput.Close();
+            if (container is null) process.StandardInput.Close();
             var stdout = PumpAsync(process.StandardOutput, OnLine);
             var stderr = PumpAsync(process.StandardError, OnLine);
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -138,7 +165,8 @@ public sealed class ProotGuestProcess(RuntimeLayout layout) : IGuestProcess
             }
             catch (OperationCanceledException)
             {
-                KillTree(process);
+                if (container is null) KillTree(process);
+                else DroidspacesLauncher.Stop(process);
                 await Task.WhenAll(stdout, stderr).WaitAsync
                     (TimeSpan.FromSeconds(2), CancellationToken.None).ConfigureAwait
                     (ConfigureAwaitOptions.SuppressThrowing);
@@ -210,6 +238,8 @@ public sealed class ProotGuestProcess(RuntimeLayout layout) : IGuestProcess
     {
         ArgumentNullException.ThrowIfNull(options);
         ct.ThrowIfCancellationRequested();
+        if (layout.Backends.Current == GuestBackend.Droidspaces)
+            throw new GuestPtyException("DROIDSPACES_PTY_UNAVAILABLE", "Stop the runtime and select PRoot for a local PTY.");
         var terminal = new TerminalCommandBuilder(layout);
         var argv = terminal.LoginShell(guestRcPath)
                 ?? throw new GuestPtyException

@@ -46,8 +46,10 @@ public sealed class ProductionTrimmedWebGateTests
     public void DshHost_AllSpawnPathsGoThroughTheSharedArgvBuilder()
     {
         var source = File.ReadAllText(DshHostFile);
-        Assert.Contains("true, out var effectiveTrimmedWeb, TrimmedWebAtStart, WebPrimary)", source, StringComparison.Ordinal);
-        Assert.Contains("_dsh = SpawnDsh(null,", source, StringComparison.Ordinal);
+        Assert.Contains("true, out var effectiveTrimmedWeb, TrimmedWebAtStart, WebPrimary, Backend)", source, StringComparison.Ordinal);
+        Assert.Contains("_dsh = await SpawnDshAsync(ct, null,", source, StringComparison.Ordinal);
+        Assert.Contains("webPrimary: WebPrimary, backend: Backend)", source, StringComparison.Ordinal);
+        Assert.Contains("hostBridgeStatus: options.HostBridgeStatus, backend: backend)", source, StringComparison.Ordinal);
 
         var sharedCalls = Regex.Count(source, Regex.Escape("BuildDshArgv(_builder, _options"));
         Assert.True(sharedCalls == 2, $"首启与自动重启都应走统一入口，实际 {sharedCalls} 处");

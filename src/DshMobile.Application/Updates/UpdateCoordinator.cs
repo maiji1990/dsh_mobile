@@ -317,6 +317,8 @@ public sealed class UpdateCoordinator : IDisposable
             }
 
             // 1. Download (the only cancellable phase).
+            if (_runtime.LayerMaintenanceBlocked)
+                return End(false, RuntimeCoordinator.SwitchToPRoot, RuntimeCoordinator.SwitchToPRootHint, UpdatePhases.Failed);
             Record(UpdatePhases.Downloading);
             DownloadResult? runtimeDownload = null;
             if (targetRuntime is not null)
@@ -375,6 +377,9 @@ public sealed class UpdateCoordinator : IDisposable
             Record(UpdatePhases.Verified, message: verifiedDetail);
 
             // 2. Stop what runs on the layer, only with the user's consent. From here on nothing is cancellable.
+            // The native selection may have changed during a long download.
+            if (_runtime.LayerMaintenanceBlocked)
+                return End(false, RuntimeCoordinator.SwitchToPRoot, RuntimeCoordinator.SwitchToPRootHint, UpdatePhases.Failed);
             var wasRunning = _runtime.HostOwnsProcesses ||
                              _runtime.State.Current.State is RuntimeState.Running or RuntimeState.Starting;
             if (wasRunning)
