@@ -9,6 +9,7 @@ using Org.BouncyCastle.Crypto.Parameters;
 using Org.BouncyCastle.Crypto.Signers;
 using Org.BouncyCastle.Security;
 using System.Text;
+using System.Text.Json;
 
 #endregion
 
@@ -73,16 +74,112 @@ public sealed class UpdateCheckerTests : IDisposable
         return new UpdateChecker(Layout, trust ?? Trust, sources, new UpdateCheckOptions("0.1.0", "arm64"), _time);
     }
 
-    private void InstallNode24AndDsh(string dsh)
+    private void InstallNode24AndDsh(string dsh) => SetInstalled("0.2.0", "24.19.0", dsh);
+
+    private void SetInstalled(string runtime, string node, string dsh)
     {
         Directory.CreateDirectory(Layout.RuntimeCurrentDir);
         File.WriteAllText
             (
              Path.Combine(Layout.RuntimeCurrentDir, "runtime-profile.json"),
-             """{"bundle":{"version":"0.2.0"},"layers":[{"name":"node","version":"24.19.0"}]}"""
+             $$$"""{"bundle":{"version":"{{{runtime}}}"},"layers":[{"name":"node","version":"{{{node}}}"}]}"""
             );
         Directory.CreateDirectory(Path.Combine(Layout.LayerDir("dsh"), ".dshmobile"));
         File.WriteAllText(Path.Combine(Layout.LayerDir("dsh"), ".dshmobile", "version"), dsh);
+    }
+
+    private static JsonDocument UpdateVectors() => JsonDocument.Parse(
+        File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "update-recheck.json")));
+
+    [Fact]
+    public async Task ImportAndRollback_ReevaluateLayersAndJointNodeRequirementWithoutAnotherFetch()
+    {
+        using var vectors = UpdateVectors();
+        var files = Signed(Encoding.UTF8.GetBytes(vectors.RootElement.GetProperty("manifest").GetRawText()));
+        var source = new FakeSource(() => files);
+        // Version name alone would offer the app. Its code must also be checked on every refresh.
+        using var checker = new UpdateChecker(Layout, Trust, _ => source,
+            new UpdateCheckOptions("0.2.0-preview.9", "arm64", 20010), _time);
+        Assert.Null(checker.ReadCurrent("preview").Check);
+        var check = await checker.CheckAsync("preview", TestContext.Current.CancellationToken);
+        Assert.True(check.Ok, check.Message);
+        var displayed = checker.ReadCurrent("preview");
+        Assert.True(displayed.Plan!.HasLayerWork);
+        Assert.Null(checker.ReadCurrent("stable").Plan);
+        var transitions = vectors.RootElement.GetProperty("transitions");
+        Assert.True(transitions.GetArrayLength() >= 7);
+        foreach (var row in transitions.EnumerateArray())
+        {
+            SetInstalled(row[0].GetString()!, row[1].GetString()!, row[2].GetString()!);
+            var current = checker.ReadCurrent("preview");
+            var plan = Assert.IsType<UpdatePlan>(current.Plan);
+            Assert.Same(check.Release, current.Check!.Release);
+            Assert.Equal(row[0].GetString(), current.Installed.Runtime);
+            Assert.Equal(row[2].GetString(), current.Installed.Dsh);
+            Assert.Equal(row[3].GetBoolean(), plan.Runtime is not null);
+            Assert.Equal(row[4].GetBoolean(), plan.Dsh is not null);
+            Assert.Null(plan.App);
+            Assert.Equal(row[3].GetBoolean() && row[4].GetBoolean(),
+                current.Confirm(displayed, appOnly: false) is not null);
+        }
+        Assert.Equal(1, source.Fetches);
+    }
+
+    [Fact]
+    public async Task ImportDuringFetch_AndChangedOfferAfterConfirmation_UseTheCurrentSelection()
+    {
+        using var vectors = UpdateVectors();
+        var content = vectors.RootElement.GetProperty("manifest").GetRawText();
+        var source = new FakeSource(() =>
+        {
+            SetInstalled("0.2.5", "26.15.1", "0.4.0-rc.1");
+            return Signed(Encoding.UTF8.GetBytes(content));
+        });
+        using var checker = Checker(_ => source);
+        var result = await checker.CheckAsync("preview", TestContext.Current.CancellationToken);
+        Assert.True(result.Ok, result.Message);
+        Assert.False(UpdatePlanner.Plan(result.Choices).HasLayerWork);
+        var original = checker.ReadCurrent("preview");
+        Assert.True(original.Plan!.HasAppUpdate);
+        Assert.NotNull(original.Confirm(original, appOnly: true));
+        Assert.Null(original.Confirm(original, appOnly: false));
+        content = content.Replace(new string('d', 64), new string('e', 64), StringComparison.Ordinal);
+        Assert.True((await checker.CheckAsync("preview", TestContext.Current.CancellationToken)).Ok);
+        var changed = checker.ReadCurrent("preview");
+        Assert.True(changed.Plan!.HasAppUpdate);
+        Assert.Null(changed.Confirm(original, appOnly: true));
+        content = content.Replace("\"preview\"", "\"stable\"", StringComparison.Ordinal);
+        Assert.True((await checker.CheckAsync("stable", TestContext.Current.CancellationToken)).Ok);
+        Assert.Null(checker.ReadCurrent("stable").Confirm(changed, appOnly: true));
+    }
+
+    [Fact]
+    public async Task FailedCheckOrExpiredManifest_NoLongerOffersOrConfirmsPreviousUpdate()
+    {
+        InstallNode24AndDsh("0.2.1");
+        var fetchFails = false;
+        var source = new FakeSource(() => fetchFails
+            ? throw new ReleaseSourceException(UpdateErrorCodes.FetchFailed, "offline")
+            : Signed(Manifest("preview", "2026-11-16T00:00:00Z")));
+        using var checker = Checker(_ => source);
+        var ct = TestContext.Current.CancellationToken;
+        Assert.True((await checker.CheckAsync("preview", ct)).Ok);
+        var before = checker.ReadCurrent("preview");
+        Assert.True(before.Plan!.HasLayerWork);
+        fetchFails = true;
+        Assert.False((await checker.CheckAsync("preview", ct)).Ok);
+        var failed = checker.ReadCurrent("preview");
+        Assert.Equal(UpdateErrorCodes.FetchFailed, failed.Check!.Code);
+        Assert.Null(failed.Plan);
+        Assert.Null(failed.Confirm(before, appOnly: false));
+        fetchFails = false;
+        Assert.True((await checker.CheckAsync("preview", ct)).Ok);
+        Assert.NotNull(checker.ReadCurrent("preview").Confirm(before, appOnly: false));
+        _time.SetUtcNow(before.Check!.Manifest!.ExpiresAt);
+        var expired = checker.ReadCurrent("preview");
+        Assert.Equal(UpdateErrorCodes.Expired, expired.Check!.Code);
+        Assert.Null(expired.Plan);
+        Assert.Null(expired.Confirm(before, appOnly: false));
     }
 
     [Fact]

@@ -88,7 +88,6 @@ public sealed partial class BridgeHost : IDisposable, IDiagnosticsLog
     private int _busy;
     private CancellationTokenSource? _idleStopCts;
 
-    private CheckSnapshot? _lastCheck;
     private OperationOutcome? _lastOutcome;
     private string? _operation;
     private RuntimeProgress? _progress;
@@ -210,11 +209,6 @@ public sealed partial class BridgeHost : IDisposable, IDiagnosticsLog
 
     /// <summary>Android 系统治理与进程预算桥接（PR-08: N-08-02 / N-08-03 / N-08-04）。</summary>
     public SystemGovernanceMonitor Governance { get; }
-
-    /// <summary>The last update check of this process and its channel (the update UI's rows); null before the first check.</summary>
-    public ReleaseDiscoveryResult? LastCheck => Volatile.Read(ref _lastCheck)?.Result;
-
-    public string? LastCheckChannel => Volatile.Read(ref _lastCheck)?.Channel;
 
     public RuntimeLayout Layout { get; }
 
@@ -1005,7 +999,6 @@ public sealed partial class BridgeHost : IDisposable, IDiagnosticsLog
              {
                  using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(2));
                  var r = await Updates.CheckAsync(channel, cts.Token).ConfigureAwait(false);
-                 Volatile.Write(ref _lastCheck, new CheckSnapshot(channel, r));
                  result = r;
                  Report(r.Ok, r.Code, r.Message);
                  foreach (var line in UpdateChecker.Describe(channel, r)) Append(line);
@@ -1016,7 +1009,7 @@ public sealed partial class BridgeHost : IDisposable, IDiagnosticsLog
 
     /// <summary>
     ///     ADR-0029: 启动或回到前台时的静默只读检查。不占用前景操作锁、不弹出失败卡片、不下载制品；
-    ///     仅当内置公钥已配置且清单验签通过时刷新 <see cref="LastCheck" /> 以在首页提示新版本。
+    ///     仅当内置公钥已配置且清单验签通过时通知首页。更新候选由检查器按当前安装版本重新计算。
     /// </summary>
     public async Task RunAutoUpdateCheckAsync(string channel, Action? onCompleted = null)
     {
@@ -1028,7 +1021,6 @@ public sealed partial class BridgeHost : IDisposable, IDiagnosticsLog
             var r = await Updates.CheckAsync(channel, cts.Token).ConfigureAwait(false);
             if (r.Ok)
             {
-                Volatile.Write(ref _lastCheck, new CheckSnapshot(channel, r));
                 onCompleted?.Invoke();
                 foreach (var line in UpdateChecker.Describe(channel, r)) Append($"auto-{line}");
                 Changed?.Invoke(this, EventArgs.Empty);
@@ -1048,27 +1040,35 @@ public sealed partial class BridgeHost : IDisposable, IDiagnosticsLog
         }
     }
 
+    // Both confirmation dialogs run on the UI thread. Read disk only after taking the same
+    // exclusive operation slot as imports and rollbacks, and keep it through the installation.
+    private async Task<ReleaseDiscoveryResult?> ConfirmUpdateAsync(UpdateSnapshot displayed, bool appOnly)
+    {
+        var current = await Task.Run(() => Updates.ReadCurrent(UiPrefs.UpdateChannel(_context))).ConfigureAwait(false);
+        var confirmed = current.Confirm(displayed, appOnly);
+        if (confirmed is null)
+        {
+            const string message = "更新信息已变化，请重新检查并确认。";
+            Report(false, current.Check is { Ok: false } failure ? failure.Code : UpdateTransactionCodes.NothingToInstall,
+                message);
+            Append(message);
+        }
+        return confirmed;
+    }
+
     /// <summary>
-    ///     vNext PR-05 / PR-06 / ADR-0029: 按 <see cref="LastCheck" /> 下载、校验并在线安装 Runtime 和/或 DSH 更新，
+    ///     ADR-0029: 按用户确认的计划下载、校验并在线安装 Runtime 和/或 DSH 更新，
     ///     经健康探测通过后提交，失败自动恢复旧层。仅下载阶段可取消（<see cref="CancelUpdate" />）。
     /// </summary>
-    public Task RunUpdateInstallAsync(bool stopConfirmed)
+    public Task RunUpdateInstallAsync(UpdateSnapshot displayed, bool stopConfirmed)
     {
         return RunExclusive
             (
              HomeStatus.UpdateInstallOperation, async () =>
              {
-                 if (Volatile.Read(ref _lastCheck) is not { } snapshot)
-                 {
-                     Report
-                         (
-                          false, UpdateTransactionCodes.NothingToInstall,
-                          "check for updates first"
-                         );
-                     return;
-                 }
-
-                 var (channel, check) = snapshot;
+                 var check = await ConfirmUpdateAsync(displayed, appOnly: false).ConfigureAwait(false);
+                 if (check is null) return;
+                 var channel = check.Release!.Manifest.Channel;
                  using var cts = new CancellationTokenSource();
                  Volatile.Write(ref _updateCts, cts);
                  try
@@ -1089,16 +1089,6 @@ public sealed partial class BridgeHost : IDisposable, IDiagnosticsLog
                               ? $"update: {r.Message} (installed {r.InstalledVersion ?? "-"})"
                               : $"update FAILED {r.Code} at {r.Phase}: {r.Message} (installed {r.InstalledVersion ?? "-"})"
                          );
-                     if (r.Ok && check.Ok && check.Manifest is { } manifest)
-                     {
-                         var installedNow = InstalledVersionsReader.Read
-                             (Layout, AppVersion(_context), AppVersionCode(_context));
-                         var updatedChoices = ReleaseCatalog.Evaluate
-                             (manifest, installedNow, DeviceAbi());
-                         Volatile.Write
-                             (ref _lastCheck, new CheckSnapshot(channel, check with { Choices = updatedChoices }));
-                     }
-
                      await LogStatusAsync("status").ConfigureAwait(false);
                  }
                  finally
@@ -1109,29 +1099,19 @@ public sealed partial class BridgeHost : IDisposable, IDiagnosticsLog
             );
     }
 
-    /// <summary>兼容旧调用点，转发到 <see cref="RunUpdateInstallAsync" />。</summary>
-    public Task RunDshUpdateAsync(bool stopConfirmed)
-    {
-        return RunUpdateInstallAsync(stopConfirmed);
-    }
-
     /// <summary>
-    ///     ADR-0049：按 <see cref="LastCheck" /> 下载、校验并移交 App APK 给 Android 系统安装器。
+    ///     ADR-0049：按用户确认的制品下载、校验并移交 App APK 给 Android 系统安装器。
     ///     只在下载阶段可取消（<see cref="CancelUpdate" />）；系统接管后本进程会被重启。
     /// </summary>
-    public Task RunAppUpdateInstallAsync()
+    public Task RunAppUpdateInstallAsync(UpdateSnapshot displayed)
     {
         return RunExclusive
             (
              HomeStatus.UpdateInstallOperation, async () =>
              {
-                 if (Volatile.Read(ref _lastCheck) is not { } snapshot)
-                 {
-                     Report(false, UpdateTransactionCodes.NothingToInstall, "check for updates first");
-                     return;
-                 }
-
-                 var (channel, check) = snapshot;
+                 var check = await ConfirmUpdateAsync(displayed, appOnly: true).ConfigureAwait(false);
+                 if (check is null) return;
+                 var channel = check.Release!.Manifest.Channel;
                  using var cts = new CancellationTokenSource();
                  Volatile.Write(ref _updateCts, cts);
                  try
@@ -1181,7 +1161,8 @@ public sealed partial class BridgeHost : IDisposable, IDiagnosticsLog
         {
             $"app {AppVersion(_context)} ({AppVersionCode(_context)}) abi {DeviceAbi()}"
         };
-        if (LastCheck is { } c && LastCheckChannel is { } ch)
+        var ch = UiPrefs.UpdateChannel(_context);
+        if (Updates.ReadCurrent(ch).Check is { } c)
         {
             lines.AddRange(UpdateChecker.Describe(ch, c));
             if (c.Ok) lines.AddRange(UpdatePlanner.Plan(c.Choices).Notes.Select(n => "  note: " + n));
@@ -1381,6 +1362,4 @@ public sealed partial class BridgeHost : IDisposable, IDiagnosticsLog
                };
     }
 
-    /// <summary>本进程最近一次更新检查的结果与通道，原子读写以避免跨线程撕裂。</summary>
-    private sealed record CheckSnapshot(string Channel, ReleaseDiscoveryResult Result);
 }

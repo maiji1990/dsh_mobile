@@ -13,6 +13,35 @@ namespace DshMobile.Application.Updates;
 /// </summary>
 public sealed record UpdateCheckOptions(string AppVersion, string DeviceAbi, long? AppVersionCode = null);
 
+/// <summary>The version labels and the offer must come from the same read of the installed layers.</summary>
+public sealed class UpdateSnapshot
+{
+    internal UpdateSnapshot(InstalledVersions installed, ReleaseDiscoveryResult? check)
+    {
+        Installed = installed;
+        Check = check;
+        if (check is { Ok: true, Release: not null }) Plan = UpdatePlanner.Plan(check.Choices);
+    }
+
+    public InstalledVersions Installed { get; }
+    public ReleaseDiscoveryResult? Check { get; }
+    public UpdatePlan? Plan { get; }
+
+    /// <summary>Only the exact artifacts displayed in the native confirmation may be downloaded.</summary>
+    public ReleaseDiscoveryResult? Confirm(UpdateSnapshot displayed, bool appOnly)
+    {
+        ArgumentNullException.ThrowIfNull(displayed);
+        if (Plan is null || displayed.Plan is not { } previous ||
+            !string.Equals(Check?.Release?.Manifest.Channel, displayed.Check?.Release?.Manifest.Channel,
+                StringComparison.Ordinal)) return null;
+
+        var matches = appOnly
+            ? Plan.App is not null && Plan.App == previous.App
+            : Plan.HasLayerWork && Plan.Runtime == previous.Runtime && Plan.Dsh == previous.Dsh;
+        return matches ? Check : null;
+    }
+}
+
 /// <summary>
 ///     Read-only update check (vNext PR-02 on top of ADR-0022): installed versions → the channel's anti-replay floor →
 ///     <see cref="ReleaseDiscovery" /> (trust, fetch, verify, catalog) → record the accepted <c>generatedAt</c>. Downloads
@@ -29,6 +58,8 @@ public sealed class UpdateChecker : IDisposable
     private readonly ReleaseAcceptanceStore _store;
     private readonly TimeProvider _time;
     private readonly ReleaseTrust _trust;
+    private sealed record LastCheck(string Channel, ReleaseDiscoveryResult Result);
+    private LastCheck? _last;
 
     /// <param name="layout">运行时目录布局。</param>
     /// <param name="trust">发布信任配置。</param>
@@ -67,24 +98,50 @@ public sealed class UpdateChecker : IDisposable
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            var floor = _store.Read(channel);
-            if (!floor.Ok) return Fail(floor.Code, floor.Message);
-            var installed = InstalledVersionsReader.Read
-                (_layout, _options.AppVersion, _options.AppVersionCode);
-            var r = await ReleaseDiscovery.CheckAsync
-                                           (
-                                            _sourceFor(channel), _trust, channel, installed, _options.DeviceAbi,
-                                            floor.GeneratedAt, _time, ct
-                                           )
-                                          .ConfigureAwait(false);
-            if (!r.Ok) return r;
-            var accepted = _store.Accept(channel, r.Manifest!.GeneratedAt);
-            return accepted.Ok ? r : Fail(accepted.Code, accepted.Message);
+            // Publish inside the check lock so a late automatic check cannot overwrite a manual retry.
+            // Cancellation or an exception must not leave the previous install action enabled.
+            Volatile.Write(ref _last, null);
+            var result = await DiscoverAsync(channel, ct).ConfigureAwait(false);
+            Volatile.Write(ref _last, new LastCheck(channel, result));
+            return result;
         }
         finally
         {
             _gate.Release();
         }
+    }
+
+    private InstalledVersions ReadInstalled() =>
+        InstalledVersionsReader.Read(_layout, _options.AppVersion, _options.AppVersionCode);
+
+    private async Task<ReleaseDiscoveryResult> DiscoverAsync(string channel, CancellationToken ct)
+    {
+        var floor = _store.Read(channel);
+        if (!floor.Ok) return Fail(floor.Code, floor.Message);
+        var check = await ReleaseDiscovery.CheckAsync(_sourceFor(channel), _trust, channel, ReadInstalled(),
+            _options.DeviceAbi, floor.GeneratedAt, _time, ct).ConfigureAwait(false);
+        if (!check.Ok) return check;
+        var accepted = _store.Accept(channel, check.Release!.Manifest.GeneratedAt);
+        // A silent check can overlap an import or rollback while fetching the signed manifest.
+        return accepted.Ok ? Evaluate(check, ReadInstalled()) : Fail(accepted.Code, accepted.Message);
+    }
+
+    /// <summary>Re-evaluate the verified manifest locally after any import, rollback or online install.</summary>
+    public UpdateSnapshot ReadCurrent(string channel)
+    {
+        var installed = ReadInstalled();
+        var last = Volatile.Read(ref _last);
+        if (last is null || !string.Equals(last.Channel, channel, StringComparison.Ordinal))
+            return new UpdateSnapshot(installed, null);
+        return new UpdateSnapshot(installed, last.Result.Ok ? Evaluate(last.Result, installed) : last.Result);
+    }
+
+    private ReleaseDiscoveryResult Evaluate(ReleaseDiscoveryResult check, InstalledVersions installed)
+    {
+        var manifest = check.Release!.Manifest;
+        if (manifest.ExpiresAt <= _time.GetUtcNow())
+            return Fail(UpdateErrorCodes.Expired, $"expired at {manifest.ExpiresAt:O}");
+        return check with { Choices = ReleaseCatalog.Evaluate(manifest, installed, _options.DeviceAbi) };
     }
 
     private static ReleaseDiscoveryResult Fail(string code, string? message)

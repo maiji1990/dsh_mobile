@@ -672,19 +672,18 @@ internal sealed class AndroidPortalHostBridge(BridgeHost bridge) : IPortalHostBr
         ArgumentNullException.ThrowIfNull(request);
         if (_bridge.IsBusy) return PortalHostBridgeResult.Unavailable("宿主正在执行其他操作，请稍后重试。");
         var channel = UiPrefs.UpdateChannel(_bridge.HostContext);
-        if (_bridge.LastCheck is not { Ok: true } check ||
-            !string.Equals(_bridge.LastCheckChannel, channel, StringComparison.Ordinal))
+        var snapshot = _bridge.Updates.ReadCurrent(channel);
+        if (snapshot.Plan is not { } plan)
         {
             return PortalHostBridgeResult.Error
                 (400, PortalHostBridgeCodes.HOST_BRIDGE_INVALID_FIELD, "请先在当前通道检查更新。");
         }
 
-        var plan = UpdatePlanner.Plan(check.Choices);
         var wantsAppUpdate = request.Kind == "app" ||
                              (request.Kind is null && !plan.HasLayerWork && plan.HasAppUpdate);
         if (wantsAppUpdate)
         {
-            if (plan.App is not { } appArtifact)
+            if (plan.App is null)
             {
                 return PortalHostBridgeResult.Error
                     (400, PortalHostBridgeCodes.HOST_BRIDGE_INVALID_FIELD, "当前没有可用的应用更新。");
@@ -696,7 +695,7 @@ internal sealed class AndroidPortalHostBridge(BridgeHost bridge) : IPortalHostBr
                  {
                      if (MainActivity.ForegroundActivity is not { } activity)
                          return PortalHostBridgeResult.Unavailable("当前未在前台主界面，无法打开更新确认弹窗。");
-                     UpdateUi.ShowConfirmAppUpdateDialog(activity, _bridge, appArtifact);
+                     UpdateUi.ShowConfirmAppUpdateDialog(activity, _bridge, snapshot);
                      return PortalHostBridgeResult.Ok(new PortalStartedResult(true, Kind: "app"));
                  },
                  cancellationToken
@@ -718,7 +717,7 @@ internal sealed class AndroidPortalHostBridge(BridgeHost bridge) : IPortalHostBr
              {
                  if (MainActivity.ForegroundActivity is not { } activity)
                      return PortalHostBridgeResult.Unavailable("当前未在前台主界面，无法打开更新确认弹窗。");
-                 UpdateUi.ShowConfirmInstallDialog(activity, _bridge, plan);
+                 UpdateUi.ShowConfirmInstallDialog(activity, _bridge, snapshot);
                  return PortalHostBridgeResult.Ok(new PortalStartedResult(true, Kind: "layers"));
              },
              cancellationToken
@@ -730,19 +729,20 @@ internal sealed class AndroidPortalHostBridge(BridgeHost bridge) : IPortalHostBr
     {
         var context = _bridge.HostContext;
         var facts = await _bridge.Runtime.ReadFactsAsync(ct).ConfigureAwait(false);
-        var installed = InstalledVersionsReader.Read(_bridge.Layout, _bridge.CurrentAppVersion);
+        var channel = UiPrefs.UpdateChannel(context);
+        var snapshot = _bridge.Updates.ReadCurrent(channel);
+        var installed = snapshot.Installed;
         var dshState = _bridge.Runtime.HostOwnsProcesses
             ? _bridge.Runtime.HostState?.ToString().ToLowerInvariant() ?? "unknown"
             : _bridge.Runtime.State.Current.State.ToString().ToLowerInvariant();
-        var channel = UiPrefs.UpdateChannel(context);
         var autoCheckUpdates = UiPrefs.AutoCheckUpdatesEnabled(context);
         var hasUpdate = false;
         string? updateTarget = null;
-        string? updateSummary = null;
-        if (_bridge.LastCheck is { Ok: true } check &&
-            string.Equals(_bridge.LastCheckChannel, channel, StringComparison.Ordinal))
+        string? updateSummary = snapshot.Check is { Ok: false } failure
+            ? $"更新检查未完成（{failure.Code}），请重新检查。"
+            : "请检查当前通道的可用更新。";
+        if (snapshot.Plan is { } plan)
         {
-            var plan = UpdatePlanner.Plan(check.Choices);
             hasUpdate = plan.HasWork;
             updateTarget = plan.HasLayerWork && plan.HasAppUpdate
                                ? "layers+app"
@@ -751,7 +751,7 @@ internal sealed class AndroidPortalHostBridge(BridgeHost bridge) : IPortalHostBr
                                    : plan.HasAppUpdate
                                        ? "app"
                                        : null;
-            updateSummary = plan.HasWork ? UpdateUi.DescribePlan(plan) : null;
+            updateSummary = plan.HasWork ? UpdateUi.DescribePlan(plan) : "当前通道没有适用的更新。";
         }
 
         var lastErrorCode = _bridge.Status.ErrorCode ??
