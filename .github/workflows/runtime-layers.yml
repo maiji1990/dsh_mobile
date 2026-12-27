@@ -19,6 +19,7 @@ on:
     paths:
       - runtime-bundle/**
       - native/proot/**
+      - native/resolve-ndk.sh
       - tooling/runtime-smoke.sh
       - tooling/verify-web-profile.mjs
       - src/DshMobile.Runtime/Automation/Assets/ui-facade.mjs
@@ -42,6 +43,7 @@ on:
     paths:
       - runtime-bundle/**
       - native/proot/**
+      - native/resolve-ndk.sh
       - tooling/runtime-smoke.sh
       - tooling/verify-web-profile.mjs
       - src/DshMobile.Runtime/Automation/Assets/ui-facade.mjs

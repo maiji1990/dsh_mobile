@@ -6,16 +6,8 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo="$(cd "$here/../.." && pwd)"
 ndk_version=27.0.12077973
 api=29
-prop() {
-  local v=""
-  [[ -f "$repo/native/local.properties" ]] && v="$(sed -n "s/^$1=//p" "$repo/native/local.properties" | head -1)"
-  # java.util.Properties escapes: '\:' -> ':', '\\' -> '\'
-  local bs='\'
-  v="${v//${bs}:/:}"; printf '%s' "${v//${bs}${bs}/${bs}}"
-}
-ndk="$(prop ndk.dir)"; ndk="${ndk:-${ANDROID_NDK_HOME:-}}"
-if [[ -z "$ndk" ]]; then sdk="$(prop sdk.dir)"; sdk="${sdk:-${ANDROID_HOME:-}}"; [[ -n "$sdk" ]] && ndk="$sdk/ndk/$ndk_version"; fi
-[[ -n "$ndk" && -d "$ndk" ]] || { echo "NDK $ndk_version not found (ndk.dir / ANDROID_NDK_HOME / sdk.dir)" >&2; exit 1; }
+ndk="$(bash "$repo/native/resolve-ndk.sh" "$ndk_version")"
+echo "Using verified Android NDK $ndk_version"
 case "$(uname -s)" in Linux) tag=linux-x86_64; exe= ;; Darwin) tag=darwin-x86_64; exe= ;; *) tag=windows-x86_64; exe=.exe ;; esac
 bin="$ndk/toolchains/llvm/prebuilt/$tag/bin"
 exports="dshm_abi_version dshm_pty_spawn dshm_pty_resize dshm_read dshm_write dshm_close dshm_wait dshm_kill"
