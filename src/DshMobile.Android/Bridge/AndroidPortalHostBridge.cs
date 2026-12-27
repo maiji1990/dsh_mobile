@@ -15,6 +15,7 @@ using DshMobile.App.Terminal;
 using DshMobile.App.Ui;
 using DshMobile.Application.LocalNetwork;
 using DshMobile.Application.Network;
+using DshMobile.Application.Runtime;
 using DshMobile.Application.Ui;
 using DshMobile.Core.Contracts;
 using DshMobile.Core.Files;
@@ -701,6 +702,9 @@ internal sealed class AndroidPortalHostBridge(BridgeHost bridge) : IPortalHostBr
                  cancellationToken
                 ).ConfigureAwait(false);
         }
+
+        if (_bridge.Runtime.LayerMaintenanceBlocked)
+            return PortalHostBridgeResult.Error(409, RuntimeCoordinator.SwitchToPRoot, RuntimeCoordinator.SwitchToPRootHint);
 
         if (!plan.HasLayerWork)
         {

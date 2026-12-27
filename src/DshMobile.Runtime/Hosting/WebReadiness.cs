@@ -17,7 +17,7 @@ public readonly record struct WebStatus(WebGeneration Key, bool HttpAlive, bool 
 
 public enum WebPageState { Current, Hold, Unavailable, Process, Credential }
 
-internal sealed class WebReadiness(TimeProvider time)
+internal sealed class WebReadiness(TimeProvider time, Func<long>? nextProcess = null)
 {
     internal static readonly TimeSpan TokenBudget = TimeSpan.FromSeconds(15);
     private readonly Lock _sync = new();
@@ -33,9 +33,10 @@ internal sealed class WebReadiness(TimeProvider time)
     {
         lock (_sync)
         {
-            Reset(new WebGeneration(++_next, 0));
+            var process = nextProcess?.Invoke() ?? ++_next;
+            Reset(new WebGeneration(process, 0));
             _http = _usable = false;
-            return _next;
+            return process;
         }
     }
 

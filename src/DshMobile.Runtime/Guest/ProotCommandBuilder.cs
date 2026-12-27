@@ -124,7 +124,8 @@ public sealed class ProotCommandBuilder(RuntimeLayout layout)
     ///     before user/plugin overlays. Both profiles leave opening the page to the authenticated portal.
     /// </summary>
     public IReadOnlyList<string> DshCommand(bool inPlaceRestart = false, bool trimmedWeb = false, bool webPrimary = false,
-        bool webTouch = false, Action<string>? touchStatus = null, Action<string>? hostBridgeStatus = null)
+        bool webTouch = false, Action<string>? touchStatus = null, Action<string>? hostBridgeStatus = null,
+        GuestBackend backend = GuestBackend.PRoot)
     {
         var shim = File.Exists(layout.ShimFile) ? layout.ShimDir : null;
         var guestCache = layout.GuestCacheDir;
@@ -133,15 +134,16 @@ public sealed class ProotCommandBuilder(RuntimeLayout layout)
         var useStartupFsCacheShim = File.Exists(GuestAssetProvisioner.StartupFsCacheShimHostPath(layout));
         var useWebTrimPatch = trimmedWeb && File.Exists(GuestAssetProvisioner.WebTrimPatchHostPath(layout));
         Directory.CreateDirectory(layout.PilotEntryDir); // pilotHostDir(): mkdirs, as legacy
-        var argv = LayeredPrefix
-            (
-             shim,
-             layout.PilotEntryDir,
-             Directory.Exists(layout.BrowserEntryDir) ? layout.BrowserEntryDir : null,
-             guestCache
-            );
-        argv.Add("--cwd=/root/projects");
-        argv.Add("--kill-on-exit");
+        List<string> argv = [];
+        if (backend == GuestBackend.PRoot)
+        {
+            argv = LayeredPrefix(shim, layout.PilotEntryDir,
+                Directory.Exists(layout.BrowserEntryDir) ? layout.BrowserEntryDir : null, guestCache);
+            argv.Add("--cwd=/root/projects");
+            argv.Add("--kill-on-exit");
+        }
+        else if (backend is not (GuestBackend.Droidspaces or GuestBackend.Chroot))
+            throw new ArgumentOutOfRangeException(nameof(backend));
         argv.Add("/usr/local/bin/node");
         argv.Add("--expose-internals");
         // E6-1 真机配对实测：PRoot 下 Node 的 realpathSync 被放大，--preserve-symlinks 让模块解析保留符号链接路径，

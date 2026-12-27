@@ -12,6 +12,13 @@ public sealed class RuntimeLayout
         NativeLibraryDir = nativeLibraryDir;
     }
 
+    /// <summary>Process-local. Never trust a preference or a request from guest-writable storage.</summary>
+    public Guest.GuestBackendSelection Backends { get; } = new();
+
+    // The loopback proxy outlives a host replaced on backend switch.
+    private long _webProcess;
+    internal long NextWebProcess() => Interlocked.Increment(ref _webProcess);
+
     public string FilesDir { get; }
 
     public string? CacheDir { get; }

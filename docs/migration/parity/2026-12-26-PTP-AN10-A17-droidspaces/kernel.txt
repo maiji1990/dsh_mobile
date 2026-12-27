@@ -1,0 +1,15 @@
+uid=0(root) gid=0(root) groups=0(root) context=u:r:ksu:s0
+Enforcing
+total 0
+lrwxrwxrwx 1 root root 0 2026-12-26 15:28 cgroup -> cgroup:[4026531835]
+lrwxrwxrwx 1 root root 0 2026-12-26 15:28 mnt -> mnt:[4026532926]
+lrwxrwxrwx 1 root root 0 2026-12-26 15:28 net -> net:[4026531840]
+lrwxrwxrwx 1 root root 0 2026-12-26 15:28 time -> time:[4026531834]
+lrwxrwxrwx 1 root root 0 2026-12-26 15:28 time_for_children -> time:[4026531834]
+lrwxrwxrwx 1 root root 0 2026-12-26 15:28 uts -> uts:[4026531838]
+# CONFIG_SYSVIPC is not set
+CONFIG_NAMESPACES=y
+CONFIG_UTS_NS=y
+# CONFIG_USER_NS is not set
+# CONFIG_PID_NS is not set
+{"root":1,"kernel_version":1,"pid_ns":0,"mnt_ns":1,"uts_ns":1,"ipc_ns":0,"pivot_root":1,"procfs":1,"sysfs":1,"seccomp":1,"epoll":1,"signalfd":1,"pty":1,"devpts":1,"loop":1,"ext4":1,"cgroup2":1,"cgroup_ns":1,"mount_api":1,"idmapped_binds":0,"devtmpfs":0,"fuse":1,"tun":1,"overlayfs":1,"net_ns":1,"bridge":1,"veth":1,"macvlan":0,"ipv6_nat":0,"memory_limit":1,"swap_limit":1,"cpu_limit":0,"cpu_accounting":1,"pids_limit":0,"cpu_pinning":1,"user_ns":0,"version":"7.6.0","requirements_met":0}

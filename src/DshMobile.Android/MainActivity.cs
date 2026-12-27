@@ -25,6 +25,7 @@ using DshMobile.Application.Runtime;
 using DshMobile.Application.Ui;
 using DshMobile.Core.Files;
 using DshMobile.Core.Ui;
+using DshMobile.Runtime.Hosting;
 using Google.Android.Material.Dialog;
 
 #endregion
@@ -63,7 +64,7 @@ public sealed partial class MainActivity : AppCompatActivity
     private bool _ownerActive;
     private bool _portalStatusWaiting;
     private bool _stoppingInProgress;
-    private bool _userRequestedEnterPortal;
+    private readonly PortalEntryRequest _portalEntry = new(TimeProvider.System);
     private int _renderPosted;
     private long _lastBackExitHintElapsedMs;
     private string? _pendingWorkspaceExportRelativePath;
@@ -118,14 +119,14 @@ public sealed partial class MainActivity : AppCompatActivity
 
     private void ApplyUserRequestedEnterPortal(bool requested)
     {
-        _userRequestedEnterPortal = requested;
+        _portalEntry.Set(requested);
         if (!requested) SyncPortalAttachment();
     }
 
     /// <summary>当前是否同时满足浏览器模式、门户就绪与用户显式进入三项条件。</summary>
     private bool ShouldAttachPortal()
         => SafeAreaImePolicy.ShouldAttachFullscreenPortal
-            (_bridge.BrowserSelected, _bridge.CanOpenLocalWebUiPortal, _userRequestedEnterPortal);
+            (_bridge.BrowserSelected, _bridge.CanOpenLocalWebUiPortal, _portalEntry.Requested);
 
     /// <summary>
     ///     按两态策略同步受限门户的挂载状态：满足进入条件时确保对话可见；
@@ -133,15 +134,25 @@ public sealed partial class MainActivity : AppCompatActivity
     /// </summary>
     private void SyncPortalAttachment()
     {
+        var phase = _bridge.Status.Phase;
+        // An authenticated page can outlive a failed HTTP probe. Check its own host,
+        // proxy and generation before evaluating eligibility for a *new* launch.
+        if (_portalEntry.Requested && _bridge.BrowserSelected && phase == HomePhase.Ready &&
+            RetainSurface()) return;
+
+        var host = _bridge.Runtime.Host;
+        _portalEntry.Reconcile(
+            _bridge.BrowserSelected,
+            _bridge.CanOpenLocalWebUiPortal,
+            _bridge.IsBusy || phase is HomePhase.Starting or HomePhase.WaitingForDsh,
+            phase == HomePhase.Ready && host is { WebPrimary: true, State: DshHostState.Ready },
+            host?.Web ?? default);
+
         if (ShouldAttachPortal())
         {
             EnsureChatVisible();
             return;
         }
-
-        if (!_bridge.CanOpenLocalWebUiPortal && !_bridge.IsBusy &&
-            _bridge.Status.Phase is not (HomePhase.Starting or HomePhase.WaitingForDsh))
-            _userRequestedEnterPortal = false;
 
         if (_surface != null)
             ReleaseChat("stopped");
@@ -503,7 +514,7 @@ public sealed partial class MainActivity : AppCompatActivity
     internal void OpenOfficialChat(bool reload = false)
     {
         if (SupportFragmentManager.IsStateSaved || IsFinishing || IsDestroyed) return;
-        _userRequestedEnterPortal = true;
+        _portalEntry.Set(true);
         if (reload) ReleaseOfficialChat();
         EnsureChatVisible();
     }

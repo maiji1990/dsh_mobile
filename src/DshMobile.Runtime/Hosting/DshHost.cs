@@ -183,6 +183,8 @@ public sealed class DshHost : IDshTokenSource, IDshHost
 
     private static readonly TimeSpan DefaultGracefulStopTimeout = TimeSpan.FromMilliseconds(1800);
     private readonly ProotCommandBuilder _builder;
+    internal IRootGuestLauncher? Container { get; init; }
+    private GuestBackend Backend => Container?.Backend ?? GuestBackend.PRoot;
     private readonly Lock _gate = new();
     private readonly TimeSpan _gracefulStopTimeout;
 
@@ -263,9 +265,10 @@ public sealed class DshHost : IDshTokenSource, IDshHost
         ArgumentNullException.ThrowIfNull(layout);
         _layout = layout;
         _builder = new ProotCommandBuilder(layout);
+        Container = RootGuest.Create(layout, layout.Backends.Current);
         _log = log ?? throw new ArgumentNullException(nameof(log));
         _time = time ?? TimeProvider.System;
-        _web = new WebReadiness(_time);
+        _web = new WebReadiness(_time, layout.NextWebProcess);
         _terminator = terminator ?? PosixGuestTerminator.Instance;
         _gracefulStopTimeout = gracefulStopTimeout ?? DefaultGracefulStopTimeout;
         _options = options ?? new DshHostOptions();
@@ -281,7 +284,7 @@ public sealed class DshHost : IDshTokenSource, IDshHost
 
     /// <inheritdoc />
     public bool OwnsProcesses =>
-        State is DshHostState.Starting or DshHostState.Ready or DshHostState.Stopping || _sandbox is not null ||
+        State is DshHostState.Starting or DshHostState.Ready or DshHostState.Stopping || _sandbox is not null || _dsh is not null ||
         Volatile.Read(ref _leftAfterKill) > 0;
 
     /// <inheritdoc />
@@ -330,91 +333,25 @@ public sealed class DshHost : IDshTokenSource, IDshHost
             SetState(DshHostState.Starting);
             SetPhase(DshHostPhase.SandboxStarting);
 
-            var sandboxReady = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            var sandboxSpawn = trace?.Measure("sandbox.spawn");
-            try
+            if (await PrepareBackendAsync(trace, ct).ConfigureAwait(false) is { } failure)
             {
-                _sandbox = Spawn
-                    (
-                     _builder.SandboxCommand(),
-                     _builder.Environment("sandbox"),
-                     "sandbox",
-                     line =>
-                     {
-                         if (line.Contains
-                                 (RuntimeConstants.SandboxKeepaliveMarker, StringComparison.Ordinal))
-                             sandboxReady.TrySetResult(true);
-                     }
-                    );
-            }
-            catch
-            {
-                sandboxSpawn?.End(StartupTrace.Failed);
-                throw;
-            }
-
-            sandboxSpawn?.End(details: new Dictionary<string, object?> { ["pid"] = _sandbox.Id });
-            // 沙箱启动后立刻并行清理陈旧 DSH 与 writer lock；DSH 仍必须等沙箱就绪且清理完成后才 spawn。
-            var cleanupTask = CleanupStaleDshAsync
-                (
-                 () => KillTreesByMarker(RuntimeConstants.DshStartScript),
-                 _layout.UserDataDir
-                );
-            try
-            {
-                await trace.TraceAsync
-                    (
-                     "sandbox.fixed_delay",
-                     () => WaitSandboxReadyAsync(_sandbox, sandboxReady.Task, SandboxReadyMaxWait, ct)
-                    ).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException)
-            {
-                // The sweep must not continue into the next generation.
-                await ((Task)cleanupTask).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-                throw;
-            }
-            SetPhase(DshHostPhase.SandboxReady);
-            if (_sandbox.HasExited)
-            {
-                // 失败路径也要观察并行清理结果，避免未观察异常破坏清理语义。
-                await cleanupTask.ConfigureAwait(false);
-                var code = _sandbox.ExitCode;
                 await KillEverythingAsync().ConfigureAwait(false);
                 SetState(DshHostState.Failed);
                 SetPhase(DshHostPhase.Failed);
-                if (code == 137)
-                    return new DshHostResult
-                        (
-                         false, RuntimeErrorCodes.PhantomProcessLimit,
-                         "sandbox PRoot exited with 137 (SIGKILL / possible Android 32 phantom process limit)"
-                        );
-                return new DshHostResult(false, Exited, $"sandbox PRoot exited immediately (exit {code})");
+                return failure;
             }
-
-            var cleanup = trace?.Measure("host.cleanup_processes");
-            var sweepSpan = trace?.Measure("host.lock_sweep");
-            var sweep = await cleanupTask.ConfigureAwait(false);
-            cleanup?.End();
-            sweepSpan?.End
-                (
-                 details: new Dictionary<string, object?>
-                     { ["scanned"] = sweep.Scanned, ["removed"] = sweep.Removed.Count }
-                );
-            if (sweep.Removed.Count > 0)
-                _log($"host: removed {sweep.Removed.Count}/{sweep.Scanned} stale DSH writer lock(s)");
             using var startupWake = new SemaphoreSlim(0, 1);
             SetPhase(DshHostPhase.DshStarting);
-            WebPrimary = _options.UseWebPrimary?.Invoke() == true;
-            _dsh = SpawnDsh
+            WebPrimary = Container is not null || _options.UseWebPrimary?.Invoke() == true;
+            _dsh = await SpawnDshAsync
                 (
-                 trace, () =>
+                 ct, trace, () =>
                  {
                      // 首个输出/令牌到达通常意味着端口即将就绪：唤醒等待并开启 25 ms 加密探测窗口。
                      MarkStartupHint();
                      SignalStartupWake(startupWake);
                  }
-                );
+                ).ConfigureAwait(false);
 
             var ready = await WaitReadyAsync(ct, trace, startupWake).ConfigureAwait(false);
             if (!ready.Ok)
@@ -483,7 +420,7 @@ public sealed class DshHost : IDshTokenSource, IDshHost
             await KillEverythingAsync().ConfigureAwait(false);
             SetState(DshHostState.Failed);
             SetPhase(DshHostPhase.Failed);
-            return new DshHostResult(false, ProotGuestProcess.SpawnFailed, e.Message);
+            return LaunchFailure(e);
         }
         finally
         {
@@ -553,46 +490,20 @@ public sealed class DshHost : IDshTokenSource, IDshHost
             int left;
             try
             {
-                var sandboxReady = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-                _sandbox = Spawn
-                    (
-                     _builder.SandboxCommand(),
-                     _builder.Environment("sandbox"),
-                     "sandbox",
-                     line =>
-                     {
-                         if (line.Contains
-                                 (RuntimeConstants.SandboxKeepaliveMarker, StringComparison.Ordinal))
-                             sandboxReady.TrySetResult(true);
-                     }
-                    );
-                await WaitSandboxReadyAsync(_sandbox, sandboxReady.Task, SandboxReadyMaxWait, ct).ConfigureAwait(false);
-                SetPhase(DshHostPhase.SandboxReady);
-                if (_sandbox.HasExited)
-                {
-                    var code = _sandbox.ExitCode;
-                    probeOutcome = code == 137
-                                       ? new DshHostResult
-                                           (
-                                            false, RuntimeErrorCodes.PhantomProcessLimit,
-                                            "sandbox PRoot exited with 137 (SIGKILL / possible Android 32 phantom process limit)"
-                                           )
-                                       : new DshHostResult
-                                           (false, Exited, $"sandbox PRoot exited immediately (exit {code})");
-                }
+                if (await PrepareBackendAsync(null, ct).ConfigureAwait(false) is { } failure)
+                    probeOutcome = failure;
                 else
                 {
-                    KillTreesByMarker(RuntimeConstants.DshStartScript);
-                    DshWriterLockSweeper.SweepOnThisDevice(_layout.UserDataDir);
                     using var startupWake = new SemaphoreSlim(0, 1);
                     SetPhase(DshHostPhase.DshStarting);
-                    _dsh = SpawnDsh(null, () => SignalStartupWake(startupWake));
+                    WebPrimary = Container is not null;
+                    _dsh = await SpawnDshAsync(ct, null, () => SignalStartupWake(startupWake)).ConfigureAwait(false);
                     probeOutcome = await WaitReadyAsync(ct, null, startupWake).ConfigureAwait(false);
                 }
             }
             catch (Exception e) when (e is Win32Exception or IOException or InvalidOperationException)
             {
-                probeOutcome = new DshHostResult(false, ProotGuestProcess.SpawnFailed, e.Message);
+                probeOutcome = LaunchFailure(e);
             }
             finally
             {
@@ -689,8 +600,106 @@ public sealed class DshHost : IDshTokenSource, IDshHost
 
     // ------------------------------------------------------------------------------------------------
 
+    private DshHostResult LaunchFailure(Exception e)
+    {
+        if (Container is null) return new(false, ProotGuestProcess.SpawnFailed, e.Message);
+        var code = RootGuest.Error(Backend, e);
+        return new(false, code, code);
+    }
+
+    private async Task<DshHostResult?> PrepareBackendAsync(StartupTrace? trace, CancellationToken ct)
+    {
+        // Root launchers own the lifetime of their invocation. Never start a PRoot
+        // keepalive or sweep locks by a PID that may belong to another namespace.
+        if (Container is not null)
+        {
+            var failure = await RootGuest.CheckAsync(_layout, Container, ct).ConfigureAwait(false);
+            if (failure is not null) return new(false, failure, failure);
+            SetPhase(DshHostPhase.SandboxReady);
+            return null;
+        }
+
+        var sandboxReady = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var sandboxSpawn = trace?.Measure("sandbox.spawn");
+        try
+        {
+            _sandbox = await SpawnAsync
+                (
+                 ct, _builder.SandboxCommand(),
+                 _builder.Environment("sandbox"),
+                 "sandbox",
+                 line =>
+                 {
+                     if (line.Contains
+                             (RuntimeConstants.SandboxKeepaliveMarker, StringComparison.Ordinal))
+                         sandboxReady.TrySetResult(true);
+                 }
+                ).ConfigureAwait(false);
+        }
+        catch
+        {
+            sandboxSpawn?.End(StartupTrace.Failed);
+            throw;
+        }
+
+        sandboxSpawn?.End(details: new Dictionary<string, object?> { ["pid"] = _sandbox.Id });
+        // 沙箱启动后立刻并行清理陈旧 DSH 与 writer lock；DSH 仍必须等沙箱就绪且清理完成后才 spawn。
+        var cleanupTask = CleanupStaleDshAsync
+            (
+             () => KillTreesByMarker(RuntimeConstants.DshStartScript),
+             _layout.UserDataDir
+            );
+        try
+        {
+            await trace.TraceAsync
+                (
+                 "sandbox.fixed_delay",
+                 () => WaitSandboxReadyAsync(_sandbox, sandboxReady.Task, SandboxReadyMaxWait, ct)
+                ).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            // The sweep must not continue into the next generation.
+            await ((Task)cleanupTask).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            throw;
+        }
+        SetPhase(DshHostPhase.SandboxReady);
+        if (_sandbox.HasExited)
+        {
+            // 失败路径也要观察并行清理结果，避免未观察异常破坏清理语义。
+            await cleanupTask.ConfigureAwait(false);
+            var code = _sandbox.ExitCode;
+            if (code == 137)
+                return new DshHostResult
+                    (
+                     false, RuntimeErrorCodes.PhantomProcessLimit,
+                     "sandbox PRoot exited with 137 (SIGKILL / possible Android 32 phantom process limit)"
+                    );
+            return new DshHostResult(false, Exited, $"sandbox PRoot exited immediately (exit {code})");
+        }
+
+        var cleanup = trace?.Measure("host.cleanup_processes");
+        var sweepSpan = trace?.Measure("host.lock_sweep");
+        var sweep = await cleanupTask.ConfigureAwait(false);
+        cleanup?.End();
+        sweepSpan?.End
+            (
+             details: new Dictionary<string, object?>
+                 { ["scanned"] = sweep.Scanned, ["removed"] = sweep.Removed.Count }
+            );
+        if (sweep.Removed.Count > 0)
+            _log($"host: removed {sweep.Removed.Count}/{sweep.Scanned} stale DSH writer lock(s)");
+        return null;
+    }
+
     private DshHostResult? Preconditions()
     {
+        if (Container is not null)
+        {
+            if (!File.Exists(Path.Combine(_layout.LayerDir("node"), "bin", "node")))
+                return new(false, NodeMissing, "node layer not installed");
+            return null;
+        }
         var proot = _builder.ProotBinary;
         if (!new NativeExecutablePolicy(_layout.NativeLibraryDir).IsExecutableLocation(proot) || !File.Exists(proot))
             return new DshHostResult
@@ -764,29 +773,29 @@ public sealed class DshHost : IDshTokenSource, IDshHost
         }
     }
 
-    private Process SpawnDshInPlaceRestart()
+    private Task<Process> SpawnDshInPlaceRestartAsync(CancellationToken ct)
     {
         _window = DshWindowState.Fresh(NowMs());
         UiToolsAtStart = UiToolsRegistration.IsRegistered(_layout.UserDataDir);
-        var argv = BuildDshArgv(_builder, _options, true, out var effectiveTrimmedWeb, TrimmedWebAtStart, WebPrimary);
+        var argv = BuildDshArgv(_builder, _options, true, out var effectiveTrimmedWeb, TrimmedWebAtStart, WebPrimary, Backend);
         TrimmedWebAtStart = effectiveTrimmedWeb;
         var env = _builder.DshEnvironment(_options.ResolveGuestNetwork(), WebPrimary);
-        return SpawnDshProcess(argv, env, null, null);
+        return SpawnDshProcessAsync(argv, env, null, null, ct);
     }
 
-    private Process SpawnDsh(StartupTrace? trace = null, Action? onHintReady = null)
+    private Task<Process> SpawnDshAsync(CancellationToken ct, StartupTrace? trace = null, Action? onHintReady = null)
     {
         _window = DshWindowState.Fresh(NowMs());
         // DSH reads its --patch layers once at start: this is what "loaded by DSH" means for the ui_* tools.
         UiToolsAtStart = UiToolsRegistration.IsRegistered(_layout.UserDataDir);
         var commandEnv = trace?.Measure("dsh.command_env");
-        var argv = BuildDshArgv(_builder, _options, false, out var effectiveTrimmedWeb, webPrimary: WebPrimary);
+        var argv = BuildDshArgv(_builder, _options, false, out var effectiveTrimmedWeb, webPrimary: WebPrimary, backend: Backend);
         if (WebPrimary && effectiveTrimmedWeb)
             throw new InvalidOperationException("WEB_PROFILE_CONFLICT");
         TrimmedWebAtStart = effectiveTrimmedWeb;
         var env = _builder.DshEnvironment(_options.ResolveGuestNetwork(), WebPrimary);
         commandEnv?.End();
-        return SpawnDshProcess(argv, env, trace, onHintReady);
+        return SpawnDshProcessAsync(argv, env, trace, onHintReady, ct);
     }
 
     /// <summary>
@@ -808,7 +817,8 @@ public sealed class DshHost : IDshTokenSource, IDshHost
         bool inPlaceRestart,
         out bool effectiveTrimmedWeb,
         bool? runningTrimmedWeb = null,
-        bool webPrimary = false
+        bool webPrimary = false,
+        GuestBackend backend = GuestBackend.PRoot
     )
     {
         ArgumentNullException.ThrowIfNull(builder);
@@ -816,18 +826,19 @@ public sealed class DshHost : IDshTokenSource, IDshHost
         // A health restart belongs to the current generation. Only an explicit start or probe
         // may pick up a newly confirmed preference. Network and relay overlays remain dynamic.
         effectiveTrimmedWeb = inPlaceRestart && runningTrimmedWeb.HasValue
-            ? runningTrimmedWeb.Value : options.ResolveTrimmedWeb();
+            ? runningTrimmedWeb.Value : backend == GuestBackend.PRoot && options.ResolveTrimmedWeb();
         var argv = builder.DshCommand(inPlaceRestart: inPlaceRestart, effectiveTrimmedWeb, webPrimary,
             webPrimary && options.UseWebTouch?.Invoke() == true, options.TouchStatus,
-            hostBridgeStatus: options.HostBridgeStatus);
+            hostBridgeStatus: options.HostBridgeStatus, backend: backend);
         effectiveTrimmedWeb = argv.Contains(GuestAssetProvisioner.GuestWebTrimPatch);
         if (inPlaceRestart && runningTrimmedWeb == true && !effectiveTrimmedWeb)
             throw new InvalidOperationException("Web trim patch missing during restart");
         return argv;
     }
 
-    private Process SpawnDshProcess
-        (IReadOnlyList<string> argv, IReadOnlyDictionary<string, string> env, StartupTrace? trace, Action? onHintReady)
+    private async Task<Process> SpawnDshProcessAsync
+        (IReadOnlyList<string> argv, IReadOnlyDictionary<string, string> env, StartupTrace? trace, Action? onHintReady,
+            CancellationToken ct)
     {
         long processId;
         lock (_gate) processId = _process = _web.Begin();
@@ -838,11 +849,12 @@ public sealed class DshHost : IDshTokenSource, IDshHost
         Process process;
         try
         {
-            process = Spawn
+            process = await SpawnAsync
                 (
-                 argv, env, "dsh", line =>
+                 ct, argv, env, "dsh", line =>
                  {
-                     if (DshLaunchToken.TryParse(line) is not { } token) return;
+                     var token = Container is null ? DshLaunchToken.TryParse(line) : DshLaunchToken.TryParseLocal(line);
+                     if (token is null) return;
                      if (_trace is { Enabled: true } t) t.EmitElapsed("dsh.token_available", t.Mark() - _dshSpawnMark);
                      bool changed;
                      lock (_gate)
@@ -863,7 +875,7 @@ public sealed class DshHost : IDshTokenSource, IDshHost
                      // 解析到启动令牌时服务端通常已接近监听，立即唤醒健康探针避免白等轮询间隔。
                      onHintReady?.Invoke();
                  }, onHintReady, processId
-                );
+                ).ConfigureAwait(false);
         }
         catch
         {
@@ -915,7 +927,8 @@ public sealed class DshHost : IDshTokenSource, IDshHost
             _web.Health(_process, alive, health.HttpStatus);
             var d = DshHealthPolicy.Decide
                 (
-                 _window, new DshHealthProbe(now, health.WebUiReady, alive, true, now - last),
+                 _window, new DshHealthProbe(now, health.WebUiReady && (Container is null || (alive && _web.Read().CanIssue)),
+                     alive, true, now - last),
                  (long)RuntimeConstants.DshReadyTimeout.TotalMilliseconds,
                  (long)RuntimeConstants.DshUnresponsiveGrace.TotalMilliseconds, RuntimeConstants.MaxAutoRestartAttempts
                 );
@@ -1094,7 +1107,8 @@ public sealed class DshHost : IDshTokenSource, IDshHost
                     _ = _web.ObserveAsync(inner => observer(this, inner), ct);
                 var d = DshHealthPolicy.Decide
                     (
-                     _window, new DshHealthProbe(now, health.WebUiReady, alive, true, now - last),
+                     _window, new DshHealthProbe(now, health.WebUiReady && (Container is null || (alive && _web.Read().CanIssue)),
+                         alive, true, now - last),
                      (long)RuntimeConstants.DshReadyTimeout.TotalMilliseconds,
                      (long)RuntimeConstants.DshUnresponsiveGrace.TotalMilliseconds,
                      RuntimeConstants.MaxAutoRestartAttempts
@@ -1107,17 +1121,30 @@ public sealed class DshHost : IDshTokenSource, IDshHost
                         (
                          $"host: dsh unhealthy (alive={alive}), restart {d.Next.RestartAttempts}/{RuntimeConstants.MaxAutoRestartAttempts}"
                         );
-                    KillProcessTree(_dsh);
+                    if (Container is not null && _dsh is { } previous)
+                    {
+                        RootGuest.Stop(previous);
+                        if (!previous.HasExited)
+                        {
+                            ReleaseWebGeneration();
+                            SetState(DshHostState.Failed);
+                            SetPhase(DshHostPhase.Failed);
+                            return;
+                        }
+                        previous.Dispose();
+                        _dsh = null;
+                    }
+                    else KillProcessTree(_dsh);
                     ReleaseWebGeneration();
                     KillTreesByMarker(RuntimeConstants.DshStartScript);
                     var keep = _window;
                     try
                     {
-                        _dsh = SpawnDshInPlaceRestart();
+                        _dsh = await SpawnDshInPlaceRestartAsync(ct).ConfigureAwait(false);
                     }
                     catch (Exception ex) when (ex is InvalidOperationException or IOException or Win32Exception)
                     {
-                        _log($"host: in-place restart failed ({ProotGuestProcess.SpawnFailed})");
+                        _log($"host: in-place restart failed ({LaunchFailure(ex).Code})");
                         SetState(DshHostState.Failed);
                         SetPhase(DshHostPhase.Failed);
                         return;
@@ -1133,7 +1160,8 @@ public sealed class DshHost : IDshTokenSource, IDshHost
                             );
                     else
                         _log($"host: dsh {d.Action}; stopping DSH (sandbox kept)");
-                    KillProcessTree(_dsh);
+                    if (Container is not null && _dsh is { } exhausted) RootGuest.Stop(exhausted);
+                    else KillProcessTree(_dsh);
                     ReleaseWebGeneration();
                     KillTreesByMarker(RuntimeConstants.DshStartScript);
                     SetState(DshHostState.Failed);
@@ -1155,6 +1183,7 @@ public sealed class DshHost : IDshTokenSource, IDshHost
     private async Task StopDshGracefullyAsync()
     {
         var dsh = _dsh;
+        if (Container is not null) return; // Stop through the foreground client's stdin, never signal a host PID.
         if (dsh is null) return;
         try
         {
@@ -1213,7 +1242,17 @@ public sealed class DshHost : IDshTokenSource, IDshHost
             _loopTask = null;
         }
 
-        KillProcessTree(_dsh);
+        if (Container is not null && _dsh is { } client)
+        {
+            await Task.Run(() => RootGuest.Stop(client)).ConfigureAwait(false);
+            if (!client.HasExited)
+            {
+                ReleaseWebGeneration();
+                Volatile.Write(ref _leftAfterKill, 1);
+                return 1;
+            }
+        }
+        else KillProcessTree(_dsh);
         KillTreesByMarker(RuntimeConstants.DshStartScript);
         KillProcessTree(_sandbox);
         KillTreesByMarker(RuntimeConstants.SandboxKeepaliveMarker);
@@ -1242,14 +1281,15 @@ public sealed class DshHost : IDshTokenSource, IDshHost
 
     private void ReapOrphanProotLoaders()
     {
-        if (OperatingSystem.IsWindows()) return;
+        if (Container is not null || OperatingSystem.IsWindows()) return;
         var report = NativeOrphanReaper.Reap("/proc", Environment.ProcessId);
         if (report.KilledPids.Count > 0 || report.SkippedPids.Count > 0)
             _log($"host: orphan reaper killed {report.KilledPids.Count} skipped {report.SkippedPids.Count}");
     }
 
-    private static int RemainingMarkerProcesses()
+    private int RemainingMarkerProcesses()
     {
+        if (Container is not null) return 0;
         var s = RuntimeProcessSnapshot.Observe(Environment.ProcessId);
         return s is null
                    ? 0
@@ -1258,6 +1298,7 @@ public sealed class DshHost : IDshTokenSource, IDshHost
 
     private void KillTreesByMarker(string marker)
     {
+        if (Container is not null) return;
         if (ProcessTable.Read() is not { } table) return;
         // Legacy killAll's real order is parents first (see ProcessTable.KillAllOrder); the host kills children first.
         var order = table.KillAllOrder(marker).Reverse().ToList();
@@ -1307,8 +1348,9 @@ public sealed class DshHost : IDshTokenSource, IDshHost
 
     internal Func<ProcessStartInfo, Process?> StartProcess { get; init; } = Process.Start;
 
-    private Process Spawn
+    private async Task<Process> SpawnAsync
     (
+        CancellationToken ct,
         IReadOnlyList<string> argv,
         IReadOnlyDictionary<string, string> env,
         string tag,
@@ -1317,20 +1359,31 @@ public sealed class DshHost : IDshTokenSource, IDshHost
         long processId = 0
     )
     {
-        var psi = new ProcessStartInfo(argv[0])
+        Process p;
+        if (Container is not null)
         {
-            UseShellExecute = false,
-            RedirectStandardInput = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true
-        };
-        foreach (var a in argv.Skip(1)) psi.ArgumentList.Add(a);
-        foreach (var (k, v) in env) psi.Environment[k] = v;
-        var p = StartProcess(psi) ?? throw new InvalidOperationException($"could not start {tag} PRoot");
-        p.StandardInput.Close(); // non-interactive, like legacy
+            if (tag != "dsh" || argv.Count == 0 || argv[0] != "/usr/local/bin/node")
+                throw new InvalidOperationException(Backend == GuestBackend.Chroot ? ChrootLauncher.Invalid : "DROIDSPACES_INVALID_COMMAND");
+            p = await Container.StartAsync(argv, RootGuest.Environment(env),
+                RuntimeConstants.SandboxWorkspace, StartProcess, ct).ConfigureAwait(false);
+        }
+        else
+        {
+            var psi = new ProcessStartInfo(argv[0])
+            {
+                UseShellExecute = false,
+                RedirectStandardInput = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
+            };
+            foreach (var a in argv.Skip(1)) psi.ArgumentList.Add(a);
+            foreach (var (k, v) in env) psi.Environment[k] = v;
+            p = StartProcess(psi) ?? throw new InvalidOperationException($"could not start {tag} PRoot");
+            p.StandardInput.Close(); // non-interactive, like legacy
+        }
         _ = PumpAsync(p.StandardOutput, tag, "stdout", onRawLine, onFirstOutput, processId);
         _ = PumpAsync(p.StandardError, tag, "stderr", onRawLine, onFirstOutput, processId);
-        _log($"host: started {tag} PRoot pid {p.Id}");
+        _log($"host: started {tag} {Backend} pid {p.Id}");
         return p;
     }
 

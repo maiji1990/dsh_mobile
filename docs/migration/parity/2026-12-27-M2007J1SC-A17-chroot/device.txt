@@ -1,0 +1,134 @@
+[post-run device]
+model=M2007J1SC
+release=17
+sdk=37
+kernel=4.19.325-cip136-st20-perf-g6b34d2476532
+abi=arm64-v8a
+page_size=4096
+selinux=Enforcing
+adbd_uid=0
+namespaces=cgroup mnt net uts
+after_run_owned_processes=
+10207 29173  1020 io.github.maiji1990.dshmobile.chrootlab
+host_mount_matches=0
+
+[chroot --run, redirected input]
+CHROOT_STARTED
+uid=10207 gid=10207 groups=10207
+13.7
+Uid:	10207	10207	10207	10207
+Gid:	10207	10207	10207	10207
+Groups:
+CapInh:	0000000000000000
+CapPrm:	0000000000000000
+CapEff:	0000000000000000
+CapBnd:	0000000000000000
+CapAmb:	0000000000000000
+NoNewPrivs:	1
+u:r:su:s0
+/dev/block/dm-45 / f2fs ro,lazytime,seclabel,nosuid,nodev,noatime,background_gc=on,discard
+/dev/block/dm-45 /root f2fs rw,lazytime,seclabel,nosuid,nodev,noatime,background_gc=on,dis
+/dev/block/dm-45 /root/projects f2fs rw,lazytime,seclabel,nosuid,nodev,noatime,background_
+/dev/block/dm-45 /usr/local f2fs ro,lazytime,seclabel,nosuid,nodev,noatime,background_gc=o
+/dev/block/dm-45 /opt/dshapp/runtime f2fs ro,lazytime,seclabel,nosuid,nodev,noatime,backgr
+/dev/block/dm-45 /opt/dshmobile f2fs ro,lazytime,seclabel,nosuid,nodev,noatime,background_
+/dev/block/dm-45 /opt/dshmobile-cache f2fs rw,lazytime,seclabel,nosuid,nodev,noatime,backg
+/dev/block/dm-45 /opt/pilot f2fs rw,lazytime,seclabel,nosuid,nodev,noatime,background_gc=o
+devpts /dev/pts devpts rw,seclabel,nosuid,noexec,relatime,mode=600,ptmxmode=666 0 0
+proc /proc proc ro,nosuid,nodev,noexec,relatime,gid=3009,hidepid=2 0 0
+v26.15.1
+git version 2.47.3
+mount-checks-ok
+
+
+exit 0
+CHROOT_STARTED
+v26.15.1 10207 /root/projects
+tcp-listen-ok
+
+
+exit 0
+CHROOT_STARTED
+
+
+exit 23
+CHROOT_STARTED
+/dev/block/dm-45 /root/.npm f2fs rw,lazytime,seclabel,nosuid,nodev,noatime,background_gc=on,disc
+tmpfs /dev tmpfs rw,seclabel,nosuid,nodev,noexec,relatime,size=32768k,mode=755 0 0
+tmpfs /tmp tmpfs rw,seclabel,nosuid,nodev,noexec,relatime,size=262144k 0 0
+tmpfs /run tmpfs rw,seclabel,nosuid,nodev,noexec,relatime,size=8192k,mode=755 0 0
+shared-workspace-ok
+
+
+exit 0
+CHROOT_STARTED
+tcp-connect-ok
+
+
+exit 0
+CHROOT_STARTED
+131072
+end-of-fast-output
+
+
+exit 0
+[same UID isolated negative tests]
+expected=CHROOT_BAD_IDENTITY exit=125
+expected=CHROOT_BAD_IDENTITY exit=125
+expected=CHROOT_ROOT_DENIED exit=125
+expected=CHROOT_PATH_INVALID exit=125
+pilot=restored
+wrong-helper-digest=refused exit=1
+ttl-1801=refused exit=1
+
+[chroot --await via C# guest commands]
+Probing chroot
+probe ok=True code=0  uid=10207 gid=10207 groups=10207 13.7 v26.15.1 git version 2.47.3 u:r:su:s0
+exit=23 argv=ok mounts=ok
+timeout=ok detached=reaped
+cancel=reaped
+[Node local checks]
+CHROOT_STARTED
+sqlite-ok
+child-git-ok
+worker-ok
+
+
+exit 0
+[guest xdg-user-dir via /bin/sh]
+CHROOT_STARTED
+xdg-defaults-ok
+xdg-user-config-ok
+
+
+exit 0
+
+[second run, after timing, installed --run helper]
+large size reject=CHROOT_BAD_REQUEST exit=125
+excessive count reject=CHROOT_BAD_REQUEST exit=125
+zero fields reject=CHROOT_BAD_REQUEST exit=125
+unterminated reject=CHROOT_BAD_REQUEST exit=125
+trailing data reject=CHROOT_BAD_REQUEST exit=125
+invalid environment reject=CHROOT_BAD_REQUEST exit=125
+unsupported entry reject=CHROOT_BAD_REQUEST exit=125
+guest_started_on_invalid_frame=false
+host_mount_matches=0
+
+[paired repeat checks]
+runs=2
+warmup_per_backend_per_run=1
+formal_per_backend_per_run=12
+completed=78
+battery_C_first=32.6..33.0
+battery_C_repeat=32.9..33.3
+second_window_closed=true
+
+[after test cleanup]
+isolated_apk_sha256_matched=true
+staged_layer_hashes_matched=true
+isolated_test_package=uninstalled
+staged_files_and_directory=absent
+test_uid_processes=0
+test_host_mount_matches=0
+original_and_webcheck_packages=present
+selinux=Enforcing

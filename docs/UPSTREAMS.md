@@ -13,6 +13,7 @@
 | [talloc](https://www.samba.org/ftp/talloc/)（Samba） | 同上（`talloc-2.4.3.tar.gz`，SHA-256 `dc46c40b…d854dd`；samba.org 不可用时取 OSUOSL 镜像的同一文件，仍按该 SHA-256 校验）；只编 `talloc.c`，waf 配置由 `native/proot/compat/talloc/config.h` 代替 | `2.4.3`（termux-packages libtalloc 配方 commit `fbc049451e7fc59cdf510732aad49bd45590b0bb`） | — | LGPL-3.0-or-later（动态链接、未修改源码） | `libtalloc.so` |
 | [termux/libandroid-shmem](https://github.com/termux/libandroid-shmem) | 同上（`v0.7.tar.gz`，SHA-256 `1e5ff845…b98e867`） | `v0.7` | — | BSD-3-Clause（未修改源码） | `libandroid-shmem.so` |
 | [termux/termux-app](https://github.com/termux/termux-app) | **以 C# 移植方式引入**（[ADR-0041](ADR/0041-native-terminal-termux-port.md)；PR-TERM-1 起），**不引入 Gradle 模块、不复制 Java 源码树**；每个移植文件头注释登记上游路径 + commit + Apache-2.0 | `v0.118.3`（`terminal-emulator` / `terminal-view` 两个模块） | `5b657c6adf4304e5198951ce815fe0205dcac29c`（2025-05-22） | Apache-2.0（`terminal-emulator` 含 AOSP 版权文件，逐文件保留声明） | 原生终端（`DshMobile.Core.Terminal` / `DshMobile.Android.Terminal`） |
+| [ravindu644/Droidspaces-OSS](https://github.com/ravindu644/Droidspaces-OSS/releases/tag/v7.6.0) | 外部 CLI 协议参考及[真机能力检查](migration/parity/2026-12-26-PTP-AN10-A17-droidspaces/README.md)，不随 APK 分发 | `v7.6.0` | `863eed3ccdefc265566d8d11c3dcd48bad86b9d0` | GPL-3.0 | [可选本机运行后端](ADR/0056-droidspaces-local-backend.md) |
 
 ## DSHBox 模块使用情况
 

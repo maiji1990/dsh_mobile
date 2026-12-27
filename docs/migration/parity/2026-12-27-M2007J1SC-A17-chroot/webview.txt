@@ -1,0 +1,46 @@
+[Android bridge and coordinator + chroot]
+begin initial=PRoot browser=True
+backend=Chroot id=10207 code=
+host=Ready code=OK state=Running journal= web=True plugin=True canIssue=True
+authenticated=True document=True committed=False scripts=7 css=1 denied=1 deniedKind=sub-local-http-other-/open-in-app/apps mainError=False progress=100 sameGeneration=True
+rootSwitchBlocked=GUEST_BACKEND_BUSY
+stopped=Stopped owns=False canIssue=False
+DONE
+12-27 13:23:16.914 27206 31708 I DshMobile: portal-lab socket upgraded
+
+[Android bridge and coordinator + PRoot]
+begin initial=PRoot browser=True
+backend=PRoot id=10207 code=
+host=Ready code=OK state=Running journal= web=True plugin=True canIssue=True
+authenticated=True document=True committed=False scripts=7 css=1 denied=1 deniedKind=sub-local-http-other-/open-in-app/apps mainError=False progress=100 sameGeneration=True
+rootSwitchBlocked=GUEST_BACKEND_BUSY
+stopped=Stopped owns=False canIssue=False
+DONE
+12-27 13:19:36.405 25038 31207 I DshMobile: portal-lab socket upgraded
+
+[one layout, independent DshHost + restricted WebView, chroot then PRoot]
+standalone host, signed-in session not required
+backend=Chroot host=Ready code=OK web=True plugin=HOST_BRIDGE_STAGED canIssue=True
+authenticated=True document=True committed=False scripts=7 css=1 denied=1 deniedKind=sub-local-http-other mainError=False progress=100 ws=1 sameGeneration=True
+stop=OK owns=False canIssue=False
+backend=PRoot host=Ready code=OK web=True plugin=HOST_BRIDGE_STAGED canIssue=True
+authenticated=True document=True committed=False scripts=7 css=1 denied=1 deniedKind=sub-local-http-other mainError=False progress=100 ws=1 sameGeneration=True
+stop=OK owns=False canIssue=False
+DONE
+
+[unpaired and delayed foreground start denied]
+unpaired=CHROOT_ROOT_REQUIRED
+outcome=RUNTIME_FOREGROUND_UNAVAILABLE state=Failed journal=RUNTIME_FOREGROUND_UNAVAILABLE owns=False
+back=PRoot code=
+
+[13-second pairing ended before ticket issuance and browser load]
+begin initial=PRoot browser=True
+backend=Chroot id=10207 code=
+host=Ready code=OK state=Running journal= web=True plugin=True canIssue=True
+after-window host=Ready sameGeneration=True canIssue=True
+after-window new-command=CHROOT_ROOT_REQUIRED sameGeneration=True
+authenticated=True document=True committed=False scripts=7 css=1 denied=1 deniedKind=sub-local-http-other-/open-in-app/apps mainError=False progress=100 sameGeneration=True
+rootSwitchBlocked=GUEST_BACKEND_BUSY
+stopped=Stopped owns=False canIssue=False
+switch-back=PRoot code= node=v26.15.1 error=
+DONE

@@ -157,6 +157,11 @@ public sealed partial class NoBusinessWebViewGateTests
 
         // 生命周期关键分支必须保留，确保自动入口不会启动服务或打开外部浏览器。
         Assert.Contains("if (RetainSurface()) return true;", surface);
+        var retain = mainActivity.IndexOf("RetainSurface()) return;", StringComparison.Ordinal);
+        var reconcile = mainActivity.IndexOf("_portalEntry.Reconcile(", StringComparison.Ordinal);
+        Assert.True(retain >= 0 && retain < reconcile, "Check the mounted page before dropping a launch request.");
+        Assert.Contains("if (!page.IsHeld && _immersiveWebReady != page.IsImmersiveReady)", surface);
+        Assert.Contains("_paused = false;\n            old?.Close(reason);", surface.ReplaceLineEndings("\n"));
         Assert.Contains("ReferenceEquals(bridge.Runtime.Host, _host)", surface);
         Assert.Contains("_host.Web.PageState(_key, _landed)", surface);
         Assert.Contains("_host.Web.Key == _key && _owner._bridge.CanOpenLocalWebUiPortal", surface);

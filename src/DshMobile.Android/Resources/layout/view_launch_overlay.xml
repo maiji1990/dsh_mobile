@@ -109,6 +109,74 @@
                     android:textColor="?attr/colorOnSurfaceVariant"
                     android:visibility="gone" />
 
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/dshm_space_4"
+                    android:labelFor="@id/launch_backend_group"
+                    android:text="@string/launch_backend_label"
+                    android:textAppearance="?attr/textAppearanceLabelLarge"
+                    android:textColor="?attr/colorOnSurface" />
+
+                <com.google.android.material.button.MaterialButtonToggleGroup
+                    android:id="@+id/launch_backend_group"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/dshm_space_1"
+                    android:filterTouchesWhenObscured="true"
+                    android:saveEnabled="false"
+                    app:selectionRequired="true"
+                    app:singleSelection="true">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/launch_btn_backend_proot"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:filterTouchesWhenObscured="true"
+                        android:minWidth="0dp"
+                        android:minHeight="48dp"
+                        android:paddingHorizontal="6dp"
+                        android:saveEnabled="false"
+                        android:text="@string/launch_backend_proot" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/launch_btn_backend_chroot"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:filterTouchesWhenObscured="true"
+                        android:minWidth="0dp"
+                        android:minHeight="48dp"
+                        android:paddingHorizontal="6dp"
+                        android:saveEnabled="false"
+                        android:text="@string/launch_backend_chroot" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/launch_btn_backend_droidspaces"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:filterTouchesWhenObscured="true"
+                        android:minWidth="0dp"
+                        android:minHeight="48dp"
+                        android:paddingHorizontal="6dp"
+                        android:saveEnabled="false"
+                        android:text="@string/launch_backend_droidspaces" />
+                </com.google.android.material.button.MaterialButtonToggleGroup>
+
+                <TextView
+                    android:id="@+id/launch_backend_hint"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/dshm_space_1"
+                    android:accessibilityLiveRegion="polite"
+                    android:textAppearance="?attr/textAppearanceBodySmall"
+                    android:textColor="?attr/colorOnSurfaceVariant" />
+
                 <LinearLayout
                     android:id="@+id/launch_actions"
                     android:layout_width="match_parent"

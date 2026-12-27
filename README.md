@@ -2,9 +2,9 @@
 
 <img src="docs/brand/dsh-mobile-logo.png" width="160" align="right" alt="DSH Mobile">
 
-在 Android 设备上以纯原生体验运行官方 [DeepSeek Harness（DSH）](https://www.npmjs.com/package/@deepseek-ai/dsh) 的开源客户端，基于 **.NET 11 for Android（C#）**、**Material 3** 与 **NDK 27 自建 PRoot 沙箱** 构建，同时支持**本机沙箱**与**远程 SSH 主机**双模式。
+在 Android 设备上运行官方 [DeepSeek Harness（DSH）](https://www.npmjs.com/package/@deepseek-ai/dsh) 的开源客户端，基于 **.NET 11 for Android（C#）**、**Material 3** 和 **NDK 27** 构建。本机默认使用免 Root 的 PRoot。有 Root 的用户可选择[原生 chroot](docs/CHROOT.md) 复用已安装的 Debian，或连接[本机 Droidspaces 容器](docs/DROIDSPACES.md)。三种后端共用原有 WebUI 和工作区。远程 SSH 主机仍单独配置。
 
-DSH 内核保持官方原样，不修改、不重写，通过 Cordis 插件、MCP 与官方 profile 扩展能力；全仓为纯 C# 原生实现，**零业务 WebView**（由 `NoBusinessWebViewGateTests` 永久门禁锁定），也不提供内置浏览器栈（`browser_*`）。
+DSH 内核保持官方原样，通过 Cordis 插件、MCP 与官方 profile 扩展能力。原生应用通过唯一受限的 WebView 承载本机 WebUI，工厂与安全策略见 [ADR-0055](docs/ADR/0055-native-webview-first-and-plugin-settings-hub.md)。应用不提供 `browser_*` 工具。
 
 > **实验性项目**：与 DeepSeek、DSHBox 均无隶属关系，非官方客户端。基于 .NET 11 SDK 构建。
 > 部分 C# 代码移植自 [DSHBox](https://github.com/WSK-build/DSHBox)（`v1.5.1`，GPL-3.0，逐项登记于 [docs/UPSTREAMS.md](docs/UPSTREAMS.md)），不包含其任何品牌资产。
@@ -43,7 +43,7 @@ DSH 内核保持官方原样，不修改、不重写，通过 Cordis 插件、MC
 
 - **手机操控逐次人工审批**：审批卡与确认页启用 `FLAG_SECURE` 防截屏并过滤被遮挡触摸，显示期间暂停 Agent 的点击、滑动与按键操作，确保 Agent 无法自行点击「允许」。无障碍服务、悬浮窗与 Shizuku 均由用户在系统界面自行授予，默认关闭且停止沙箱时自动停用。
 - **SSH 不可导出私钥与主机指纹固定**：本机 EC P-256 私钥在 Android Keystore 内生成并完成签名，永不导出到文件或内存；首次连接须逐字核对主机指纹，固定后若指纹变化立即在握手阶段拒绝连接。远端 DSH 仅走本地端口转发，无法访问本机 `ui_*` 能力。
-- **回环鉴权与零业务 WebView**：DSH 仅绑定本地回环地址，launch token 仅驻留原生进程内存、绝不落盘或写入日志；外部 `http(s)` 链接经明确确认后交由系统浏览器打开。
+- **回环鉴权与受限 WebView**：DSH 仅绑定本地回环地址，launch token 仅驻留原生进程内存、绝不落盘或写入日志；外部 `http(s)` 链接经明确确认后交由系统浏览器打开。
 - **命令与文件系统边界**：所有 guest 命令一律由参数数组（`GuestCommandLine`）逐 token 单引号转义，禁止拼接 shell 字符串；工作区操作拒绝路径穿越与符号链接跟随，`.dsh/` 不可读写、移入或解压覆盖。
 - **如实报错，不伪造成功**：所有系统限制与失败路径均返回稳定错误码并在界面可见。
 
@@ -71,9 +71,9 @@ DshMobile.Core (net11.0)              共享契约、StartupTrace、工作区文
 运行时执行链路：
 
 ```text
-MainActivity ─▶ BridgeHost ─▶ RuntimeCoordinator ─▶ DshHost ─▶ exec nativeLibraryDir/libproot.so
+MainActivity ─▶ BridgeHost ─▶ RuntimeCoordinator ─▶ DshHost ─▶ PRoot / chroot / Droidspaces
      │                                                  ▼
-     └─ AndroidForegroundService (specialUse)   PRoot → Debian → Node → 官方 DSH (web, 127.0.0.1)
+     └─ AndroidForegroundService (specialUse)   本机 guest → Node → 官方 DSH (web, 127.0.0.1)
 ```
 
 | 目录 | 说明 |

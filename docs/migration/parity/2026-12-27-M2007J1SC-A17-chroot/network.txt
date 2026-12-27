@@ -1,0 +1,58 @@
+[Isolated Activity, no DSH foreground service, screen locked]
+host-dns-ok
+host-tls-result=SocketException
+privateDns=False configuredDns=1
+backend=Chroot code=0 error= uid=10207 gid=10207 groups=10207 Groups:   CapEff: 0000000000000000 NoNewPrivs: 1 u:r:su:s0
+network=0 error= udp_route ok dns.lookup EAI_AGAIN dns.resolve4 ECONNREFUSED tls-timeout
+backend=PRoot code=0 error= uid=10207 gid=10207 groups=10207,3003,9997,20207,50207 Groups: 3003 9997 20207 50207  CapEff: 0000000000000000 NoNewPrivs: 1 u:r:untrusted_app:s0:c207,c256,c512,c768
+network=0 error= udp_route ok dns.lookup EAI_AGAIN dns.resolve4 ECONNREFUSED tls-timeout
+DONE
+
+[With BridgeHost and DSH service, screen locked]
+[The first two selections coincided with application startup. No network tests there.]
+[The first completed runs used host-resolved IPv4 with TLS SNI and normal certificate verification.]
+[Runs marked by name use the actual DNS name for both host and guest TLS.]
+begin service network check Chroot
+select GUEST_BACKEND_BUSY
+stopped owns=False
+begin service network check Chroot
+select GUEST_BACKEND_BUSY
+stopped owns=False
+begin service network check Chroot
+waiting for initialization state=Ready
+start=OK state=Running host=Ready
+host-dns-ok benchmark-address=True
+host-tls-result=OperationCanceledException
+vpn=True privateDns=False configuredDns=1
+backend=Chroot code=0 error= uid=10207 gid=10207 groups=10207 Groups:   CapEff: 0000000000000000 NoNewPrivs: 1 u:r:su:s0
+network=0 error= udp_route ok dns.resolve4 ok dns.lookup ok tls-verified true TLSv1.3
+DONE
+stopped owns=False
+begin service network check PRoot
+waiting for initialization state=Ready
+start=OK state=Running host=Ready
+host-dns-ok benchmark-address=True
+host-tls-result=OperationCanceledException
+vpn=True privateDns=False configuredDns=1
+backend=PRoot code=0 error= uid=10207 gid=10207 groups=10207,3003,9997,20207,50207 Groups: 3003 9997 20207 50207  CapEff: 0000000000000000 NoNewPrivs: 1 u:r:untrusted_app:s0:c207,c256,c512,c768
+network=0 error= udp_route ok dns.lookup ok dns.resolve4 ok tls-verified true TLSv1.3
+DONE
+stopped owns=False
+begin service network check by name Chroot
+start=OK state=Running host=Ready
+host-dns-ok benchmark-address=True
+host-tls-result=OperationCanceledException
+vpn=True privateDns=False configuredDns=1
+backend=Chroot code=0 error= uid=10207 gid=10207 groups=10207 Groups:   CapEff: 0000000000000000 NoNewPrivs: 1 u:r:su:s0
+network=0 error= udp_route ok dns.resolve4 ok dns.lookup ok tls-verified true TLSv1.3
+DONE
+stopped owns=False
+begin service network check by name PRoot
+start=OK state=Running host=Ready
+host-dns-ok benchmark-address=True
+host-tls-result=OperationCanceledException
+vpn=True privateDns=False configuredDns=1
+backend=PRoot code=0 error= uid=10207 gid=10207 groups=10207,3003,9997,20207,50207 Groups: 3003 9997 20207 50207  CapEff: 0000000000000000 NoNewPrivs: 1 u:r:untrusted_app:s0:c207,c256,c512,c768
+network=0 error= udp_route ok dns.resolve4 ok dns.lookup ok tls-verified true TLSv1.3
+DONE
+stopped owns=False

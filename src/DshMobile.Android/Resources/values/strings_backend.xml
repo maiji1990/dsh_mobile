@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="launch_backend_label">运行后端</string>
+    <string name="launch_backend_proot">PRoot</string>
+    <string name="launch_backend_droidspaces">Droidspaces</string>
+    <string name="launch_backend_chroot">chroot</string>
+    <string name="launch_backend_chroot_hint">用 Root 挂载本机 Debian，共用原工作区。仅有 ADB Root 时，启动前请先在电脑上配对。冷启动恢复 PRoot。</string>
+    <string name="launch_backend_chroot_title">允许 chroot 启动本机 DSH？</string>
+    <string name="launch_backend_chroot_message">Root 用于挂载 Debian 并切换根目录。DSH 使用本应用的 UID，仍可能继承 su 的 SELinux 域。chroot 不能隔离不可信代码。\n\n各后端共用凭据和工作区，请只运行可信的运行层和项目。\n\n每次启动命令都需要 su 授权或临时 ADB 配对。选择仅在本次应用进程内生效，冷启动恢复 PRoot。使用应急终端前请先切回 PRoot。</string>
+    <string name="launch_backend_chroot_pair">未连接临时 Root。请在电脑上用 tooling/adb-root-chroot.ps1 配对，看到 Pairing 后重试，或切回 PRoot。</string>
+    <string name="launch_backend_chroot_denied">未获 su 授权。请检查本机授权，或切回 PRoot。</string>
+    <string name="launch_backend_proot_hint">PRoot 无需 Root。chroot 和 Droidspaces 需要 Root。</string>
+    <string name="launch_backend_droidspaces_hint">本次使用 dshmobile，冷启动恢复 PRoot。使用应急终端或安装、更新、回滚运行层前，请先停止 DSH 并切回 PRoot。换层后请重启容器。</string>
+    <string name="launch_backend_active_hint">切换前请先停止 DSH，并关闭正在运行的终端会话。</string>
+    <string name="launch_backend_busy_hint">请等待当前操作完成后再切换。</string>
+    <string name="launch_backend_error">未能切换运行后端（%1$s）</string>
+    <string name="launch_backend_kernel_unsupported">此内核缺少 Droidspaces 所需的 PID 或 IPC 命名空间。可使用 PRoot，已有 Root 时也可试用 chroot。（DROIDSPACES_KERNEL_UNSUPPORTED）</string>
+    <string name="launch_backend_confirm_title">使用 Droidspaces 运行本机 DSH？</string>
+    <string name="launch_backend_confirm_message">运行命令时需要系统授权 su。请先在本机启动专用容器 dshmobile，使用 Host 网络，并按要求挂载运行层和工作区。\n\n普通账号 dsh 必须与本应用使用相同的 UID，且不能提权。\n\n各后端共用本机凭据和工作区，容器管理员可以读取或修改这些数据。请仅使用你亲自配置并完全信任的容器。\n\n选择仅在当前应用进程内生效，下次冷启动恢复 PRoot。使用 Droidspaces 时应急终端暂不可用。</string>
+    <string name="launch_backend_confirm_action">信任并切换</string>
+</resources>

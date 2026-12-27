@@ -2,6 +2,7 @@
 
 using DshMobile.Application.Runtime;
 using DshMobile.Application.Shadow;
+using DshMobile.Application.Tests.Terminal;
 using DshMobile.Runtime;
 using DshMobile.Runtime.Automation;
 using DshMobile.Runtime.Bundle;
@@ -87,6 +88,163 @@ public sealed class RuntimeCoordinatorTests : IDisposable
     {
         Assert.Throws<ArgumentNullException>
             (() => new RuntimeCoordinator(null!, new RuntimeStateMachine(_journal, "x"), _fg, _log, _log));
+    }
+
+    // ------------------------------------------------------------------ native backend selection (ADR-0056/0057)
+
+    [Theory]
+    [InlineData(GuestBackend.Droidspaces)]
+    [InlineData(GuestBackend.Chroot)]
+    public async Task SelectBackend_BeforeInstallation_ChangesOnlyTheLiveLayout(GuestBackend backend)
+    {
+        var c = Coordinator();
+        var before = c.State.Current;
+        Assert.Equal(RuntimeState.NotInstalled, before.State);
+        Assert.Equal(GuestBackend.PRoot, c.Backend);
+
+        Assert.Null(await c.SelectBackendAsync(backend));
+        Assert.Null(await c.SelectBackendAsync(backend));
+        Assert.Equal(backend, c.Backend);
+        Assert.Equal(backend, c.Layout.Backends.Current);
+        Assert.Equal(backend == GuestBackend.Droidspaces, c.LayerMaintenanceBlocked);
+        // A fresh application owns a new layout over the same files.
+        Assert.Equal(GuestBackend.PRoot, Layout().Backends.Current);
+        Assert.Equal(before, c.State.Current);
+        Assert.Empty(_journal.ReadTail(10));
+        Assert.Empty(_calls);
+        Assert.False(_fg.Held);
+        Assert.False(c.HostOwnsProcesses);
+    }
+
+    [Theory]
+    [InlineData(GuestBackend.Droidspaces)]
+    [InlineData(GuestBackend.Chroot)]
+    public async Task SelectBackend_InvalidOrCancelledRequest_LeavesTheSelectionIntact(GuestBackend backend)
+    {
+        var c = Coordinator();
+        Assert.Null(await c.SelectBackendAsync(backend));
+        Assert.Equal("GUEST_BACKEND_INVALID", await c.SelectBackendAsync((GuestBackend)int.MaxValue));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            c.SelectBackendAsync(GuestBackend.PRoot, new CancellationToken(canceled: true)));
+        Assert.Equal(backend, c.Backend);
+        Assert.Empty(_calls);
+    }
+
+    [Theory]
+    [InlineData(RuntimeState.Staging)]
+    [InlineData(RuntimeState.Starting)]
+    [InlineData(RuntimeState.Running)]
+    [InlineData(RuntimeState.Stopping)]
+    [InlineData(RuntimeState.Recovering)]
+    public async Task SelectBackend_RejectsBusyStateEvenWithoutAHost(RuntimeState state)
+    {
+        var c = Coordinator();
+        c.State.Observe(state, HarnessState.Stopped, null, "test");
+        Assert.Equal("GUEST_BACKEND_BUSY", await c.SelectBackendAsync(GuestBackend.Droidspaces));
+        Assert.Equal(GuestBackend.PRoot, c.Backend);
+        Assert.Equal("GUEST_BACKEND_BUSY", await c.SelectBackendAsync(GuestBackend.Chroot));
+        Assert.Equal(state, c.State.Current.State);
+    }
+
+    [Theory]
+    [InlineData(GuestBackend.Droidspaces, "DROIDSPACES_PTY_UNAVAILABLE")]
+    [InlineData(GuestBackend.Chroot, "CHROOT_PTY_UNAVAILABLE")]
+    public async Task SelectBackend_RejectsOpenTerminal_AndRootBackendCannotOpenAPRootShell(GuestBackend backend, string error)
+    {
+        var c = Coordinator();
+        await using var sessions = c.Terminals;
+        Assert.NotNull(sessions.Open(new FakePty(), new NullTerminalOutput()).Session);
+        Assert.Equal("GUEST_BACKEND_BUSY", await c.SelectBackendAsync(backend));
+        Assert.Equal(GuestBackend.PRoot, c.Backend);
+        await sessions.CloseAllAsync();
+
+        Assert.Null(await c.SelectBackendAsync(backend));
+        var rejected = await c.OpenTerminalAsync(new NullTerminalOutput());
+        Assert.Null(rejected.Session);
+        Assert.Equal(error, rejected.ErrorCode);
+        Assert.Equal(0, sessions.Count);
+        Assert.Null(await c.SelectBackendAsync(GuestBackend.PRoot));
+        Assert.Empty(_calls);
+    }
+
+    [Theory]
+    [InlineData(GuestBackend.Droidspaces, "TEST_CONTAINER_OFFLINE")]
+    [InlineData(GuestBackend.Chroot, "CHROOT_ROOT_REQUIRED")]
+    public async Task SelectBackend_FailedContainerStartReportsTheFailureAndAllowsExplicitSwitchBack(GuestBackend backend, string error)
+    {
+        var c = HostCoordinator();
+        Assert.Null(await c.SelectBackendAsync(backend));
+        _host!.OnStart = () => new DshHostResult(false, error, "container stopped");
+        var result = await c.StartAsync(DshProfile.Web, CancellationToken.None);
+        Assert.False(result.Ok);
+        Assert.Equal(error, result.Code);
+        Assert.Equal(RuntimeState.Failed, c.State.Current.State);
+        Assert.Equal(backend, c.Backend);
+        Assert.False(c.HostOwnsProcesses);
+        Assert.False(_fg.Held);
+
+        Assert.Null(await c.SelectBackendAsync(GuestBackend.PRoot));
+        Assert.Equal(GuestBackend.PRoot, c.Backend);
+        Assert.Equal(["host.start"], _calls);
+    }
+
+    [Theory]
+    [InlineData(GuestBackend.Droidspaces)]
+    [InlineData(GuestBackend.Chroot)]
+    public async Task SelectBackend_IncompleteStopBlocksSwitchUntilOwnershipIsReleased(GuestBackend backend)
+    {
+        var c = HostCoordinator();
+        Assert.True((await c.StartAsync(DshProfile.Web, CancellationToken.None)).Ok);
+        _host!.OnStop = () => new DshHostResult(false, DshHost.Orphans, "1 left");
+        Assert.False((await c.StopAsync(CancellationToken.None)).Ok);
+        Assert.Equal(RuntimeState.Failed, c.State.Current.State);
+        Assert.True(c.HostOwnsProcesses);
+        Assert.Equal("GUEST_BACKEND_BUSY", await c.SelectBackendAsync(backend));
+        Assert.Equal(GuestBackend.PRoot, c.Backend);
+
+        _host.OnStop = null;
+        Assert.True((await c.StopAsync(CancellationToken.None)).Ok);
+        Assert.Null(await c.SelectBackendAsync(backend));
+    }
+
+    [Theory]
+    [InlineData(GuestBackend.Droidspaces)]
+    [InlineData(GuestBackend.Chroot)]
+    public async Task SelectBackend_RejectsLiveAndStoppingHost_ThenRebuildsForTheNextStart(GuestBackend backend)
+    {
+        var layout = Layout();
+        TestRuntime.Install(layout.FilesDir);
+        var created = new List<GuestBackend>();
+        using var c = new RuntimeCoordinator(
+            layout, new RuntimeStateMachine(_journal, RuntimeCoordinator.Implementation), _fg, _log, _log,
+            new RuntimeOptions { HostPathExists = LayerExtractor.AndroidLikeHost },
+            hostFactory: (current, _, _) =>
+            {
+                created.Add(current.Backends.Current);
+                return new FakeDshHost(_calls);
+            });
+        Assert.True((await c.StartAsync(DshProfile.Web, CancellationToken.None)).Ok);
+        Assert.Null(await c.SelectBackendAsync(GuestBackend.PRoot));
+        Assert.Equal("GUEST_BACKEND_BUSY", await c.SelectBackendAsync(backend));
+
+        string? duringStop = null;
+        c.HostStopping = async ct =>
+        {
+            // The stop hook owns the operation lock. Selection must fail immediately rather than queue behind it.
+            duringStop = await c.SelectBackendAsync(backend, ct).WaitAsync(TimeSpan.FromSeconds(5));
+        };
+        Assert.True((await c.StopAsync(CancellationToken.None)).Ok);
+        Assert.Equal("GUEST_BACKEND_BUSY", duringStop);
+        Assert.Equal(GuestBackend.PRoot, c.Backend);
+        c.HostStopping = null;
+
+        Assert.Null(await c.SelectBackendAsync(backend));
+        Assert.Equal([GuestBackend.PRoot], created);
+        Assert.Equal(["host.start", "host.stop"], _calls);
+        Assert.True((await c.StartAsync(DshProfile.Web, CancellationToken.None)).Ok);
+        Assert.Equal([GuestBackend.PRoot, backend], created);
+        Assert.True((await c.StopAsync(CancellationToken.None)).Ok);
+        Assert.Equal(["host.start", "host.stop", "host.start", "host.stop"], _calls);
     }
 
     // ------------------------------------------------------------------ state from disk
@@ -688,12 +846,45 @@ public sealed class RuntimeCoordinatorTests : IDisposable
         Assert.NotNull(r.Error);
     }
 
+    [Theory]
+    [InlineData(GuestBackend.Chroot)]
+    [InlineData(GuestBackend.PRoot)]
+    [InlineData(GuestBackend.Droidspaces)]
+    public async Task ForegroundDenied_ReturnsStableFailureBeforeLaunchAndAllowsRetry(GuestBackend backend)
+    {
+        var c = HostCoordinator();
+        Assert.Null(await c.SelectBackendAsync(backend, TestContext.Current.CancellationToken));
+        _fg.Refused = true;
+        var start = await c.StartAsync(DshProfile.Web, TestContext.Current.CancellationToken);
+        Assert.False(start.Ok);
+        Assert.Equal("RUNTIME_FOREGROUND_UNAVAILABLE", start.Code);
+        Assert.Equal(RuntimeState.Failed, c.State.Current.State);
+        Assert.Equal(start.Code, c.State.Current.ErrorCode);
+        Assert.False(c.HostOwnsProcesses);
+        var probe = await c.ProbeHealthAsync(TestContext.Current.CancellationToken);
+        Assert.False(probe.Ok);
+        Assert.Equal(start.Code, probe.Code);
+        Assert.Empty(_calls);
+        Assert.False(_fg.Held);
+        Assert.Equal(backend, c.Backend);
+
+        _fg.Refused = false;
+        var retry = await c.StartAsync(DshProfile.Web, TestContext.Current.CancellationToken);
+        Assert.True(retry.Ok, retry.Code);
+        Assert.Equal(["host.start"], _calls);
+        Assert.True(_fg.Held);
+        Assert.True((await c.StopAsync(TestContext.Current.CancellationToken)).Ok);
+        Assert.False(_fg.Held);
+    }
+
     private sealed class FakeForeground : IForegroundServiceController
     {
         public bool Held;
+        public bool Refused;
 
         public void Acquire()
         {
+            if (Refused) throw new ForegroundServiceUnavailableException(new InvalidOperationException("fixture"));
             Held = true;
         }
 

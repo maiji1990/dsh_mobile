@@ -19,6 +19,7 @@ using DshMobile.App.Ui;
 using DshMobile.Application.Runtime;
 using DshMobile.Application.Ui;
 using DshMobile.Core.Ui;
+using DshMobile.Runtime.Guest;
 using DshMobile.Runtime.Hosting;
 using DshMobile.Runtime.Updates;
 using Google.Android.Material.Button;
@@ -38,6 +39,13 @@ public sealed partial class MainActivity
     private TextView _progressText = null!;
     private MaterialButton _primaryBtn = null!;
     private MaterialButton _cancelOrStopBtn = null!;
+    private MaterialButtonToggleGroup _backendGroup = null!;
+    private MaterialButton _backendPRootBtn = null!;
+    private MaterialButton _backendChrootBtn = null!;
+    private MaterialButton _backendDroidspacesBtn = null!;
+    private TextView _backendHint = null!;
+    private bool _selectingBackend;
+    private string? _backendError;
     private MaterialButtonToggleGroup _channelGroup = null!;
     private MaterialButton _channelStableBtn = null!;
     private MaterialButton _channelPreviewBtn = null!;
@@ -79,6 +87,13 @@ public sealed partial class MainActivity
         _progressText = FindViewById<TextView>(ResourceConstant.Id.launch_progress_text)!;
         _primaryBtn = FindViewById<MaterialButton>(ResourceConstant.Id.launch_btn_primary)!;
         _cancelOrStopBtn = FindViewById<MaterialButton>(ResourceConstant.Id.launch_btn_cancel_or_stop)!;
+        _backendGroup = FindViewById<MaterialButtonToggleGroup>(ResourceConstant.Id.launch_backend_group)!;
+        _backendPRootBtn = FindViewById<MaterialButton>(ResourceConstant.Id.launch_btn_backend_proot)!;
+        _backendChrootBtn = FindViewById<MaterialButton>(ResourceConstant.Id.launch_btn_backend_chroot)!;
+        _backendDroidspacesBtn = FindViewById<MaterialButton>(ResourceConstant.Id.launch_btn_backend_droidspaces)!;
+        // Change orientation after the current layout pass so Android remeasures the card.
+        _backendGroup.LayoutChange += (_, _) => _backendGroup.Post(() => FitBackendButtons(_backendGroup));
+        _backendHint = FindViewById<TextView>(ResourceConstant.Id.launch_backend_hint)!;
         _channelGroup = FindViewById<MaterialButtonToggleGroup>(ResourceConstant.Id.launch_channel_group)!;
         _channelStableBtn = FindViewById<MaterialButton>(ResourceConstant.Id.launch_btn_channel_stable)!;
         _channelPreviewBtn = FindViewById<MaterialButton>(ResourceConstant.Id.launch_btn_channel_preview)!;
@@ -93,6 +108,9 @@ public sealed partial class MainActivity
 
         _terminalBtn.Click += (_, _) =>
             StartActivity(new Intent(this, typeof(TerminalActivity)));
+        _backendPRootBtn.Click += (_, _) => HandleBackendSelected(GuestBackend.PRoot);
+        _backendChrootBtn.Click += (_, _) => HandleBackendSelected(GuestBackend.Chroot);
+        _backendDroidspacesBtn.Click += (_, _) => HandleBackendSelected(GuestBackend.Droidspaces);
 
         _networkBtn.Click += (_, _) =>
         {
@@ -176,6 +194,7 @@ public sealed partial class MainActivity
         _statusTitle.Text = title;
         _statusDetail.Text = detail;
         RenderProgress();
+        RenderBackend(status);
         RenderPrimaryButton(status);
         RenderCancelOrStopButton(status);
         RenderTools(status);
@@ -286,7 +305,7 @@ public sealed partial class MainActivity
     {
         _primaryBtn.Visibility = ViewStates.Gone;
         _primaryBtn.Enabled = false;
-        var busy = _bridge.IsBusy;
+        var busy = _selectingBackend || _bridge.IsBusy;
 
         if (status.Phase == HomePhase.Ready)
         {
@@ -302,7 +321,7 @@ public sealed partial class MainActivity
         if (_primaryAction == HomeAction.OnlineInstall)
         {
             _primaryBtn.Visibility = ViewStates.Visible;
-            _primaryBtn.Enabled = !busy;
+            _primaryBtn.Enabled = !busy && !_bridge.Runtime.LayerMaintenanceBlocked;
             _primaryBtn.Text = GetString(ResourceConstant.String.home_action_online_setup);
         }
         else if (_primaryAction == HomeAction.Start)
@@ -404,12 +423,12 @@ public sealed partial class MainActivity
         try
         {
             // 用户主动点击启动：标记本轮显式进入意愿，启动就绪后自动平滑进入受限门户。
-            _userRequestedEnterPortal = true;
+            _portalEntry.Set(true);
             await _bridge.RunStartAsync().ConfigureAwait(true);
         }
         catch
         {
-            _userRequestedEnterPortal = false;
+            _portalEntry.Set(false);
             ShowSafToast(ResourceConstant.String.launch_saf_failed);
         }
     }
@@ -464,7 +483,7 @@ public sealed partial class MainActivity
         if (!CanStop(status) || _stoppingInProgress) return;
 
         // 点击停止：立即取消进入门户意愿并锁定按钮提示，随后异步执行可取消启动的停机流程。
-        _userRequestedEnterPortal = false;
+        _portalEntry.Set(false);
         _stoppingInProgress = true;
         RenderLaunchOverlay();
         _ = RunStopFlowAsync();
@@ -491,10 +510,135 @@ public sealed partial class MainActivity
         }
     }
 
+    private int? BackendBlockReason(HomeStatus status)
+    {
+        if (_selectingBackend || _stoppingInProgress || IsBusy(status) || _bridge.IsBusy)
+            return ResourceConstant.String.launch_backend_busy_hint;
+        if (CanStop(status) || _bridge.Runtime.HostOwnsProcesses || _bridge.Runtime.Terminals.Count > 0)
+            return ResourceConstant.String.launch_backend_active_hint;
+        return null;
+    }
+
+    private void RenderBackend(HomeStatus status)
+    {
+        var blocked = BackendBlockReason(status);
+        var backend = _bridge.Runtime.Backend;
+        var (selected, label) = backend switch
+        {
+            GuestBackend.Chroot => (ResourceConstant.Id.launch_btn_backend_chroot, ResourceConstant.String.launch_backend_chroot_hint),
+            GuestBackend.Droidspaces => (ResourceConstant.Id.launch_btn_backend_droidspaces, ResourceConstant.String.launch_backend_droidspaces_hint),
+            _ => (ResourceConstant.Id.launch_btn_backend_proot, ResourceConstant.String.launch_backend_proot_hint)
+        };
+        _terminalBtn.Enabled = !_selectingBackend && backend == GuestBackend.PRoot;
+        if (_backendGroup.CheckedButtonId != selected)
+        {
+            // MaterialButton ignores checked-state changes while disabled.
+            EnableBackendButtons(true);
+            _backendGroup.Check(selected);
+        }
+        EnableBackendButtons(blocked is null);
+        var hint = GetString(label);
+        if (blocked is { } reason && (backend != GuestBackend.Droidspaces || reason == ResourceConstant.String.launch_backend_busy_hint))
+            hint = GetString(reason);
+        if (_backendError == "DROIDSPACES_KERNEL_UNSUPPORTED")
+            hint = GetString(ResourceConstant.String.launch_backend_kernel_unsupported);
+        else if (_backendError is { } code)
+            hint += "\n" + Rows.Fmt(this, ResourceConstant.String.launch_backend_error, code);
+        else if (backend == GuestBackend.Chroot && blocked is null)
+        {
+            var failure = status.FailedOperation?.Code ?? status.ErrorCode;
+            if (failure is "CHROOT_ROOT_REQUIRED" or "CHROOT_PAIR_FAILED")
+                hint = GetString(ResourceConstant.String.launch_backend_chroot_pair);
+            else if (failure == "CHROOT_ROOT_DENIED")
+                hint = GetString(ResourceConstant.String.launch_backend_chroot_denied);
+        }
+        _backendHint.Text = hint;
+    }
+
+    // Reflow the whole group if the current font and window leave too little room
+    // for the three names. MaterialButtonToggleGroup makes each label single-line.
+    internal static void FitBackendButtons(MaterialButtonToggleGroup group)
+    {
+        if (group.Width <= 0) return;
+        var needed = group.PaddingLeft + group.PaddingRight;
+        for (var i = 0; i < group.ChildCount; i++)
+        {
+            if (group.GetChildAt(i) is not TextView button || button.Paint is not { } paint) return;
+            needed += (int)Math.Ceiling(paint.MeasureText(button.Text ?? "")) +
+                button.CompoundPaddingLeft + button.CompoundPaddingRight + 2;
+        }
+
+        var stack = needed > group.Width;
+        var orientation = stack ? Orientation.Vertical : Orientation.Horizontal;
+        if (group.Orientation == orientation) return;
+        group.Orientation = orientation;
+        for (var i = 0; i < group.ChildCount; i++)
+        {
+            var child = group.GetChildAt(i)!;
+            if (child.LayoutParameters is not LinearLayout.LayoutParams lp) continue;
+            lp.Width = stack ? ViewGroup.LayoutParams.MatchParent : ViewGroup.LayoutParams.WrapContent;
+            lp.Weight = stack ? 0 : 1;
+            child.LayoutParameters = lp;
+        }
+    }
+
+    private void EnableBackendButtons(bool enabled)
+    {
+        _backendGroup.Enabled = _backendPRootBtn.Enabled = _backendChrootBtn.Enabled = _backendDroidspacesBtn.Enabled = enabled;
+    }
+
+    private void HandleBackendSelected(GuestBackend backend)
+    {
+        // Material toggles before Click. Keep the effective selection until the coordinator accepts a change.
+        _backendError = null;
+        RenderBackend(_bridge.Status);
+        if (IsFinishing || IsDestroyed || SupportFragmentManager.IsStateSaved ||
+            backend == _bridge.Runtime.Backend || BackendBlockReason(_bridge.Status) is not null) return;
+
+        if (backend == GuestBackend.PRoot)
+        {
+            _ = SelectBackendAsync(backend);
+            return;
+        }
+
+        var builder = new MaterialAlertDialogBuilder(this);
+        var chroot = backend == GuestBackend.Chroot;
+        builder.SetTitle(chroot ? ResourceConstant.String.launch_backend_chroot_title : ResourceConstant.String.launch_backend_confirm_title);
+        builder.SetMessage(chroot ? ResourceConstant.String.launch_backend_chroot_message : ResourceConstant.String.launch_backend_confirm_message);
+        builder.SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { });
+        builder.SetPositiveButton(ResourceConstant.String.launch_backend_confirm_action, (_, _) =>
+            _ = SelectBackendAsync(backend));
+        var dialog = builder.Create();
+        dialog.Show();
+        dialog.Window?.DecorView.FilterTouchesWhenObscured = true;
+    }
+
+    private async Task SelectBackendAsync(GuestBackend backend)
+    {
+        if (IsFinishing || IsDestroyed || BackendBlockReason(_bridge.Status) is not null) return;
+        _selectingBackend = true;
+        RenderLaunchOverlay();
+        try
+        {
+            // Changing the execution backend never starts DSH or bypasses the existing installation flow.
+            _backendError = await _bridge.Runtime.SelectBackendAsync(backend);
+        }
+        catch (Exception)
+        {
+            _backendError = "GUEST_BACKEND_SELECTION_FAILED";
+        }
+        finally
+        {
+            _selectingBackend = false;
+            if (!IsFinishing && !IsDestroyed) RenderLaunchOverlay();
+        }
+    }
+
     private void RenderTools(HomeStatus status)
     {
-        var importsBlocked = status.Phase is HomePhase.Stopping or HomePhase.Busy
-            || status.Operation == HomeStatus.UpdateInstallOperation;
+        var importsBlocked = _selectingBackend || _bridge.Runtime.LayerMaintenanceBlocked ||
+            status.Phase is HomePhase.Stopping or HomePhase.Busy || status.Operation == HomeStatus.UpdateInstallOperation;
+        _rollbackBtn.Enabled = !importsBlocked;
         _importRuntimeBtn.Enabled = !importsBlocked;
         _importDshBtn.Enabled = !importsBlocked;
         _channelGroup.Enabled = !importsBlocked;
