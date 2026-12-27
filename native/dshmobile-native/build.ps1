@@ -8,22 +8,8 @@ $repo = Resolve-Path (Join-Path $here '..\..')
 $ndkVersion = '27.0.12077973'
 $api = 29   # = SupportedOSPlatformVersion of src/DshMobile.Android
 
-function Get-Prop([string]$file, [string]$key) {
-    if (-not (Test-Path $file)) { return $null }
-    $line = Get-Content $file | Where-Object { $_ -match "^$([regex]::Escape($key))=" } | Select-Object -First 1
-    if ($line) { return ($line -replace "^$([regex]::Escape($key))=", '') -replace '\\:', ':' -replace '\\\\', '\' }
-    return $null
-}
-
-$props = Join-Path $repo 'native\local.properties'
-$ndk = Get-Prop $props 'ndk.dir'
-if (-not $ndk) { $ndk = $env:ANDROID_NDK_HOME }
-if (-not $ndk) {
-    $sdk = Get-Prop $props 'sdk.dir'
-    if (-not $sdk) { $sdk = $env:ANDROID_HOME }
-    if ($sdk) { $ndk = Join-Path $sdk "ndk\$ndkVersion" }
-}
-if (-not $ndk -or -not (Test-Path $ndk)) { throw "NDK $ndkVersion not found (ndk.dir / ANDROID_NDK_HOME / sdk.dir)" }
+$ndk = & (Join-Path $repo 'native/resolve-ndk.ps1') -Revision $ndkVersion
+Write-Host "Using verified Android NDK $ndkVersion"
 
 $hostTag = if ($IsWindows -or $env:OS -eq 'Windows_NT') { 'windows-x86_64' } elseif ($IsMacOS) { 'darwin-x86_64' } else { 'linux-x86_64' }
 $bin = Join-Path $ndk "toolchains\llvm\prebuilt\$hostTag\bin"

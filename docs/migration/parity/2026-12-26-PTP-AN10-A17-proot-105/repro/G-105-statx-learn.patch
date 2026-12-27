@@ -1,0 +1,134 @@
+# ADR-0030 (GPL-2.0-or-later). Android arm64 diagnostic G only, after 105 + 03 + 04.
+# A previous native success cannot guarantee fallback for later path-dependent
+# EPERM or ENOSYS on a matching call. Do not enable in production.
+diff --git a/src/tracee/tracee.h b/src/tracee/tracee.h
+index 4892165..ff2c6f9 100644
+--- a/src/tracee/tracee.h
++++ b/src/tracee/tracee.h
+@@ -354,6 +354,11 @@ typedef struct tracee {
+ 	/* State of the seccomp acceleration for this tracee.  */
+ 	enum { DISABLED = 0, DISABLING, ENABLED } seccomp;
+ 
++#if defined(__ANDROID__) && defined(ARCH_ARM64)
++	/* Diagnostic G. Zero-initialized per tracee, never inherited. */
++	struct { word_t dirfd, mask; } native_statx[4];
++#endif
++
+ 	/* Ensure the sysexit stage is always hit under seccomp.  */
+ 	bool sysexit_pending;
+ 
+diff --git a/src/tracee/statx.h b/src/tracee/statx.h
+index d06dfae..df539f6 100644
+--- a/src/tracee/statx.h
++++ b/src/tracee/statx.h
+@@ -30,4 +30,32 @@ struct statx_syscall_state {
+ int handle_statx_syscall(Tracee *tracee, bool from_sigsys);
+ 
+ 
++#if defined(__ANDROID__) && defined(ARCH_ARM64)
++#include <fcntl.h>
++#include "tracee/abi.h"
++
++/* Only ordinary native path queries. Each flags combination has its own
++ * slot, with exact dirfd and mask checked separately. No AT_EMPTY_PATH,
++ * unknown flags or masks, nested tracing, or STATX_SYSCALL consumers. */
++static inline int native_statx_slot(Tracee *tracee, RegVersion version)
++{
++	word_t flags = peek_reg(tracee, version, SYSARG_3);
++	word_t mask = peek_reg(tracee, version, SYSARG_4);
++
++	if (tracee->seccomp != ENABLED || tracee->as_ptracee.ptracer != NULL
++	    || is_32on64_mode(tracee)
++	    || (int) peek_reg(tracee, version, SYSARG_1) != AT_FDCWD
++	    || !peek_reg(tracee, version, SYSARG_2) || !peek_reg(tracee, version, SYSARG_5)
++	    || (flags & ~(word_t) (AT_SYMLINK_NOFOLLOW | AT_NO_AUTOMOUNT))
++	    || !mask || (mask & ~(word_t) (STATX_BASIC_STATS | STATX_BTIME))
++	    || get_extension(tracee, fake_id0_callback) != NULL
++	    || get_extension(tracee, link2symlink_callback) != NULL
++	    || get_extension(tracee, hidden_files_callback) != NULL)
++		return -1;
++
++	return ((flags & AT_SYMLINK_NOFOLLOW) ? 1 : 0)
++	     | ((flags & AT_NO_AUTOMOUNT) ? 2 : 0);
++}
++#endif
++
+ #endif // STATX_H
+diff --git a/src/syscall/exit.c b/src/syscall/exit.c
+index 3d16457..1161ac5 100644
+--- a/src/syscall/exit.c
++++ b/src/syscall/exit.c
+@@ -871,6 +871,19 @@ void translate_syscall_exit(Tracee *tracee)
+ 
+ 	case PR_statx:
+ 		status = handle_statx_syscall(tracee, false);
++#if defined(__ANDROID__) && defined(ARCH_ARM64)
++		/* Learn only after the actual syscall AND upstream processing
++		 * succeeded. Emulated results never qualify. */
++		if (syscall_result == 0 && status == 0 && get_sysnum(tracee, MODIFIED) == PR_statx) {
++			int slot = native_statx_slot(tracee, ORIGINAL);
++			if (slot >= 0) {
++				tracee->native_statx[slot].dirfd = peek_reg(tracee, ORIGINAL, SYSARG_1);
++				tracee->native_statx[slot].mask = peek_reg(tracee, ORIGINAL, SYSARG_4);
++			}
++		} else if ((int) syscall_result == -EPERM || (int) syscall_result == -ENOSYS) {
++			memset(tracee->native_statx, 0, sizeof(tracee->native_statx));
++		}
++#endif
+ 		break;
+ 
+ 	case PR_pipe:
+diff --git a/src/tracee/event.c b/src/tracee/event.c
+index bdd23a9..0d6c8e4 100644
+--- a/src/tracee/event.c
++++ b/src/tracee/event.c
+@@ -38,6 +38,7 @@
+ 
+ #include "tracee/event.h"
+ #include "tracee/seccomp.h"
++#include "tracee/statx.h"
+ #include "tracee/mem.h"
+ #include "cli/note.h"
+ #include "path/path.h"
+@@ -743,6 +744,21 @@ int handle_tracee_event(Tracee *tracee, int tracee_status)
+ 			tracee->regs_fetched_at_stop = true;
+ 
+ 			flags = filtered_sysnum_flags(get_sysnum(tracee, CURRENT));
++#if defined(__ANDROID__) && defined(ARCH_ARM64)
++			/* Keep the child filter and parent lookup identical. Only
++			 * choose the existing enter-only restart for THIS stop,
++			 * after a native success on the same tracee and arguments.
++			 * All extension, translation and pending-exit guards stay. */
++			if (flags == FILTER_SYSEXIT && !sysexit_necessary
++			    && seccomp_after_ptrace_enter && tracee->restart_how == PTRACE_CONT
++			    && get_sysnum(tracee, CURRENT) == PR_statx) {
++				int slot = native_statx_slot(tracee, CURRENT);
++				if (slot >= 0
++				    && tracee->native_statx[slot].dirfd == peek_reg(tracee, CURRENT, SYSARG_1)
++				    && tracee->native_statx[slot].mask == peek_reg(tracee, CURRENT, SYSARG_4))
++					flags &= ~FILTER_SYSEXIT;
++			}
++#endif
+ 
+ 			/* Use the common ptrace flow when
+ 			 * sysexit has to be handled.  */
+@@ -801,6 +817,9 @@ int handle_tracee_event(Tracee *tracee, int tracee_status)
+ 		case SIGTRAP | PTRACE_EVENT_VFORK_DONE << 8:
+ 		case SIGTRAP | PTRACE_EVENT_EXEC  << 8:
+ 		case SIGTRAP | PTRACE_EVENT_EXIT  << 8:
++#if defined(__ANDROID__) && defined(ARCH_ARM64)
++			memset(tracee->native_statx, 0, sizeof(tracee->native_statx));
++#endif
+ 			signal = 0;
+ 			if (tracee->last_restart_how) {
+ 				tracee->restart_how = tracee->last_restart_how;
+@@ -830,6 +849,9 @@ int handle_tracee_event(Tracee *tracee, int tracee_status)
+ 			break;
+ 
+ 		case SIGSYS: {
++#if defined(__ANDROID__) && defined(ARCH_ARM64)
++			memset(tracee->native_statx, 0, sizeof(tracee->native_statx));
++#endif
+ 			siginfo_t siginfo = {};
+ 			ptrace(PTRACE_GETSIGINFO, tracee->pid, NULL, &siginfo);
+ 			if (siginfo.si_code == SYS_SECCOMP) {

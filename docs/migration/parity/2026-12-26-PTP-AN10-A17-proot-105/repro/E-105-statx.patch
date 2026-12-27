@@ -1,0 +1,21 @@
+# ADR-0030 (GPL-2.0-or-later). Diagnostics only.
+# Apply from the PRoot source root of 5.1.107.105 with 03 and 04 applied.
+diff --git a/src/tracee/statx.c b/src/tracee/statx.c
+index 3ddc6bb..db19154 100644
+--- a/src/tracee/statx.c
++++ b/src/tracee/statx.c
+@@ -5,6 +5,14 @@
+ #include "tracee/mem.h"
+ 
+ int handle_statx_syscall(Tracee *tracee, bool from_sigsys) {
++	/* The kernel has already written the result to the guest buffer.
++	 * Only the two STATX_SYSCALL consumers may need to adjust it. */
++	if (!from_sigsys
++	    && peek_reg(tracee, CURRENT, SYSARG_RESULT) == 0
++	    && get_extension(tracee, fake_id0_callback) == NULL
++	    && get_extension(tracee, link2symlink_callback) == NULL)
++		return 0;
++
+ 	RegVersion regVersion = from_sigsys ? CURRENT : ORIGINAL;
+ 	struct statx_syscall_state state = {};
+ 	char guest_path[PATH_MAX] = {};

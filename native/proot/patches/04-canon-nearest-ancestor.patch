@@ -3,10 +3,10 @@
 # may seed the walk; every remaining component still goes through the original
 # loop, so root/escape boundary checks and S_ISLNK semantics are unchanged.
 diff --git a/src/path/canon.c b/src/path/canon.c
-index ea6eea2..3179657 100644
+index 22707e4..c1bb97d 100644
 --- a/src/path/canon.c
 +++ b/src/path/canon.c
-@@ -489,36 +489,55 @@ int canonicalize(Tracee *tracee, const char *user_path, bool deref_final,
+@@ -515,35 +515,53 @@ static int canonicalize_in(Tracee *tracee, const char *root, const char *user_pa
  	cursor = user_path;
  	finality = NOT_FINAL;
  
@@ -15,10 +15,9 @@ index ea6eea2..3179657 100644
 +	 * A single trailing slash is looked up without it, and a cached DIR ancestor
 +	 * may only seed the walk: every remaining component is still resolved by the
 +	 * loop below, so escape/root boundary and symlink checks are never skipped. */
- 	if (recursion_level == 0 && tracee->glue_type == 0
- 	    && ro_cache_enabled() && ro_cache_extensions_safe(tracee)) {
+ 	if (recursion_level == 0 && use_ro_cache) {
  		size_t user_len = strlen(user_path);
--		if (ro_cache_is_clean_absolute(user_path, user_len)
+-		if (user_len < PATH_MAX && ro_cache_is_clean_absolute(user_path, user_len)
 -		    && ro_cache_matches_prefix(user_path, user_len)) {
 -			RoEntryKind exact = ro_cache_lookup(user_path, user_len);
 +		size_t lookup_len = user_len;
@@ -26,16 +25,14 @@ index ea6eea2..3179657 100644
 +		if (lookup_len > 1 && user_path[lookup_len - 1] == '/')
 +			lookup_len--;
 +
-+		if (ro_cache_is_clean_absolute(user_path, lookup_len)
++		if (user_len < PATH_MAX && ro_cache_is_clean_absolute(user_path, lookup_len)
 +		    && ro_cache_matches_prefix(user_path, lookup_len)) {
 +			RoEntryKind exact = ro_cache_lookup(user_path, lookup_len);
  			if (exact != RO_ENTRY_EMPTY) {
--				memcpy(guest_path, user_path, user_len + 1);
 +				/* "file/" must stay ENOTDIR even when the file is cached. */
 +				if (exact == RO_ENTRY_NONDIR && lookup_len != user_len)
 +					return -ENOTDIR;
-+				memcpy(guest_path, user_path, lookup_len);
-+				guest_path[lookup_len] = '\0';
+ 				memcpy(guest_path, user_path, user_len + 1);
  				return 0;
  			}
 -			const char *last_slash = strrchr(user_path, '/');

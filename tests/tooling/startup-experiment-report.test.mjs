@@ -641,7 +641,7 @@ test('E6 variants parse and produce within-experiment paired differences', () =>
   assert.equal(p03.p50Diff, -4200);
 });
 
-test('E7 variants parse and produce within-experiment paired differences', () => {
+test('legacy E7 variants parse and produce within-experiment paired differences', () => {
   const rows = [];
   for (let i = 1; i <= 10; i += 1) {
     rows.push(rec('E7-0', 15000 + i * 10, { iteration: i }));
@@ -658,4 +658,26 @@ test('E7 variants parse and produce within-experiment paired differences', () =>
   assert.equal(p04.comparable, true);
   assert.equal(p04.n, 10);
   assert.equal(p04.p50Diff, -5600);
+});
+
+test('E7 pairs the three 5.1.107.105 variants separately from older records with the same iteration', () => {
+  const parsed = parseJsonl(jsonl([
+    rec('E7-0', 200), rec('E7-105-0', 120), rec('E7-105-1', 100), rec('E7-105-2', 80),
+  ]));
+  const summary = summarize(parsed.records);
+  assert.equal(summary.recordCount, 4);
+  const current = summary.pairs.filter((pair) => pair.comparable);
+  assert.deepEqual(current.map((pair) => [pair.a, pair.b, pair.p50Diff]), [
+    ['E7-105-0', 'E7-105-1', -20],
+    ['E7-105-0', 'E7-105-2', -40],
+    ['E7-105-1', 'E7-105-2', -20],
+  ]);
+  const mixed = summary.pairs.filter((pair) => pair.a === 'E7-0');
+  assert.equal(mixed.length, 3);
+  for (const pair of mixed) {
+    assert.equal(pair.comparable, false);
+    assert.equal(pair.reason, 'different PRoot versions');
+    assert.equal(pair.p50Diff, null);
+  }
+  assert.match(formatSummary(summary), /PRoot 5\.1\.107\.105/);
 });

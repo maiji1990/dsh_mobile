@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Startup experiment report (E1-E4): JSONL -> fixed-column CSV, stderr summary, optional matrix JSON.
+// Startup experiment report (E1-E4, E6, E7): JSONL -> fixed-column CSV, stderr summary, optional matrix JSON.
 // Dependency-free. Observation only: it never starts the app, a guest process or a runtime.
 //
 //   node tooling/startup-experiment-report.mjs --log <jsonl> [--out <csv>] [--summary <md>]
@@ -38,17 +38,21 @@ const VARIANT_DEFS = [
   ['E6-1', 'E6', 'web'],
   ['E6-2', 'E6', 'web'],
   ['E6-3', 'E6', 'web'],
-  ['E7-0', 'E7', 'web'],
-  ['E7-1', 'E7', 'web'],
-  ['E7-2', 'E7', 'web'],
-  ['E7-3', 'E7', 'web'],
-  ['E7-4', 'E7', 'web'],
+  // Legacy E7 includes the optional close filter. Its iteration numbers can overlap with new runs.
+  ['E7-0', 'E7', 'web', '5.1.107.90'],
+  ['E7-1', 'E7', 'web', '5.1.107.90'],
+  ['E7-2', 'E7', 'web', '5.1.107.90'],
+  ['E7-3', 'E7', 'web', '5.1.107.90'],
+  ['E7-4', 'E7', 'web', '5.1.107.90'],
+  ['E7-105-0', 'E7', 'web', '5.1.107.105'],
+  ['E7-105-1', 'E7', 'web', '5.1.107.105'],
+  ['E7-105-2', 'E7', 'web', '5.1.107.105'],
 ];
 
 export const VARIANT_ORDER = VARIANT_DEFS.map(([id]) => id);
 
 export const VARIANTS = Object.freeze(Object.fromEntries(
-  VARIANT_DEFS.map(([id, experiment, kind]) => [id, Object.freeze({ experiment, kind })]),
+  VARIANT_DEFS.map(([id, experiment, kind, proot]) => [id, Object.freeze({ experiment, kind, proot })]),
 ));
 
 export const CSV_COLUMNS = [
@@ -224,6 +228,9 @@ export function comparePair(a, b, metric) {
   }
   if (a.experiment !== b.experiment) {
     return { comparable: false, reason: 'different experiment', metric: null, n: 0, p50Diff: null, p95Diff: null };
+  }
+  if (VARIANTS[a.variant]?.proot !== VARIANTS[b.variant]?.proot) {
+    return { comparable: false, reason: 'different PRoot versions', metric: null, n: 0, p50Diff: null, p95Diff: null };
   }
   const effectiveMetric = typeof metric === 'string' ? metric : metricForKind(a.kind);
   const left = mapFor(a.records, effectiveMetric);
@@ -597,6 +604,10 @@ export function formatSummary(summary, meta = {}) {
       + (group.insufficient ? 'insufficient samples' : ''));
   }
   if ((result.groups ?? []).length === 0) lines.push('(none)');
+  if (result.groups?.some((group) => group.experiment === 'E7')) {
+    lines.push('E7-0 through E7-4 use PRoot 5.1.107.90. E7-105-0/1/2 use PRoot 5.1.107.105'
+      + ' with prefix cache off, prefix cache on, or prefix cache plus Node FS shim respectively.');
+  }
 
   lines.push('');
   lines.push('[paired differences] (per-iteration second - first; only same experiment + same endpoint)');

@@ -1,0 +1,36 @@
+diff --git a/src/DshMobile.Runtime/Guest/ProotCommandBuilder.cs b/src/DshMobile.Runtime/Guest/ProotCommandBuilder.cs
+--- a/src/DshMobile.Runtime/Guest/ProotCommandBuilder.cs
++++ b/src/DshMobile.Runtime/Guest/ProotCommandBuilder.cs
+@@ -17,7 +17,7 @@ namespace DshMobile.Runtime.Guest;
+ /// </summary>
+ public sealed class ProotCommandBuilder(RuntimeLayout layout)
+ {
+-    public const string GuestBash = "/usr/bin/bash";
++    private static string EnvironmentVariant() => System.Environment.GetEnvironmentVariable("LAB_VARIANT")??"D"; public const string GuestBash = "/usr/bin/bash";
+ 
+     /// <summary>
+     ///     ADR-0030: the guest paths PRoot may cache dentries for (<c>PROOT_RO_CACHE_PREFIXES</c>). Both are read-only
+@@ -48,7 +48,7 @@ public sealed class ProotCommandBuilder(RuntimeLayout layout)
+     {
+         get
+         {
+-            var bundled = Path.Combine(layout.NativeLibraryDir, "libproot.so");
++            var bundled = Path.Combine(layout.NativeLibraryDir, (EnvironmentVariant() switch { "A"=>"libproot90.so", "B"=>"libprootPlain.so", "C"=>"libprootCache.so", "D"=>"libproot.so", "E"=>"libprootStatx.so", "F"=>"libprootExit.so", _=>throw new InvalidOperationException() }));
+             return File.Exists(bundled) ? bundled : Path.Combine(ProotSideDir, "bin", "proot");
+         }
+     }
+@@ -65,7 +65,7 @@ public sealed class ProotCommandBuilder(RuntimeLayout layout)
+     {
+         get
+         {
+-            var bundled = Path.Combine(layout.NativeLibraryDir, "libproot-loader.so");
++            var bundled = Path.Combine(layout.NativeLibraryDir, (EnvironmentVariant() is "A" or "F"?"libproot-loader90.so":"libproot-loader.so"));
+             return File.Exists(bundled) ? bundled : Path.Combine(ProotSideDir, "libexec", "proot", "loader");
+         }
+     }
+@@ -439,3 +439,5 @@ public sealed class ProotCommandBuilder(RuntimeLayout layout)
+         }
+     }
+ }
++
++

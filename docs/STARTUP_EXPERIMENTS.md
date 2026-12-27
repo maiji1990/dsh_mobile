@@ -154,11 +154,11 @@ E3-P 是生产配置对照：它使用与生产相同的命令、生产 `user-da
 | E6-1 | E6 | web | 隔离 + `--preserve-symlinks` 到首次 HTTP 状态 | 是 | 不涉及 | 验证跳过 ESM `finalizeResolution` `realpathSync` 的收益 |
 | E6-2 | E6 | web | 隔离 + `--import startup-fs-cache-shim.mjs` 到首次 HTTP 状态 | 是 | 不涉及 | 验证只读运行层 FS 元数据缓存垫片收益 |
 | E6-3 | E6 | web | 隔离 + `--preserve-symlinks` + `startup-fs-cache-shim.mjs` 到首次 HTTP 状态 | 是 | 不涉及 | 验证两项 P0 优化叠加收益（2026-11-20 已测耗时；兼容性待验证） |
-| E7-0 | E7 | web | 隔离最小配置基线（新 PRoot 仅默认启用 `01-statx-fast-exit`，ADR-0030） | 是 | 不涉及 | P1 PRoot 优化对照基线 |
-| E7-1 | E7 | web | E7-0 + `PROOT_NO_CLOSE_INTERCEPT=1` | 是 | 不涉及 | 验证跳过 `PR_close` seccomp 拦截的收益 |
-| E7-2 | E7 | web | E7-0 + `PROOT_RO_CACHE_PREFIXES=/opt/dshapp/runtime:/usr/local` | 是 | 不涉及 | 验证 PRoot 只读前缀 dentry 缓存收益 |
-| E7-3 | E7 | web | E7-0 + `PROOT_NO_CLOSE_INTERCEPT=1` + `PROOT_RO_CACHE_PREFIXES` | 是 | 不涉及 | 验证 PRoot P1 三项优化叠加收益 |
-| E7-4 | E7 | web | E7-3 + `--import startup-fs-cache-shim.mjs` | 是 | 不涉及 | 验证 PRoot P1 + 生产 P0-2 垫片组合收益（2026-11-21 两轮 10/10 成立） |
+| E7-105-0 | E7 | web | PRoot 5.1.107.105，隔离最小配置，关闭前缀缓存和 Node 垫片 | 是 | 不涉及 | 同版本基线 |
+| E7-105-1 | E7 | web | E7-105-0 + `PROOT_RO_CACHE_PREFIXES=/opt/dshapp/runtime:/usr/local` | 是 | 不涉及 | 前缀缓存与目录祖先查找 |
+| E7-105-2 | E7 | web | E7-105-1 + `--import startup-fs-cache-shim.mjs` | 是 | 不涉及 | 叠加生产 Node 垫片 |
+
+旧 `E7-0` 至 `E7-4` 属于 5.1.107.90。报告工具保留历史记录，跨版本不做配对。5.1.107.105 已无 `close` 拦截开关。三个新变体在隔离环境均显式设置 `PROOT_RO_CACHE_NONEXIST=0`。另见[版本升级的真机对比](migration/parity/2026-12-26-PTP-AN10-A17-proot-105/README.md)，其终点包含宿主启动与等待令牌，和这里首次 HTTP 响应的口径不同。
 
 固定 marker 只有一行：`DSHM_NODE_READY`（`process.stdout.write("DSHM_NODE_READY\n")`）。E1-2 / E1-3 之外的变体没有 marker，`guestFirstMarkerMs` 必须为 `null`。
 

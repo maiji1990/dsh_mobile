@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# POSIX twin of build.ps1 (ADR-0014): builds PRoot 5.1.107.90 (unbundled loader) + libtalloc + libandroid-shmem from
+# POSIX twin of build.ps1 (ADR-0014): builds PRoot 5.1.107.105 (unbundled loader) + libtalloc + libandroid-shmem from
 # the pinned sources in native/proot/sources.lock with the pinned NDK, for arm64-v8a / x86_64, as drop-ins for the
 # DSHBox jniLibs. Output: artifacts/native/proot/<abi>/{libproot.so,libproot-loader.so,libtalloc.so,libandroid-shmem.so}
 # + artifacts/native/proot/SHA256SUMS. Same flags and checks as build.ps1; keep the two in step.
@@ -12,15 +12,8 @@ ndk_version=27.0.12077973
 api=24   # termux-packages' target API (parity with the DSHBox binaries)
 # Git Bash / MSYS would rewrite these guest-side absolute paths into Windows paths.
 export MSYS2_ARG_CONV_EXCL='-DPROOT_UNBUNDLE_LOADER=;-D_PATH_TMP='
-prop() {
-  local v=""
-  [[ -f "$repo/native/local.properties" ]] && v="$(sed -n "s/^$1=//p" "$repo/native/local.properties" | head -1)"
-  local bs='\'
-  v="${v//${bs}:/:}"; printf '%s' "${v//${bs}${bs}/${bs}}"
-}
-ndk="$(prop ndk.dir)"; ndk="${ndk:-${ANDROID_NDK_HOME:-}}"
-if [[ -z "$ndk" ]]; then sdk="$(prop sdk.dir)"; sdk="${sdk:-${ANDROID_HOME:-}}"; [[ -n "$sdk" ]] && ndk="$sdk/ndk/$ndk_version"; fi
-[[ -n "$ndk" && -d "$ndk" ]] || { echo "NDK $ndk_version not found (ndk.dir / ANDROID_NDK_HOME / sdk.dir)" >&2; exit 1; }
+ndk="$(bash "$repo/native/resolve-ndk.sh" "$ndk_version")"
+echo "Using verified Android NDK $ndk_version"
 case "$(uname -s)" in Linux) tag=linux-x86_64; exe= ;; Darwin) tag=darwin-x86_64; exe= ;; *) tag=windows-x86_64; exe=.exe ;; esac
 bin="$ndk/toolchains/llvm/prebuilt/$tag/bin"
 clang="$bin/clang$exe"; readelf="$bin/llvm-readelf$exe"; nm="$bin/llvm-nm$exe"; strip="$bin/llvm-strip$exe"
@@ -100,7 +93,7 @@ for pair in arm64-v8a:aarch64-linux-android x86_64:x86_64-linux-android; do
   arch_def() { printf '%s\n' "$arch_defs" | awk -v n="$1" '$1=="#define" && $2==n { $1=""; $2=""; sub(/^  /,""); print; exit }'; }
   loader_address="$(arch_def LOADER_ADDRESS)"; [[ -n "$loader_address" ]] || die "$abi: LOADER_ADDRESS not defined by arch.h"
   read -r -a loader_arch <<< "$(arch_def LOADER_ARCH_CFLAGS)"
-  cpp=(-D_FILE_OFFSET_BITS=64 -D_GNU_SOURCE -I"$obj" -I. -DARG_MAX=131072 '-DVERSION="5.1.107.90"')
+  cpp=(-D_FILE_OFFSET_BITS=64 -D_GNU_SOURCE -I"$obj" -I. -DARG_MAX=131072 '-DVERSION="5.1.107.105"')
   cflags=(-Wall -Wextra -O2)
 
   # loader: static, freestanding, at LOADER_ADDRESS; no loader32 (DSHBox ships none)
@@ -176,7 +169,7 @@ for pair in arm64-v8a:aarch64-linux-android x86_64:x86_64-linux-android; do
   missing="$("$nm" -D --undefined-only "$out/libproot.so" | awk '{print $NF}' | grep -v '@' | grep -v '^_binary_licenses_' \
     | grep -vxF -f <(printf '%s\n' "$talloc_defs"; tr ',' '\n' <<< "$shmem_want") || true)"
   [[ -z "$missing" ]] || die "$abi/libproot.so: unresolved non-libc imports: $missing"
-  for want in 5.1.107.90 /data/data/com.termux/files/usr/libexec/proot/loader /data/data/com.termux/files/usr/tmp/; do
+  for want in 5.1.107.105 /data/data/com.termux/files/usr/libexec/proot/loader /data/data/com.termux/files/usr/tmp/; do
     grep -qaF "$want" "$out/libproot.so" || die "$abi/libproot.so: missing string '$want'"
   done
   echo "proot [$abi] loader @ $loader_address, NEEDED / exports / 16 KB alignment / RUNPATH ok"

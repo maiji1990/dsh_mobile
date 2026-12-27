@@ -3,6 +3,8 @@
 状态取值：`未开始` / `进行中` / `POC` / `通过（附证据）` / `受限（原因）` / `不可用（原因）`。
 **只有附真机证据的条目才能标“通过”。**
 
+- 本机 PRoot 5.1.107.105 已在 Honor PTP-AN10 上做[原生程序、Git 和 DSH 启动对照](migration/parity/2026-12-26-PTP-AN10-A17-proot-105/README.md)。[新版 01 复测](migration/parity/2026-12-26-PTP-AN10-A17-proot-105/statx.md)通过两类错误回退校验，启动仍慢于 .90。计时不包含 WebView 或模型首字。
+
 > **PR-10（[ADR-0018](ADR/0018-remove-dshbox.md)）后**：App 只有 C# 实现。下表的真机证据大多采集于 PR-10 之前（旧桥 / DSHBox 实现，或当时开发者可选的
 > C# 路径）；C# 成为唯一实现后的真机复验按负责人决定跳过，只有单测与模拟器冒烟（见 [MIGRATION.md](MIGRATION.md) 第 6 节）。
 >

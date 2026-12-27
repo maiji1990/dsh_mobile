@@ -16,9 +16,9 @@ namespace DshMobile.Runtime.Diagnostics;
 public sealed record ExperimentSuiteResult(bool Ran, string Code, string Message, int Runs, int Failures);
 
 /// <summary>
-///     Runs the fixed E1-E4 experiments (docs/STARTUP_EXPERIMENTS.md) - observability only. Nothing here is reachable from
+///     Runs the fixed experiments (docs/STARTUP_EXPERIMENTS.md) - observability only. Nothing here is reachable from
 ///     production start/stop: it refuses while DSH runs or port 3080 is busy, uses only the variant table, binds isolated
-///     directories for E3/E4, kills only its own process tree, and deletes the experiment tree on the way out.
+///     directories for E3/E4/E6/E7, kills only its own process tree, and deletes the experiment tree on the way out.
 /// </summary>
 public sealed class StartupExperimentRunner : IDisposable
 {
@@ -117,10 +117,8 @@ public sealed class StartupExperimentRunner : IDisposable
                         await RunE4Async(reps, root, Emit, ct).ConfigureAwait(false);
                         break;
                     case StartupExperiments.SuiteE6:
-                        await RunE6Async(reps, root, Emit, ct).ConfigureAwait(false);
-                        break;
                     case StartupExperiments.SuiteE7:
-                        await RunE7Async(reps, root, Emit, ct).ConfigureAwait(false);
+                        await RunIsolatedWebGroupAsync(suite, reps, root, Emit, ct).ConfigureAwait(false);
                         break;
                     default:
                         return new ExperimentSuiteResult(false, UnknownSuite, "unknown suite: " + suite, 0, 0);
@@ -272,27 +270,14 @@ public sealed class StartupExperimentRunner : IDisposable
         }
     }
 
-    private async Task RunE6Async(int reps, string root, Action<ExperimentRecord> emit, CancellationToken ct)
+    private async Task RunIsolatedWebGroupAsync
+        (string suite, int reps, string root, Action<ExperimentRecord> emit, CancellationToken ct)
     {
-        var order = new[] { "E6-0", "E6-1", "E6-2", "E6-3" };
+        var variants = StartupExperiments.For(suite);
         for (var i = 1; i <= reps; i++)
-            foreach (var id in order)
+            foreach (var variant in variants)
             {
                 ct.ThrowIfCancellationRequested();
-                if (!StartupExperiments.TryGet(id, out var variant)) continue;
-                using var isolated = IsolatedGuestLayout.Create(_layout, Path.Combine(root, $"iter-{i}-{variant.Id}"));
-                emit(await RunWebAsync(variant, i, isolated, [], null, "unknown", ct).ConfigureAwait(false));
-            }
-    }
-
-    private async Task RunE7Async(int reps, string root, Action<ExperimentRecord> emit, CancellationToken ct)
-    {
-        var order = new[] { "E7-0", "E7-1", "E7-2", "E7-3", "E7-4" };
-        for (var i = 1; i <= reps; i++)
-            foreach (var id in order)
-            {
-                ct.ThrowIfCancellationRequested();
-                if (!StartupExperiments.TryGet(id, out var variant)) continue;
                 using var isolated = IsolatedGuestLayout.Create(_layout, Path.Combine(root, $"iter-{i}-{variant.Id}"));
                 emit(await RunWebAsync(variant, i, isolated, [], null, "unknown", ct).ConfigureAwait(false));
             }
@@ -542,14 +527,11 @@ public sealed class StartupExperimentRunner : IDisposable
     internal Dictionary<string, string> BuildWebEnv(StartupExperimentVariant variant, string? cacheHost)
     {
         var env = new Dictionary<string, string>(_builder.Environment("dsh"), StringComparer.Ordinal);
-        // 生产 env 现在带 compile cache 与严格只读负缓存；诊断必须显式控制这两个键，保持既有 E3/E4/E6/E7 对照口径。
+        // 诊断固定关闭负缓存，避免缺少 profile 时 PRoot 对所有前缀默认缓存 ENOENT。
         env.Remove("NODE_COMPILE_CACHE");
+        env["PROOT_RO_CACHE_NONEXIST"] = "0";
         env.Remove("PROOT_RO_CACHE_NONEXIST_PREFIXES");
         if (cacheHost is not null) env["NODE_COMPILE_CACHE"] = CompileCacheGuest;
-        if (variant.ProotSkipCloseIntercept)
-            env["PROOT_NO_CLOSE_INTERCEPT"] = "1";
-        else
-            env.Remove("PROOT_NO_CLOSE_INTERCEPT");
         if (variant.ProotReadonlyPrefixCache)
             env["PROOT_RO_CACHE_PREFIXES"] = StartupExperiments.ProotReadonlyCachePrefixes;
         else

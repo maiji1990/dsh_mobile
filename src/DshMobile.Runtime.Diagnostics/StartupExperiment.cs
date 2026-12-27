@@ -34,7 +34,6 @@ public sealed record StartupExperimentVariant
     string? Marker = null,
     bool PreserveSymlinks = false,
     bool StartupFsCacheShim = false,
-    bool ProotSkipCloseIntercept = false,
     bool ProotReadonlyPrefixCache = false
 )
 {
@@ -104,27 +103,17 @@ public static class StartupExperiments
                  "E6-3", "E6", ExperimentEndpoint.Web, Node, [], true, TimeoutSeconds: 120, PreserveSymlinks: true,
                  StartupFsCacheShim: true
                 ),
-            // E7：P1 PRoot 启动快路径配对对照（ADR-0030：新 PRoot 基线 / skip-close / ro-prefix-cache / P1 全开 / P1 + P0-2 垫片）。
-            new("E7-0", "E7", ExperimentEndpoint.Web, Node, [], true, TimeoutSeconds: 120),
+            // 5.1.107.105 上游已移除 close 拦截。给新对照分配独立 ID，历史 E7-0 至 E7-4 仍由报告工具读取。
+            new("E7-105-0", "E7", ExperimentEndpoint.Web, Node, [], true, TimeoutSeconds: 120),
             new
                 (
-                 "E7-1", "E7", ExperimentEndpoint.Web, Node, [], true, TimeoutSeconds: 120,
-                 ProotSkipCloseIntercept: true
-                ),
-            new
-                (
-                 "E7-2", "E7", ExperimentEndpoint.Web, Node, [], true, TimeoutSeconds: 120,
+                 "E7-105-1", "E7", ExperimentEndpoint.Web, Node, [], true, TimeoutSeconds: 120,
                  ProotReadonlyPrefixCache: true
                 ),
             new
                 (
-                 "E7-3", "E7", ExperimentEndpoint.Web, Node, [], true, TimeoutSeconds: 120,
-                 ProotSkipCloseIntercept: true, ProotReadonlyPrefixCache: true
-                ),
-            new
-                (
-                 "E7-4", "E7", ExperimentEndpoint.Web, Node, [], true, TimeoutSeconds: 120, StartupFsCacheShim: true,
-                 ProotSkipCloseIntercept: true, ProotReadonlyPrefixCache: true
+                 "E7-105-2", "E7", ExperimentEndpoint.Web, Node, [], true, TimeoutSeconds: 120,
+                 StartupFsCacheShim: true, ProotReadonlyPrefixCache: true
                 )
         ];
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env pwsh
-# ADR-0014: builds PRoot 5.1.107.90 (unbundled loader) + libtalloc + libandroid-shmem from the pinned upstream sources
+# ADR-0014: builds PRoot 5.1.107.105 (unbundled loader) + libtalloc + libandroid-shmem from the pinned upstream sources
 # in native/proot/sources.lock with the pinned NDK, for the APK's ABIs, as drop-in replacements for the DSHBox
 # jniLibs (same file names, same NEEDED layout, same exports). Output: artifacts/native/proot/<abi>/
 #   libproot.so (PIE executable)  libproot-loader.so (static)  libtalloc.so  libandroid-shmem.so
@@ -16,21 +16,8 @@ $repo = (Resolve-Path (Join-Path $here '..\..')).Path
 $ndkVersion = '27.0.12077973'
 $api = 24   # termux-packages' target API (parity with the DSHBox binaries; libandroid-shmem's code path depends on it)
 
-function Get-Prop([string]$file, [string]$key) {
-    if (-not (Test-Path $file)) { return $null }
-    $line = Get-Content $file | Where-Object { $_ -match "^$([regex]::Escape($key))=" } | Select-Object -First 1
-    if ($line) { return ($line -replace "^$([regex]::Escape($key))=", '') -replace '\\:', ':' -replace '\\\\', '\' }
-    return $null
-}
-$props = Join-Path $repo 'native\local.properties'
-$ndk = Get-Prop $props 'ndk.dir'
-if (-not $ndk) { $ndk = $env:ANDROID_NDK_HOME }
-if (-not $ndk) {
-    $sdk = Get-Prop $props 'sdk.dir'
-    if (-not $sdk) { $sdk = $env:ANDROID_HOME }
-    if ($sdk) { $ndk = Join-Path $sdk "ndk\$ndkVersion" }
-}
-if (-not $ndk -or -not (Test-Path $ndk)) { throw "NDK $ndkVersion not found (ndk.dir / ANDROID_NDK_HOME / sdk.dir)" }
+$ndk = & (Join-Path $repo 'native/resolve-ndk.ps1') -Revision $ndkVersion
+Write-Host "Using verified Android NDK $ndkVersion"
 $hostTag = if ($IsWindows -or $env:OS -eq 'Windows_NT') { 'windows-x86_64' } elseif ($IsMacOS) { 'darwin-x86_64' } else { 'linux-x86_64' }
 $bin = Join-Path $ndk "toolchains\llvm\prebuilt\$hostTag\bin"
 $exe = if ($hostTag -eq 'windows-x86_64') { '.exe' } else { '' }
@@ -146,7 +133,7 @@ foreach ($abi in $abis.Keys) {
         $loaderAddress = Get-ArchDef 'LOADER_ADDRESS'
         if (-not $loaderAddress) { throw "${abi}: LOADER_ADDRESS not defined by arch.h" }
         $loaderArch = @(); $la = Get-ArchDef 'LOADER_ARCH_CFLAGS'; if ($la) { $loaderArch = $la -split ' ' }
-        $cpp = @('-D_FILE_OFFSET_BITS=64', '-D_GNU_SOURCE', "-I$obj", '-I.', '-DARG_MAX=131072', '-DVERSION="5.1.107.90"')
+        $cpp = @('-D_FILE_OFFSET_BITS=64', '-D_GNU_SOURCE', "-I$obj", '-I.', '-DARG_MAX=131072', '-DVERSION="5.1.107.105"')
         $cflags = @('-Wall', '-Wextra', '-O2')
 
         # loader (static, freestanding, at LOADER_ADDRESS). termux-packages installs it as libexec/proot/loader;
@@ -254,7 +241,7 @@ foreach ($abi in $abis.Keys) {
         Where-Object { $_ -notmatch '@' -and $_ -notmatch '^_binary_licenses_' -and -not $tallocDefs.Contains($_) -and -not $shmemDefs.Contains($_) })
     if ($missing.Count) { throw "${abi}/libproot.so: unresolved non-libc imports: $($missing -join ', ')" }
     $prootText = [System.Text.Encoding]::Latin1.GetString([System.IO.File]::ReadAllBytes((Join-Path $out 'libproot.so')))
-    foreach ($want in '5.1.107.90', '/data/data/com.termux/files/usr/libexec/proot/loader', '/data/data/com.termux/files/usr/tmp/') {
+    foreach ($want in '5.1.107.105', '/data/data/com.termux/files/usr/libexec/proot/loader', '/data/data/com.termux/files/usr/tmp/') {
         if (-not $prootText.Contains($want)) { throw "${abi}/libproot.so: missing string '$want'" }
     }
     Write-Host "proot [$abi] loader @ $loaderAddress, NEEDED / exports / 16 KB alignment / RUNPATH ok"

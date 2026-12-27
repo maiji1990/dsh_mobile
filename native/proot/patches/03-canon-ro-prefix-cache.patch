@@ -5,7 +5,7 @@
 # go stale; PROOT_RO_CACHE_NONEXIST_PREFIXES then re-enables ENOENT caching for
 # strictly read-only prefixes only (production: /opt/dshapp/runtime).
 diff --git a/src/path/canon.c b/src/path/canon.c
-index 09d0eed..b80ce60 100644
+index 58a9d3d..22707e4 100644
 --- a/src/path/canon.c
 +++ b/src/path/canon.c
 @@ -28,7 +28,9 @@
@@ -257,17 +257,24 @@ index 09d0eed..b80ce60 100644
  /**
   * Resolve bindings (if any) in @guest_path and copy the translated
   * path into @host_path.  Also, this function checks that a non-final
-@@ -138,6 +372,22 @@ static inline int substitute_binding_stat(Tracee *tracee, Finality finality, uns
+@@ -134,11 +368,28 @@ static inline Finality next_component(char component[NAME_MAX], const char **cur
+  * -ENOTDIR).  See canonicalize_in() for @resolves_final.
+  */
+ static inline int substitute_binding_stat(Tracee *tracee, Finality finality, bool resolves_final,
+-					const char guest_path[PATH_MAX], char host_path[PATH_MAX])
++					const char guest_path[PATH_MAX], char host_path[PATH_MAX],
++					bool use_ro_cache)
  {
+ 	HostPathAccess access;
  	struct stat statl;
  	int status;
-+	bool use_ro_cache = false;
++	bool missing = false;
 +	size_t guest_len = 0;
 +
-+	if (tracee->glue_type == 0 && ro_cache_enabled() && ro_cache_extensions_safe(tracee)) {
++	if (use_ro_cache) {
 +		guest_len = strlen(guest_path);
-+		if (ro_cache_matches_prefix(guest_path, guest_len)) {
-+			use_ro_cache = true;
++		use_ro_cache = ro_cache_matches_prefix(guest_path, guest_len);
++		if (use_ro_cache) {
 +			RoEntryKind cached = ro_cache_lookup(guest_path, guest_len);
 +			if (cached == RO_ENTRY_DIR)
 +				return 0;
@@ -280,32 +287,56 @@ index 09d0eed..b80ce60 100644
  
  	strcpy(host_path, guest_path);
  	status = substitute_binding(tracee, GUEST, host_path);
-@@ -176,6 +426,15 @@ static inline int substitute_binding_stat(Tracee *tracee, Finality finality, uns
+@@ -153,6 +404,8 @@ static inline int substitute_binding_stat(Tracee *tracee, Finality finality, boo
+ 		status = lstat(host_path, &statl);
+ 		if (status == 0)
+ 			access.lstat = &statl;
++		else
++			missing = errno == ENOENT;
+ 
+ #ifdef __ANDROID__
+ 		/* Some directories, like /linkerconfig and /dev/dri, are present
+@@ -192,6 +445,15 @@ static inline int substitute_binding_stat(Tracee *tracee, Finality finality, boo
  			status = -1;
  	}
  
 +	if (use_ro_cache) {
-+		if (status == 0 && S_ISDIR(statl.st_mode))
++		if (access.lstat != NULL && S_ISDIR(statl.st_mode))
 +			ro_cache_insert(guest_path, guest_len, RO_ENTRY_DIR);
-+		else if (status == 0 && !S_ISLNK(statl.st_mode))
++		else if (access.lstat != NULL && !S_ISLNK(statl.st_mode))
 +			ro_cache_insert(guest_path, guest_len, RO_ENTRY_NONDIR);
-+		else if (status < 0 && errno == ENOENT && ro_cache_caches_nonexist(guest_path, guest_len))
++		else if (missing && ro_cache_caches_nonexist(guest_path, guest_len))
 +			ro_cache_insert(guest_path, guest_len, RO_ENTRY_NONEXIST);
 +	}
 +
  	/* Return an error if a non-final component isn't a
  	 * directory nor a symlink.  The error is "No such
  	 * file or directory" if this component doesn't exist,
-@@ -229,6 +488,37 @@ int canonicalize(Tracee *tracee, const char *user_path, bool deref_final,
+@@ -221,6 +483,7 @@ static int canonicalize_in(Tracee *tracee, const char *root, const char *user_pa
+ 	const char *cursor;
+ 	int status;
+ 	unsigned int symlinks_followed = 0;
++	bool use_ro_cache;
+ 
+ 	/* Avoid infinite loop on circular links.  */
+ 	if (recursion_level > MAXSYMLINKS)
+@@ -243,9 +506,44 @@ static int canonicalize_in(Tracee *tracee, const char *root, const char *user_pa
+ 	else
+ 		strcpy(guest_path, root != NULL ? root : "/");
+ 
++	/* Never seed or populate the global prefix cache for RESOLVE_IN_ROOT:
++	 * even absolute paths then start at the caller-supplied directory. */
++	use_ro_cache = root == NULL && tracee->glue_type == 0
++		&& ro_cache_enabled() && ro_cache_extensions_safe(tracee);
++
  	/* Canonicalize recursely 'user_path' into 'guest_path'.  */
  	cursor = user_path;
  	finality = NOT_FINAL;
 +
 +	/* ADR-0030: fast-path clean absolute paths inside declared read-only prefixes. */
-+	if (recursion_level == 0 && tracee->glue_type == 0
-+	    && ro_cache_enabled() && ro_cache_extensions_safe(tracee)) {
++	if (recursion_level == 0 && use_ro_cache) {
 +		size_t user_len = strlen(user_path);
-+		if (ro_cache_is_clean_absolute(user_path, user_len)
++		if (user_len < PATH_MAX && ro_cache_is_clean_absolute(user_path, user_len)
 +		    && ro_cache_matches_prefix(user_path, user_len)) {
 +			RoEntryKind exact = ro_cache_lookup(user_path, user_len);
 +			if (exact != RO_ENTRY_EMPTY) {
@@ -334,3 +365,21 @@ index 09d0eed..b80ce60 100644
  	while (!IS_FINAL(finality)) {
  		Comparison comparison;
  		char component[NAME_MAX];
+@@ -281,7 +579,7 @@ static int canonicalize_in(Tracee *tracee, const char *root, const char *user_pa
+ 		 * symlink.  For this latter case, we check that the
+ 		 * symlink points to a directory once it is
+ 		 * canonicalized, at the end of this loop.  */
+-		status = substitute_binding_stat(tracee, finality, resolves_final, scratch_path, host_path);
++		status = substitute_binding_stat(tracee, finality, resolves_final, scratch_path, host_path, use_ro_cache);
+ 		if (status < 0)
+ 			return status;
+ 
+@@ -407,7 +705,7 @@ static int canonicalize_in(Tracee *tracee, const char *root, const char *user_pa
+ 
+ 		/* Check that a non-final canonicalized/dereferenced
+ 		 * symlink exists and is a directory.  */
+-		status = substitute_binding_stat(tracee, finality, resolves_final, guest_path, host_path);
++		status = substitute_binding_stat(tracee, finality, resolves_final, guest_path, host_path, use_ro_cache);
+ 		if (status < 0)
+ 			return status;
+ 

@@ -426,7 +426,7 @@
     <string name="dev_experiments_e6">E6（P0 优化对照，各 10 次）</string>
     <string name="dev_experiments_e6_sub">基线 / --preserve-symlinks / 只读 FS 缓存垫片 / 组合；隔离目录配对测量</string>
     <string name="dev_experiments_e7">E7（P1 PRoot 优化对照，各 10 次）</string>
-    <string name="dev_experiments_e7_sub">新 PRoot 基线 / skip-close / 只读前缀缓存 / P1 全开 / P1+垫片；隔离目录配对测量</string>
+    <string name="dev_experiments_e7_sub">PRoot 5.1.107.105 隔离配对测量（关闭缓存 / 只读前缀缓存 / 前缀缓存加 Node 垫片）</string>
     <string name="dev_experiments_all">全部（E1→E2→E3→E4）</string>
     <string name="dev_experiments_all_sub">按方案顺序执行，一次只跑一个套件</string>
     <string name="dev_experiments_cancel">取消当前实验</string>

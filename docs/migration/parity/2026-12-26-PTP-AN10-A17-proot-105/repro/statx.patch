@@ -1,0 +1,89 @@
+diff --git a/app/PerfActivity.cs b/app/PerfActivity.cs
+--- a/app/PerfActivity.cs
++++ b/app/PerfActivity.cs
+@@ -31,7 +31,7 @@ public sealed class PerfActivity : Activity, IBundledAssets
+     {
+         base.OnCreate(state);
+         Window!.AddFlags(WindowManagerFlags.KeepScreenOn);
+-        status = new TextView(this) {Text="DSH PRoot A/D/G",TextSize=18};
++        status = new TextView(this) {Text="DSH PRoot A/D/G/H",TextSize=18};
+         status.SetPadding(32,148,20,16);
+         SetContentView(status);
+         path=FilesDir!.AbsolutePath;
+@@ -84,7 +84,21 @@ public sealed class PerfActivity : Activity, IBundledAssets
+             await Exec("/usr/bin/git",["-C","/root/projects/fixture","init","-q"]);
+             await Exec("/usr/bin/git",["-C","/root/projects/fixture","add","."]);
+             using var http=new HttpClient(new SocketsHttpHandler{UseProxy=false,AllowAutoRedirect=false}) { Timeout=TimeSpan.FromSeconds(3) };
+-            string[] blocks=["ADG","ADG","DGA","GAD","GDA","AGD","DAG"];
++            string probe=Path.Combine(repo,"probe");
++            File.Copy(Path.Combine(ApplicationInfo!.NativeLibraryDir!,"libprobe.so"),probe,true);
++            File.SetUnixFileMode(probe,UnixFileMode.UserRead|UnixFileMode.UserExecute|UnixFileMode.UserWrite);
++            foreach(char v in "DH")
++            foreach(string mode in new[]{"native","eperm","enosys"})
++            {
++                System.Environment.SetEnvironmentVariable("LAB_VARIANT",v.ToString());
++                Dictionary<string,string>? policy=mode=="native"?null:new() {["PROOT_NO_SECCOMP"]="1"};
++                var check=await cmd.ExecuteAsync("/root/projects/fixture/probe",[mode=="eperm"?"perm":mode],
++                    new(Environment:policy,Timeout:TimeSpan.FromSeconds(30)),ct);
++                var message=check.Output.ReplaceLineEndings(" ").Trim();
++                Note($"check {v} {mode} ok={check.Ok} exit={check.ExitCode} {message[..Math.Min(175,message.Length)]}");
++            }
++            File.Delete(probe);
++            string[] blocks=["ADGH","ADHG","DGAH","GHDA","HAGD","HAGD","GHDA","DGAH","ADHG","ADHG","DGAH","GHDA","HAGD"];
+             Note("block,variant,node_ms,git_ms,first_output_ms,ready_ms,total_ms,stop_ms,auth_http,interruptions");
+             for(int b=0;b<blocks.Length;b++)
+             foreach(char variant in blocks[b])
+@@ -94,7 +108,7 @@ public sealed class PerfActivity : Activity, IBundledAssets
+                 System.Environment.SetEnvironmentVariable("LAB_VARIANT",variant.ToString());
+                 var builder=new ProotCommandBuilder(layout);
+                 if(b==0)Note($"warmup {variant} {Path.GetFileName(builder.ProotBinary)} {Path.GetFileName(builder.ProotLoaderFile)}");
+-                using(var check=new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback,3080)) check.Start();
++                using(var check=new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback,13890)) check.Start();
+                 var node=await Exec("/usr/local/bin/node",["--version"],"v26.15.1");
+                 var git=await Exec("/usr/bin/git",["-C","/root/projects/fixture","status","--porcelain","--untracked-files=all"],"file499.txt");
+                 var marks=new System.Collections.Concurrent.ConcurrentDictionary<string,double>();
+@@ -119,7 +133,7 @@ public sealed class PerfActivity : Activity, IBundledAssets
+                 Note(FormattableString.Invariant($"{b},{variant},{node:F2},{git:F2},{marks["dsh.first_output"]:F2},{marks["host.ready"]:F2},{total:F2},{stopped:F2},401,{Volatile.Read(ref interruptions)-initial}"));
+                 await Task.Delay(550);
+             }
+-            foreach (char variant in "DG")
++            foreach (char variant in "DH")
+             {
+                 System.Environment.SetEnvironmentVariable("LAB_VARIANT",variant.ToString());
+                 await Exec("/usr/local/bin/node",["-e","""
+@@ -149,9 +163,6 @@ public sealed class PerfActivity : Activity, IBundledAssets
+                   """],"path OK");
+                 Note($"paths {variant} passed");
+             }
+-            System.Environment.SetEnvironmentVariable("LAB_VARIANT","D");
+-            var help=await cmd.ExecuteAsync("/usr/local/bin/node",[RuntimeConstants.GuestDshBin,"--profile","headless","--help"],new(Timeout:TimeSpan.FromSeconds(50)),ct);
+-            Note($"headless help exit={help.ExitCode} profile={help.Output.Contains("dsh --profile headless")} mode={help.Output.Contains("--permission-mode")}");
+             Note("DONE");
+         }
+         catch(Exception ex) { Note("ERROR "+ex.GetType().Name+" "+ex.Message.Split('\n')[0]+" "+ex.StackTrace?.Split('\n')[0]); }
+diff --git a/src/DshMobile.Runtime/Guest/ProotCommandBuilder.cs b/src/DshMobile.Runtime/Guest/ProotCommandBuilder.cs
+--- a/src/DshMobile.Runtime/Guest/ProotCommandBuilder.cs
++++ b/src/DshMobile.Runtime/Guest/ProotCommandBuilder.cs
+@@ -48,7 +48,7 @@ public sealed class ProotCommandBuilder(RuntimeLayout layout)
+     {
+         get
+         {
+-            var bundled = Path.Combine(layout.NativeLibraryDir, (EnvironmentVariant() switch { "A"=>"libproot90.so", "B"=>"libprootPlain.so", "C"=>"libprootCache.so", "D"=>"libproot.so", "E"=>"libprootStatx.so", "F"=>"libprootExit.so", "G"=>"libprootAdaptive.so", _=>throw new InvalidOperationException() }));
++            var bundled = Path.Combine(layout.NativeLibraryDir, (EnvironmentVariant() switch { "A"=>"libproot90.so", "B"=>"libprootPlain.so", "C"=>"libprootCache.so", "D"=>"libproot.so", "E"=>"libprootStatx.so", "F"=>"libprootExit.so", "G"=>"libprootAdaptive.so", "H"=>"libprootBatch.so", _=>throw new InvalidOperationException() }));
+             return File.Exists(bundled) ? bundled : Path.Combine(ProotSideDir, "bin", "proot");
+         }
+     }
+diff --git a/src/DshMobile.Runtime/RuntimeConstants.cs b/src/DshMobile.Runtime/RuntimeConstants.cs
+--- a/src/DshMobile.Runtime/RuntimeConstants.cs
++++ b/src/DshMobile.Runtime/RuntimeConstants.cs
+@@ -4,8 +4,8 @@ namespace DshMobile.Runtime;
+ public static class RuntimeConstants
+ {
+     public const string DshHost = "127.0.0.1";
+-    public const int DshPort = 3080;
+-    public const string DshBaseUrl = "http://127.0.0.1:3080";
++    public const int DshPort = 13890;
++    public const string DshBaseUrl = "http://127.0.0.1:13890";
+ 
+     public const int MinSupportedSdk = 29;
+     public const int MaxAutoRestartAttempts = 3;
