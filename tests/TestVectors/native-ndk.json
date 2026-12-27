@@ -1,0 +1,14 @@
+{
+  "revision": "27.0.12077973",
+  "cases": [
+    {"name":"runner default loses to the installed SDK pin","ndkHome":"runner","sdkDir":"sdk","expected":"sdk/ndk/27.0.12077973"},
+    {"name":"ANDROID_HOME fallback","androidHome":"sdk","expected":"sdk/ndk/27.0.12077973"},
+    {"name":"matching NDK outside the SDK layout","ndkHome":"standalone","expected":"standalone"},
+    {"name":"explicit path with spaces and CRLF","ndkDir":"custom ndk","ndkHome":"standalone","expected":"custom ndk"},
+    {"name":"explicit mismatch is an error","ndkDir":"runner","ndkHome":"standalone","sdkDir":"sdk","expected":null},
+    {"name":"an unverified runner alone is unusable","ndkHome":"runner","expected":null},
+    {"name":"missing metadata","ndkDir":"empty","expected":null},
+    {"name":"duplicate revision","ndkDir":"duplicate","expected":null},
+    {"name":"a matching directory name cannot hide the wrong revision","sdkDir":"stale","expected":null}
+  ]
+}
