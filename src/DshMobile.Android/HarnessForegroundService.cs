@@ -5,6 +5,7 @@ using Android.Content;
 using Android.Content.PM;
 using Android.OS;
 using Android.Runtime;
+using DshMobile.Application.Runtime;
 
 #endregion
 
@@ -20,15 +21,25 @@ public sealed class HarnessForegroundService : Service
 {
     private const string ChannelId = "harness";
     private const int NotificationId = 1001;
+    private static readonly ForegroundServiceLifetime Lifetime = new();
 
     public static void Start(Context context)
     {
-        context.StartForegroundService(new Intent(context, typeof(HarnessForegroundService)));
+        Lifetime.Acquire(() =>
+        {
+            using var intent = new Intent(context, typeof(HarnessForegroundService));
+            if (context.StartForegroundService(intent) is null)
+                throw new Java.Lang.IllegalStateException("Runtime foreground service not found.");
+        });
     }
 
     public static void Stop(Context context)
     {
-        context.StopService(new Intent(context, typeof(HarnessForegroundService)));
+        Lifetime.Release(() =>
+        {
+            using var intent = new Intent(context, typeof(HarnessForegroundService));
+            context.StopService(intent);
+        });
     }
 
     public override IBinder? OnBind(Intent? intent)
@@ -60,6 +71,7 @@ public sealed class HarnessForegroundService : Service
             StartForeground(NotificationId, notification, ForegroundService.TypeSpecialUse);
         else
             StartForeground(NotificationId, notification);
+        Lifetime.Promoted(() => StopSelfResult(startId));
         // Not sticky: if the system kills us, the runtime state is gone too; the user restarts explicitly.
         return StartCommandResult.NotSticky;
     }

@@ -28,6 +28,7 @@
     <ItemGroup>
         <ProjectReference Include="..\..\src\DshMobile.Application\DshMobile.Application.csproj"/>
         <None Include="../TestVectors/webui-mode.json" Link="webui-mode.json" CopyToOutputDirectory="PreserveNewest"/>
+        <None Include="../TestVectors/foreground-service.json" Link="foreground-service.json" CopyToOutputDirectory="PreserveNewest"/>
     </ItemGroup>
 
 </Project>
