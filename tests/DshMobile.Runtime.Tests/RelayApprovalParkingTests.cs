@@ -324,8 +324,12 @@ public sealed class RelayApprovalParkingTests : IDisposable
         Assert.Equal(RelayPolicyMode.TimedSession, h.Store.PolicyMode);
     }
 
-    [Fact]
-    public async Task SingleApproval_ConcurrentPageOverlayNotification_SettlesExactlyOnce()
+    [Theory]
+    [InlineData("race")]
+    [InlineData("page")]
+    [InlineData("notification")]
+    [InlineData("overlay")]
+    public async Task SingleApproval_ConcurrentPageOverlayNotification_SettlesExactlyOnce(string first)
     {
         using var h = new Harness(useInterlockQueue: true) { SingleApproval = true };
         var queue = h.Queue!;
@@ -340,40 +344,51 @@ public sealed class RelayApprovalParkingTests : IDisposable
         var parkedChoice = h.Overlay!.OnParkedChoice!;
         Assert.NotNull(parkedChoice);
 
-        using var start = new ManualResetEventSlim(false);
-        var pageTask = Task.Run
-            (() =>
-             {
-                 start.Wait();
-                 return queue.ResolveCurrent(InterlockChoice.AllowOnce, id);
-             });
-        var notificationTask = Task.Run
-            (() =>
-             {
-                 start.Wait();
-                 return queue.ResolveCurrent(InterlockChoice.AllowOnce, id);
-             });
-        var overlayTask = Task.Run
-            (() =>
-             {
-                 start.Wait();
-                 parkedChoice(prompt, InterlockChoice.Deny);
-             });
-        start.Set();
+        // 所有入口使用同一张卡片。保留自由竞争，同时固定各入口先到的顺序，覆盖拒绝先于允许。
+        var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var firstDone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cancellation = TestContext.Current.CancellationToken;
+        var timeout = TimeSpan.FromSeconds(5);
+        async Task Answer(string source, Action resolve)
+        {
+            await start.Task.WaitAsync(timeout, cancellation);
+            if (first != "race" && first != source)
+                await firstDone.Task.WaitAsync(timeout, cancellation);
+            resolve();
+            if (source == first) firstDone.SetResult();
+        }
 
-        var pageSettled = await pageTask.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
-        var notificationSettled = await notificationTask.WaitAsync
-            (TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
-        await overlayTask.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        var pageSettled = false;
+        var notificationSettled = false;
+        var pageTask = Answer("page", () => pageSettled = queue.ResolveCurrent(InterlockChoice.AllowOnce, id));
+        var notificationTask = Answer("notification",
+            () => notificationSettled = queue.ResolveCurrent(InterlockChoice.AllowOnce, id));
+        var overlayTask = Answer("overlay", () => parkedChoice(prompt, InterlockChoice.Deny));
+        start.SetResult();
+        await Task.WhenAll(pageTask, notificationTask, overlayTask).WaitAsync(timeout, cancellation);
 
-        await h.Bridge.Resumed.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
-        await h.Drained.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await h.Bridge.Resumed.Task.WaitAsync(timeout, cancellation);
+        await h.Drained.Task.WaitAsync(timeout, cancellation);
         var response = await parked.Park.Resume(CancellationToken.None);
 
-        Assert.True(response.Ok);
-        Assert.Null(response.Error);
-        Assert.Equal(1, h.Backend.ExecutedCalls);
-        Assert.True(pageSettled ^ notificationSettled);
+        Assert.False(pageSettled && notificationSettled);
+        if (first != "race")
+        {
+            Assert.Equal(first == "page", pageSettled);
+            Assert.Equal(first == "notification", notificationSettled);
+        }
+        if (pageSettled || notificationSettled)
+        {
+            Assert.True(response.Ok);
+            Assert.Null(response.Error);
+            Assert.Equal(1, h.Backend.ExecutedCalls);
+        }
+        else
+        {
+            Assert.False(response.Ok);
+            Assert.Equal(RelayError.GateHostDenied, response.Error);
+            Assert.Equal(0, h.Backend.ExecutedCalls);
+        }
         Assert.Null(queue.Snapshot().Displayed);
         Assert.Single
             (h.LogText().Split('\n').Where(l => l.Contains("approval decided", StringComparison.Ordinal)));
