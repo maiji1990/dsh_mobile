@@ -12,7 +12,14 @@ internal sealed class AndroidForegroundService(Context context) : IForegroundSer
 {
     public void Acquire()
     {
-        HarnessForegroundService.Start(context);
+        try
+        {
+            HarnessForegroundService.Start(context);
+        }
+        catch (Exception ex) when (ex is Java.Lang.IllegalStateException or Java.Lang.SecurityException)
+        {
+            throw new ForegroundServiceUnavailableException(ex);
+        }
     }
 
     public void Release()

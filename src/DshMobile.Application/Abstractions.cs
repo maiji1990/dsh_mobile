@@ -7,7 +7,11 @@ using DshMobile.Runtime.Hosting;
 
 namespace DshMobile.Application;
 
-/// <summary>The Android foreground service that keeps PRoot children alive (implemented by DshMobile.Android).</summary>
+/// <summary>The platform refused the foreground service. No guest should be launched.</summary>
+public sealed class ForegroundServiceUnavailableException(Exception cause)
+    : InvalidOperationException("Android did not allow the runtime foreground service.", cause);
+
+/// <summary>The Android foreground service that keeps guest processes alive (implemented by DshMobile.Android).</summary>
 public interface IForegroundServiceController
 {
     void Acquire();

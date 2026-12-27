@@ -1,10 +1,11 @@
 namespace DshMobile.Runtime.Guest;
 
-/// <summary>ADR-0056. Only a native, user-confirmed choice can opt this process into the local container.</summary>
+/// <summary>ADR-0056/0057. Only a native, user-confirmed choice can select a local Root backend.</summary>
 public enum GuestBackend
 {
     PRoot,
-    Droidspaces
+    Droidspaces,
+    Chroot
 }
 
 /// <summary>

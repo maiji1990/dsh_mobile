@@ -1,0 +1,93 @@
+using Android.App;
+using Android.OS;
+using Android.Widget;
+using DshMobile.Runtime;
+using DshMobile.Runtime.Guest;
+
+namespace DshMobile.App;
+
+[Activity(Name="io.github.maiji1990.dshmobile.chrootlab.NetworkCheck", Exported=false)]
+public class NetworkCheck : Activity
+{
+    protected override void OnCreate(Bundle? savedInstanceState)
+    {
+        base.OnCreate(savedInstanceState);
+        if(PackageName!="io.github.maiji1990.dshmobile.chrootlab" || RuntimeConstants.DshPort!=13890)return;
+        SetContentView(new TextView(this){ Text="DSH Mobile · DNS and TLS compatibility" });
+        _=Run();
+    }
+    async Task Run()
+    {
+        var file=Path.Combine(FilesDir!.AbsolutePath, "network-check.txt");
+        void Note(string text)=>System.IO.File.AppendAllText(file,text+"\n");
+        var bridge=DshMobileApplication.Current.Bridge;
+        var mode=GetType()==typeof(PrNetworkCheck)?GuestBackend.PRoot:GuestBackend.Chroot;
+        try
+        {
+            var layout=bridge.Layout;
+            Note($"begin service network check by name {mode}");
+            var failure=await bridge.Runtime.SelectBackendAsync(mode);
+            for (int attempt=0; failure=="GUEST_BACKEND_BUSY" && !bridge.Runtime.HostOwnsProcesses && attempt<35;attempt++) {
+                if(attempt==0)Note("waiting for initialization state="+bridge.Runtime.State.Current.State);
+                await Task.Delay(40);
+                failure=await bridge.Runtime.SelectBackendAsync(mode);
+            }
+            if(failure!=null){Note("select "+failure);return;}
+            await bridge.RunStartAsync();
+            Note($"start={bridge.LastOutcome?.Code} state={bridge.Runtime.State.Current.State} host={bridge.Runtime.Host?.State}");
+            if(bridge.Runtime.Host?.State!=DshMobile.Runtime.Hosting.DshHostState.Ready)return;
+            using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(80));
+            var ct=timeout.Token;
+            var addrs=await System.Net.Dns.GetHostAddressesAsync("api.deepseek.com",ct);
+            var ip=addrs.FirstOrDefault(a=>a.AddressFamily==System.Net.Sockets.AddressFamily.InterNetwork);
+            if(ip==null||System.Net.IPAddress.IsLoopback(ip)){Note("host-dns-failed");return;}
+            var bytes=ip.GetAddressBytes();
+            Note($"host-dns-ok benchmark-address={bytes[0]==198&&(bytes[1]==18||bytes[1]==19)}");
+            try {
+                using var budget=new CancellationTokenSource(TimeSpan.FromSeconds(9));
+                using var tcp=new System.Net.Sockets.TcpClient();
+                await tcp.ConnectAsync("api.deepseek.com",443,budget.Token);
+                using var tls=new System.Net.Security.SslStream(tcp.GetStream(),false);
+                await tls.AuthenticateAsClientAsync(new System.Net.Security.SslClientAuthenticationOptions{TargetHost="api.deepseek.com"},budget.Token);
+                Note($"host-tls-ok={tls.IsAuthenticated}");
+            }catch(System.Net.Sockets.SocketException ex){Note("host-tls-result="+ex.SocketErrorCode);}
+            catch(Exception ex){Note("host-tls-result="+ex.GetType().Name);}
+            var cm=(Android.Net.ConnectivityManager)GetSystemService(ConnectivityService)!;
+            var props=cm.GetLinkProperties(cm.ActiveNetwork!);
+            var capabilities=cm.GetNetworkCapabilities(cm.ActiveNetwork!);
+            Note($"vpn={capabilities?.HasTransport(Android.Net.TransportType.Vpn)} privateDns={props?.IsPrivateDnsActive} configuredDns={props?.DnsServers.Count}");
+            var script="""
+const dgram=require("node:dgram"),tls=require("node:tls"),dns=require("node:dns");
+const name="api.deepseek.com";
+const socket=dgram.createSocket("udp4");
+socket.on("error",e=>{console.log("udp_route",e.code);socket.close()});
+socket.connect(53,"114.114.114.114",()=>{console.log("udp_route ok"); socket.close()});
+const c=tls.connect({host:name,port:443,servername:name,rejectUnauthorized:true},()=>{
+ console.log("tls-verified",c.authorized,c.getProtocol());c.end()
+});
+c.on("error",e=>console.log("tls",e.code));
+c.setTimeout(12500,()=>{console.log("tls-timeout");c.destroy()});
+dns.lookup(name,{family:4},(err,_)=>console.log("dns.lookup",err?.code||"ok"));
+const resolver=new dns.Resolver({timeout:2500,tries:1});
+resolver.resolve4(name,(err,_)=>console.log("dns.resolve4",err?.code||"ok"));
+""";
+            var guest=new ProotGuestProcess(layout);
+            {
+                var id=await guest.ExecuteAsync("/usr/bin/bash",["-c","id; grep -E '^(Groups:|CapEff:|NoNewPrivs:)' /proc/self/status; cat /proc/self/attr/current"],new(),ct);
+                Note($"backend={mode} code={id.ExitCode} error={id.Error} {id.Output.ReplaceLineEndings(" ").Replace("\0","")}");
+                var result=await guest.ExecuteAsync("/usr/local/bin/node",["-e",script],new(Timeout:TimeSpan.FromSeconds(25)),ct);
+                Note($"network={result.ExitCode} error={result.Error} {result.Output.ReplaceLineEndings(" ")}");
+            }
+            Note("DONE");
+        }
+        catch(Exception e){Note("error="+e.GetType().Name+" "+e.StackTrace?.Split('\n')[0]);}
+        finally{
+            if(bridge.Runtime.HostOwnsProcesses)await bridge.RunStopAsync();
+            Note($"stopped owns={bridge.Runtime.HostOwnsProcesses}");
+            Finish();
+        }
+    }
+}
+
+[Activity(Name="io.github.maiji1990.dshmobile.chrootlab.PrNetworkCheck", Exported=false)]
+public sealed class PrNetworkCheck : NetworkCheck { }

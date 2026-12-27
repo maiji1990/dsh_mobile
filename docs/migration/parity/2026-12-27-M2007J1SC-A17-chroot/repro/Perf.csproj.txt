@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+ <PropertyGroup>
+  <TargetFramework>net11.0-android</TargetFramework>
+  <SupportedOSPlatformVersion>34.0</SupportedOSPlatformVersion>
+  <ApplicationId>io.github.maiji1990.dshmobile.chrootlab</ApplicationId>
+  <ApplicationVersion>1</ApplicationVersion>
+  <ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
+  <OutputType>Exe</OutputType>
+  <RuntimeIdentifier>android-arm64</RuntimeIdentifier>
+  <EmbedAssembliesIntoApk>true</EmbedAssembliesIntoApk>
+  <AndroidPackageFormats>apk</AndroidPackageFormats>
+ </PropertyGroup>
+ <ItemGroup>
+  <AndroidNativeLibrary Remove="Assets\**\*.so" />
+  <ProjectReference Include="../src/DshMobile.Runtime/DshMobile.Runtime.csproj"/>
+ </ItemGroup>
+</Project>

@@ -255,9 +255,9 @@ public sealed class DroidspacesLauncherTests
             new Dictionary<string, string>(), "/tmp");
         await DroidspacesLauncher.HandshakeAsync(p, HeaderBytes(header), payload, false, ct);
         Assert.Equal("waiting", await p.StandardOutput.ReadLineAsync(ct));
-        DroidspacesLauncher.Stop(p);
+        RootGuest.Stop(p);
         await p.WaitForExitAsync(ct);
         Assert.Equal(42, p.ExitCode);
-        DroidspacesLauncher.Stop(p);
+        RootGuest.Stop(p);
     }
 }

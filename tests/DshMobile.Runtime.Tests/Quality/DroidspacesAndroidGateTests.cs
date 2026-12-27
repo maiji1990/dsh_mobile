@@ -2,7 +2,7 @@ using System.Xml.Linq;
 
 namespace DshMobile.Runtime.Tests.Quality;
 
-/// <summary>ADR-0056. Native selection changes how the same local WebUI starts.</summary>
+/// <summary>ADR-0056 / 0057. Native selection changes how the same local WebUI starts.</summary>
 public sealed class DroidspacesAndroidGateTests
 {
     private static readonly string AndroidRoot = Path.Combine(RepoLocator.FindRepoRoot(), "src", "DshMobile.Android");
@@ -21,13 +21,15 @@ public sealed class DroidspacesAndroidGateTests
         Assert.Equal("false", (string?)selector.Attribute(Android + "saveEnabled"));
         Assert.DoesNotContain(selector.AncestorsAndSelf(), e => e.Attribute(Android + "visibility") is not null);
         var buttons = selector.Elements("com.google.android.material.button.MaterialButton").ToArray();
-        Assert.Equal(new[] { "@+id/launch_btn_backend_proot", "@+id/launch_btn_backend_droidspaces" },
+        Assert.Equal(new[] { "@+id/launch_btn_backend_proot", "@+id/launch_btn_backend_chroot", "@+id/launch_btn_backend_droidspaces" },
             buttons.Select(button => (string?)button.Attribute(Android + "id")));
         foreach (var button in buttons)
         {
             Assert.Equal("true", (string?)button.Attribute(Android + "filterTouchesWhenObscured"));
             Assert.Equal("false", (string?)button.Attribute(Android + "saveEnabled"));
             Assert.Equal("48dp", (string?)button.Attribute(Android + "minHeight"));
+            Assert.Equal("wrap_content", (string?)button.Attribute(Android + "layout_width"));
+            Assert.Equal("1", (string?)button.Attribute(Android + "layout_weight"));
         }
     }
 
@@ -41,13 +43,18 @@ public sealed class DroidspacesAndroidGateTests
         var selection = launch[begin..end];
         Assert.Contains("_bridge.Runtime.HostOwnsProcesses", selection);
         Assert.Contains("_bridge.Runtime.Terminals.Count", selection);
-        Assert.Contains("_bridge.Runtime.Backend == GuestBackend.Droidspaces", selection);
+        Assert.Contains("GuestBackend.Droidspaces => (ResourceConstant.Id.launch_btn_backend_droidspaces", selection);
+        Assert.Contains("GuestBackend.Chroot => (ResourceConstant.Id.launch_btn_backend_chroot", selection);
+        Assert.Contains("if (backend == GuestBackend.PRoot)", selection);
+        Assert.Contains("chroot ? ResourceConstant.String.launch_backend_chroot_message", selection);
         Assert.Contains("SetPositiveButton(ResourceConstant.String.launch_backend_confirm_action", selection);
-        Assert.Contains("SelectBackendAsync(GuestBackend.Droidspaces)", selection);
+        Assert.Contains("SelectBackendAsync(backend));", selection);
         Assert.Contains("FilterTouchesWhenObscured = true", selection);
+        Assert.Contains("Orientation.Vertical", selection);
+        Assert.Contains("CHROOT_ROOT_REQUIRED", selection);
         Assert.Contains("await _bridge.Runtime.SelectBackendAsync(backend)", selection);
         Assert.Contains("ResourceConstant.String.launch_backend_error", selection);
-        Assert.Contains("_terminalBtn.Enabled = !_selectingBackend && !droidspaces", selection);
+        Assert.Contains("_terminalBtn.Enabled = !_selectingBackend && backend == GuestBackend.PRoot", selection);
         foreach (var forbidden in new[]
                  {
                      "StartActivity(", "RunStartAsync(", "OnlineInstall", "RuntimeInstalled", "OpenOfficialChat(",

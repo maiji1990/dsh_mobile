@@ -3,8 +3,8 @@ namespace DshMobile.Native;
 /// <summary>
 ///     Android 10+ W^X rule (migration plan section 8): an app may only execute ELF files that the package installer
 ///     extracted into <c>nativeLibraryDir</c>; anything under <c>filesDir</c>/<c>cacheDir</c> is writable and therefore
-///     not executable. PRoot (<c>libproot.so</c>) and its loader are started from there, and guest binaries are reached
-///     only through PRoot. This policy is the single place that decides whether a host path may be exec'd.
+///     not executable by the app. PRoot, its loader and the optional chroot launcher are installed there.
+///     Only a prepared guest may execute its Debian programs (ADR-0057).
 /// </summary>
 public sealed class NativeExecutablePolicy
 {

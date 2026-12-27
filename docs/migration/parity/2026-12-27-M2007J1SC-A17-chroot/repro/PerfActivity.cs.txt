@@ -1,0 +1,171 @@
+using Android.App;
+using Android.OS;
+using Android.Views;
+using Android.Widget;
+using Android.Util;
+using DshMobile.Core.Diagnostics;
+using DshMobile.Runtime;
+using DshMobile.Runtime.Layers;
+using DshMobile.Runtime.Guest;
+using DshMobile.Runtime.Hosting;
+using Stopwatch = System.Diagnostics.Stopwatch;
+using System.Text.Json;
+using System.Globalization;
+using System.Security.Cryptography;
+
+namespace Perf;
+
+[Activity(Name="io.github.maiji1990.dshmobile.chrootlab.PerfActivity", MainLauncher=true, Exported=true, ScreenOrientation=Android.Content.PM.ScreenOrientation.Portrait)]
+public sealed class PerfActivity : Activity, IBundledAssets
+{
+    TextView status = null!;
+    string path = "";
+    RuntimeLayout layout = null!;
+    static int started, interruptions;
+    volatile bool active;
+    protected override void OnResume(){base.OnResume();active=true;}
+    protected override void OnPause(){active=false;Interlocked.Increment(ref interruptions);base.OnPause();}
+    public IReadOnlyList<string> List(string dir) => Assets!.List(dir) ?? [];
+    public Stream Open(string name) => Assets!.Open(name);
+    protected override void OnCreate(Bundle? state)
+    {
+        base.OnCreate(state);
+        Window!.AddFlags(WindowManagerFlags.KeepScreenOn);
+        status = new TextView(this) {Text="DSH chroot lab",TextSize=18};
+        status.SetPadding(32,148,20,16);
+        SetContentView(status);
+        path=FilesDir!.AbsolutePath;
+        layout = new(path, CacheDir!.AbsolutePath, ApplicationInfo!.NativeLibraryDir!);
+        if (Interlocked.CompareExchange(ref started,1,0)==0) _=Task.Run(Run);
+    }
+    void Note(string s)
+    {
+        File.AppendAllText(Path.Combine(path,"results.txt"),s+"\n");
+        Log.Info("DshChrootLab",s);
+        RunOnUiThread(()=>status.Text="DSH Mobile    ·    chroot\n\n"+s);
+    }
+    async Task Run()
+    {
+        try
+        {
+            CultureInfo.CurrentCulture=CultureInfo.InvariantCulture;
+            CancellationToken ct=CancellationToken.None;
+            if (!RuntimeInstallCheck.Run(layout,false).Installed)
+            {
+                var bundle=Path.Combine(path,"bundle.zip");
+                using(var f=File.OpenRead(bundle))
+                    if(Convert.ToHexString(SHA256.HashData(f))!="17C56C6AF5149F99A631BBD881C7E8939992E4FDC8C90AF4272D277129070B21") throw new Exception("runtime hash");
+                Note("Installing base and Node");
+                var r=await new LayerInstaller(layout).InstallAsync(bundle,null,ct);
+                if(!r.Ok)throw new Exception("runtime "+r.Code);
+            }
+            var d=new DshLayerInstaller(layout);
+            if(d.InstalledVersion()!="0.3.0-rc.5")
+            {
+                Note("Installing DSH");
+                var s=await d.InstallFromFileAsync(Path.Combine(path,"dsh.tar.zst"),"18b64165169df35639d56d3843cf2b3606da175577de52815b4867c591ffdb0d","0.3.0-rc.5",false,ct,verifyPackageVersion:true);
+                if(!s.Ok)throw new Exception("dsh "+s.Code);
+            }
+            Directory.CreateDirectory(layout.UserDataDir);
+            var assets=await GuestAssetProvisioner.EnsureAsync(layout,this,ct);
+            if(!assets.Ok) throw new Exception("asset verification");
+
+            var repo=Path.Combine(layout.UserDataDir,"fixture");
+            Directory.CreateDirectory(repo);
+            for(int i=0;i<500;i++) File.WriteAllText(Path.Combine(repo,$"file{i}.txt"),"hello\n");
+            var cmd=new ProotGuestProcess(layout);
+            async Task<double> Exec(string bin,string[] args,string? expected=null)
+            {
+                var timer=Stopwatch.StartNew();
+                var res=await cmd.ExecuteAsync(bin,args,new(Timeout:TimeSpan.FromSeconds(40)),ct);
+                double elapsed=timer.Elapsed.TotalMilliseconds;
+                if(!res.Ok||expected!=null&&!res.Output.Contains(expected,StringComparison.Ordinal)) throw new Exception($"fixture {bin} exit={res.ExitCode} {res.Error} mismatch");
+                return elapsed;
+            }
+            var config=Path.Combine(layout.UserDataDir,".dsh","dshmobile","safe-mode","absolute-safe-mode.yml");
+            Directory.CreateDirectory(Path.GetDirectoryName(config)!);
+            File.WriteAllText(config,"- id: webserver\n  config:\n    host: 127.0.0.1\n    port: 13890\n    tls: !!js ctx.webStartup.tls\n    compression: gzip\n    compressionLevel: 1\n    compressionThresholdBytes: 1024\n");
+            if(RuntimeConstants.DshPort!=13890) throw new Exception("port");
+            if(!layout.Backends.TrySelect(GuestBackend.Chroot))throw new Exception("selection");
+            Note("Probing chroot");
+            var probe=await cmd.ExecuteAsync("/usr/bin/bash",["-c","id; cat /etc/debian_version; node -v; git --version; cat /proc/self/attr/current"],new(Timeout:TimeSpan.FromSeconds(30)),ct);
+            Note($"probe ok={probe.Ok} code={probe.ExitCode} {probe.Error} {probe.Output.ReplaceLineEndings(" ").Replace("\0","")}");
+            if(!probe.Ok)throw new Exception("check failed");
+            await Exec("/usr/bin/git",["-C","/root/projects/fixture","init","-q"]);
+            await Exec("/usr/bin/git",["-C","/root/projects/fixture","add","."]);
+            using var http=new HttpClient(new SocketsHttpHandler{UseProxy=false,AllowAutoRedirect=false}) { Timeout=TimeSpan.FromSeconds(3) };
+
+            var bad=await cmd.ExecuteAsync("/usr/bin/bash",["-c","exit 23"],new(Timeout:TimeSpan.FromSeconds(6)),ct);
+            if(bad.ExitCode!=23||bad.Ok) throw new Exception("wrong rc "+bad.ExitCode);
+            var tricky="spaces ' \" ; $(echo never) $HOME 中文";
+            await Exec("/usr/bin/printf",["%s",tricky],tricky);
+            await Exec("/usr/bin/bash",["-c","set -eu; test ! -e /data/user; test ! -e /system/bin/sh; test ! -x /apex; if grep -qE \"^\\S+ /(data|system|apex)(/| )\" /proc/self/mounts; then exit 42; fi; test ! -e /dev/binder; test ! -w /usr/local; test ! -w /opt/dshapp/runtime; test -w /root/projects; test -w /opt/dshmobile-cache; test -w /opt/pilot; command -v setsid; echo paths-ok"],"paths-ok");
+            Note("exit=23 argv=ok mounts=ok");
+            var t=await cmd.ExecuteAsync("/usr/bin/bash",["-c","setsid /usr/bin/sleep 75 >/dev/null 2>&1 & echo $! >/root/projects/detached-test.pid; wait"],
+              new(Timeout:TimeSpan.FromMilliseconds(1200)),ct);
+            if(t.ExitCode!=-1||t.Ok)throw new Exception("timeout "+t.ExitCode);
+            await Exec("/usr/bin/bash",["-c","pid=$(cat /root/projects/detached-test.pid) && test -n \"$pid\" && test ! -e /proc/$pid && echo reaped-ok"],"reaped-ok");
+            Note("timeout=ok detached=reaped");
+            using(var cancel=new CancellationTokenSource(850)){
+                try{
+                    await cmd.ExecuteAsync("/usr/bin/bash",["-c","echo $$ >/root/projects/cancel-test.pid; exec /usr/bin/sleep 70"],new(Timeout:TimeSpan.FromSeconds(8)),cancel.Token);
+                    throw new Exception("cancel not propagated");
+                }catch(System.OperationCanceledException)when(cancel.IsCancellationRequested){}
+            }
+            await Exec("/usr/bin/bash",["-c","pid=$(cat /root/projects/cancel-test.pid) && test -n \"$pid\" && test ! -e /proc/$pid && echo canceled-ok"],"canceled-ok");
+            Note("cancel=reaped");
+            string[] blocks=["CPA","APC","PCA","CAP","CPA","PAC","ACP","PAC","ACP","CPA","CAP","APC","PCA"];
+            Note("block,variant,node_ms,git_ms,fs_ms,first_output_ms,ready_ms,total_ms,page_ms,stop_ms,auth_http,login_http,page_http,replay_http,interruptions,foreground");
+            for(int b=0;b<blocks.Length;b++)
+            foreach(char variant in blocks[b])
+            {
+                bool foreground=active;
+                System.Environment.SetEnvironmentVariable("CHROOT_COMPARE",variant.ToString());
+                var initial=Volatile.Read(ref interruptions);
+                if(!layout.Backends.TrySelect(variant=='C'?GuestBackend.Chroot:GuestBackend.PRoot))throw new Exception("selected");
+                if(b==0)Note($"warmup {variant} {layout.Backends.Current}");
+                using(var check=new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback,13890)) check.Start();
+                var node=await Exec("/usr/local/bin/node",["--version"],"v26.15.1");
+                var git=await Exec("/usr/bin/git",["-C","/root/projects/fixture","status","--porcelain","--untracked-files=all"],"file499.txt");
+                var fs=await Exec("/usr/local/bin/node",["-e","const f=require('fs'),p='/root/projects/fixture/file427.txt';let n=0;for(let i=0;i<3000;++i)n+=f.statSync(p).size;for(let i=0;i<500;++i)n+=f.readFileSync(p).length;console.log(n)"],"21000");
+                var marks=new System.Collections.Concurrent.ConcurrentDictionary<string,double>();
+                var trace=StartupTrace.Start(l=>{
+                    using var json=JsonDocument.Parse(l[l.IndexOf('{')..]);
+                    var root=json.RootElement;
+                    marks[root.GetProperty("stage").GetString()!]=root.GetProperty("elapsedMs").GetDouble();
+                });
+                await using var host=new DshHost(layout,line=>{if(line.Contains("Error")||line.Contains("failed")) Note(LogRedactor.Redact(line)[..Math.Min(200, LogRedactor.Redact(line).Length)]);},null,null,null,new DshHostOptions{UseWebPrimary=()=>true,UseWebTouch=()=>true});
+                using var cts=new CancellationTokenSource(TimeSpan.FromSeconds(90));
+                var watch=Stopwatch.StartNew();
+                var start=await host.StartAsync(cts.Token,trace);
+                if(!start.Ok) throw new Exception("host "+start.Code);
+                while(string.IsNullOrEmpty(host.Token))await Task.Delay(20,cts.Token);
+                double total=watch.Elapsed.TotalMilliseconds;
+                using var response=await http.GetAsync(RuntimeConstants.DshBaseUrl+"/",cts.Token);
+                if((int)response.StatusCode!=401)throw new Exception("HTTP "+(int)response.StatusCode);
+                using var portal=new LoopbackPortalProxy(()=>host.Port,host,()=>host.Web.CanIssue,
+                    generation:()=>host.Web.Key,authenticated:key=>host.ReportPortal(key,false)){Restricted=true};
+                Uri ticket=portal.TryIssueLaunchUri()??throw new Exception("no ticket");
+                using var browser=new HttpClient(new SocketsHttpHandler{UseProxy=false,AllowAutoRedirect=false}) { Timeout=TimeSpan.FromSeconds(8) };
+                using var login=await browser.GetAsync(ticket,cts.Token);
+                if((int)login.StatusCode!=303)throw new Exception("login "+(int)login.StatusCode);
+                var home=new Uri(ticket,"/");
+                using var page=await browser.GetAsync(home,cts.Token);
+                if((int)page.StatusCode!=200 || !(await page.Content.ReadAsStringAsync(cts.Token)).Contains("<html",StringComparison.OrdinalIgnoreCase))throw new Exception("page "+(int)page.StatusCode);
+                double pageMs=watch.Elapsed.TotalMilliseconds;
+                using var replay=await browser.GetAsync(ticket,cts.Token);
+                if((int)replay.StatusCode!=403)throw new Exception("replay "+(int)replay.StatusCode);
+                portal.RevokeAll();
+                watch.Restart();
+                var stop=await host.StopAsync(ct);
+                double stopped=watch.Elapsed.TotalMilliseconds;
+                if(!stop.Ok||host.OwnsProcesses)throw new Exception("stop "+stop.Code);
+                Note(FormattableString.Invariant($"{b},{variant},{node:F2},{git:F2},{fs:F2},{marks["dsh.first_output"]:F2},{marks["host.ready"]:F2},{total:F2},{pageMs:F2},{stopped:F2},401,303,200,403,{Volatile.Read(ref interruptions)-initial},{(foreground&&active?1:0)}"));
+                await Task.Delay(550);
+            }
+
+            Note("DONE");
+        }
+        catch(Exception ex) { Note("ERROR "+ex.GetType().Name+" "+ex.Message.Split('\n')[0]+" "+ex.StackTrace?.Split('\n')[0]); }
+    }
+}

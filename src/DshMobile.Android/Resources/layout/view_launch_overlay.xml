@@ -131,7 +131,7 @@
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/launch_btn_backend_proot"
                         style="@style/Widget.Material3.Button.OutlinedButton"
-                        android:layout_width="0dp"
+                        android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
                         android:filterTouchesWhenObscured="true"
@@ -142,11 +142,24 @@
                         android:text="@string/launch_backend_proot" />
 
                     <com.google.android.material.button.MaterialButton
+                        android:id="@+id/launch_btn_backend_chroot"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:filterTouchesWhenObscured="true"
+                        android:minWidth="0dp"
+                        android:minHeight="48dp"
+                        android:paddingHorizontal="6dp"
+                        android:saveEnabled="false"
+                        android:text="@string/launch_backend_chroot" />
+
+                    <com.google.android.material.button.MaterialButton
                         android:id="@+id/launch_btn_backend_droidspaces"
                         style="@style/Widget.Material3.Button.OutlinedButton"
-                        android:layout_width="0dp"
+                        android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_weight="2"
+                        android:layout_weight="1"
                         android:filterTouchesWhenObscured="true"
                         android:minWidth="0dp"
                         android:minHeight="48dp"

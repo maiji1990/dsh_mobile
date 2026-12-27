@@ -4,6 +4,8 @@
 状态取值：`未开始` / `接口已定义` / `影子比对中`（旧实现决策、C# 只读比对）/ `C# 默认（待删旧）` / `已完成（旧依赖已删）`。
 “已验证”只写有证据的：`向量`（`tests/TestVectors` 新旧双跑）/ `单测` / `真机`（附日志位置）。
 
+2026-12-27 · [ADR-0057](ADR/0057-native-chroot-backend.md) 增加实验性 [chroot 本机运行后端](CHROOT.md)，默认 PRoot。[小米 M2007J1SC 真机报告](migration/parity/2026-12-27-M2007J1SC-A17-chroot/README.md)记录 Android 17 上临时 adbd Root 配对、同一 Debian 和工作区、降权、命令与子进程回收、WebUI 登录、受限 WebView 文档与 WebSocket、配对结束后的已有会话和新命令、两轮共 24 组同机交错对照。收到认证首页 HTML 的中位数为 chroot 3.24 秒、PRoot .105 12.99 秒，冷起短命令存在额外开销。DSH 正常运行期间，两个后端的 Node 均通过 DNS 和 TLS 1.3 证书检查，Android 宿主连接超时，未发送模型请求。系统拒绝启动前台服务时返回 `RUNTIME_FOREGROUND_UNAVAILABLE`。锁屏期间未验证可见画面和触控，系统 su、其他 ROM 与 16 KB 页设备未实测。
+
 2026-12-26 · [ADR-0056](ADR/0056-droidspaces-local-backend.md) 增加 [Droidspaces 本机运行后端](DROIDSPACES.md)，默认 PRoot，复用本机 DSH WebUI，撤回独立 SSH 终端方案。宿主机已验证切换、容器启动替身、令牌与健康探测、维护拒绝和普通账号监督器。设备端已验证内核限制提示及保留 PRoot，见[临时 Root 真机报告](migration/parity/2026-12-26-PTP-AN10-A17-droidspaces/README.md)。Honor PTP-AN10 的内核缺少 PID 和 IPC 命名空间，真实容器运行、WebUI 全链路及性能尚未验收。
 
 2026-12-26 · PRoot 已从 `5.1.107.90` 升级至 `5.1.107.105`。删除旧 01、02，适配保留 03、04，新版 01 改为批量读取，详见[兼容性与真机复测](migration/parity/2026-12-26-PTP-AN10-A17-proot-105/statx.md)，更新 E7 诊断分组，见 [ADR-0030](ADR/0030-proot-startup-fastpath.md) 和[补丁评估、复现源码及真机数据](migration/parity/2026-12-26-PTP-AN10-A17-proot-105/README.md)。在 Honor PTP-AN10 / Android 17 / arm64 / 4 KiB 页首轮完成 72 次主对照与 18 次补测。当时 03+04 的启动中位数从 3.071 秒增加到 3.687 秒。复测 48 次正式启动，H 的中位数 3.680 秒，对照 D 为 3.700 秒，旧版 A 为 2.987 秒。H 的 EPERM、ENOSYS 回退实测通过，无稳定提速。实验组 G 保留在复现资料，未启用。未验证其他 ROM、16 KiB 页设备或 x86_64 真机。

@@ -1,6 +1,6 @@
 # 在 Root 手机上使用 Droidspaces 运行本机 DSH
 
-在启动页选择 **运行后端 → Droidspaces（Root）**，确认 **信任并切换**，再用原来的启动按钮打开 DSH。使用的是本机安装的 Node、DSH、既有工作区、账号和同一个受限 WebUI。无需 SSH 或另装一套 DSH。切换前请停止 DSH、关闭终端并等待运行时操作结束。选择仅在当前应用进程内生效，冷启动恢复默认 PRoot。
+在启动页选择 **运行后端 → Droidspaces**，确认 **信任并切换**，再用原来的启动按钮打开 DSH。使用的是本机安装的 Node、DSH、既有工作区、账号和同一个受限 WebUI。无需 SSH 或另装一套 DSH。切换前请停止 DSH、关闭终端并等待运行时操作结束。选择仅在当前应用进程内生效，冷启动恢复默认 PRoot。 如果内核缺少 PID 或 IPC 命名空间，可查看[原生 chroot](CHROOT.md) 的内核和授权要求。
 
 这是实验性选项。**只有在你完全信任这部手机上的 Root 管理器、Droidspaces、容器管理员及镜像时才使用。** 上游[容器安全说明](https://github.com/ravindu644/Droidspaces-OSS/blob/v7.6.0/SECURITY.md)指出，普通 UID 映射下的容器 root 拥有宿主 root 身份。容器管理员能够访问共享的凭据和工作区。若只需要免 Root 运行，请继续选 PRoot。设计见 [ADR-0056](ADR/0056-droidspaces-local-backend.md)，验收状态见 [MIGRATION](MIGRATION.md)。
 

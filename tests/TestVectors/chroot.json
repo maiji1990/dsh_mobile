@@ -1,0 +1,48 @@
+{
+  "package": "io.github.maiji1990.dshmobile",
+  "uid": 10207,
+  "lib": "/data/app/~~foo==/io.github.maiji1990.dshmobile-test==/lib/arm64",
+  "helper": "libdshmobile_chroot.so",
+  "maxBytes": 262144,
+  "maxFields": 1536,
+  "argv": [
+    "/usr/bin/bash",
+    "-c",
+    "echo '$HOME' ; $(not a privileged command)\n二",
+    "",
+    "a'b\"c"
+  ],
+  "environment": {
+    "PROOT_TMP_DIR": "/data",
+    "LD_PRELOAD": "/android/linker",
+    "LD_LIBRARY_PATH": "/android/lib",
+    "DSH_PERMISSION_MODE": "unrestricted",
+    "NARB_DISABLE_NATIVE_CACHE": "0",
+    "LANG": "C.UTF-8",
+    "DISPLAY_NAME": "a='例'\n另"
+  },
+  "guestFields": [
+    "DSH_PERMISSION_MODE=workspace-write",
+    "NARB_DISABLE_NATIVE_CACHE=1",
+    "LANG=C.UTF-8",
+    "DISPLAY_NAME=a='例'\n另"
+  ],
+  "errors": [
+    "CHROOT_BAD_IDENTITY",
+    "CHROOT_BAD_REQUEST",
+    "CHROOT_BIND_FAILED",
+    "CHROOT_DEVICE_FAILED",
+    "CHROOT_DROP_FAILED",
+    "CHROOT_ENTER_FAILED",
+    "CHROOT_EXEC_FAILED",
+    "CHROOT_FD_FAILED",
+    "CHROOT_MOUNT_FAILED",
+    "CHROOT_NAMESPACE_UNAVAILABLE",
+    "CHROOT_PAIR_FAILED",
+    "CHROOT_PATH_INVALID",
+    "CHROOT_ROOT_DENIED",
+    "CHROOT_ROOT_REQUIRED",
+    "CHROOT_SPAWN_FAILED",
+    "CHROOT_TMPFS_FAILED"
+  ]
+}

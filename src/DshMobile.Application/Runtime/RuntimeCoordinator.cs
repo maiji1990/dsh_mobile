@@ -432,7 +432,14 @@ public sealed class RuntimeCoordinator : IDisposable
                 ))
             return Refused($"cannot start while {State.Current.State}");
         _host ??= CreateHost();
-        _foreground.Acquire();
+        if (!TryAcquireForeground())
+        {
+            // An Android background-start denial can arrive after the journal entered Starting.
+            // Settle that transition before returning, without attempting a privileged launch.
+            State.TryTransition(RuntimeState.Failed, "foreground service unavailable", HarnessState.Stopped,
+                RuntimeErrorCodes.ForegroundUnavailable, ForegroundHint);
+            return new RuntimeStartResult(false, RuntimeErrorCodes.ForegroundUnavailable, ForegroundHint, State.Current);
+        }
         var sw = Stopwatch.StartNew();
         var guestSpan = trace?.Measure("guest_assets.total");
         GuestAssetReport guest;
@@ -532,6 +539,7 @@ public sealed class RuntimeCoordinator : IDisposable
         await _op.WaitAsync(ct).ConfigureAwait(false);
         try
         {
+            if (Backend == GuestBackend.Chroot) return TerminalOpenResult.Fail("CHROOT_PTY_UNAVAILABLE");
             if (Backend == GuestBackend.Droidspaces) return TerminalOpenResult.Fail("DROIDSPACES_PTY_UNAVAILABLE");
             await EnsureGuestAssetsAsync(ct).ConfigureAwait(false);
 
@@ -869,7 +877,8 @@ public sealed class RuntimeCoordinator : IDisposable
                 (false, RuntimeErrorCodes.InvalidTransition, $"cannot probe while runtime is {State.Current.State}");
 
         _host ??= CreateHost();
-        _foreground.Acquire();
+        if (!TryAcquireForeground())
+            return new DshHealthProbeResult(false, RuntimeErrorCodes.ForegroundUnavailable, ForegroundHint);
         try
         {
             await EnsureGuestAssetsAsync(ct).ConfigureAwait(false);
@@ -887,6 +896,22 @@ public sealed class RuntimeCoordinator : IDisposable
         finally
         {
             if (_host is not { OwnsProcesses: true }) _foreground.Release();
+        }
+    }
+
+    private const string ForegroundHint = "系统未允许启动前台服务。请回到应用前台后重试。";
+
+    private bool TryAcquireForeground()
+    {
+        try
+        {
+            _foreground.Acquire();
+            return true;
+        }
+        catch (ForegroundServiceUnavailableException)
+        {
+            _log.Note(RuntimeErrorCodes.ForegroundUnavailable + " " + ForegroundHint);
+            return false;
         }
     }
 

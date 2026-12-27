@@ -81,6 +81,7 @@ public static class RuntimeErrorCodes
 
     public const string InvalidTransition = "RUNTIME_INVALID_TRANSITION";
     public const string NotInstalled = "RUNTIME_NOT_INSTALLED";
+    public const string ForegroundUnavailable = "RUNTIME_FOREGROUND_UNAVAILABLE";
 
     /// <summary>A lower layer (installer, guest) failed; its own code is kept separately.</summary>
     public const string Upstream = "RUNTIME_ERROR";

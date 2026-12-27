@@ -12,7 +12,7 @@ using DshMobile.Runtime.Supervision;
 namespace DshMobile.Runtime.Tests;
 
 /// <summary>
-/// ADR-0056. The fake container owns a real foreground process. The host reads its stdout for a
+/// ADR-0056/0057. The fake container owns a real foreground process. The host reads its stdout for a
 /// launch token, observes health separately, and closes the process stdin when the session ends.
 /// </summary>
 public sealed class DroidspacesHostTests : IDisposable
@@ -76,6 +76,11 @@ public sealed class DroidspacesHostTests : IDisposable
         Assert.Null(local.Container);
         Assert.IsType<DroidspacesLauncher>(selected.Container);
         AssertStopped(local);
+        Assert.True(_layout.Backends.TrySelect(GuestBackend.Chroot));
+        await using var rooted = new DshHost(_layout, _log.Enqueue);
+        Assert.IsType<ChrootLauncher>(rooted.Container);
+        Assert.Null(local.Container);
+        AssertStopped(rooted);
     }
 
     [Fact]
@@ -91,9 +96,13 @@ public sealed class DroidspacesHostTests : IDisposable
         AssertStopped(host);
     }
 
-    [Fact]
-    public async Task Start_UsesTheFullLocalWebCommandWithoutAPRootBinaryOrKeepalive()
+    [Theory]
+    [InlineData(GuestBackend.Droidspaces)]
+    [InlineData(GuestBackend.Chroot)]
+    public async Task Start_UsesTheFullLocalWebCommandWithoutAPRootBinaryOrKeepalive(GuestBackend backend)
     {
+        Assert.True(_layout.Backends.TrySelect(backend));
+        _launcher.Backend = backend;
         var ct = _timeout.Token;
         Write(GuestAssetProvisioner.StartupFsCacheShimHostPath(_layout));
         Write(GuestAssetProvisioner.WebTrimPatchHostPath(_layout));
@@ -266,22 +275,26 @@ public sealed class DroidspacesHostTests : IDisposable
         AssertStopped(host);
     }
 
-    [Fact]
-    public async Task RejectedContainer_NeverSpawnsAFallbackOrSweepsWorkspaceLocks()
+    [Theory]
+    [InlineData(GuestBackend.Droidspaces, DroidspacesLauncher.BadBindings)]
+    [InlineData(GuestBackend.Chroot, ChrootLauncher.PathInvalid)]
+    public async Task RejectedContainer_NeverSpawnsAFallbackOrSweepsWorkspaceLocks(GuestBackend backend, string error)
     {
+        Assert.True(_layout.Backends.TrySelect(backend));
+        _launcher.Backend = backend;
         var ct = _timeout.Token;
         var writerLock = Path.Combine(_layout.UserDataDir, ".dsh", "writer.lock");
         Write(writerLock, "2147483647");
-        _launcher.Error = DroidspacesLauncher.BadBindings;
+        _launcher.Error = error;
         await using var host = Host();
         var start = await host.StartAsync(ct);
         Assert.False(start.Ok);
-        Assert.Equal(DroidspacesLauncher.BadBindings, start.Code);
+        Assert.Equal(error, start.Code);
         Assert.Equal(DshHostState.Failed, host.State);
         Assert.False(host.OwnsProcesses);
         var probe = await host.ProbeHealthAsync(ct);
         Assert.False(probe.Ok);
-        Assert.Equal(DroidspacesLauncher.BadBindings, probe.Code);
+        Assert.Equal(error, probe.Code);
         Assert.Equal(2, _launcher.Checks);
         Assert.Empty(_launcher.Observers);
         Assert.True(File.Exists(writerLock));
@@ -335,8 +348,9 @@ public sealed class DroidspacesHostTests : IDisposable
         Assert.Null(host.TryBuildBrowserLaunchUri());
     }
 
-    private sealed class Launcher : IDroidspacesLauncher
+    private sealed class Launcher : IRootGuestLauncher
     {
+        public GuestBackend Backend { get; set; } = GuestBackend.Droidspaces;
         private Process? _client;
         public string? Error { get; set; }
         public int Checks { get; private set; }

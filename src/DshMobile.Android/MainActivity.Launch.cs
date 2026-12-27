@@ -41,6 +41,7 @@ public sealed partial class MainActivity
     private MaterialButton _cancelOrStopBtn = null!;
     private MaterialButtonToggleGroup _backendGroup = null!;
     private MaterialButton _backendPRootBtn = null!;
+    private MaterialButton _backendChrootBtn = null!;
     private MaterialButton _backendDroidspacesBtn = null!;
     private TextView _backendHint = null!;
     private bool _selectingBackend;
@@ -88,7 +89,10 @@ public sealed partial class MainActivity
         _cancelOrStopBtn = FindViewById<MaterialButton>(ResourceConstant.Id.launch_btn_cancel_or_stop)!;
         _backendGroup = FindViewById<MaterialButtonToggleGroup>(ResourceConstant.Id.launch_backend_group)!;
         _backendPRootBtn = FindViewById<MaterialButton>(ResourceConstant.Id.launch_btn_backend_proot)!;
+        _backendChrootBtn = FindViewById<MaterialButton>(ResourceConstant.Id.launch_btn_backend_chroot)!;
         _backendDroidspacesBtn = FindViewById<MaterialButton>(ResourceConstant.Id.launch_btn_backend_droidspaces)!;
+        // Change orientation after the current layout pass so Android remeasures the card.
+        _backendGroup.LayoutChange += (_, _) => _backendGroup.Post(() => FitBackendButtons(_backendGroup));
         _backendHint = FindViewById<TextView>(ResourceConstant.Id.launch_backend_hint)!;
         _channelGroup = FindViewById<MaterialButtonToggleGroup>(ResourceConstant.Id.launch_channel_group)!;
         _channelStableBtn = FindViewById<MaterialButton>(ResourceConstant.Id.launch_btn_channel_stable)!;
@@ -105,6 +109,7 @@ public sealed partial class MainActivity
         _terminalBtn.Click += (_, _) =>
             StartActivity(new Intent(this, typeof(TerminalActivity)));
         _backendPRootBtn.Click += (_, _) => HandleBackendSelected(GuestBackend.PRoot);
+        _backendChrootBtn.Click += (_, _) => HandleBackendSelected(GuestBackend.Chroot);
         _backendDroidspacesBtn.Click += (_, _) => HandleBackendSelected(GuestBackend.Droidspaces);
 
         _networkBtn.Click += (_, _) =>
@@ -517,28 +522,69 @@ public sealed partial class MainActivity
     private void RenderBackend(HomeStatus status)
     {
         var blocked = BackendBlockReason(status);
-        var droidspaces = _bridge.Runtime.Backend == GuestBackend.Droidspaces;
-        var selected = droidspaces
-            ? ResourceConstant.Id.launch_btn_backend_droidspaces
-            : ResourceConstant.Id.launch_btn_backend_proot;
-        _terminalBtn.Enabled = !_selectingBackend && !droidspaces;
+        var backend = _bridge.Runtime.Backend;
+        var (selected, label) = backend switch
+        {
+            GuestBackend.Chroot => (ResourceConstant.Id.launch_btn_backend_chroot, ResourceConstant.String.launch_backend_chroot_hint),
+            GuestBackend.Droidspaces => (ResourceConstant.Id.launch_btn_backend_droidspaces, ResourceConstant.String.launch_backend_droidspaces_hint),
+            _ => (ResourceConstant.Id.launch_btn_backend_proot, ResourceConstant.String.launch_backend_proot_hint)
+        };
+        _terminalBtn.Enabled = !_selectingBackend && backend == GuestBackend.PRoot;
         if (_backendGroup.CheckedButtonId != selected)
         {
             // MaterialButton ignores checked-state changes while disabled.
-            _backendGroup.Enabled = _backendPRootBtn.Enabled = _backendDroidspacesBtn.Enabled = true;
+            EnableBackendButtons(true);
             _backendGroup.Check(selected);
         }
-        _backendGroup.Enabled = _backendPRootBtn.Enabled = _backendDroidspacesBtn.Enabled = blocked is null;
-        var hint = GetString(droidspaces
-            ? ResourceConstant.String.launch_backend_droidspaces_hint
-            : ResourceConstant.String.launch_backend_proot_hint);
-        if (blocked is { } reason && (!droidspaces || reason == ResourceConstant.String.launch_backend_busy_hint))
+        EnableBackendButtons(blocked is null);
+        var hint = GetString(label);
+        if (blocked is { } reason && (backend != GuestBackend.Droidspaces || reason == ResourceConstant.String.launch_backend_busy_hint))
             hint = GetString(reason);
         if (_backendError == "DROIDSPACES_KERNEL_UNSUPPORTED")
             hint = GetString(ResourceConstant.String.launch_backend_kernel_unsupported);
         else if (_backendError is { } code)
             hint += "\n" + Rows.Fmt(this, ResourceConstant.String.launch_backend_error, code);
+        else if (backend == GuestBackend.Chroot && blocked is null)
+        {
+            var failure = status.FailedOperation?.Code ?? status.ErrorCode;
+            if (failure is "CHROOT_ROOT_REQUIRED" or "CHROOT_PAIR_FAILED")
+                hint = GetString(ResourceConstant.String.launch_backend_chroot_pair);
+            else if (failure == "CHROOT_ROOT_DENIED")
+                hint = GetString(ResourceConstant.String.launch_backend_chroot_denied);
+        }
         _backendHint.Text = hint;
+    }
+
+    // Reflow the whole group if the current font and window leave too little room
+    // for the three names. MaterialButtonToggleGroup makes each label single-line.
+    internal static void FitBackendButtons(MaterialButtonToggleGroup group)
+    {
+        if (group.Width <= 0) return;
+        var needed = group.PaddingLeft + group.PaddingRight;
+        for (var i = 0; i < group.ChildCount; i++)
+        {
+            if (group.GetChildAt(i) is not TextView button || button.Paint is not { } paint) return;
+            needed += (int)Math.Ceiling(paint.MeasureText(button.Text ?? "")) +
+                button.CompoundPaddingLeft + button.CompoundPaddingRight + 2;
+        }
+
+        var stack = needed > group.Width;
+        var orientation = stack ? Orientation.Vertical : Orientation.Horizontal;
+        if (group.Orientation == orientation) return;
+        group.Orientation = orientation;
+        for (var i = 0; i < group.ChildCount; i++)
+        {
+            var child = group.GetChildAt(i)!;
+            if (child.LayoutParameters is not LinearLayout.LayoutParams lp) continue;
+            lp.Width = stack ? ViewGroup.LayoutParams.MatchParent : ViewGroup.LayoutParams.WrapContent;
+            lp.Weight = stack ? 0 : 1;
+            child.LayoutParameters = lp;
+        }
+    }
+
+    private void EnableBackendButtons(bool enabled)
+    {
+        _backendGroup.Enabled = _backendPRootBtn.Enabled = _backendChrootBtn.Enabled = _backendDroidspacesBtn.Enabled = enabled;
     }
 
     private void HandleBackendSelected(GuestBackend backend)
@@ -556,11 +602,12 @@ public sealed partial class MainActivity
         }
 
         var builder = new MaterialAlertDialogBuilder(this);
-        builder.SetTitle(ResourceConstant.String.launch_backend_confirm_title);
-        builder.SetMessage(ResourceConstant.String.launch_backend_confirm_message);
+        var chroot = backend == GuestBackend.Chroot;
+        builder.SetTitle(chroot ? ResourceConstant.String.launch_backend_chroot_title : ResourceConstant.String.launch_backend_confirm_title);
+        builder.SetMessage(chroot ? ResourceConstant.String.launch_backend_chroot_message : ResourceConstant.String.launch_backend_confirm_message);
         builder.SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { });
         builder.SetPositiveButton(ResourceConstant.String.launch_backend_confirm_action, (_, _) =>
-            _ = SelectBackendAsync(GuestBackend.Droidspaces));
+            _ = SelectBackendAsync(backend));
         var dialog = builder.Create();
         dialog.Show();
         dialog.Window?.DecorView.FilterTouchesWhenObscured = true;

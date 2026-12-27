@@ -142,7 +142,7 @@ public sealed class ProotCommandBuilder(RuntimeLayout layout)
             argv.Add("--cwd=/root/projects");
             argv.Add("--kill-on-exit");
         }
-        else if (backend != GuestBackend.Droidspaces)
+        else if (backend is not (GuestBackend.Droidspaces or GuestBackend.Chroot))
             throw new ArgumentOutOfRangeException(nameof(backend));
         argv.Add("/usr/local/bin/node");
         argv.Add("--expose-internals");

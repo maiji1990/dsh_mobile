@@ -56,8 +56,11 @@
     <ItemGroup>
         <AndroidNativeLibrary Include="$(DshNativeDir)arm64-v8a\libdshmobile_native.so" Abi="arm64-v8a"/>
         <AndroidNativeLibrary Include="$(DshNativeDir)x86_64\libdshmobile_native.so" Abi="x86_64"/>
+        <AndroidNativeLibrary Include="$(DshNativeDir)arm64-v8a\libdshmobile_chroot.so" Abi="arm64-v8a"/>
+        <AndroidNativeLibrary Include="$(DshNativeDir)x86_64\libdshmobile_chroot.so" Abi="x86_64"/>
     </ItemGroup>
     <Target Name="DshRequireNativeLibrary" BeforeTargets="PrepareForBuild">
+        <Error Condition="!Exists('$(DshNativeDir)arm64-v8a\libdshmobile_chroot.so') Or !Exists('$(DshNativeDir)x86_64\libdshmobile_chroot.so')" Text="chroot launcher not built. Run: pwsh native/dshmobile-native/build.ps1"/>
         <Error Condition="!Exists('$(DshNativeDir)arm64-v8a\libdshmobile_native.so') Or !Exists('$(DshNativeDir)x86_64\libdshmobile_native.so')" Text="libdshmobile_native.so not built ($(DshNativeDir)). Run: pwsh native/build-native.ps1 (or native/dshmobile-native/build.ps1 alone)"/>
     </Target>
 

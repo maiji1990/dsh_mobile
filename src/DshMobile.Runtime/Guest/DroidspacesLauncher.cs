@@ -10,8 +10,9 @@ namespace DshMobile.Runtime.Guest;
 /// ADR-0056. Only three fixed root commands exist. The launcher's standard input is a private,
 /// two-stage protocol. No caller data reaches a command line before the drop to the ordinary account.
 /// </summary>
-internal sealed class DroidspacesLauncher(RuntimeLayout layout) : IDroidspacesLauncher
+internal sealed class DroidspacesLauncher(RuntimeLayout layout) : IRootGuestLauncher
 {
+    public GuestBackend Backend => GuestBackend.Droidspaces;
     internal const string Unavailable = "DROIDSPACES_UNAVAILABLE";
     internal const string KernelUnsupported = "DROIDSPACES_KERNEL_UNSUPPORTED";
     internal const string VersionUnsupported = "DROIDSPACES_VERSION_UNSUPPORTED";
@@ -25,7 +26,6 @@ internal sealed class DroidspacesLauncher(RuntimeLayout layout) : IDroidspacesLa
     private const string Binary = "/data/local/Droidspaces/bin/droidspaces";
     private const int MaxRequestBytes = 256 * 1024;
     private static readonly TimeSpan StartupTimeout = TimeSpan.FromSeconds(20);
-    private static readonly string[] SuPaths = ["/system/bin/su", "/system/xbin/su", "/sbin/su", "/debug_ramdisk/su"];
 
     // v7.6.0 container/exec.c: --user builds a quoted command for login su in a 4096-byte buffer.
     // The script is a fixed stdio/Unix process adapter. Never evaluate the input as source or shell text.
@@ -206,7 +206,7 @@ internal sealed class DroidspacesLauncher(RuntimeLayout layout) : IDroidspacesLa
         try
         {
             if (!OperatingSystem.IsAndroid() || Posix.GetUid() <= 0 ||
-                SuPaths.FirstOrDefault(File.Exists) is not { } su)
+                RootGuest.SystemSu() is not { } su)
                 throw new InvalidOperationException(Unavailable);
             await CaptureAsync(Root(su, CheckCommand), Unavailable, token, CheckFailure).ConfigureAwait(false);
             var info = await CaptureAsync(Root(su, InfoCommand), InfoFailed, token).ConfigureAwait(false);
@@ -270,7 +270,7 @@ internal sealed class DroidspacesLauncher(RuntimeLayout layout) : IDroidspacesLa
             if (p.ExitCode != 0) throw new InvalidOperationException(code);
             return text;
         }
-        finally { Stop(p); }
+        finally { RootGuest.Stop(p); }
     }
 
     internal byte[] BuildHeader(int uid, string network, string stamps)
@@ -318,7 +318,7 @@ internal sealed class DroidspacesLauncher(RuntimeLayout layout) : IDroidspacesLa
             foreach (var arg in argv) writer.WriteStringValue(arg);
             writer.WriteEndArray();
             writer.WriteStartObject();
-            foreach (var (name, value) in DroidspacesGuest.Environment(env)) writer.WriteString(name, value);
+            foreach (var (name, value) in RootGuest.Environment(env)) writer.WriteString(name, value);
             writer.WriteEndObject();
             writer.WriteStringValue(cwd);
         }
@@ -351,29 +351,9 @@ internal sealed class DroidspacesLauncher(RuntimeLayout layout) : IDroidspacesLa
         }
         catch
         {
-            Stop(p);
+            RootGuest.Stop(p);
             p.Dispose();
             throw;
-        }
-    }
-
-    internal static void Stop(Process process)
-    {
-        try
-        {
-            if (process.HasExited) return;
-            // Even a disconnected input must not skip waiting for the client.
-            try { process.StandardInput.Close(); }
-            catch (Exception e) when (e is IOException or InvalidOperationException) { }
-            if (!process.WaitForExit(3000))
-            {
-                process.Kill();
-                process.WaitForExit(1000);
-            }
-        }
-        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or IOException)
-        {
-            // The owner checks HasExited before releasing process ownership.
         }
     }
 }

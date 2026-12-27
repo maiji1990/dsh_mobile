@@ -1,0 +1,313 @@
+using _Microsoft.Android.Resource.Designer;
+using Android.App;
+using Android.OS;
+using Android.Webkit;
+using Android.Widget;
+using DshMobile.Runtime;
+using DshMobile.Runtime.Hosting;
+using DshMobile.Runtime.Guest;
+using DshMobile.App.Bridge;
+
+namespace DshMobile.App;
+
+// Isolated .chrootlab only. No changes to the packaged MainActivity, permissions or keyguard.
+public sealed partial class MainActivity
+{
+    internal static WebView CreateCheckPage(Android.Content.Context context) => Surface.Create(context);
+}
+
+[Activity(Name="io.github.maiji1990.dshmobile.chrootlab.PortalCheck", Exported=false)]
+public sealed class ChrootPortalCheck : Activity
+{
+    string report = "";
+    static int started;
+    void Write(string line) => System.IO.File.AppendAllText(report, line + "\n");
+    protected override void OnCreate(Bundle? state)
+    {
+        base.OnCreate(state);
+        if(PackageName!="io.github.maiji1990.dshmobile.chrootlab" || RuntimeConstants.DshPort!=13890) return;
+        if(Interlocked.Exchange(ref started, 1) != 0)return;
+        report = Path.Combine(FilesDir!.AbsolutePath,"expiry-check.txt");
+        SetContentView(new TextView(this){ Text = "DSH Mobile · WebUI integration check" });
+        _ = Run();
+    }
+
+    async Task Run()
+    {
+        var bridge=DshMobileApplication.Current.Bridge;
+        try
+        {
+            using var lifetime=new CancellationTokenSource(TimeSpan.FromSeconds(120));
+            var ct=lifetime.Token;
+            Write($"begin initial={bridge.Runtime.Backend} browser={bridge.BrowserSelected}");
+            if (bridge.Runtime.Backend!=GuestBackend.PRoot || !bridge.BrowserSelected) return;
+
+            foreach(var backend in new[]{GuestBackend.Chroot})
+            {
+                var code=await bridge.Runtime.SelectBackendAsync(backend,ct);
+                for(int i=0;i<30 && code=="GUEST_BACKEND_BUSY" && !bridge.Runtime.HostOwnsProcesses;i++) {
+                    await Task.Delay(40,ct);
+                    code=await bridge.Runtime.SelectBackendAsync(backend,ct);
+                }
+                if (code!=null){Write("select="+code);return;}
+                var guest=new ProotGuestProcess(bridge.Layout);
+                var id=await guest.ExecuteAsync("/usr/bin/id",["-u"],new(),ct);
+                Write($"backend={backend} id={id.Output.Trim()} code={id.Error}");
+                if(!id.Ok)return;
+                await bridge.RunStartAsync().WaitAsync(ct);
+                var host=bridge.Runtime.Host;
+                for(int j=0;j<100&&host?.State==DshHostState.Ready&&!bridge.CanOpenLocalWebUiPortal;j++)await Task.Delay(100,ct);
+                Write($"host={host?.State} code={bridge.LastOutcome?.Code} state={bridge.Runtime.State.Current.State} journal={bridge.Status.ErrorCode} web={host?.WebPrimary} plugin={bridge.HostBridgeStaged} canIssue={bridge.CanOpenLocalWebUiPortal}");
+                if(host==null || !bridge.CanOpenLocalWebUiPortal) return;
+                var key=host.Web.Key;
+                await Task.Delay(18000,ct);
+                Write($"after-window host={host.State} sameGeneration={host.Web.Key==key} canIssue={bridge.CanOpenLocalWebUiPortal}");
+                var after=await guest.ExecuteAsync("/usr/bin/id",["-u"],new(Timeout:TimeSpan.FromSeconds(15)),ct);
+                Write($"after-window new-command={after.Error} sameGeneration={host.Web.Key==key}");
+                if(after.Error!="CHROOT_ROOT_REQUIRED" || host.State!=DshHostState.Ready || host.Web.Key!=key) return;
+                var proxy=bridge.BeginDiagnosticPortal(host,key,false);
+                if(proxy==null){Write("no proxy");return;}
+                var page=MainActivity.CreateCheckPage(this);
+                try
+                {
+                    var ticket=proxy.TryIssueLaunchUri() ?? throw new InvalidOperationException();
+                    var client=new CheckClient(host,key,ticket);
+                    page.SetWebViewClient(client);
+                    SetContentView(page);
+                    if(!client.Allows(ticket.AbsoluteUri,PortalRequestKind.Launch))throw new InvalidOperationException();
+                    page.LoadUrl(ticket.AbsoluteUri);
+                    for(int j=0;j<140&&(!client.Document||client.Scripts==0);j++)await Task.Delay(100,ct);
+                    await Task.Delay(3000,ct);
+                    Write($"authenticated={host.Web.Authenticated} document={client.Document} committed={client.Committed} scripts={client.Scripts} css={client.Styles} denied={client.Denied} deniedKind={client.DeniedKind} mainError={client.Error} progress={page.Progress} sameGeneration={host.Web.Key==key}");
+                    Write($"rootSwitchBlocked={await bridge.Runtime.SelectBackendAsync(backend==GuestBackend.PRoot?GuestBackend.Chroot:GuestBackend.PRoot,ct)}");
+                    if(!client.Document||!host.Web.Authenticated||client.Scripts==0) return;
+                }
+                finally
+                {
+                    bridge.CloseDiagnosticPortal(proxy);
+                    SetContentView(new TextView(this){ Text="Checking cleanup" });
+                    page.StopLoading();
+                    page.Destroy();
+                }
+                await bridge.RunStopAsync().WaitAsync(ct);
+                Write($"stopped={host.State} owns={host.OwnsProcesses} canIssue={bridge.CanOpenLocalWebUiPortal}");
+                if (host.OwnsProcesses || bridge.CanOpenLocalWebUiPortal) return;
+                var back=await bridge.Runtime.SelectBackendAsync(GuestBackend.PRoot,ct);
+                var probe=await guest.ExecuteAsync("/usr/local/bin/node",["--version"],new(),ct);
+                Write($"switch-back={bridge.Runtime.Backend} code={back} node={probe.Output.Trim()} error={probe.Error}");
+                if(!probe.Ok||back!=null || bridge.Runtime.Backend!=GuestBackend.PRoot)return;
+            }
+            Write("DONE");
+        }
+        catch(Exception e){Write("error="+e.GetType().Name+" "+e.StackTrace?.Split('\n')[0]);}
+        finally
+        {
+            if(bridge.Runtime.HostOwnsProcesses)await bridge.RunStopAsync();
+            Finish();
+        }
+    }
+
+    internal sealed class CheckClient(DshHost host,WebGeneration key,Uri ticket) : WebViewClient
+    {
+        public bool Document,Committed,Error;
+        public int Scripts,Styles,Denied;
+        public string DeniedKind="none";
+        public bool Allows(string? raw,PortalRequestKind kind) => raw!=null && host.Web.CanIssue &&
+            PortalNavigation.Decide(raw,kind,ticket.Port,key,host.Web.Key,Document?null:ticket.AbsoluteUri,false)==PortalDecision.Allow;
+        public override bool ShouldOverrideUrlLoading(WebView? view,IWebResourceRequest? req) =>
+            req is not { IsForMainFrame:true,Method:"GET" } ||
+            !Allows(req.Url?.ToString(),req.IsRedirect?PortalRequestKind.Redirect:PortalRequestKind.Navigate);
+        public override WebResourceResponse? ShouldInterceptRequest(WebView? view,IWebResourceRequest? req)
+        {
+            string? raw=req?.Url?.ToString();
+            if(req!=null&&(req.IsForMainFrame?
+                req.Method=="GET"&&(Allows(raw,PortalRequestKind.Navigate)||Allows(raw,PortalRequestKind.Launch)):
+                Allows(raw,req.Method is "GET" or "HEAD"?PortalRequestKind.Resource:PortalRequestKind.Form)))
+            {
+                if(req.Url?.Path?.EndsWith(".js",StringComparison.Ordinal)==true)Interlocked.Increment(ref Scripts);
+                if(req.Url?.Path?.EndsWith(".css",StringComparison.Ordinal)==true)Interlocked.Increment(ref Styles);
+                return null;
+            }
+            Interlocked.Increment(ref Denied);
+            var originAllowed = req?.Url?.Host=="127.0.0.1" && req.Url.Port==ticket.Port;
+            var ext = Path.GetExtension(req?.Url?.Path)?.ToLowerInvariant();
+            var path=req?.Url?.Path??"";
+            var route=path.Length<72 && path.All(c=>char.IsAsciiLetter(c) || c is '.' or '/' or '-' or '_')?path:"redacted";
+            var kind = ext is ".js" or ".css" or ".ico" or ".png" or ".html" or ".json" or ".woff2" ? ext : "other";
+            var scheme = req?.Url?.Scheme;
+            DeniedKind=(req?.IsForMainFrame==true?"main":"sub")+"-"+(originAllowed?"local":"external")+"-"+
+              (scheme is "http" or "https" or "data" or "blob" or "file" or "content" ? scheme : "other")+"-"+kind+"-"+route;
+            return new WebResourceResponse("text/plain","UTF-8",403,"Forbidden",new Dictionary<string,string>(),Stream.Null);
+        }
+        public override void OnPageFinished(WebView? view,string? url)
+        {
+            if(Allows(url,PortalRequestKind.Navigate)&&host.Web.Authenticated)Document=true;
+        }
+        public override void OnPageCommitVisible(WebView? view,string? url)
+        {
+            if(Allows(url,PortalRequestKind.Navigate)&&host.Web.Authenticated)Committed=true;
+        }
+        public override void OnReceivedError(WebView? view,IWebResourceRequest? request,WebResourceError? error)
+        {
+            if(request?.IsForMainFrame==true)Error=true;
+        }
+    }
+}
+
+[Activity(Name="io.github.maiji1990.dshmobile.chrootlab.RenderCheck", Exported=false)]
+public sealed class RenderCheck : Activity
+{
+    string report = "";
+    static int started;
+    void Write(string line) => System.IO.File.AppendAllText(report, line + "\n");
+    protected override void OnCreate(Bundle? state)
+    {
+        base.OnCreate(state);
+        if(PackageName!="io.github.maiji1990.dshmobile.chrootlab" || RuntimeConstants.DshPort!=13890)return;
+        if(Interlocked.Exchange(ref started,1)!=0)return;
+        report=Path.Combine(FilesDir!.AbsolutePath,"render-check.txt");
+        SetContentView(new TextView(this){ Text="DSH Mobile · restricted document check" });
+        _=Run();
+    }
+
+    async Task Run()
+    {
+        try
+        {
+            var layout=new RuntimeLayout(FilesDir!.AbsolutePath,CacheDir!.AbsolutePath,ApplicationInfo!.NativeLibraryDir!);
+            using var lifetime=new CancellationTokenSource(TimeSpan.FromSeconds(105));
+            var ct=lifetime.Token;
+            Write("standalone host, signed-in session not required");
+            var generation=default(WebGeneration);
+            foreach (var backend in new[]{GuestBackend.Chroot,GuestBackend.PRoot})
+            {
+                if (!layout.Backends.TrySelect(backend)) throw new InvalidOperationException();
+                string plugin="none";
+                await using var host=new DshHost(layout,_=>{},null,null,null,new DshHostOptions{
+                    UseWebPrimary=()=>true,UseWebTouch=()=>true,HostBridgeStatus=status=>plugin=status});
+                var outcome=await host.StartAsync(ct);
+                for(int j=0;j<100&&outcome.Ok&&!host.Web.CanIssue;j++)await Task.Delay(100,ct);
+                Write($"backend={backend} host={host.State} code={outcome.Code} web={host.WebPrimary} plugin={plugin} canIssue={host.Web.CanIssue}");
+                if (!outcome.Ok || !host.Web.CanIssue)return;
+                var key=host.Web.Key;
+                if (key==generation)throw new InvalidOperationException();
+                generation=key;
+                int upgraded=0;
+                using var proxy=new LoopbackPortalProxy(()=>host.Port,host,()=>host.Web.CanIssue&&key==host.Web.Key,
+                    log:l=>{if(l=="portal: socket upgraded")Interlocked.Increment(ref upgraded);},
+                    generation:()=>host.Web.Key,authenticated:id=>host.ReportPortal(id,false)){Restricted=true};
+                var page=MainActivity.CreateCheckPage(this);
+                try
+                {
+                    var ticket=proxy.TryIssueLaunchUri()??throw new InvalidOperationException();
+                    var client=new ChrootPortalCheck.CheckClient(host,key,ticket);
+                    page.SetWebViewClient(client);
+                    SetContentView(page);
+                    if(!client.Allows(ticket.AbsoluteUri,PortalRequestKind.Launch))throw new InvalidOperationException();
+                    page.LoadUrl(ticket.AbsoluteUri);
+                    for(int j=0;j<150&&(!client.Document||client.Scripts==0||upgraded==0);j++)await Task.Delay(100,ct);
+                    await Task.Delay(1000,ct);
+                    Write($"authenticated={host.Web.Authenticated} document={client.Document} committed={client.Committed} scripts={client.Scripts} css={client.Styles} denied={client.Denied} deniedKind={client.DeniedKind} mainError={client.Error} progress={page.Progress} ws={upgraded} sameGeneration={host.Web.Key==key}");
+                    if(!client.Document||!host.Web.Authenticated||client.Scripts==0)return;
+                }
+                finally
+                {
+                    proxy.RevokeAll();
+                    SetContentView(new TextView(this){Text="Checking cleanup"});
+                    page.StopLoading();
+                    page.Destroy();
+                }
+                var stop=await host.StopAsync(ct);
+                Write($"stop={stop.Code} owns={host.OwnsProcesses} canIssue={host.Web.CanIssue}");
+                if(!stop.Ok||host.OwnsProcesses||host.Web.CanIssue)return;
+            }
+            Write("DONE");
+        }
+        catch(Exception e){Write("error="+e.GetType().Name+" "+e.StackTrace?.Split('\n')[0]);}
+        finally{Finish();}
+    }
+}
+
+[Activity(Name="io.github.maiji1990.dshmobile.chrootlab.ForegroundCheck", Exported=false)]
+public sealed class ForegroundCheck : Activity
+{
+    protected override void OnCreate(Bundle? state)
+    {
+        base.OnCreate(state);
+        if(PackageName!="io.github.maiji1990.dshmobile.chrootlab" || RuntimeConstants.DshPort!=13890)return;
+        SetContentView(new TextView(this){ Text="DSH Mobile · service rejection check" });
+        _=Run();
+    }
+    async Task Run()
+    {
+        var file=Path.Combine(FilesDir!.AbsolutePath, "foreground-check.txt");
+        var bridge=DshMobileApplication.Current.Bridge;
+        try
+        {
+            var code=await bridge.Runtime.SelectBackendAsync(GuestBackend.Chroot);
+            if(code!=null){System.IO.File.AppendAllText(file,"selection "+code+"\n");return;}
+            var denied=await new ProotGuestProcess(bridge.Layout).ExecuteAsync("/usr/bin/id",["-u"],new(),CancellationToken.None);
+            System.IO.File.AppendAllText(file,"unpaired="+denied.Error+"\n");
+            if(denied.Ok || denied.Error!="CHROOT_ROOT_REQUIRED")return;
+            await Task.Delay(5100);
+            await bridge.RunStartAsync();
+            var detail=$"outcome={bridge.LastOutcome?.Code} state={bridge.Runtime.State.Current.State} journal={bridge.Status.ErrorCode} owns={bridge.Runtime.HostOwnsProcesses}\n";
+            System.IO.File.AppendAllText(file,detail);
+            if(!bridge.Runtime.HostOwnsProcesses)
+            {
+                var result=await bridge.Runtime.SelectBackendAsync(GuestBackend.PRoot);
+                System.IO.File.AppendAllText(file,$"back={bridge.Runtime.Backend} code={result}\n");
+            }
+        }
+        catch(Exception ex){System.IO.File.AppendAllText(file,"exception="+ex.GetType().Name+"\n");}
+        finally
+        {
+            if(bridge.Runtime.HostOwnsProcesses)await bridge.RunStopAsync();
+            Finish();
+        }
+    }
+}
+
+[Activity(Name="io.github.maiji1990.dshmobile.chrootlab.LayoutCheck", Exported=false)]
+public sealed class LayoutCheck : AndroidX.AppCompat.App.AppCompatActivity
+{
+    protected override void OnCreate(Bundle? savedInstanceState)
+    {
+        base.OnCreate(savedInstanceState);
+        if(PackageName!="io.github.maiji1990.dshmobile.chrootlab")return;
+        try
+        {
+            foreach (var (dp,scale) in new[]{(320,100),(360,100),(411,100),(320,130),(360,130),(411,130),(320,180),(360,180),(411,180),(320,200),(411,200)})
+            {
+                using var cfg=new Android.Content.Res.Configuration(Resources!.Configuration!){FontScale=scale/100f};
+                using var ctx=new Android.Views.ContextThemeWrapper(CreateConfigurationContext(cfg),ResourceConstant.Style.Theme_DshMobile);
+                var view=Android.Views.LayoutInflater.From(ctx)!.Inflate(ResourceConstant.Layout.view_launch_overlay,null)!;
+                var group=view.FindViewById<Google.Android.Material.Button.MaterialButtonToggleGroup>(ResourceConstant.Id.launch_backend_group)!;
+                bool relayout=false;
+                group.LayoutChange+=(_,_)=>relayout=true;
+                group.Check(ResourceConstant.Id.launch_btn_backend_chroot);
+                view.FindViewById<TextView>(ResourceConstant.Id.launch_backend_hint)!.SetText(ResourceConstant.String.launch_backend_chroot_hint);
+                var width=(int)Math.Round(dp*ctx.Resources!.DisplayMetrics!.Density);
+                view.Measure(0x40000000 | width,0x40000000 | (width*2));
+                view.Layout(0,0,width,view.MeasuredHeight);
+                if(relayout)MainActivity.FitBackendButtons(group);
+                view.Measure(0x40000000 | width,0x40000000 | (width*3));
+                view.Layout(0,0,width,view.MeasuredHeight);
+                var card=view.FindViewById<Android.Views.View>(ResourceConstant.Id.launch_status_card)!;
+                using var bitmap=Android.Graphics.Bitmap.CreateBitmap(card.Width,card.Height,Android.Graphics.Bitmap.Config.Argb8888!)!;
+                using var canvas=new Android.Graphics.Canvas(bitmap);
+                card.Draw(canvas);
+                using var stream=System.IO.File.Create(Path.Combine(FilesDir!.AbsolutePath,$"card-{dp}-{scale}.png"));
+                if(!bitmap.Compress(Android.Graphics.Bitmap.CompressFormat.Png!,100,stream))throw new InvalidOperationException();
+                var report=$"dp={dp} font={scale} relayout={relayout} orientation={group.Orientation} group={group.Width}x{group.Height} labels=";
+                for (int i=0;i<group.ChildCount;i++){
+                    var b=(TextView)group.GetChildAt(i)!;
+                    report+=$"{b.Text}({b.Width}x{b.Height},{b.LineCount}lines,{b.Layout?.GetEllipsisCount(0)}ellipsis) ";
+                }
+                System.IO.File.AppendAllText(Path.Combine(FilesDir!.AbsolutePath,"layout-final.txt"),report.TrimEnd()+"\n");
+            }
+        }
+        catch(Exception ex){System.IO.File.AppendAllText(Path.Combine(FilesDir!.AbsolutePath,"layout-final.txt"),ex.GetType().Name+" "+ex.Message+" "+ex.StackTrace?.Split('\n')[0]+"\n");}
+        finally{Finish();}
+    }
+}

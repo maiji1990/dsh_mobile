@@ -183,8 +183,8 @@ public sealed class DshHost : IDshTokenSource, IDshHost
 
     private static readonly TimeSpan DefaultGracefulStopTimeout = TimeSpan.FromMilliseconds(1800);
     private readonly ProotCommandBuilder _builder;
-    internal IDroidspacesLauncher? Container { get; init; }
-    private GuestBackend Backend => Container is null ? GuestBackend.PRoot : GuestBackend.Droidspaces;
+    internal IRootGuestLauncher? Container { get; init; }
+    private GuestBackend Backend => Container?.Backend ?? GuestBackend.PRoot;
     private readonly Lock _gate = new();
     private readonly TimeSpan _gracefulStopTimeout;
 
@@ -265,8 +265,7 @@ public sealed class DshHost : IDshTokenSource, IDshHost
         ArgumentNullException.ThrowIfNull(layout);
         _layout = layout;
         _builder = new ProotCommandBuilder(layout);
-        if (layout.Backends.Current == GuestBackend.Droidspaces)
-            Container = new DroidspacesLauncher(layout);
+        Container = RootGuest.Create(layout, layout.Backends.Current);
         _log = log ?? throw new ArgumentNullException(nameof(log));
         _time = time ?? TimeProvider.System;
         _web = new WebReadiness(_time, layout.NextWebProcess);
@@ -604,17 +603,17 @@ public sealed class DshHost : IDshTokenSource, IDshHost
     private DshHostResult LaunchFailure(Exception e)
     {
         if (Container is null) return new(false, ProotGuestProcess.SpawnFailed, e.Message);
-        var code = DroidspacesGuest.Error(e);
+        var code = RootGuest.Error(Backend, e);
         return new(false, code, code);
     }
 
     private async Task<DshHostResult?> PrepareBackendAsync(StartupTrace? trace, CancellationToken ct)
     {
-        // A running Droidspaces container provides its own lifetime. Never start a PRoot
-        // keepalive or sweep locks by a PID from the container's separate PID namespace.
+        // Root launchers own the lifetime of their invocation. Never start a PRoot
+        // keepalive or sweep locks by a PID that may belong to another namespace.
         if (Container is not null)
         {
-            var failure = await DroidspacesGuest.CheckAsync(_layout, Container, ct).ConfigureAwait(false);
+            var failure = await RootGuest.CheckAsync(_layout, Container, ct).ConfigureAwait(false);
             if (failure is not null) return new(false, failure, failure);
             SetPhase(DshHostPhase.SandboxReady);
             return null;
@@ -1124,7 +1123,7 @@ public sealed class DshHost : IDshTokenSource, IDshHost
                         );
                     if (Container is not null && _dsh is { } previous)
                     {
-                        DroidspacesLauncher.Stop(previous);
+                        RootGuest.Stop(previous);
                         if (!previous.HasExited)
                         {
                             ReleaseWebGeneration();
@@ -1161,7 +1160,7 @@ public sealed class DshHost : IDshTokenSource, IDshHost
                             );
                     else
                         _log($"host: dsh {d.Action}; stopping DSH (sandbox kept)");
-                    if (Container is not null && _dsh is { } exhausted) DroidspacesLauncher.Stop(exhausted);
+                    if (Container is not null && _dsh is { } exhausted) RootGuest.Stop(exhausted);
                     else KillProcessTree(_dsh);
                     ReleaseWebGeneration();
                     KillTreesByMarker(RuntimeConstants.DshStartScript);
@@ -1245,7 +1244,7 @@ public sealed class DshHost : IDshTokenSource, IDshHost
 
         if (Container is not null && _dsh is { } client)
         {
-            await Task.Run(() => DroidspacesLauncher.Stop(client)).ConfigureAwait(false);
+            await Task.Run(() => RootGuest.Stop(client)).ConfigureAwait(false);
             if (!client.HasExited)
             {
                 ReleaseWebGeneration();
@@ -1364,8 +1363,8 @@ public sealed class DshHost : IDshTokenSource, IDshHost
         if (Container is not null)
         {
             if (tag != "dsh" || argv.Count == 0 || argv[0] != "/usr/local/bin/node")
-                throw new InvalidOperationException("DROIDSPACES_INVALID_COMMAND");
-            p = await Container.StartAsync(argv, DroidspacesGuest.Environment(env),
+                throw new InvalidOperationException(Backend == GuestBackend.Chroot ? ChrootLauncher.Invalid : "DROIDSPACES_INVALID_COMMAND");
+            p = await Container.StartAsync(argv, RootGuest.Environment(env),
                 RuntimeConstants.SandboxWorkspace, StartProcess, ct).ConfigureAwait(false);
         }
         else

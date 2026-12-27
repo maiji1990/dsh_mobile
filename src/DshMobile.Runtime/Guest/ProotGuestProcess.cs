@@ -68,22 +68,21 @@ public sealed class ProotGuestProcess(RuntimeLayout layout) : IGuestProcess
     {
         ArgumentNullException.ThrowIfNull(options);
         using var lease = layout.Backends.Acquire();
-        if (lease.Backend == GuestBackend.Droidspaces)
+        if (RootGuest.Create(layout, lease.Backend) is { } launcher)
         {
             try
             {
-                var launcher = new DroidspacesLauncher(layout);
-                var failure = await DroidspacesGuest.CheckAsync(layout, launcher, ct).ConfigureAwait(false);
+                var failure = await RootGuest.CheckAsync(layout, launcher, ct).ConfigureAwait(false);
                 if (failure is not null) return new GuestProcessResult(false, null, "", failure);
                 var guest = new Dictionary<string, string>(Builder.Environment("guest"), StringComparer.Ordinal);
                 if (options.Environment is { } values)
                     foreach (var (k, v) in values) guest[k] = v;
                 return await RunProcessAsync([ProotCommandBuilder.GuestBash, "-c", command],
-                    DroidspacesGuest.Environment(guest), options, ct, launcher).ConfigureAwait(false);
+                    RootGuest.Environment(guest), options, ct, launcher).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or IOException or UnauthorizedAccessException)
             {
-                return new GuestProcessResult(false, null, "", DroidspacesGuest.Error(ex));
+                return new GuestProcessResult(false, null, "", RootGuest.Error(lease.Backend, ex));
             }
         }
         var argv = Builder.GuestCommand(command);
@@ -109,7 +108,7 @@ public sealed class ProotGuestProcess(RuntimeLayout layout) : IGuestProcess
         IReadOnlyDictionary<string, string> env,
         GuestExecutionOptions options,
         CancellationToken ct,
-        IDroidspacesLauncher? container = null
+        IRootGuestLauncher? container = null
     )
     {
         Process StartLocal()
@@ -148,7 +147,7 @@ public sealed class ProotGuestProcess(RuntimeLayout layout) : IGuestProcess
         }
         catch (Exception e) when (e is Win32Exception or InvalidOperationException or IOException)
         {
-            if (container is not null) return new GuestProcessResult(false, null, "", DroidspacesGuest.Error(e));
+            if (container is not null) return new GuestProcessResult(false, null, "", RootGuest.Error(container.Backend, e));
             return new GuestProcessResult(false, null, "", $"{SpawnFailed}: {e.Message}");
         }
 
@@ -166,7 +165,7 @@ public sealed class ProotGuestProcess(RuntimeLayout layout) : IGuestProcess
             catch (OperationCanceledException)
             {
                 if (container is null) KillTree(process);
-                else DroidspacesLauncher.Stop(process);
+                else RootGuest.Stop(process);
                 await Task.WhenAll(stdout, stderr).WaitAsync
                     (TimeSpan.FromSeconds(2), CancellationToken.None).ConfigureAwait
                     (ConfigureAwaitOptions.SuppressThrowing);
@@ -238,6 +237,8 @@ public sealed class ProotGuestProcess(RuntimeLayout layout) : IGuestProcess
     {
         ArgumentNullException.ThrowIfNull(options);
         ct.ThrowIfCancellationRequested();
+        if (layout.Backends.Current == GuestBackend.Chroot)
+            throw new GuestPtyException("CHROOT_PTY_UNAVAILABLE", "Stop the runtime and select PRoot for a local PTY.");
         if (layout.Backends.Current == GuestBackend.Droidspaces)
             throw new GuestPtyException("DROIDSPACES_PTY_UNAVAILABLE", "Stop the runtime and select PRoot for a local PTY.");
         var terminal = new TerminalCommandBuilder(layout);

@@ -1,6 +1,9 @@
 # 架构概览
 
-[ADR-0056](ADR/0056-droidspaces-local-backend.md) 增加本机 Droidspaces 运行后端。启动页选择经 `RuntimeCoordinator` 在停机状态下切换，冷启动默认 PRoot。两种后端使用同一套本机 Node、DSH、工作区和 WebUI 参数。Droidspaces 模式由 `DshHost` 经固定本机 CLI 在已启动的专用容器内启动普通用户进程。仍由原回环代理、启动令牌和受限 WebView 承载页面。应急 PTY 仅支持 PRoot。
+[ADR-0056](ADR/0056-droidspaces-local-backend.md) 与 [ADR-0057](ADR/0057-native-chroot-backend.md) 为本机 DSH 增加两个可选 Root 后端。启动页经 `RuntimeCoordinator` 在停机状态切换，冷启动默认使用 PRoot。三者共用本机 Node、DSH、工作区、启动令牌、回环代理和受限 WebUI。应急 PTY 仅支持 PRoot。
+
+- [chroot](CHROOT.md) 复用已安装的 Debian。APK 安装区内的独立 PIE 建立私有挂载并降至应用 UID 后才接收 argv。C# 保留会话、协议、错误处理和停机控制。
+- [Droidspaces](DROIDSPACES.md) 通过固定本机 CLI 在已启动的专用容器内运行普通用户进程。
 
 > [ADR-0055](ADR/0055-native-webview-first-and-plugin-settings-hub.md)（R0–R4）起，常规 Debug 与 Release 已正式允许受限原生 `Android.Webkit.WebView`（唯一工厂 `src/DshMobile.Android/Portal/PortalSurface.cs`）作为唯一主界面，默认启用应用内 Web 主模式；不再依赖 `DshPortalLab` 隔离包或外部 Custom Tabs 绕行本机 WebUI。全功能宿主机配置迁入 DSH 插件 `dshmobile-host-bridge`。
 >
@@ -58,7 +61,7 @@ DshMobile.Core (net11.0)              Contracts（ProbeResult、RemoteHost* 等�
 ## 三类边界
 
 1. **C# 控制面与系统集成**（`src/`）：`DshMobile.Agent` 与旧三栏原生业务界面（`Chats/`、`Chat/`、`Plugins/`、`Credentials/`、`More/` 等）已随 ADR-0055 R4 裁撤；系统治理、Relay（无障碍 / Direct / Shizuku 后端、审批）、远程 SSH；主界面仅由 `PortalSurface` 受限工厂承载，绝不引入 `AddJavascriptInterface` / `EvaluateJavascript`。
-2. **最小原生层**（`native/`，NDK 27）：`libdshmobile_native.so`（PTY、进程组）与自建 PRoot / loader / talloc / shmem（ADR-0014）；
+2. **最小原生层**（`native/`，NDK 27）：`libdshmobile_native.so`（PTY、进程组）、`libdshmobile_chroot.so`（独立 PIE，ADR-0057）与自建 PRoot / loader / talloc / shmem（ADR-0014）；
    Shizuku 用户服务为最小 Java 类（ADR-0009）。
 3. **Node Harness 执行面**（Debian/PRoot 内的官方 DSH）：原样运行，通过受控 `--patch` 与 `ui_*` 使用手机能力，原生侧通过 `/api` + `/api/remote.mux` 与之交互。
 
