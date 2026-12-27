@@ -80,6 +80,7 @@ public sealed class LoopbackPortalProxy : IDisposable
     public Action<WebGeneration>? RootServed { private get; init; }
     public Func<IDisposable>? AcquireUpload { private get; init; }
     public bool Restricted { private get; init; }
+    public RuntimeLayout? BootLayout { private get; init; }
     public RuntimeLayout? DiagnosticAssets { private get; init; }
     public Action<string, long>? DiagnosticTiming { private get; init; }
     public IPortalHostBridgeHandler? HostBridge { get; init; }
@@ -1589,10 +1590,12 @@ public sealed class LoopbackPortalProxy : IDisposable
         builder.Append("Referrer-Policy: no-referrer\r\n");
         if (Restricted)
         {
+            var scripts = root == null ? "" :
+                await PortalBootAsset.ScriptPolicyAsync(BootLayout, root, ct).ConfigureAwait(false);
             if (root != null) builder.Append(FormattableString.Invariant($"Content-Length: {root.Length}\r\n"));
             builder.Append("Content-Security-Policy: default-src 'none'; base-uri 'none'; frame-ancestors 'none'; ")
                 .Append("frame-src 'none'; worker-src blob:; object-src 'none'; form-action 'self'; ")
-                .Append("script-src 'self'").Append(root == null ? "" : PortalNavigation.BootScripts(root))
+                .Append("script-src 'self'").Append(scripts)
                 .Append("; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; ")
                 .Append("font-src 'self' data:; media-src 'self' blob:; manifest-src 'self'; connect-src 'self' ")
                 .Append(FormattableString.Invariant($"ws://127.0.0.1:{_proxyPort}/api/remote.mux\r\n"))

@@ -11,6 +11,7 @@
 - 新增对 Agent 暴露的设备能力必须走 `ui_*` 与 Relay 的档位 / 上限 / 逐次与本会话审批（ADR-0008），并说明权限等级（R0–R4）。
 - [ADR-0055](ADR/0055-native-webview-first-and-plugin-settings-hub.md) 永久 WebView 门禁（`NoBusinessWebViewGateTests` 已迁至 `tests/DshMobile.Runtime.Tests/Quality/`）：
   - 常规 Debug 与 Release 均只允许 `src/DshMobile.Android/Portal/PortalSurface.cs` 唯一工厂构造原生 `Android.Webkit.WebView`，布局 XML 禁止声明 `<WebView>`；
+  - 仅对已认证的根文档按响应计算内联脚本 SHA-256。Cordis 所需的动态表达式还要求首页含启动数据、唯一已知入口，且设备上对应的官方脚本长度及 SHA-256 符合 [入口钉值](../src/DshMobile.Runtime/Hosting/PortalBootAsset.cs)。校验失败时保留基础 `script-src 'self'`，不放开任意内联脚本，不记录启动数据。
   - 源码与 Release APK 永久禁止 `AddJavascriptInterface` / `addJavascriptInterface` 与 `EvaluateJavascript` / `evaluateJavascript`；
   - 强制锁死 8 项安全开关：`AllowFileAccess = false`、`AllowContentAccess = false`、`AllowFileAccessFromFileURLs = false`、`AllowUniversalAccessFromFileURLs = false`、`MixedContentMode = NeverAllow`、`JavaScriptCanOpenWindowsAutomatically = false`、`SetAcceptThirdPartyCookies(false)`、`SetWebContentsDebuggingEnabled(false)`（Release 严禁调试开启）；
   - 宿主控制唯一通道为 `LoopbackPortalProxy` 直接拦截的已认证同源回环白名单 `/__dshmobile/host/*`（27 条路由，Cookie + Host + Origin + `Sec-Fetch-Site` + 代次校验 + `16 KiB` 上限 + 严禁未知字段，绝不转发上游 Node）；

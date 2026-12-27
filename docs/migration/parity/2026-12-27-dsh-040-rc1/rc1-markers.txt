@@ -1,0 +1,15 @@
+WEB_TOUCH_STAGED
+HOST_BRIDGE_STAGED
+portal-lab stage=navigate elapsed_ms=183 width=0 height=0 page_id=1
+portal-lab stage=layout elapsed_ms=222 width=1080 height=2340 page_id=1
+portal-lab event=csp-other
+portal-lab stage=commit elapsed_ms=721 width=1080 height=2340 page_id=1
+portal-lab socket upgraded
+portal-lab stage=mounted elapsed_ms=1488 width=1080 height=2340 page_id=1
+portal-lab stage=document elapsed_ms=2311 width=1080 height=2340 page_id=1
+portal-lab stage=editor-found elapsed_ms=2448 width=1080 height=2340 page_id=1
+portal-lab stage=editable elapsed_ms=3378 width=1080 height=2340 page_id=1
+portal-lab stage=field-visible elapsed_ms=54197 width=1080 height=2340 page_id=1
+portal-lab stage=layout elapsed_ms=54263 width=1080 height=1431 page_id=1
+portal-lab stage=field-clipped elapsed_ms=54339 width=1080 height=1431 page_id=1
+portal-lab stage=field-visible elapsed_ms=54381 width=1080 height=1431 page_id=1
