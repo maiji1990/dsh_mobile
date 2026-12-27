@@ -297,7 +297,10 @@ namespace DshMobile.App
             if (_surface is not { } page) return false;
             if (page.ReleaseReason() is not { } reason)
             {
-                SyncImmersiveChrome(page.IsImmersiveReady);
+                // Preserve the landed document's visibility while held. Current still
+                // denies requests, navigation and file access until the host recovers.
+                if (!page.IsHeld && _immersiveWebReady != page.IsImmersiveReady)
+                    SyncImmersiveChrome(page.IsImmersiveReady);
                 return true;
             }
             DestroySurface(reason);
@@ -309,6 +312,8 @@ namespace DshMobile.App
             SyncImmersiveChrome(false);
             var old = _surface;
             _surface = null;
+            // Only the old WebView was paused. Its replacement has its own lifecycle.
+            _paused = false;
             old?.Close(reason);
         }
 
@@ -403,6 +408,7 @@ namespace DshMobile.App
                 _owner._bridge.OwnsDiagnosticPortal(_proxy) &&
                 ReferenceEquals(_owner._bridge.Runtime.Host, _host) && _host.WebPrimary &&
                 _host.Web.Key == _key && _owner._bridge.CanOpenLocalWebUiPortal && !CsRemoteConnection.Current;
+            public bool IsHeld => _held;
             public bool IsImmersiveReady => (_committed || _landed) && Current;
             internal int Port => _port;
             internal WebGeneration BoundKey => _key;

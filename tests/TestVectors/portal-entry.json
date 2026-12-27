@@ -1,0 +1,14 @@
+{
+  "probeFailure": { "durationMs": 2534 },
+  "cases": [
+    { "name": "PRoot on M2007J1SC", "tap": true, "event": "token", "ms": 233, "keep": true },
+    { "name": "silent warmup", "tap": false, "event": "token", "ms": 233, "keep": false },
+    { "name": "before deadline", "tap": true, "event": "token", "ms": 14999, "keep": true },
+    { "name": "deadline", "tap": true, "event": "token", "ms": 15000, "keep": false },
+    { "name": "explicit stop", "tap": true, "event": "cancel", "ms": 5, "keep": false },
+    { "name": "stopped before token", "tap": true, "event": "stop", "ms": 5, "keep": false },
+    { "name": "mode changed", "tap": true, "event": "browser-off", "ms": 5, "keep": false },
+    { "name": "host replaced", "tap": true, "event": "new-process", "ms": 5, "keep": false },
+    { "name": "lost readiness", "tap": true, "event": "network-lost", "ms": 5, "keep": false }
+  ]
+}

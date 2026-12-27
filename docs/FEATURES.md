@@ -4,7 +4,7 @@
 **只有附真机证据的条目才能标“通过”。**
 
 - 本机 PRoot 5.1.107.105 已在 Honor PTP-AN10 上做[原生程序、Git 和 DSH 启动对照](migration/parity/2026-12-26-PTP-AN10-A17-proot-105/README.md)。[新版 01 复测](migration/parity/2026-12-26-PTP-AN10-A17-proot-105/statx.md)通过两类错误回退校验，启动仍慢于 .90。计时不包含 WebView 或模型首字。
-- [chroot（Root）](CHROOT.md) 复用已安装的 Debian、工作区和 WebUI。[小米 M2007J1SC 真机报告](migration/parity/2026-12-27-M2007J1SC-A17-chroot/README.md)覆盖临时 adbd Root、应用 UID 降权、取消和停机、WebView 文档及 WebSocket、与两个 PRoot 版本的配对计时。系统 su、解锁后的可见页面和其他内核仍待验收。
+- [chroot（Root）](CHROOT.md) 复用已安装的 Debian、工作区和 WebUI。[小米 M2007J1SC 真机报告](migration/parity/2026-12-27-M2007J1SC-A17-chroot/README.md)覆盖临时 adbd Root、应用 UID 降权、取消和停机、WebView 文档及 WebSocket、与两个 PRoot 版本的配对计时。[解锁前台复测](migration/parity/2026-12-27-M2007J1SC-A17-chroot-webui/README.md)覆盖启动按钮、信任确认、首屏输入、真实模型对话与工具调用。该机 `read`、`grep` 可用，`bash` 被命令沙箱检查拦截。系统 su、其他内核和 16 KiB 页设备仍待验收。
 - [Droidspaces（Root）](DROIDSPACES.md) 为实验性本地执行后端，复用原 WebUI、会话、凭据和工作区。需预置专用容器，应急 PTY 仅在 PRoot 可用。[PTP-AN10 真机检查](migration/parity/2026-12-26-PTP-AN10-A17-droidspaces/README.md)显示内核缺少 PID、IPC 命名空间。兼容设备的 WebUI 和性能待验收。
 
 > **PR-10（[ADR-0018](ADR/0018-remove-dshbox.md)）后**：App 只有 C# 实现。下表的真机证据大多采集于 PR-10 之前（旧桥 / DSHBox 实现，或当时开发者可选的

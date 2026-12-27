@@ -423,12 +423,12 @@ public sealed partial class MainActivity
         try
         {
             // 用户主动点击启动：标记本轮显式进入意愿，启动就绪后自动平滑进入受限门户。
-            _userRequestedEnterPortal = true;
+            _portalEntry.Set(true);
             await _bridge.RunStartAsync().ConfigureAwait(true);
         }
         catch
         {
-            _userRequestedEnterPortal = false;
+            _portalEntry.Set(false);
             ShowSafToast(ResourceConstant.String.launch_saf_failed);
         }
     }
@@ -483,7 +483,7 @@ public sealed partial class MainActivity
         if (!CanStop(status) || _stoppingInProgress) return;
 
         // 点击停止：立即取消进入门户意愿并锁定按钮提示，随后异步执行可取消启动的停机流程。
-        _userRequestedEnterPortal = false;
+        _portalEntry.Set(false);
         _stoppingInProgress = true;
         RenderLaunchOverlay();
         _ = RunStopFlowAsync();

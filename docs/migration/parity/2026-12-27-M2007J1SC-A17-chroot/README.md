@@ -1,5 +1,7 @@
 # 小米 M2007J1SC 上的 chroot 与 PRoot
 
+后续的[解锁前台实测](../2026-12-27-M2007J1SC-A17-chroot-webui/README.md)已覆盖可见 WebUI、真实对话和工具调用。下文保留锁屏测量原始条件与结论。
+
 2026-12-27 · Android 17 / API 37，LineageOS，arm64，4 KiB 页，内核 `4.19.325-cip136-st20-perf-g6b34d2476532`，SELinux Enforcing。使用独立包 `io.github.maiji1990.dshmobile.chrootlab`，测量期间应用 UID 10207。设备上 adbd 已有临时 Root，应用没有可用的系统 su。实机列出 cgroup、mnt、net、uts 命名空间，没有 PID 和 IPC。Droidspaces 未参加计时。
 
 **结论**　这台手机上，长时间运行 DSH WebUI 或密集访问文件时，chroot 有明显优势。若频繁从应用独立启动短命令，PRoot 更快。chroot 继续作为用户选择的实验后端。使用步骤见 [CHROOT](../../../CHROOT.md)，设计见 [ADR-0057](../../../ADR/0057-native-chroot-backend.md)。

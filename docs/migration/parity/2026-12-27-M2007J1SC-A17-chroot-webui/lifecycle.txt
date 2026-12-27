@@ -1,0 +1,60 @@
+01. PRoot initial tap, before entry fix
+step=click elapsed=3112145859 mode=PRoot phase=Stopped
+elapsed=3112145942 intent=True browser=True host=Stopped primary=False http=False keyReady=False can=False busy=True phase=Starting resumed=True
+elapsed=3112151489 intent=True browser=True host=Ready primary=True http=True keyReady=False can=False busy=False phase=Ready resumed=True
+elapsed=3112151509 intent=False browser=True host=Ready primary=True http=True keyReady=False can=False busy=False phase=Ready resumed=True
+step=returned elapsed=3112151509 code=OK
+elapsed=3112151722 intent=False browser=True host=Ready primary=True http=True keyReady=True can=True busy=False phase=Ready resumed=True
+
+02. Stop with paused surface, then chroot start before lifecycle fix
+step=page-document elapsed=3112215992 id=1
+elapsed=3112400114 intent=True browser=True host=Ready primary=True http=True keyReady=True can=True busy=False phase=Ready resumed=False
+elapsed=3112400124 intent=True browser=True host=Ready primary=True http=True keyReady=True can=True busy=True phase=Stopping resumed=False
+step=stopped prior=Ready owns=False state=Stopped
+elapsed=3112401137 intent=True browser=True host=Stopped primary=False http=False keyReady=False can=False busy=False phase=Stopped resumed=True
+elapsed=3112401588 intent=False browser=True host=Stopped primary=False http=False keyReady=False can=False busy=False phase=Stopped resumed=True
+step=click elapsed=3112404743 mode=Chroot phase=Stopped
+elapsed=3112404755 intent=True browser=True host=Stopped primary=False http=False keyReady=False can=False busy=True phase=Starting resumed=True
+elapsed=3112408710 intent=True browser=True host=Ready primary=True http=True keyReady=True can=True busy=False phase=Ready resumed=True
+step=returned elapsed=3112408727 code=OK
+
+03. PRoot probe gap after document, before retention fix
+elapsed=3112974901 intent=True browser=True host=Ready primary=True http=True keyReady=False can=False busy=False phase=Ready resumed=True paused=False
+step=returned elapsed=3112974922 code=OK
+elapsed=3112975139 intent=True browser=True host=Ready primary=True http=True keyReady=True can=True busy=False phase=Ready resumed=True paused=False
+step=page-navigate elapsed=3112975188 id=4
+step=page-commit elapsed=3112976044 id=4
+step=page-document elapsed=3112978203 id=4
+elapsed=3112981961 intent=True browser=True host=Ready primary=True http=False keyReady=True can=False busy=False phase=Ready resumed=True paused=False
+elapsed=3112984495 intent=False browser=True host=Ready primary=True http=True keyReady=True can=True busy=False phase=Ready resumed=True paused=False
+
+04. PRoot launch after entry fix
+elapsed=3112502442 intent=True browser=True host=Ready primary=True http=True keyReady=True can=True busy=True phase=Stopping resumed=False
+elapsed=3112503058 intent=True browser=True host=Stopped primary=False http=False keyReady=False can=False busy=False phase=Stopped resumed=True
+elapsed=3112503315 intent=False browser=True host=Stopped primary=False http=False keyReady=False can=False busy=False phase=Stopped resumed=True
+step=click elapsed=3112520916 mode=PRoot phase=Stopped
+elapsed=3112520991 intent=True browser=True host=Stopped primary=False http=False keyReady=False can=False busy=True phase=Starting resumed=True paused=False
+elapsed=3112527640 intent=True browser=True host=Ready primary=True http=True keyReady=False can=False busy=False phase=Ready resumed=True paused=False
+step=returned elapsed=3112527655 code=OK
+elapsed=3112527784 intent=True browser=True host=Ready primary=True http=True keyReady=True can=True busy=False phase=Ready resumed=True paused=False
+step=page-navigate elapsed=3112528065 id=1
+step=page-commit elapsed=3112528815 id=1
+step=page-document elapsed=3112531024 id=1
+
+05. PRoot, one intentionally missed probe on the isolated verification build
+step=click elapsed=3114864765 mode=PRoot phase=Stopped
+elapsed=3114864852 intent=True browser=True host=Stopped primary=False http=False keyReady=False can=False busy=True phase=Starting resumed=True paused=False
+elapsed=3114872753 intent=True browser=True host=Ready primary=True http=True keyReady=False can=False busy=False phase=Ready resumed=True paused=False
+step=returned elapsed=3114872774 code=OK
+elapsed=3114872968 intent=True browser=True host=Ready primary=True http=True keyReady=True can=True busy=False phase=Ready resumed=True paused=False
+step=page-navigate elapsed=3114873331 id=1
+step=page-commit elapsed=3114874065 id=1
+step=page-document elapsed=3114876538 id=1
+elapsed=3114882783 intent=True browser=True host=Ready primary=True http=False keyReady=True can=False busy=False phase=Ready resumed=True paused=False
+portal-lab hold=True page_id=1 elapsed_ms=9768
+elapsed=3114884799 intent=True browser=True host=Ready primary=True http=True keyReady=True can=True busy=False phase=Ready resumed=True paused=False
+portal-lab hold=False page_id=1 elapsed_ms=11782
+step=focus-requested elapsed=3114915863
+step=page-layout elapsed=3114915981 id=1
+step=focus elapsed=3114916010
+step=editor elapsed=3114916023 x=526 y=1286 w=965 h=149 editable=True focus=True
