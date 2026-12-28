@@ -205,7 +205,7 @@
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
-        <!-- 装前工具与本地运维卡 -->
+        <!-- 更新与维护 -->
         <com.google.android.material.card.MaterialCardView
             android:id="@+id/launch_tools_card"
             style="@style/Widget.DshMobile.Card.Group"
@@ -226,7 +226,7 @@
                     android:textAppearance="?attr/textAppearanceTitleMedium"
                     android:textColor="?attr/colorOnSurface" />
 
-                <!-- 装前下载通道选择：稳定 / 预览，切换后立即持久化并刷新下载入口。 -->
+                <!-- 选择通道只保存偏好。已装和未装运行层时都可单独检查更新。 -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -238,7 +238,7 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="@string/launch_channel_label"
+                        android:text="@string/update_channel"
                         android:textAppearance="?attr/textAppearanceBodyMedium"
                         android:textColor="?attr/colorOnSurface" />
 
@@ -268,11 +268,22 @@
                 </LinearLayout>
 
                 <com.google.android.material.button.MaterialButton
+                    android:id="@+id/launch_btn_check_updates"
+                    style="@style/Widget.Material3.Button.TonalButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/dshm_space_3"
+                    android:minHeight="48dp"
+                    android:text="@string/update_check"
+                    app:icon="@drawable/ic_system_update"
+                    app:iconGravity="textStart" />
+
+                <com.google.android.material.button.MaterialButton
                     android:id="@+id/launch_btn_network"
                     style="@style/Widget.Material3.Button.OutlinedButton"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="@dimen/dshm_space_3"
+                    android:layout_marginTop="@dimen/dshm_space_2"
                     android:minHeight="48dp"
                     android:text="@string/launch_mirror_proxy_btn" />
 

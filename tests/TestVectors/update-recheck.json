@@ -13,6 +13,7 @@
         "url": "https://example.test/runtime-0.2.4.zip",
         "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "size": 2000,
+        "minAppVersion": "0.1.0",
         "providesNode": "26.15.1"
       },
       {
@@ -40,6 +41,13 @@
       }
     ]
   },
+  "launchChecks": [
+    { "app": "0.1.0-preview.1",  "versionCode": 10001, "layersInstalled": false, "offerApp": true,  "offerLayers": false, "hasNotes": true  },
+    { "app": "0.2.0-preview.9",  "versionCode": 20009, "layersInstalled": false, "offerApp": true,  "offerLayers": true,  "hasNotes": false },
+    { "app": "0.2.0-preview.9",  "versionCode": 20009, "layersInstalled": true,  "offerApp": true,  "offerLayers": false, "hasNotes": false },
+    { "app": "0.2.0-preview.10", "versionCode": 20010, "layersInstalled": false, "offerApp": false, "offerLayers": true,  "hasNotes": false },
+    { "app": "0.2.0-preview.10", "versionCode": 20010, "layersInstalled": true,  "offerApp": false, "offerLayers": false, "hasNotes": false }
+  ],
   "transitions": [
     ["0.2.3", "24.19.0", "0.3.0-rc.4", true, true],
     ["0.2.5", "26.15.1", "0.3.0-rc.4", false, true],

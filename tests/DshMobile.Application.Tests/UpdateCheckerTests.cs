@@ -77,19 +77,54 @@ public sealed class UpdateCheckerTests : IDisposable
     private void InstallNode24AndDsh(string dsh) => SetInstalled("0.2.0", "24.19.0", dsh);
 
     private void SetInstalled(string runtime, string node, string dsh)
+        => SetInstalled(Layout, runtime, node, dsh);
+
+    private static void SetInstalled(RuntimeLayout layout, string runtime, string node, string dsh)
     {
-        Directory.CreateDirectory(Layout.RuntimeCurrentDir);
+        Directory.CreateDirectory(layout.RuntimeCurrentDir);
         File.WriteAllText
             (
-             Path.Combine(Layout.RuntimeCurrentDir, "runtime-profile.json"),
+             Path.Combine(layout.RuntimeCurrentDir, "runtime-profile.json"),
              $$$"""{"bundle":{"version":"{{{runtime}}}"},"layers":[{"name":"node","version":"{{{node}}}"}]}"""
             );
-        Directory.CreateDirectory(Path.Combine(Layout.LayerDir("dsh"), ".dshmobile"));
-        File.WriteAllText(Path.Combine(Layout.LayerDir("dsh"), ".dshmobile", "version"), dsh);
+        Directory.CreateDirectory(Path.Combine(layout.LayerDir("dsh"), ".dshmobile"));
+        File.WriteAllText(Path.Combine(layout.LayerDir("dsh"), ".dshmobile", "version"), dsh);
     }
 
     private static JsonDocument UpdateVectors() => JsonDocument.Parse(
         File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "update-recheck.json")));
+
+    [Fact]
+    public async Task LaunchCheck_OffersAppAndLayersIndependently_WithoutInstallingEither()
+    {
+        using var vectors = UpdateVectors();
+        var files = Signed(Encoding.UTF8.GetBytes(vectors.RootElement.GetProperty("manifest").GetRawText()));
+        var cases = vectors.RootElement.GetProperty("launchChecks");
+        Assert.Equal(5, cases.GetArrayLength());
+        foreach (var row in cases.EnumerateArray())
+        {
+            var installed = row.GetProperty("layersInstalled").GetBoolean();
+            var code = row.GetProperty("versionCode").GetInt32();
+            var layout = new RuntimeLayout(Path.Combine(_dir, $"{code}-{installed}"), null, "/lib");
+            if (installed) SetInstalled(layout, "0.2.5", "26.15.1", "0.4.0-rc.1");
+            var source = new FakeSource(() => files);
+            var options = new UpdateCheckOptions(row.GetProperty("app").GetString()!, "arm64", code);
+            using var checker = new UpdateChecker(layout, Trust, _ => source, options, _time);
+            var before = InstalledVersionsReader.Read(layout, options.AppVersion, code);
+            var check = await checker.CheckAsync("preview", TestContext.Current.CancellationToken);
+            Assert.True(check.Ok, check.Message);
+            var snapshot = checker.ReadCurrent("preview");
+            Assert.Equal(before, snapshot.Installed);
+            Assert.Equal(1, source.Fetches);
+            var plan = Assert.IsType<UpdatePlan>(snapshot.Plan);
+            Assert.Equal(row.GetProperty("offerApp").GetBoolean(), plan.HasAppUpdate);
+            Assert.Equal(row.GetProperty("offerLayers").GetBoolean(), plan.HasLayerWork);
+            Assert.Equal(row.GetProperty("hasNotes").GetBoolean(), plan.Notes.Count > 0);
+            Assert.Equal(plan.HasAppUpdate, snapshot.Confirm(snapshot, appOnly: true) is not null);
+            Assert.Equal(plan.HasLayerWork, snapshot.Confirm(snapshot, appOnly: false) is not null);
+            Assert.Null(checker.ReadCurrent("stable").Plan);
+        }
+    }
 
     [Fact]
     public async Task ImportAndRollback_ReevaluateLayersAndJointNodeRequirementWithoutAnotherFetch()

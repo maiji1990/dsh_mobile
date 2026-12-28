@@ -4,6 +4,7 @@ using _Microsoft.Android.Resource.Designer;
 using Android.Content;
 using DshMobile.App.Bridge;
 using DshMobile.App.Updates;
+using DshMobile.Application.Runtime;
 using DshMobile.Application.Updates;
 using DshMobile.Runtime.Updates;
 using Google.Android.Material.Dialog;
@@ -13,11 +14,78 @@ using Google.Android.Material.Dialog;
 namespace DshMobile.App.Ui;
 
 /// <summary>
-///     ADR-0029 / ADR-0049: 会话页、更多页与运行环境页共用的在线更新摘要与确认弹窗辅助方法。
+///     ADR-0029 / ADR-0049: 原生启动页与 WebUI 共用的在线更新摘要与确认弹窗。
 ///     所有操作均在用户确认后才触发下载；App 更新还必须先获得系统“安装未知应用”授权，绝不由应用自行绕过。
 /// </summary>
 public static class UpdateUi
 {
+    private static string ChannelLabel(Context context, string channel) => context.GetString(
+        channel == ReleaseChannels.Preview
+            ? ResourceConstant.String.update_channel_preview_label
+            : ResourceConstant.String.update_channel_stable_label);
+
+    internal static void ShowCheckFailure(Context context, string channel, string code)
+    {
+        var hint = context.GetString(code switch
+        {
+            UpdateErrorCodes.FetchFailed => ResourceConstant.String.launch_update_fetch_failed,
+            UpdateErrorCodes.Expired or UpdateErrorCodes.NotYetValid => ResourceConstant.String.launch_update_time_invalid,
+            UpdateErrorCodes.SignatureMissing or UpdateErrorCodes.KeyUnknown or UpdateErrorCodes.SignatureInvalid or
+                UpdateErrorCodes.ChannelMismatch or UpdateErrorCodes.Rollback => ResourceConstant.String.launch_update_untrusted,
+            _ => ResourceConstant.String.launch_update_failed
+        });
+        new MaterialAlertDialogBuilder(context)
+            .SetTitle(ResourceConstant.String.update_check_failed)!
+            .SetMessage($"{ChannelLabel(context, channel)}\n\n{hint}\n\n{code}")!
+            .SetPositiveButton(Android.Resource.String.Ok, (_, _) => { })
+            .Show();
+    }
+
+    /// <summary>只展示本次检查的版本和候选。应用与运行层分别走原有的二次确认和安装前复核。</summary>
+    internal static void ShowCheckResult(Context context, BridgeHost bridge, UpdateSnapshot snapshot)
+    {
+        if (snapshot.Plan is not { } plan || snapshot.Check?.Release is not { } release) return;
+        var installed = snapshot.Installed;
+        string Version(string? current, ReleaseArtifact? target)
+        {
+            var from = current ?? context.GetString(ResourceConstant.String.runtime_none);
+            return target is null ? from : $"{from} → {target.Version} ({ArtifactMiB(target)} MiB)";
+        }
+
+        var lines = new List<string>
+        {
+            ChannelLabel(context, release.Manifest.Channel),
+            "",
+            Rows.Fmt(context, ResourceConstant.String.launch_update_app_version, Version(installed.App, plan.App)),
+            $"Runtime {Version(installed.Runtime, plan.Runtime)}",
+            $"DSH {Version(installed.Dsh, plan.Dsh)}"
+        };
+        // 详细的依赖和版本约束已由 UpdateChecker.Describe 写入启动页日志。
+        if (plan.Notes.Count > 0)
+            lines.Add("\n" + context.GetString(plan.HasAppUpdate && !plan.HasLayerWork
+                ? ResourceConstant.String.launch_update_app_first
+                : ResourceConstant.String.launch_update_requirements));
+        var blocked = plan.HasLayerWork && bridge.Runtime.LayerMaintenanceBlocked;
+        if (blocked) lines.Add("\n" + RuntimeCoordinator.SwitchToPRootHint);
+
+        var dialog = new MaterialAlertDialogBuilder(context);
+        dialog.SetTitle(plan.HasWork
+            ? ResourceConstant.String.launch_update_available
+            : ResourceConstant.String.launch_update_none);
+        dialog.SetMessage(string.Join('\n', lines));
+        if (plan.HasAppUpdate)
+            dialog.SetPositiveButton(ResourceConstant.String.update_app_install_action,
+                (_, _) => ShowConfirmAppUpdateDialog(context, bridge, snapshot));
+        if (plan.HasLayerWork && !blocked)
+            dialog.SetNeutralButton(ResourceConstant.String.launch_update_layers,
+                (_, _) => ShowConfirmInstallDialog(context, bridge, snapshot));
+        if (plan.HasAppUpdate || (plan.HasLayerWork && !blocked))
+            dialog.SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { });
+        else
+            dialog.SetPositiveButton(Android.Resource.String.Ok, (_, _) => { });
+        dialog.Show();
+    }
+
     /// <summary>首页横幅与更新卡共用的完整计划摘要，覆盖 Runtime、DSH 与 App。</summary>
     public static string DescribePlan(UpdatePlan plan)
     {

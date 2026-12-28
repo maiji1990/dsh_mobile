@@ -49,6 +49,7 @@ public sealed partial class MainActivity
     private MaterialButtonToggleGroup _channelGroup = null!;
     private MaterialButton _channelStableBtn = null!;
     private MaterialButton _channelPreviewBtn = null!;
+    private MaterialButton _checkUpdatesBtn = null!;
     private MaterialButton _networkBtn = null!;
     private MaterialButton _importRuntimeBtn = null!;
     private MaterialButton _importDshBtn = null!;
@@ -97,6 +98,7 @@ public sealed partial class MainActivity
         _channelGroup = FindViewById<MaterialButtonToggleGroup>(ResourceConstant.Id.launch_channel_group)!;
         _channelStableBtn = FindViewById<MaterialButton>(ResourceConstant.Id.launch_btn_channel_stable)!;
         _channelPreviewBtn = FindViewById<MaterialButton>(ResourceConstant.Id.launch_btn_channel_preview)!;
+        _checkUpdatesBtn = FindViewById<MaterialButton>(ResourceConstant.Id.launch_btn_check_updates)!;
         _networkBtn = FindViewById<MaterialButton>(ResourceConstant.Id.launch_btn_network)!;
         _importRuntimeBtn = FindViewById<MaterialButton>(ResourceConstant.Id.launch_btn_import_runtime)!;
         _importDshBtn = FindViewById<MaterialButton>(ResourceConstant.Id.launch_btn_import_dsh)!;
@@ -133,6 +135,7 @@ public sealed partial class MainActivity
         _cancelOrStopBtn.Click += (_, _) => HandleCancelOrStopClick();
         _channelStableBtn.Click += (_, _) => HandleChannelSelected(ReleaseChannels.Stable);
         _channelPreviewBtn.Click += (_, _) => HandleChannelSelected(ReleaseChannels.Preview);
+        _checkUpdatesBtn.Click += (_, _) => _ = CheckLaunchUpdatesAsync(onlineSetup: false);
     }
 
     partial void ApplyLaunchOverlayInsets(int contentTop, int contentBottom)
@@ -177,7 +180,8 @@ public sealed partial class MainActivity
         var (title, detail) = HostQuickControlSupport.Describe(this, _bridge, status);
         _primaryAction = status.Primary;
 
-        if (status.FailedOperation is { } failed)
+        // 检查失败已在对应通道的结果框和日志中展示。不要用它覆盖运行状态，尤其是在切换通道后。
+        if (status.FailedOperation is { Operation: not HomeStatus.UpdateCheckOperation } failed)
         {
             title = Rows.Fmt(
                 this,
@@ -352,51 +356,40 @@ public sealed partial class MainActivity
         }
 
         if (_primaryAction == HomeAction.OnlineInstall)
-            _ = StartOnlineInstallFlowAsync();
+            _ = CheckLaunchUpdatesAsync(onlineSetup: true);
         else if (_primaryAction == HomeAction.Start)
             _ = StartDshWithLanGateAsync();
     }
 
-    private async Task StartOnlineInstallFlowAsync()
+    private bool CanCheckLaunchUpdates(HomeStatus status) =>
+        !_selectingBackend && !_stoppingInProgress && !_bridge.IsBusy && !IsBusy(status);
+
+    private async Task CheckLaunchUpdatesAsync(bool onlineSetup)
     {
+        if (!CanCheckLaunchUpdates(_bridge.Status) || (onlineSetup && _bridge.Runtime.LayerMaintenanceBlocked)) return;
+        var channel = UiPrefs.UpdateChannel(this);
         try
         {
-            var channel = UiPrefs.UpdateChannel(this);
             var check = await _bridge.RunUpdateCheckForResultAsync(channel).ConfigureAwait(false);
             var snapshot = check is { Ok: true } ? _bridge.Updates.ReadCurrent(channel) : null;
             RunOnUiThread(() =>
             {
-                if (IsFinishing || IsDestroyed) return;
-                if (check is { Ok: false })
+                if (ForegroundActivity != this || SupportFragmentManager.IsStateSaved ||
+                    _launchOverlay.Visibility != ViewStates.Visible || channel != UiPrefs.UpdateChannel(this) ||
+                    !CanCheckLaunchUpdates(_bridge.Status)) return;
+
+                if (snapshot?.Plan is not { } plan)
                 {
-                    Toast.MakeText(
-                        this,
-                        OperationNames.Error(check.Code, check.Message),
-                        ToastLength.Long)?.Show();
+                    var failure = check is { Ok: false } ? check : snapshot?.Check;
+                    UpdateUi.ShowCheckFailure(this, channel, failure?.Code ?? "UPDATE_CHECK_FAILED");
                     return;
                 }
 
-                if (snapshot is null) return;
-                if (snapshot.Plan is not { } plan)
-                {
-                    ShowToastOnUi(OperationNames.Error(snapshot.Check?.Code ?? "UPDATE_CHECK_FAILED", snapshot.Check?.Message));
-                    return;
-                }
-                if (!plan.HasLayerWork)
-                {
-                    var detail = plan.Notes.Count > 0
-                        ? string.Join('\n', plan.Notes)
-                        : UpdateTransactionCodes.NothingToInstall;
-                    new MaterialAlertDialogBuilder(this)
-                        .SetIcon(ResourceConstant.Drawable.ic_info)!
-                        .SetTitle(ResourceConstant.String.update_nothing_title)!
-                        .SetMessage(detail)!
-                        .SetPositiveButton(Android.Resource.String.Ok, (_, _) => { })
-                        .Show();
-                    return;
-                }
-
-                UpdateUi.ShowConfirmInstallDialog(this, _bridge, snapshot);
+                // 首次配置且有可用运行层时才直达确认。若需要先升级应用，也要给用户明确入口。
+                if (onlineSetup && plan.HasLayerWork)
+                    UpdateUi.ShowConfirmInstallDialog(this, _bridge, snapshot);
+                else
+                    UpdateUi.ShowCheckResult(this, _bridge, snapshot);
             });
         }
         catch
@@ -640,14 +633,20 @@ public sealed partial class MainActivity
 
     private void RenderTools(HomeStatus status)
     {
+        // Droidspaces 限制运行层写入。通道选择、只读检查和应用升级仍可用。
+        var canCheck = CanCheckLaunchUpdates(status);
         var importsBlocked = _selectingBackend || _bridge.Runtime.LayerMaintenanceBlocked ||
             status.Phase is HomePhase.Stopping or HomePhase.Busy || status.Operation == HomeStatus.UpdateInstallOperation;
+        _checkUpdatesBtn.Enabled = canCheck;
+        _checkUpdatesBtn.Text = GetString(status.Operation == HomeStatus.UpdateCheckOperation
+            ? ResourceConstant.String.launch_update_checking
+            : ResourceConstant.String.update_check);
         _rollbackBtn.Enabled = !importsBlocked;
         _importRuntimeBtn.Enabled = !importsBlocked;
         _importDshBtn.Enabled = !importsBlocked;
-        _channelGroup.Enabled = !importsBlocked;
-        _channelStableBtn.Enabled = !importsBlocked;
-        _channelPreviewBtn.Enabled = !importsBlocked;
+        _channelGroup.Enabled = canCheck;
+        _channelStableBtn.Enabled = canCheck;
+        _channelPreviewBtn.Enabled = canCheck;
         SyncChannelSelection();
 
         _rollbackBtn.Visibility = _facts?.RuntimeInstalled == true
@@ -655,10 +654,10 @@ public sealed partial class MainActivity
             : ViewStates.Gone;
     }
 
-    /// <summary>处理用户在装前下载通道切换组上的勾选：忙碌时回退，否则持久化并刷新界面。</summary>
+    /// <summary>切换更新通道。只保存选择，检查由用户单独触发。</summary>
     private void HandleChannelSelected(string selectedChannel)
     {
-        if (IsBusy(_bridge.Status) || _bridge.IsBusy)
+        if (!CanCheckLaunchUpdates(_bridge.Status))
         {
             SyncChannelSelection();
             return;

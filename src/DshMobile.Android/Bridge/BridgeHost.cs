@@ -989,7 +989,7 @@ public sealed partial class BridgeHost : IDisposable, IDiagnosticsLog
         return RunUpdateCheckForResultAsync(channel);
     }
 
-    /// <summary>执行一次前景更新检查并返回验证结果（供首页在线初始化确认弹窗使用）。</summary>
+    /// <summary>启动页和 WebUI 共用的只读检查。先占用操作槽，再在后台读取本地安装版本与签名清单。</summary>
     public async Task<ReleaseDiscoveryResult?> RunUpdateCheckForResultAsync(string channel)
     {
         ReleaseDiscoveryResult? result = null;
@@ -998,7 +998,7 @@ public sealed partial class BridgeHost : IDisposable, IDiagnosticsLog
              HomeStatus.UpdateCheckOperation, async () =>
              {
                  using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(2));
-                 var r = await Updates.CheckAsync(channel, cts.Token).ConfigureAwait(false);
+                 var r = await Task.Run(() => Updates.CheckAsync(channel, cts.Token), cts.Token).ConfigureAwait(false);
                  result = r;
                  Report(r.Ok, r.Code, r.Message);
                  foreach (var line in UpdateChecker.Describe(channel, r)) Append(line);

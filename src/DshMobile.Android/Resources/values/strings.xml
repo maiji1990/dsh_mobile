@@ -212,7 +212,6 @@
     <string name="update_install_combined">下载并安装运行环境与 DSH</string>
     <string name="update_install_dsh_sub">版本 %1$s · 约 %2$d MiB · SHA-256 %3$s…；安装后自动做健康检查，不通过即恢复原版本</string>
     <string name="update_install_plan_sub">%1$s · 共约 %2$d MiB；所有文件经 Ed25519 与 SHA-256 校验，健康检查不通过自动恢复</string>
-    <string name="update_nothing_title">当前没有可在线安装的版本</string>
     <string name="update_cancel">取消下载</string>
     <string name="update_cancel_sub">已下载的部分会保留，下次继续</string>
     <string name="update_confirm_title">安装 %1$s？</string>
@@ -1138,7 +1137,7 @@
     <!-- R3：极简原生外壳的启动覆盖层、装前镜像与代理 BottomSheet 及 SAF 提示 -->
     <string name="launch_terminal_btn">应急终端</string>
     <string name="launch_mirror_proxy_btn">镜像与代理</string>
-    <string name="launch_tools_title">装前配置与本地运维</string>
+    <string name="launch_tools_title">更新与维护</string>
     <string name="launch_logs_title">运行日志</string>
     <string name="launch_logs_show">展开日志</string>
     <string name="launch_logs_hide">收起日志</string>
@@ -1152,7 +1151,17 @@
     <string name="launch_saf_imported">已选择本地文件，开始校验与导入</string>
     <string name="launch_saf_exported">已导出到所选位置</string>
     <string name="launch_saf_failed">文件选择未成功，请重试</string>
-    <string name="launch_channel_label">下载通道</string>
+    <string name="launch_update_app_first">可先更新应用，再检查运行环境。具体安装要求见“运行日志”。</string>
+    <string name="launch_update_requirements">部分版本暂不满足安装条件。具体要求见“运行日志”。</string>
+    <string name="launch_update_checking">正在检查更新…</string>
+    <string name="launch_update_available">发现可用更新</string>
+    <string name="launch_update_none">当前通道没有适用的更新</string>
+    <string name="launch_update_app_version">应用 %1$s</string>
+    <string name="launch_update_layers">安装运行层</string>
+    <string name="launch_update_fetch_failed">无法获取更新清单。该通道可能尚未发布清单，也可以检查网络和“镜像与代理”设置后重试。</string>
+    <string name="launch_update_time_invalid">更新清单不在有效期内。请核对设备时间，或等待该通道发布新清单。</string>
+    <string name="launch_update_untrusted">更新清单未通过安全校验。已停止本次更新，请检查更新来源。</string>
+    <string name="launch_update_failed">无法确认当前通道的更新，请稍后重试。</string>
     <string name="launch_channel_stable">稳定</string>
     <string name="launch_channel_preview">预览</string>
     <string name="launch_channel_switched_stable">已切换至稳定通道</string>

@@ -58,4 +58,26 @@ public sealed class AppUpdateManifestGateTests
             (File.Exists(Path.Combine(layoutRoot, "activity_runtime.xml")),
              "activity_runtime.xml 已退场，不应再存在");
     }
+
+    [Fact]
+    public void LaunchOverlay_HasAnIndependentCheckBetweenChannelAndNetwork()
+    {
+        var android = Path.Combine(RepoLocator.FindRepoRoot(), "src", "DshMobile.Android");
+        var launch = XDocument.Load(Path.Combine(android, "Resources", "layout", "view_launch_overlay.xml"));
+        XElement ById(string id) => launch.Descendants().Single(e =>
+            (string?)e.Attribute(Android + "id") == "@+id/" + id);
+
+        // The primary setup action becomes Start once the layers exist. Check must survive that change.
+        var check = ById("launch_btn_check_updates");
+        Assert.Same(check, ById("launch_channel_group").Parent!.ElementsAfterSelf().First());
+        Assert.Same(ById("launch_btn_network"), check.ElementsAfterSelf().First());
+        Assert.Equal("com.google.android.material.button.MaterialButton", check.Name.LocalName);
+        Assert.Equal("@string/update_check", (string?)check.Attribute(Android + "text"));
+        Assert.Equal("48dp", (string?)check.Attribute(Android + "minHeight"));
+        Assert.Equal("visible", (string?)check.Attribute(Android + "visibility") ?? "visible");
+
+        var activity = File.ReadAllText(Path.Combine(android, "MainActivity.Launch.cs"));
+        Assert.Contains("ResourceConstant.Id.launch_btn_check_updates", activity, StringComparison.Ordinal);
+        Assert.Contains("UpdateUi.ShowCheckResult(", activity, StringComparison.Ordinal);
+    }
 }

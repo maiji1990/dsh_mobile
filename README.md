@@ -95,8 +95,10 @@ MainActivity ─▶ BridgeHost ─▶ RuntimeCoordinator ─▶ DshHost ─▶ P
 **设备要求**：Android 10（API 29）及以上的 **arm64** 设备。APK 同时包含 `x86_64` 原生库用于界面预览，但 Debian / Node / DSH 运行层仅面向 `arm64`，在 `x86_64` 模拟器上启动沙箱会立即退出（`DSH_EXITED`）。
 
 1. 按下方步骤[从源码构建](#从源码构建)并安装 APK。
-2. 首次进入「会话」首页时，可点击在线下载运行环境，或前往「设置 → 运行环境」通过系统文件选择器导入 `dshmobile-runtime-debian-arm64-*.zip` 与 DSH 层 `<版本>.tar.zst`（[ADR-0027](docs/ADR/0027-remove-bundled-dsh-import-instead.md) 起 DSH 层不内置于 APK）。
-3. 启动本机 DSH（或在「设置 → 远程主机」连接你的电脑 / 服务器），前往「模型与凭据」配置 API Key，即可开始原生对话。
+2. 在启动页点击「在线下载运行环境」，或在「更新与维护」中依次导入 `dshmobile-runtime-debian-arm64-*.zip` 和 DSH 层 `<版本>.tar.zst`（[ADR-0027](docs/ADR/0027-remove-bundled-dsh-import-instead.md)）。
+3. 点击「启动 DSH」进入 WebUI，配置模型与凭据后即可开始对话。
+
+在启动页的「更新与维护」中选择「稳定」或「预览」，再点「检查更新」即可查看应用、Runtime 和 DSH 的版本。无需启动 DSH。检查只获取并验证所选通道的签名清单，更新应用和安装运行层需要分别确认。
 
 当前锁定运行层清单见 [runtime-bundle/runtime-assets.lock](runtime-bundle/runtime-assets.lock)，发布自动化流程见 [docs/RELEASE_AUTOMATION.md](docs/RELEASE_AUTOMATION.md)。
 
