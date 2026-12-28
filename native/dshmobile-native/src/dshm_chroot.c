@@ -163,9 +163,16 @@ static void enter(const char *pkg) {
     make_dir(BASE, 0755);
     make_dir(SLOT, 0755);
 
-    char prefix[64];
-    snprintf(prefix, sizeof(prefix), "/data/user/%u", app / 100000);
-    int profile = open(prefix, O_DIRECTORY | O_PATH | O_NOFOLLOW | O_CLOEXEC);
+    // An app's mount namespace may expose /data/user/0 as a tmpfs symlink to /data/data.
+    // Open the real directory directly; both fixed roots are still opened with O_NOFOLLOW.
+    int profile = -1;
+    uid_t user = app / 100000;
+    if (user == 0) profile = open("/data/data", O_DIRECTORY | O_PATH | O_NOFOLLOW | O_CLOEXEC);
+    if (profile < 0) {
+        char prefix[64];
+        snprintf(prefix, sizeof(prefix), "/data/user/%u", user);
+        profile = open(prefix, O_DIRECTORY | O_PATH | O_NOFOLLOW | O_CLOEXEC);
+    }
     if (profile < 0) fail("CHROOT_BAD_IDENTITY");
     userdir = directory(profile, pkg, true);
     close(profile);

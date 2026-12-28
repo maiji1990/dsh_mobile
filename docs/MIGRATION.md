@@ -4,6 +4,8 @@
 状态取值：`未开始` / `接口已定义` / `影子比对中`（旧实现决策、C# 只读比对）/ `C# 默认（待删旧）` / `已完成（旧依赖已删）`。
 “已验证”只写有证据的：`向量`（`tests/TestVectors` 新旧双跑）/ `单测` / `真机`（附日志位置）。
 
+2026-12-28 · [Honor PTP-AN10 / Android 17 上 chroot 启动返回 CHROOT_BAD_IDENTITY 的修复](migration/parity/2026-12-28-PTP-AN10-A17-chroot-data-link.md)。应用挂载命名空间把 `/data/user/0` 暴露为指向 `/data/data` 的 tmpfs 符号链接，原生启动器的 `O_NOFOLLOW` 打开因此得到 `ENOTDIR`，误报 `CHROOT_BAD_IDENTITY`。修复后启动器对主用户先打开 `/data/data`，失败再走原 `/data/user/0`，仍全程 `O_NOFOLLOW`。真机临时替换安装目录中的 `.so` 后 chroot 成功启动 DSH（`host: started dsh Chroot pid 18765`，HTTP 401 就绪，约 1.2 秒）。发布签名 keystore 不在本机，APK 尚未重打包。
+
 2026-12-28 · [启动页手动检查更新](migration/parity/2026-12-28-M2007J1SC-A17-launch-updates.md)。在「更新与维护」中独立检查所选通道的应用、Runtime 和 DSH，安装分别确认。检查失败保留错误码，切换通道后不覆盖运行状态。[共享向量](../tests/TestVectors/update-recheck.json)新增五种安装组合。Android 17 隔离包已验证空环境、导入前后、切换通道及安装权限提示，报告区分联网检查和真实签名清单回放。
 
 2026-12-27 · [导入运行层后的更新提示回归](migration/parity/2026-12-27-M2007J1SC-A17-update-recheck.md)。按已安装版本重新评估已验签清单，在原生确认后复核制品。七组版本向量、宿主插件与 WebUI 测试通过。Android 17 真机在同一进程内从空环境导入 Runtime 0.2.5 和 DSH 0.4.0-rc.1 后，首次查看、刷新、切换页签及手动在线检查均未再提示安装旧层。

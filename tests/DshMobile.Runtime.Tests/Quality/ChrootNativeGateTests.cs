@@ -44,6 +44,23 @@ public sealed class ChrootNativeGateTests
     }
 
     [Fact]
+    public void NativeDataRoot_AcceptsOnlyTheRealAppDirectoryWhenUserZeroIsARelocatedSymlink()
+    {
+        // In an app's private mount namespace Android may expose /data/user/0 as a tmpfs symlink to /data/data
+        // (Honor PTP-AN10 / Android 17). Opening only /data/user/0 with O_NOFOLLOW fails with ENOTDIR, so the
+        // launcher must try the non-symlink /data/data for primary-user apps and still reject symlinked components.
+        var text = File.ReadAllText(Repo.PathOf("native", "dshmobile-native", "src", "dshm_chroot.c"));
+        var enter = text.IndexOf("static void enter(const char *pkg)", StringComparison.Ordinal);
+        Assert.True(enter >= 0);
+        var body = text[enter..text.IndexOf("static void drop(void)", StringComparison.Ordinal)];
+        Assert.Contains("if (user == 0) profile = open(\"/data/data\", O_DIRECTORY | O_PATH | O_NOFOLLOW | O_CLOEXEC);", body);
+        var fallback = body.IndexOf("snprintf(prefix, sizeof(prefix), \"/data/user/%u\", user);", StringComparison.Ordinal);
+        Assert.True(fallback > body.IndexOf("if (profile < 0) {", StringComparison.Ordinal));
+        Assert.Contains("profile = open(prefix, O_DIRECTORY | O_PATH | O_NOFOLLOW | O_CLOEXEC);", body);
+        Assert.Contains("userdir = directory(profile, pkg, true);", body);
+    }
+
+    [Fact]
     public void Pairing_RequiresTrustedBuildAndALocalBoundedWindow()
     {
         var script = File.ReadAllText(Repo.PathOf("tooling", "adb-root-chroot.sh"));

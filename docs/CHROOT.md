@@ -49,7 +49,7 @@ adb shell -T /system/bin/sh -s -- io.github.maiji1990.dshmobile 300 0 "$digest" 
 | `CHROOT_ROOT_REQUIRED`、`CHROOT_PAIR_FAILED` | 检查 ADB Root、目标用户、包名、APK 摘要和配对窗口。应用无 su 时等候配对约 8 秒 |
 | `CHROOT_ROOT_DENIED`、`CHROOT_TIMEOUT` | 检查系统授权。宿主等待启动握手有时间上限 |
 | `CHROOT_NAMESPACE_UNAVAILABLE`、`CHROOT_BIND_FAILED`、`CHROOT_MOUNT_FAILED`、`CHROOT_TMPFS_FAILED`、`CHROOT_DEVICE_FAILED` | 当前内核、文件系统或策略不允许所需挂载。保留系统安全策略，切回 PRoot |
-| `CHROOT_PATH_INVALID`、`CHROOT_BAD_IDENTITY`、`CHROOT_HELPER_UNAVAILABLE` | 核对安装包和应用私有目录。拒绝符号链接或错误所有者时，不要递归改权限 |
+| `CHROOT_PATH_INVALID`、`CHROOT_BAD_IDENTITY`、`CHROOT_HELPER_UNAVAILABLE` | 核对安装包和应用私有目录。拒绝符号链接或错误所有者时，不要递归改权限。主用户下 `/data/user/0` 是系统符号链接的情况已由启动器回退到 `/data/data`；仍有错误时查看 logcat 的 `DshMobile` 标签确认对应版本 |
 | `CHROOT_ENTER_FAILED`、`CHROOT_DROP_FAILED`、`CHROOT_EXEC_FAILED` | 进入、降权或执行失败。检查系统限制与本机已校验的运行层 |
 | `CHROOT_BASE_MISSING`、`CHROOT_ASSETS_MISSING` | 按原安装流程修复运行层和内置资源 |
 | `RUNTIME_FOREGROUND_UNAVAILABLE` | 系统未允许启动前台服务。回到应用前台后重试 |
