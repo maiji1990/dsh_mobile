@@ -887,3 +887,76 @@ test("SIGTERM with no other listener keeps Node's default terminate semantics af
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("process.report.getReport() zero-arg calls return isolated startup snapshot even after uninstall(), while error args pass through", () => {
+  const root = mkdtempSync(join(tmpdir(), "dshm-report-cache-"));
+  const counterPreload = join(root, "count-getreport.mjs");
+  const counterFile = join(root, "calls.txt");
+  writeFileSync(
+    counterPreload,
+    `
+    import { appendFileSync } from "node:fs";
+    const orig = process.report.getReport;
+    process.report.getReport = function (...args) {
+      appendFileSync(${JSON.stringify(counterFile)}, args.length + "\\n");
+      return orig.apply(this, args);
+    };
+    `,
+  );
+  try {
+    const script = `
+      import assert from "node:assert/strict";
+      import { readFileSync } from "node:fs";
+      const state = globalThis[Symbol.for("dshmobile.startupFsCache.state")];
+      assert.equal(state.reportCacheInstalled, true);
+      assert.equal(state.reportCacheHits, 0);
+
+      // 首次与 TTL 卸载后的无参调用都必须命中启动快照，不再触发底层 getReport。
+      const r1 = process.report.getReport();
+      assert.equal(typeof r1.header?.nodejsVersion, "string");
+      r1.header.nodejsVersion = "mutated";
+      state.uninstall();
+      assert.equal(state.active, false);
+
+      const r2 = process.report.getReport();
+      assert.notEqual(r2.header?.nodejsVersion, "mutated", "snapshot must be isolated per call");
+      assert.equal(state.reportCacheHits, 2);
+
+      // 带 Error 参数的诊断调用必须透传给原始实现。
+      const errReport = process.report.getReport(new Error("diag"));
+      assert.equal(typeof errReport.header?.nodejsVersion, "string");
+      assert.equal(state.reportCacheHits, 2);
+
+      const recorded = readFileSync(${JSON.stringify(counterFile)}, "utf8").trim().split(/\\r?\\n/);
+      // 只有 2 次透传：1 次是 preload 初始化采集，1 次是带 Error 的诊断调用。
+      assert.deepEqual(recorded, ["0", "1"]);
+      console.log("REPORT_CACHE_OK");
+    `;
+    const out = runWithShim(
+      script,
+      { DSHM_FS_CACHE_TTL_MS: "0", DSHM_COMPILE_CACHE_FLUSH_MS: "0" },
+      { preloads: [counterPreload] },
+    );
+    assert.equal(out, "REPORT_CACHE_OK");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("DSHM_REPORT_CACHE=0 disables startup getReport snapshot interception", () => {
+  const script = `
+    import assert from "node:assert/strict";
+    const state = globalThis[Symbol.for("dshmobile.startupFsCache.state")];
+    assert.equal(state.reportCacheInstalled, false);
+    const r = process.report.getReport();
+    assert.equal(typeof r.header?.nodejsVersion, "string");
+    assert.equal(state.reportCacheHits, 0);
+    console.log("REPORT_CACHE_DISABLED_OK");
+  `;
+  const out = runWithShim(script, {
+    DSHM_REPORT_CACHE: "0",
+    DSHM_FS_CACHE_TTL_MS: "0",
+    DSHM_COMPILE_CACHE_FLUSH_MS: "0",
+  });
+  assert.equal(out, "REPORT_CACHE_DISABLED_OK");
+});

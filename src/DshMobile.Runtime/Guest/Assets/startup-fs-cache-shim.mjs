@@ -15,11 +15,18 @@
  * 启动窗口结束后（默认 45 秒）自动恢复全部原生 fs 方法、内部模块 stat 绑定并清空缓存，避免长期驻留内存或
  * 影响运行期更新。本文件为本仓库自有资产，不修改上游 link-shim.mjs。
  *
- * 同一切片还负责 DSH 的 V8 编译缓存兜底落盘：NODE_COMPILE_CACHE 的默认刷盘发生在正常退出路径，
- * Android 上的 OOM / SIGKILL / 强杀会跳过该路径。这里在启动稳定窗口后（DSHM_COMPILE_CACHE_FLUSH_MS，
- * 默认 5 秒，定时器 unref）、uninstall() 以及 SIGTERM 退出路径主动调用 module.flushCompileCache()；
- * 旧 Node 或未启用缓存时特性探测为 no-op。SIGTERM 处理器只做同步落盘，不吞掉 DSH 自己的清理逻辑，
- * 也不改变没有其它监听者时 Node 的默认终止语义。
+ * 本文件同时负责两项进程级生命周期兜底（不随启动 FS 缓存 TTL 卸载）：
+ * 1. DSH 的 V8 编译缓存兜底落盘：NODE_COMPILE_CACHE 的默认刷盘发生在正常退出路径，
+ *    Android 上的 OOM / SIGKILL / 强杀会跳过该路径。这里在启动稳定窗口后（DSHM_COMPILE_CACHE_FLUSH_MS，
+ *    默认 5 秒，定时器 unref）、uninstall() 以及 SIGTERM 退出路径主动调用 module.flushCompileCache()；
+ *    旧 Node 或未启用缓存时特性探测为 no-op。SIGTERM 处理器只做同步落盘，不吞掉 DSH 自己的清理逻辑，
+ *    也不改变没有其它监听者时 Node 的默认终止语义。
+ * 2. 启动期无外网连接时预缓存 process.report.getReport() 快照（可通过 DSHM_REPORT_CACHE=0 关闭）：
+ *    在 PRoot + Android 上，一旦事件循环存在活动的外网 TCP 连接，Node 原生 getReport() 枚举 libuv
+ *    句柄并对局部/远端端点执行同步逆向 DNS 解析，导致每条连接阻塞主线程 ppoll 约 8 秒；而上游
+ *    @deepseek-ai/node-addon-system/lib/flock.js 在首次会话加锁时才会调用无参 process.report.getReport()
+ *    读取 glibcVersionRuntime，从而在打开对话页时整段卡死 16–25 秒。preload 阶段尚无外网 socket（实测
+ *    仅 6–8 ms），提前采集并缓存无参调用结果即可完全消除该阻塞；带参数调用（如传 err 生成故障报告）仍透传。
  */
 
 import fs from "node:fs";
@@ -148,12 +155,49 @@ function parseCompileCacheFlushMs() {
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : DEFAULT_COMPILE_CACHE_FLUSH_MS;
 }
 
+function parseReportCacheEnabled() {
+  return process.env.DSHM_REPORT_CACHE !== "0";
+}
+
 const allowedPrefixes = parsePrefixes();
 const nonexistPrefixes = parseNonexistPrefixes();
 const ttlMs = parseTtlMs();
 const compileCacheFlushMs = parseCompileCacheFlushMs();
+const reportCacheEnabled = parseReportCacheEnabled();
 /** 预拼接前缀+分隔符，避免快路径每次 startsWith 都临时分配字符串。 */
 const fastPrefixes = allowedPrefixes.map((prefix) => prefix + path.sep);
+
+/** 启动期 getReport 快照状态：只拦截无参环境探测调用，保留进程生命周期直到退出。 */
+const reportCache = {
+  installed: false,
+  hits: 0,
+  snapshotJson: null,
+};
+
+function installStartupReportCache() {
+  if (!reportCacheEnabled) return false;
+  const report = process.report;
+  if (!report || typeof report.getReport !== "function") return false;
+  const origGetReport = report.getReport;
+  try {
+    const initial = origGetReport.call(report);
+    if (!initial || typeof initial !== "object") return false;
+    reportCache.snapshotJson = JSON.stringify(initial);
+  } catch {
+    return false;
+  }
+  report.getReport = function cachedGetReport(err) {
+    // 仅短路无参环境探测（如 node-addon-system/flock.js 探测 glibcVersionRuntime）；
+    // 传入 Error / 选项的诊断报告调用仍走原生逻辑，且不随 45s FS 缓存 TTL 卸载。
+    if (err === undefined && reportCache.snapshotJson !== null) {
+      reportCache.hits += 1;
+      return JSON.parse(reportCache.snapshotJson);
+    }
+    return Reflect.apply(origGetReport, this, arguments);
+  };
+  reportCache.installed = report.getReport !== origGetReport;
+  return reportCache.installed;
+}
 
 /** 编译缓存运行时状态：特性探测结果、成功次数与最近一次错误码（只用于观测与测试，不包含任何敏感数据）。 */
 const compileCache = {
@@ -1339,6 +1383,7 @@ syncBuiltinESMExports();
 installInternalModuleStatCache();
 installPackageJsonReaderCache();
 installLoaderMethodsCache();
+installStartupReportCache();
 
 if (ttlMs > 0) {
   const timer = setTimeout(uninstall, ttlMs);
@@ -1402,5 +1447,11 @@ globalThis[STATS_SYMBOL] = {
   },
   get compileCacheSigtermInstalled() {
     return compileCacheSigtermInstalled;
+  },
+  get reportCacheInstalled() {
+    return reportCache.installed;
+  },
+  get reportCacheHits() {
+    return reportCache.hits;
   },
 };
