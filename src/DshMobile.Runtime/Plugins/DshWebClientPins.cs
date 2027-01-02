@@ -7,8 +7,29 @@ internal static class DshWebClientPins
 {
     internal readonly record struct Module(string Name, int Length, string Sha256);
 
+    private static readonly Module Primitives041Alpha2 = new("primitives", 1745676, "47d661dd88c708604b7f4a73a40f3dee72762852ea0f68b01aa8f15d478c3e2d");
     private static readonly Module Primitives04 = new("primitives", 1732058, "aaf03058e00aa002aa9d680fd3ab1e4032b4bcb8ccb559f0198c3c860c92ee2f");
     private static readonly Module Primitives03 = new("primitives", 1653580, "61ee51dd5af12681961a3c2f7ad7d98596b721c663afb6682c0c3cb281213d2b");
+
+    // DSH 0.4.1-alpha.2.
+    private static readonly Module[] Host041Alpha2 =
+    [
+        new("settings-shell", 10759, "eb924ab1ffe51262777153d764fb3d08a9565e204d3792d63435ee09c3dd47a0"),
+        new("settings-general", 100895, "2cd46b820bf0e215c2350f1437f8d0954a94c197feb04d9f59f616f2346451ce"),
+        new("open-in-app", 44516, "2e0de86bfe9788519a5305f73b3c40f1d3d1b3921df21e7c971913b7f4d062cf"),
+        new("sidebar-files", 129049, "e96cb5050fa4a19de37a5292ecc184abc541d048c4c12754852066e42ba20989"),
+        Primitives041Alpha2
+    ];
+
+    private static readonly Module[] Touch041Alpha2 =
+    [
+        new("conversation", 766043, "f63ddcc10d89d0578bc7bbc1e9823dc710089f97fb4dbfeb917aba49a9324434"),
+        new("sidebar", 45473, "18fcd5da2ba96c10d25efac3234f3b528d6b5e1eb23e821460898759bce0ac09"),
+        new("plugin-manager", 500892, "b4010098dfbfdb7ee2c1251074ce376c2af31f3b15c6f005807f5437faa1b29e"),
+        new("connectors", 183173, "316d85f56bb7797d682b8d0a349a6dede12ec5eefe3176c0b99ace1737c5e7ce"),
+        new("cordis", 71958, "cf668f5f7f50a3a1a67d8bfbab6a1a5b09c4427183b2a3b89ef6a797d49fb3c2"),
+        Primitives041Alpha2
+    ];
 
     // DSH 0.4.0-rc.1. Keep this set separate from the 0.3 clients even when individual hooks match.
     private static readonly Module[] Host04Rc1 =
@@ -62,10 +83,10 @@ internal static class DshWebClientPins
         new("connectors", 178369, "ff8b65238fa37a03923cbad38b1f33574ee81ec1bf3baec07f645d02b282fc65"));
 
     internal static bool HostBridge(RuntimeLayout layout) =>
-        Matches(layout, Host04Rc1) || Matches(layout, Host03Rc5) || Matches(layout, Host03Rc3);
+        Matches(layout, Host041Alpha2) || Matches(layout, Host04Rc1) || Matches(layout, Host03Rc5) || Matches(layout, Host03Rc3);
 
     internal static bool Responsive(RuntimeLayout layout) =>
-        Matches(layout, Touch04Rc1) || Matches(layout, Touch03Rc5) || Matches(layout, Touch03Rc3);
+        Matches(layout, Touch041Alpha2) || Matches(layout, Touch04Rc1) || Matches(layout, Touch03Rc5) || Matches(layout, Touch03Rc3);
 
     internal static bool Matches(RuntimeLayout layout, ReadOnlySpan<Module> modules)
     {
