@@ -148,7 +148,13 @@ public sealed class WebMobileRevisionTests : IDisposable
         var path = Path.Combine(_layout.LayerDir("dsh"), "node_modules", "@deepseek-ai", "dsh-web-frontend", "dist", "assets");
         Directory.CreateDirectory(path);
         await File.WriteAllBytesAsync(Path.Combine(path, "index-B-Ft6Qw2.css"), new byte[4242]);
-        foreach (var (name, size) in new[] { ("index-DhwETCdw.js", 459556), ("index-BhM5BQUM.js", 460942) })
+        await File.WriteAllBytesAsync(Path.Combine(path, "index-am_p8ytg.css"), new byte[4365]);
+        foreach (var (name, size) in new[]
+        {
+            ("index-DhwETCdw.js", 459556),
+            ("index-BhM5BQUM.js", 460942),
+            ("index-BXElyIaA.js", 464161)
+        })
         {
             var doc = Encoding.UTF8.GetBytes($"<script type=\"module\" crossorigin src=\"./assets/{name}\"></script>" +
                 "<script>globalThis[\"__DSH_BOOT__\"] = {};</script>");
@@ -157,7 +163,7 @@ public sealed class WebMobileRevisionTests : IDisposable
             await File.WriteAllBytesAsync(Path.Combine(path, name), new byte[size]);
             Assert.Empty(await PortalBootAsset.ScriptPolicyAsync(_layout, doc, default));
         }
-        foreach (var target in new[] { "/", "/api/", "/plugins/a", "/assets/index-B-Ft6Qw2.css",
+        foreach (var target in new[] { "/", "/api/", "/plugins/a", "/assets/index-B-Ft6Qw2.css", "/assets/index-am_p8ytg.css",
                      "/assets/index-B-Ft6Qw2.css?token=synthetic", "/assets/index-next.js", "/assets/../index-DhwETCdw.js" })
             Assert.Null(await PortalBootAsset.ReadAsync(_layout, target, default));
     }

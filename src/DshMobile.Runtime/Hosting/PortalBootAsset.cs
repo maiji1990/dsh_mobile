@@ -7,6 +7,7 @@ internal sealed record PortalBootAsset(string Mime, string ETag, byte[] Bytes)
 {
     private const string Entry03 = "/assets/index-DhwETCdw.js";
     private const string Entry04 = "/assets/index-BhM5BQUM.js";
+    private const string Entry041Alpha2 = "/assets/index-BXElyIaA.js";
     private static readonly System.Buffers.SearchValues<char> LowerHex = System.Buffers.SearchValues.Create("0123456789abcdef");
 
     internal static string? EntryModule(ReadOnlySpan<char> tag) => tag switch
@@ -15,6 +16,8 @@ internal sealed record PortalBootAsset(string Mime, string ETag, byte[] Bytes)
         "<script type=\"module\" src=\"." + Entry03 + "\"></script>" => Entry03,
         "<script type=\"module\" crossorigin src=\"." + Entry04 + "\"></script>" or
         "<script type=\"module\" src=\"." + Entry04 + "\"></script>" => Entry04,
+        "<script type=\"module\" crossorigin src=\"." + Entry041Alpha2 + "\"></script>" or
+        "<script type=\"module\" src=\"." + Entry041Alpha2 + "\"></script>" => Entry041Alpha2,
         _ => null
     };
 
@@ -40,10 +43,14 @@ internal sealed record PortalBootAsset(string Mime, string ETag, byte[] Bytes)
 
     private static (int Length, string Mime, string Digest)? Pin(string target) => target switch
     {
+        Entry041Alpha2 => (464161, "text/javascript",
+            "996f321f0e04a9cf8976afa71036822d9508e2b88eafe5de847f9f67adacb506"),
         Entry04 => (460942, "text/javascript",
             "2855205142c538b2ec5ba7c41ae7c828717f49bb4f2fc0c34949d2d42736bb54"),
         Entry03 => (459556, "text/javascript",
             "fa5e7c3de1ce21db37cc95ab88214e12127ddd3f1a25dec898c1fa81a58df504"),
+        "/assets/index-am_p8ytg.css" => (4365, "text/css",
+            "74c5978eaf1e04e234f55e82ba4776b74ab892005ca3b4a4cd29816042a6917d"),
         "/assets/index-B-Ft6Qw2.css" => (4242, "text/css",
             "bdf73ffc09c29ee67b8d09fd5b9fd683d082e2d0de55962ec0c237eaa39ec746"),
         _ => null
