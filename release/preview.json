@@ -12,14 +12,14 @@
     },
     {
       "kind": "dsh",
-      "version": "0.4.0-rc.1",
+      "version": "0.4.1-alpha.2",
       "abi": "arm64",
-      "file": "0.4.0-rc.1.tar.zst",
-      "releaseTag": "dsh-0.4.0-rc.1",
+      "file": "0.4.1-alpha.2.tar.zst",
+      "releaseTag": "dsh-0.4.1-alpha.2",
       "requiresNode": "26.x",
       "sourceRepo": "deepseek-ai/deepseek-harness",
-      "sourceTag": "dsh-v0.4.0-rc.1",
-      "sourceCommit": "a27af8b2726eccfcbdbffc1c79b5100248bb81bc"
+      "sourceTag": "dsh-v0.4.1-alpha.2",
+      "sourceCommit": "361c7c02f1cdfd9afb63042cbbdf7f909d127754"
     },
     {
       "kind": "app",
